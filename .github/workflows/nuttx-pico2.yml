@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/scripts/install-ubuntu-packages.sh'
       - 'tests/nuttx-std/**'
+      - 'tests/host/test_math_artifacts.py'
       - 'tests/mpsc-comparison/**'
       - 'tests/tls/endpoint.rs'
       - 'tests/browser-threads/src/main.rs'
@@ -17,10 +18,28 @@ on:
       - 'tools/nuttx-version.py'
       - 'upstream/nuttx-apps/patches/**'
       - 'tools/apply-nuttx-patches.py'
-      - 'hal/tls/**'
+      - 'shared/tls/**'
+      - 'hal/pulse/**'
+      - 'hal/imu/**'
+      - 'hal/gnss/**'
+      - 'service/navigation/**'
+      - 'service/logging/**'
+      - 'shared/messaging/**'
+      - 'tools/prepare-sensor-playback.py'
+      - 'tests/host/test_nuttx_memory.py'
+      - 'shared/acquisition/**'
+      - 'hal/boot/**'
+      - 'hal/watchdog/**'
+      - 'driver/gpio/**'
+      - 'driver/pwm/**'
+      - 'website/examples/pulse-controller/**'
       - 'upstream/mbedtls/**'
-      - 'tests/profiles/pico2-tls.toml'
-      - 'tests/profiles/pico2w-mpsc.toml'
+      - 'tests/profiles/pico2*.toml'
+      - 'tests/profiles/mps2-an521-tracker-replay.toml'
+      - 'tests/profiles/mps2-an521-qemu8-uart.overlay.toml'
+      - 'platform/nuttx/resources/raspberrypi-pico-2.toml'
+      - 'platform/pico2w/**'
+      - 'rust-toolchain.toml'
       - 'tools/build-support/**'
       - 'tools/build-nuttx-std-app.sh'
       - 'tools/build/**'
@@ -34,7 +53,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       NUTTX_STD_COMPAT_FIXES: "1"
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -46,18 +65,20 @@ jobs:
           submodules: true
       - name: Install isolated Rust and ARM tools
         run: |
-          rustup toolchain install nightly-2025-09-15 --profile minimal --component rust-src
-          bash .github/scripts/install-ubuntu-packages.sh gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi bison flex gperf kconfig-frontends genromfs libncurses-dev
-          python3 -m pip install --break-system-packages kconfiglib==14.1.0
+          rustup toolchain install 1.100.0 --profile minimal
+          rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
+          bash .github/scripts/install-ubuntu-packages.sh gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm bison flex gperf kconfig-frontends genromfs libncurses-dev
+          python3 -m pip install --break-system-packages kconfiglib==14.1.0 pyelftools==0.32
           # NuttX's selected board uses the cross-toolchain math headers/library.
-          printf '#include <math.h>\n' | arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -E -x c - >/dev/null
-          test -f "$(arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -print-file-name=libm.a)"
+          printf '#include <math.h>\n' | arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -E -x c - >/dev/null
+          test -f "$(arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -print-file-name=libm.a)"
       - name: Check syntax and ABI rejection controls
         run: |
           bash -n tests/nuttx-std/build.sh
           python3 tests/nuttx-std/check-abi.py --self-test
+          python3 tests/host/test_math_artifacts.py -v
           python3 tests/nuttx-std/prepare-std.py --self-test
-          RUSTUP_TOOLCHAIN=nightly-2025-09-15 python3 -m unittest discover -s tests/mpsc-comparison -p 'test_*.py'
+          RUSTUP_TOOLCHAIN=nightly-2026-11-26 python3 -m unittest discover -s tests/mpsc-comparison -p 'test_*.py'
       - name: Build ordinary-main TLS endpoint image and compare target ABI
         shell: bash
         run: |
@@ -65,15 +86,41 @@ jobs:
           mkdir -p target/nuttx-pico2
           python3 upstream/mbedtls/fetch.py
           bash tools/build-nuttx-std-app.sh \
-            --app-manifest tests/nuttx-std/tls-identity/Cargo.toml \
+            --manifest-path tests/nuttx-std/tls-identity/Cargo.toml \
             --app-package nxrs-std-tls-identity --bin tls-endpoint \
             --command tls_endpoint --priority 100 --stack-size 65536 \
-            --platform pico2-tls --out target/nuttx-pico2 --abi-profile minimal \
+            --target pico2_tls --out target/nuttx-pico2 --abi-profile minimal \
             2>&1 | tee target/nuttx-pico2/build.log
           for symbol in tls_endpoint_main psa_generate_key mbedtls_x509write_csr_pem mbedtls_platform_get_entropy rp23xx_rng_read mbedtls_ssl_handshake_step mbedtls_ssl_read mbedtls_ssl_write tls_platform_time; do
             grep -Eq " [TtWw] $symbol$" target/nuttx-pico2/symbols.txt
           done
-      - name: Retain build evidence, not a hardware execution claim
+      - name: Cross-build the canonical controller for Pico 2 W peripherals
+        run: |
+          cargo +1.100.0 nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml \
+            --target pico2w_pulse --out target/controller-pico2w
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: yongkyuns/imu_gnss_fusion
+          ref: 9be33dfec980dbbaf318963bf9887f994bbef403
+          path: target/tracker-cortex-m33-source
+          persist-credentials: false
+      - name: Verify Cortex-M33 recorded navigation and stack headroom
+        run: |
+          set -o pipefail
+          python3 tools/prepare-sensor-playback.py --source target/tracker-cortex-m33-source \
+            --window 1330 1570 --output target/tracker-cortex-m33-input/outage.bin
+          qemu-system-arm --version
+          # Ubuntu 24.04 ships QEMU 8.2, whose AN521 UART IRQ wires are reversed.
+          bash tests/nuttx-std/tracker-sim/cortex-m33/build.sh target/tracker-cortex-m33-input/outage.bin \
+            --overlay tests/profiles/mps2-an521-qemu8-uart.overlay.toml \
+            --out target/tracker-cortex-m33 2>&1 | tee target/tracker-cortex-m33-build.log
+          python3 -m unittest discover -s tests/nuttx-std/tracker-sim/cortex-m33 -p test_run.py
+          python3 tests/nuttx-std/tracker-sim/cortex-m33/run.py \
+            --image target/tracker-cortex-m33/nuttx/nuttx \
+            --recording target/tracker-cortex-m33-input/outage.bin \
+            --metadata target/tracker-cortex-m33-input/outage.json \
+            --output target/tracker-cortex-m33/results --timeout 480
+      - name: Retain build and QEMU execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -90,4 +137,19 @@ jobs:
             target/nuttx-pico2/nuttx/nuttx
             target/nuttx-pico2/nuttx/nuttx.bin
             target/nuttx-pico2/nuttx/nuttx.map
+            target/controller-pico2w/*.json
+            target/controller-pico2w/*.config
+            target/controller-pico2w/*.sha256
+            target/controller-pico2w/provenance.txt
+            target/controller-pico2w/nuttx/nuttx
+            target/controller-pico2w/nuttx/nuttx.bin
+            target/controller-pico2w/nuttx/nuttx.map
+            target/tracker-cortex-m33-build.log
+            target/tracker-cortex-m33/results/*.log
+            target/tracker-cortex-m33/results/*.json
+            target/tracker-cortex-m33/abi-report.json
+            target/tracker-cortex-m33/resolved-profile.json
+            target/tracker-cortex-m33/resolved.config
+            target/tracker-cortex-m33/nuttx/nuttx
+            target/tracker-cortex-m33/nuttx/nuttx.map
           if-no-files-found: warn

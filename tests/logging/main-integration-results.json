@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "recorded_utc": "2026-11-30T01:38:29.653563+00:00",
+  "scope": "Complete CoreS3 integration of the hardened RAM-syslog topic with main GNSS UTC/PPS and clock synchronization. All deltas here are combined integration costs, separate from the matched settings-only study.",
+  "parents": {
+    "hardened_topic": "f17c2a6f87b2a25723204353216d3cd83a907161",
+    "main": "18dcbb1dc3c7c6234adc281b4845254dbac29b21"
+  },
+  "publication_note": "The target was built from the resolved local merge before commit publication. The evidence archive binds every broad product input to the subsequently published tree; later Markdown and this results record are outside the compiled input inventory.",
+  "source": {
+    "broad_input_files": 1129,
+    "input_manifest_sha256": "4af0f390da6f6b46b32bb5bd58900f472173f8fdb51b68b7336356fa6e23ff63",
+    "unchanged_during_build": true,
+    "changed_inputs_including_two_new_clock_files": 23,
+    "settings_function_sha256": "88cd9e988eb40b527d9a5c49260bd84cb064cee28422a21b0ad717a39718e37d"
+  },
+  "target": {
+    "app": "motion-tracker",
+    "profile": "m5stack-cores3-stamp-catm",
+    "triple": "xtensa-esp32s3-nuttx",
+    "command": [
+      "cargo",
+      "nxrs",
+      "build",
+      "--app",
+      "motion-tracker",
+      "--profile",
+      "m5stack-cores3-stamp-catm",
+      "--out",
+      "/workspace/scratch/d82e11b33a1e/hardening-next-cores3"
+    ],
+    "build_exit_code": 0,
+    "runtime_executed": false,
+    "effective_config_sha256": "07285d21da58107b93d464490d0899d78f4d3eb45398b67cc32510d9bf49bf2f",
+    "configuration_delta": {
+      "CONFIG_CLOCK_ADJTIME": {
+        "baseline": null,
+        "candidate": "y"
+      },
+      "CONFIG_CLOCK_ADJTIME_PERIOD_MS": {
+        "baseline": null,
+        "candidate": "970"
+      },
+      "CONFIG_CLOCK_ADJTIME_SLEWLIMIT_PPM": {
+        "baseline": null,
+        "candidate": "20000"
+      },
+      "CONFIG_CLOCK_TIMEKEEPING": {
+        "baseline": null,
+        "candidate": "y"
+      }
+    },
+    "syslog_ramlog_values_unchanged": true
+  },
+  "measurements_bytes": {
+    "loaded_firmware": {
+      "baseline": 906120,
+      "candidate": 929072,
+      "delta": 22952
+    },
+    "static_resident_ram_including_iram": {
+      "baseline": 165292,
+      "candidate": 165340,
+      "delta": 48
+    },
+    "packaged_image": {
+      "baseline": 1008008,
+      "candidate": 1008664,
+      "delta": 656
+    },
+    "allocated_section_deltas": {
+      ".dram0.bss": 32,
+      ".dram0.data": 16,
+      ".flash.text": 22280,
+      ".flash.rodata": 656
+    },
+    "individual_entry_frames": {
+      "tracker": {
+        "baseline": 4928,
+        "candidate": 5328
+      },
+      "communications": {
+        "baseline": 7248,
+        "candidate": 7248
+      },
+      "communications_start": {
+        "baseline": 384,
+        "candidate": 384
+      },
+      "raw_backtrace": {
+        "baseline": 128,
+        "candidate": 128
+      },
+      "typed_app_error_format": {
+        "baseline": 48,
+        "candidate": 48
+      }
+    },
+    "selected_native_logger_entry_frame": {
+      "baseline": 576,
+      "candidate": 576
+    },
+    "tracker_stack_reservation": {
+      "baseline": 16384,
+      "candidate": 16384
+    },
+    "communications_stack_reservation": {
+      "baseline": 23552,
+      "candidate": 23552
+    },
+    "existing_32_entry_event_ring_request": {
+      "baseline": 256,
+      "candidate": 1024,
+      "delta": 768
+    },
+    "existing_event_channel_control_request": {
+      "baseline": 60,
+      "candidate": 60
+    },
+    "communications_arc_request": [
+      272,
+      272
+    ],
+    "native_reader_request": {
+      "baseline": 20,
+      "candidate": 20
+    },
+    "net_runtime_heap_delta": null
+  },
+  "host_checks": {
+    "library_tests": {
+      "total": 122,
+      "counts": [
+        24,
+        27,
+        32,
+        23,
+        16
+      ],
+      "packages": [
+        "nxrs-gnss",
+        "nxrs-motion-tracker",
+        "nxrs-navigation-services",
+        "nxrs-time-sync-service",
+        "nxrs-ubx-driver"
+      ]
+    },
+    "app_tests": 27,
+    "fault_windows": {
+      "zero_allocator_calls": 12,
+      "allocating_control_calls": 1,
+      "clock_nested_and_min_offset_cases_in_existing_typed_error_windows": true
+    },
+    "settings_policy": {
+      "zero_allocator_call_windows": 50,
+      "previous_expression_controls": 2,
+      "source": {
+        "function_sha256": "88cd9e988eb40b527d9a5c49260bd84cb064cee28422a21b0ad717a39718e37d",
+        "lib_sha256": "536e802f09ac953df4828b77bab5dd1cc7720c1d734b3e17b34b1b0224ca2e98"
+      }
+    },
+    "profile_tests": 26,
+    "architecture_packages": 96,
+    "architecture_regressions": 40,
+    "scope": "Merged host logic and source wiring. No native settings operation, actual logger emission, heap high-water, target runtime or physical latency is established. Initial package-selection log is a corrected runner name, not a failing implementation test."
+  },
+  "target_gates": {
+    "abi": {
+      "witness_count": 135,
+      "errors": [],
+      "rule_status_counts": {
+        "capacity:compatible": 21,
+        "exact:compatible": 113,
+        "exact:known-unsupported-SIG_IGN": 1
+      },
+      "probe_compatible": true,
+      "poll_compatible": true,
+      "general_signal_api_qualified": false,
+      "unavailable_bindings": [
+        "PTHREAD_MUTEX_RECURSIVE"
+      ]
+    },
+    "windowed_stack_guard": true,
+    "effective_configuration": true,
+    "native_syslog_admission_returns_zero": true,
+    "image_payload_bytes": 929072,
+    "image_alignment_bytes": 79504,
+    "image_structural_bytes": 88,
+    "every_image_byte_accounted": true
+  },
+  "identities": {
+    "elf_sha256": "bcce8f0b973fc322af115d3b99f1dc5839484d486cd47768ee2fb5b8cde0d6ed",
+    "image_sha256": "e2101e5c4be495d75781960c5dc6b5bc0841da062ad544c9c99b307a0ca69107"
+  },
+  "raw_evidence": {
+    "integrated/result.json": "39c91b3bf00d36872cca31810cc27a2dc0c531e789747f5879e049d2fd6f2d7a",
+    "integrated/manifest.json": "7cb83ded791289372754a42c4044acdd67f7d1f1ecb44b9a63da1bc1e452ecb9",
+    "integrated/event-storage.json": "c40741967c0638a99d465ba3552923165d918938754468e336845b7ecc765055",
+    "integrated/source-consistency.json": "960e9f1fc2d367f3c9f1eaa444dd9f1023679166fe7b7c08b91c8452fbd9e8d2",
+    "review/integration-host/summary.json": "b12892bfbd15b86188f119e159212c8746c341f715285fcb0798058818d07167",
+    "review/integration-merge-review.json": "7ea9749dcac1100577d8a8ceaa5d466a4cc515e0c76eaf42f4824a071ea06783",
+    "review/integration-oracle-review.json": "1d2d0ab4ac85f593850ad88c2c14711f82ed707843487abdc1832f0c493d208a"
+  },
+  "qualification_limits": [
+    "Combined GNSS/PPS/clock integration cost; not a fresh isolated settings or logging delta.",
+    "Individual linked allocation requests do not measure net heap, allocator rounding, peak heap, or every callback/session allocation.",
+    "Entry frames consume existing task stacks; they are not transitive maximum stack use or measured high water.",
+    "No physical or emulated target execution, native settings operations, actual logger latency, overload, panic/OOM, or reset retention was measured.",
+    "Clock suspension state and worker quiescence do not establish successful native cancellation when cancellation returns an error.",
+    "Ordinary final-head CI is separate. A prior identical-client iOS accessibility tab-selection timeout has no established root cause; its assertion and timeout are unchanged."
+  ]
+}

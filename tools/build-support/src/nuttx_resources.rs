@@ -1,14 +1,14 @@
 //! Resolve product resources to the selected BSP's NuttX settings and VFS paths.
 //! NuttX owns pin encoding, controller initialization and endpoint registration.
 use crate::{read, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Board {
     resources: BTreeMap<String, Binding>,
@@ -20,7 +20,7 @@ struct Board {
     kconfig: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Binding {
     kind: String,
@@ -39,9 +39,16 @@ struct Binding {
     chip_selects: Option<Vec<u64>>,
 }
 
+fn read_board(path: &Path) -> Result<Board> {
+    toml::from_str(&read(path)?).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub(crate) fn describe(path: &Path) -> Result<Value> {
+    serde_json::to_value(read_board(path)?).map_err(|error| error.to_string())
+}
+
 pub(crate) fn resolve(data: &mut Value, path: &Path) -> Result<()> {
-    let board: Board =
-        toml::from_str(&read(path)?).map_err(|error| format!("{}: {error}", path.display()))?;
+    let board = read_board(path)?;
     if board.pin_namespace.is_empty()
         && board
             .resources
@@ -148,12 +155,11 @@ pub(crate) fn resolve(data: &mut Value, path: &Path) -> Result<()> {
             json!({"binding": name, "device": binding.device, "kconfig": pins}),
         );
     }
-    let config = data
-        .as_object_mut()
-        .ok_or("profile must be a table")?
-        .entry("kconfig")
-        .or_insert(json!({}));
-    merge_config(config, &settings)?;
+    for field in ["values", "require"] {
+        for (key, value) in data["kconfig"][field].as_object().into_iter().flatten() {
+            check(&settings, key, &crate::profile::kconfig_literal(value).ok_or("invalid Kconfig literal")?)?;
+        }
+    }
     data["resolved-nuttx-resources"] = json!({"selections": selections, "kconfig": settings, "pin-namespace": board.pin_namespace});
     Ok(())
 }
@@ -201,44 +207,6 @@ fn check(settings: &BTreeMap<String, String>, key: &str, value: &str) -> Result<
     if let Some(required) = settings.get(key) {
         if required != value {
             return Err(format!("Kconfig {key}={value} conflicts with BSP resource requirement {key}={required}; change the resource selection"));
-        }
-    }
-    Ok(())
-}
-
-fn merge_config(config: &mut Value, settings: &BTreeMap<String, String>) -> Result<()> {
-    let config = config.as_object_mut().ok_or("kconfig must be a table")?;
-    for field in ["enable", "disable", "set", "require"] {
-        let list = config
-            .entry(field)
-            .or_insert(json!([]))
-            .as_array_mut()
-            .ok_or("invalid Kconfig list")?;
-        for entry in list.iter() {
-            let entry = entry.as_str().ok_or("Kconfig entries must be strings")?;
-            let (key, value) = match field {
-                "enable" => (entry, "y"),
-                "disable" => (entry, "n"),
-                _ => assignment(entry).ok_or("invalid Kconfig assignment")?,
-            };
-            check(settings, key, value)?;
-        }
-        for (key, value) in settings {
-            let entry = match (field, value.as_str()) {
-                ("enable", "y") | ("disable", "n") => Some(key.clone()),
-                // Kconfig omits disabled symbols with unmet dependencies.
-                // validate_config checks these as absent or explicitly disabled.
-                ("require", "n") => None,
-                ("require", _) => Some(format!("CONFIG_{key}={value}")),
-                ("set", value) if !["y", "n"].contains(&value) => Some(format!("{key}={value}")),
-                _ => None,
-            };
-            if let Some(entry) = entry {
-                let entry = json!(entry);
-                if !list.contains(&entry) {
-                    list.push(entry);
-                }
-            }
         }
     }
     Ok(())
@@ -335,16 +303,21 @@ mod tests {
             p.composition().unwrap().unwrap().imu().unwrap().path,
             "/dev/i2c1"
         );
+        let report = p.json().unwrap();
+        let hardware = &report["hardware"];
+        assert!(hardware["controllers"].get("/dev/i2c0").is_none());
+        assert_eq!(hardware["signals"], json!({}));
+        let bus = &hardware["controllers"]["/dev/i2c1"];
+        assert_eq!(bus["resources"]["sensor_bus"]["binding"], "i2c1");
+        assert_eq!(bus["resources"]["sensor_bus"]["kconfig"]["ESP32S3_I2C1_SDAPIN"], 38);
+        assert_eq!(bus["devices"]["imu"]["aliases"], json!(["imu"]));
         let config = &p.data["resolved-nuttx-resources"]["kconfig"];
         assert_eq!(config["ESP32S3_I2C1"], "y");
         assert_eq!(config["ESP32S3_I2C1_SDAPIN"], "38");
         assert_eq!(config["ESP32S3_I2C1_SCLPIN"], "39");
         assert!(config.get("ESP32S3_I2C0").is_none());
         assert!(config.get("DEV_GPIO").is_none());
-        assert!(p.data["kconfig"]["require"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("CONFIG_ESP32S3_I2C1_SDAPIN=38")));
+        assert!(p.data["kconfig"]["values"].get("ESP32S3_I2C1_SDAPIN").is_none());
         assert!(p
             .source_paths()
             .any(|p| p.ends_with("resources/esp32s3-devkit.toml")));
@@ -409,18 +382,18 @@ mod tests {
                 "BSP binding requires",
             ),
             (
-                "/kconfig/disable",
-                json!(["I2C_DRIVER"]),
+                "/kconfig/values",
+                json!({"I2C_DRIVER":false}),
                 "conflicts with BSP",
             ),
             (
-                "/kconfig/set",
-                json!(["ESP32S3_I2C0_SDAPIN=7"]),
+                "/kconfig/values",
+                json!({"ESP32S3_I2C0_SDAPIN":7}),
                 "conflicts with BSP",
             ),
             (
                 "/kconfig/require",
-                json!(["CONFIG_ESP32S3_I2C0=n"]),
+                json!({"ESP32S3_I2C0":false}),
                 "conflicts with BSP",
             ),
         ] {

@@ -1,0 +1,27 @@
+{
+  "model": "pollen-robotics/microduck-policies/velstand.onnx",
+  "policy_set": "v10",
+  "hub_revision": "236d1835b03ac7b45d962efbf2fe3a6940206112",
+  "source_url": "https://huggingface.co/pollen-robotics/microduck-policies/resolve/236d1835b03ac7b45d962efbf2fe3a6940206112/velstand.onnx",
+  "onnx_sha256": "ce894d30b3343036d499bfac1102bdaa58d59a21c1b58401ecb70fb6a2f63e0a",
+  "packed_sha256": "40bf57e0c7d8e3ae03b544509fd9d8e3f302f3f966da6daaaf47d25fc2461298",
+  "packed_bytes": 791584,
+  "float32_constants": 197896,
+  "dimensions": [
+    61,
+    512,
+    256,
+    128,
+    14
+  ],
+  "activation": "ELU alpha=1 after the three hidden layers",
+  "normalization": "(observation - mean) / exported divisor",
+  "matrix_layout": "output-major, little-endian IEEE float32",
+  "dense_macs_per_step": 196864,
+  "upstream_control_commit": "258add0bb8478a2bab06c63c3174f25282b2d797",
+  "reference": "ONNX Runtime CPUExecutionProvider, graph optimizations disabled, one thread",
+  "reference_tolerance": 0.0001,
+  "reference_policy_cases": 32,
+  "reference_controller_steps": 8,
+  "license": "Apache-2.0"
+}

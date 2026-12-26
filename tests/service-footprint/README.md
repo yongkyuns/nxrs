@@ -33,10 +33,10 @@ require fresh device measurements before making size or timing claims.
 
 ## Host checks
 
-Requires Rust 1.90.0, Python 3.11 or later, and a C compiler:
+Requires Rust 1.100.0, Python 3.11 or later, and a C compiler:
 
 ```sh
-NXRS_FOOTPRINT_CASE=rust-packet-inplace-2 cargo +1.90.0 test --locked -p nxrs-footprint-demo --bin cq-scale
+NXRS_FOOTPRINT_CASE=rust-packet-inplace-2 cargo +1.100.0 test --locked -p nxrs-footprint-demo --bin cq-scale
 python3 -m unittest discover -s tests/service-footprint -p 'test_*.py' -v
 python3 tests/service-footprint/check_native.py
 ```
@@ -53,9 +53,9 @@ The application build is local and does not flash:
 bash tools/install-qemu-tools.sh
 source target/qemu-tools/environment.sh
 NXRS_FOOTPRINT_CASE=rust-borrowed-2 bash tools/build-nuttx-std-app.sh \
-  --app-manifest tests/service-footprint/Cargo.toml --app-package nxrs-footprint-demo \
+  --manifest-path tests/service-footprint/Cargo.toml --app-package nxrs-footprint-demo \
   --bin cq-scale --command cq_scale --priority 100 --stack-size 8192 \
-  --platform esp32s3-service-footprint --out target/service-footprint/prepared \
+  --target esp32s3_service_footprint --out target/service-footprint/prepared \
   --size-optimized --trace-only-backtrace --panic-immediate-abort \
   --target-c-source tests/service-footprint/esp32s3_cycles.c \
   --target-c-source tests/service-footprint/native_thread.c \
@@ -80,9 +80,19 @@ python3 tests/service-footprint/run_transport_paired.py \
 ```
 
 Use fresh, serial output directories and matched C/Rust kernel inputs.
+The relinker captures the exact native Make compiler and flags before compiling
+Rust, then passes that context to the shared platform-math linker. Each output
+keeps `native-context.json` and `rust-link.json`, including the selected `libm`
+and floating runtime hashes. Changed native settings or libraries fail the
+relink. The application is freshly linked for each output so a Cargo cache hit
+cannot reuse a different math provider; standard-library and dependency caches
+remain reusable.
+The prepared kernel must already select `CONFIG_LIBM_TOOLCHAIN=y`. Older trees
+with NuttX software math are rejected, so a paired C/Rust comparison cannot
+silently use different libraries. Rebuild those kernels before starting a run.
 The historical GCC/compiler identity is in the result record, and a different
-compiler needs new evidence. `panic-immediate-abort` is an explicit experiment
-policy, not the workspace default. The PSRAM-enabled board configuration does
+compiler needs new evidence. The explicit panic flags document the experiment's
+panic policy. The PSRAM-enabled board configuration does
 not stand in for a 250 kB product. Before explicitly adding `--measure`, make a
 private full-device backup, verify its hash and arrange to restore it; pass the
 backup credentials only through local arguments. Never publish the backup or

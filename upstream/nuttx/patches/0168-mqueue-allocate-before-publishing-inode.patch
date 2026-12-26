@@ -1,0 +1,53 @@
+Subject: [PATCH] mqueue: initialize backing storage before publishing inode
+
+--- a/fs/mqueue/mq_open.c
++++ b/fs/mqueue/mq_open.c
+@@ -304,25 +304,23 @@
+           goto errout_with_lock;
+         }
+ 
+-      /* Create an inode in the pseudo-filesystem at this path */
++      /* Allocate the queue before linking its inode into the VFS. */
++
++      ret = nxmq_alloc_msgq(attr, &msgq);
++      if (ret < 0)
++        {
++          goto errout_with_lock;
++        }
++
++      /* Publish a fully initialized inode before unlocking the VFS. */
+ 
+       inode_lock();
+       ret = inode_reserve(fullpath, mode, &inode);
+-      inode_unlock();
+-
+       if (ret < 0)
+         {
++          inode_unlock();
++          nxmq_free_msgq(msgq);
+           goto errout_with_lock;
+-        }
+-
+-      /* Allocate memory for the new message queue.  The new inode will
+-       * be created with a reference count of zero.
+-       */
+-
+-      ret = nxmq_alloc_msgq(attr, &msgq);
+-      if (ret < 0)
+-        {
+-          goto errout_with_inode;
+         }
+ 
+       /* Associate the inode with a file structure */
+@@ -335,9 +333,10 @@
+       inode->i_private  = msgq;
+       msgq->inode       = inode;
+ 
+-      /* Set the initial reference count on this inode to one */
++      /* Hold a reference for the open file alongside the VFS reference. */
+ 
+       atomic_add(&inode->i_crefs, 1);
++      inode_unlock();
+ 
+       if (created)
+         {

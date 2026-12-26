@@ -1,0 +1,20 @@
+# The headless one-IMU image with an OS log ring and a volatile archive volume.
+extends = "esp32s3-qemu-tracker-headless"
+
+[kconfig.values]
+FS_TMPFS = true
+SYSLOG = true
+RAMLOG = true
+RAMLOG_SYSLOG = true
+SYSLOG_CHARDEV = true
+RAMLOG_NONBLOCKING = false
+SYSLOG_DEFAULT = false
+SYSLOG_CONSOLE = false
+RAMLOG_BUFSIZE = 8192
+SYSLOG_DEVPATH = '"/dev/kmsg"'
+
+[kconfig.require]
+RAMLOG_NONBLOCKING = false
+SYSLOG_DEFAULT = false
+SYSLOG_CONSOLE = false
+SYSLOG_FILE = false

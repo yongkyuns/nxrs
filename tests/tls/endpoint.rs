@@ -13,11 +13,13 @@ enum Case {
     Bulk,
     ChangedRetry,
     Refresh,
+    Renew,
     Rollback,
     ChangedEnrollment,
     Http,
     Product,
     Media,
+    MediaModel,
     Interleave,
     Network,
     NetworkTimeStall,
@@ -93,7 +95,7 @@ fn transaction(
         }
         let start = Instant::now();
         let mut http =
-            stream_service::HttpSession::new(vec![0; 16_384], stream_service::Options::default())
+            media_stream::HttpSession::new(vec![0; 16_384], media_stream::Options::default())
                 .map_err(|_| tls::Error::Capacity)?;
         assert!(http.accept(connection, 0));
         let mut offered = None;
@@ -161,6 +163,42 @@ fn transaction(
         if matches!(case, Case::Interleave) {
             let directory = PathBuf::from(std::env::args_os().nth(1).unwrap());
             bootstrap::exchange(identity, &directory, 3000)?;
+        }
+        if matches!(case, Case::Renew) {
+            let directory = PathBuf::from(std::env::args_os().nth(1).unwrap());
+            let revocations = public(directory.join("renewed-crl.der"));
+            let wrong_peer = public(directory.join("wrong-peer.der"));
+            // Model a time observation beyond the old CRL deadline.
+            let renewed = tls::TimeLease::from_trusted(epoch + 65, Duration::from_secs(5))?;
+            assert_eq!(
+                identity.renew(
+                    tls::Certificates {
+                        approved_peer: &wrong_peer,
+                        revocations: &revocations,
+                        ..certs
+                    },
+                    &renewed,
+                    || Ok(())
+                ),
+                Err(tls::Error::Authentication),
+            );
+            let mut steps = 0;
+            identity.renew(
+                tls::Certificates {
+                    revocations: &revocations,
+                    ..certs
+                },
+                &renewed,
+                || {
+                    steps += 1;
+                    Ok(())
+                },
+            )?;
+            assert!(
+                steps > 4,
+                "renewal validation must yield inside SDK verification"
+            );
+            connection.refresh_time(renewed)?;
         }
         if matches!(case, Case::Rollback) {
             let rollback = tls::TimeLease::from_trusted(epoch - 10, Duration::from_secs(5))?;
@@ -262,11 +300,13 @@ fn main() {
         Some("bulk") => Case::Bulk,
         Some("changed-retry") => Case::ChangedRetry,
         Some("refresh") => Case::Refresh,
+        Some("renew") => Case::Renew,
         Some("rollback") => Case::Rollback,
         Some("changed-enrollment") => Case::ChangedEnrollment,
         Some("http") => Case::Http,
         Some("product") => Case::Product,
         Some("media") => Case::Media,
+        Some("media-model") => Case::MediaModel,
         Some("interleave") => Case::Interleave,
         Some("network") => Case::Network,
         Some("network-time-stall") => Case::NetworkTimeStall,
@@ -274,7 +314,7 @@ fn main() {
     };
     if matches!(
         case,
-        Case::Product | Case::Media | Case::Network | Case::NetworkTimeStall
+        Case::Product | Case::Media | Case::MediaModel | Case::Network | Case::NetworkTimeStall
     ) {
         let stack = std::env::args()
             .nth(4)

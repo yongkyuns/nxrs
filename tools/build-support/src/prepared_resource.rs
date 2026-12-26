@@ -34,9 +34,12 @@ pub fn selected(
     let package = &manifest["package"];
     match package["metadata"]["nxrs"]["kind"].as_str() {
         Some("native-resource") => {}
-        Some("hal-capability") => {
+        Some("capability") => {
             let name = package["name"].as_str().ok_or("missing HAL package name")?;
-            if profile.binding(crate::capability_name(name)?) != "nuttx" {
+            if name == "nxrs-os" && profile.binding("execution") != "nuttx" {
+                return Ok(false);
+            }
+            if !crate::profile::package_capabilities(name)?.iter().any(|capability| profile.binding(capability) == "nuttx") {
                 return Ok(false);
             }
         }
@@ -45,7 +48,7 @@ pub fn selected(
     let source = directory.join("src/platform/nuttx/ffi");
     let mut paths = Vec::new();
     native::tree(&source, &mut paths)?;
-    Ok(!native::sources(&source, &paths).is_empty()
+    Ok((!native::sources(&source, &paths).is_empty() || native_nuttx::has_variants(&source))
         && native::required_features(&manifest, "nuttx")?
             .iter()
             .all(|feature| features.contains(feature)))
@@ -214,13 +217,14 @@ pub fn prepare(
     context: &Path,
     output: &Path,
     compiler_path: &OsStr,
-) -> Result<PathBuf> {
+) -> Result<(PathBuf, Vec<PathBuf>)> {
     let resource = Resource::new(directory, target, context, output)?;
     let mut inputs = resource.required()?;
     let mut paths = Vec::new();
     native::tree(&resource.source, &mut paths)?;
     paths.sort();
-    let sources = native::sources(&resource.source, &paths);
+    let include = Path::new(resource.data["include"].as_str().unwrap());
+    let sources = native_nuttx::sources(&resource.source, &paths, include)?;
     if sources.is_empty() {
         return Err("native resource has no helper sources".into());
     }
@@ -241,7 +245,7 @@ pub fn prepare(
     let tool_path = hash_bytes(compiler_path.as_encoded_bytes());
     if let Ok((record, archive)) = resource.checked(&inputs) {
         if record.tool_path == tool_path && record.inputs == inputs {
-            return Ok(archive);
+            return Ok((archive, sources.into_iter().cloned().collect()));
         }
     }
     fs::create_dir_all(&resource.cache).map_err(|e| e.to_string())?;
@@ -293,7 +297,7 @@ pub fn prepare(
     let candidate = temporary.0.join("inputs.json");
     crate::write_json(&candidate, &record)?;
     fs::rename(candidate, resource.cache.join("inputs.json")).map_err(|e| e.to_string())?;
-    Ok(archive)
+    Ok((archive, sources.into_iter().cloned().collect()))
 }
 
 /// Validate the controller's inputs before exposing the archive to Cargo.

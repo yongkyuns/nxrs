@@ -1,0 +1,11 @@
+[package]
+name = "nxrs-protobuf-codegen"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+micropb-gen = "=0.8.0"
+
+# Host-only protoc, so ordinary Cargo and detached builds need no system compiler.
+protoc-bin-vendored = "=3.2.0"

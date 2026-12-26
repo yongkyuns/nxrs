@@ -1,7 +1,7 @@
 # ESP32-S3 protected IMU ABI witness
 
 The witness links the production I²C, GPIO and readiness C bridges from
-`driver/i2c`, `driver/gpio` and `hal/acquisition` into a protected NuttX
+`driver/i2c`, `driver/gpio` and `shared/acquisition` into a protected NuttX
 userspace executable. The pinned ESP32-S3 DevKit `knsh` configuration
 supplies the kernel and userspace split. Test-only lower halves register
 deterministic I²C and GPIO devices with the actual NuttX VFS upper halves.
@@ -11,8 +11,9 @@ deterministic I²C and GPIO devices with the actual NuttX VFS upper halves.
 1. Initialize `external/nuttx` and `external/nuttx-apps` at the Nxrs gitlinks.
 2. Put GNU Make, GNU sed on macOS, the NuttX Kconfig tools (`kconfig-tweak`
    and `olddefconfig` or `kconfig-conf`), `genromfs`, Python 3, `esptool.py`
-   and the ESP32-S3 Xtensa compiler and binutils on `PATH`. CI uses the
-   repository's pinned Espressif GCC 14.2.0 tool bundle.
+   and the ESP32-S3 Xtensa compiler and binutils on `PATH`. Install Rust 1.100.0
+   for the shared source-patch controller. CI uses the
+   repository's pinned Espressif GCC 16.2.0 tool bundle.
 3. Run from the Nxrs checkout with a new output directory. The script stages
    the exact source revisions and creates separate kernel and userspace images.
 
@@ -22,9 +23,10 @@ deterministic I²C and GPIO devices with the actual NuttX VFS upper halves.
 
    For an offline build, set `NXRS_IMU_WITNESS_HAL_CACHE` to an existing Git
    checkout of Espressif's third-party HAL with its mbedTLS submodule initialized.
-   The script still uses the NuttX-pinned revisions of both repositories.
+   The script still uses the NuttX-pinned revisions of both repositories and
+   applies the registered application HAL patches only to the isolated copy.
 
-The build records the effective configuration, source pins, compiler, ELF
+The build records the effective configuration, source pins, HAL patch ledger, compiler, ELF
 symbol placement, disassembly of the `ioctl` and `poll` syscall stubs, and image
 hashes. `nuttx/` contains `nuttx`, `nuttx_user.elf`, `nuttx.bin` and
 `nuttx_user.bin`. CI cross-links the witness in the existing ESP32-S3 event-demo
@@ -58,13 +60,21 @@ ran once. Both profiles directly start one application. The protected build
 uses group-local pthread keys. The fixture exercises worker lifecycle without a
 sensor.
 
+After each wake, the worker also checks single-precision division and
+double-precision ceiling with inputs hidden from constant folding. The target
+build requires `__divsf3` and `ceil` in the protected user image, with their
+selected native runtime and math-library definitions recorded in the measured
+Rust input. This exercises native replacement of Rust's generic definitions in
+the user link, which has no kernel ROM-symbol fallback. Host execution checks
+the expected arithmetic results; target cross-linking checks the providers.
+
 ```sh
-cargo +1.90.0 nxrs build \
+cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml \
-  --profile esp32s3-devkit-imu-qualification --out target/s8-runtime-flat
-cargo +1.90.0 nxrs build \
+  --target esp32s3_devkit_imu_qualification --out target/s8-runtime-flat
+cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-protected/runtime/Cargo.toml \
-  --profile esp32s3-devkit-imu-protected-qualification --out target/s8-runtime-protected
+  --target esp32s3_devkit_imu_protected_qualification --out target/s8-runtime-protected
 ```
 
 On the DevKit, the flat simple-boot image starts at `0x0`. The protected C

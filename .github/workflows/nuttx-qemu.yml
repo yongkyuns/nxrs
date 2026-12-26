@@ -3,8 +3,8 @@ name: ESP32-S3 QEMU
 on:
   push:
     branches: [main]
+  # Stacked PRs need the same target execution and footprint gates as main-bound PRs.
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,13 +15,115 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUSTUP_TOOLCHAIN: 1.90.0
+  RUSTUP_TOOLCHAIN: 1.100.0
 
 jobs:
+  cores3-playback:
+    name: CoreS3 recorded IMU and GNSS build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: yongkyuns/imu_gnss_fusion
+          ref: 9be33dfec980dbbaf318963bf9887f994bbef403
+          path: target/playback-source
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.100.0
+      - name: Prepare the pinned target tools
+        run: |
+          bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs xxd cmake ninja-build libncurses-dev zlib1g-dev libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+          python3 -m venv target/playback-venv
+          target/playback-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          echo "$GITHUB_WORKSPACE/target/playback-venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/qemu-tools/*.tar.xz
+          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+      - name: Install verified Xtensa tools
+        run: bash tools/install-qemu-tools.sh
+      - name: Prepare the complete recorded drive
+        run: python3 tools/prepare-sensor-playback.py --source target/playback-source
+      - name: Verify both estimators through the recorded GNSS outage
+        env:
+          NXRS_PLATFORM: mock
+        run: |
+          set -o pipefail
+          cargo test --locked --release -p nxrs-native-integration --test device_playback \
+            full_recording_initializes_and_recovers_navigation_without_reference_inputs \
+            -- --ignored --nocapture 2>&1 | tee target/playback/full-recording-host.log
+      - name: Build the physical CoreS3 profile with its playback overlay
+        run: |
+          set -o pipefail
+          source target/qemu-tools/environment.sh
+          cargo nxrs fetch tls
+          cargo nxrs build motion_tracker-m5stack_cores3_dual_imu \
+            --overlay target/playback/covered-parking-urban-drive-gnss-outage-001.toml \
+            --out target/cores3-playback 2>&1 | tee target/cores3-playback-build.log
+          python3 - <<'PY' | tee -a target/cores3-playback-build.log
+          import hashlib
+          import json
+          from pathlib import Path
+
+          build = Path('target/cores3-playback')
+          dataset = Path('target/playback/covered-parking-urban-drive-gnss-outage-001.bin').resolve()
+          recording = dataset.read_bytes()
+          digest = hashlib.sha256(recording).hexdigest()
+          metadata = json.loads(dataset.with_suffix('.json').read_text())
+          assert len(recording) == metadata['output']['bytes'], 'prepared recording size changed'
+          assert digest == metadata['output']['sha256'], 'prepared recording content changed'
+          receipt = json.loads((build / 'resolved-profile.json').read_text())
+          assert Path(receipt['data']['playback']['dataset']).name == dataset.name, 'playback overlay not selected'
+          assert any(Path(item['path']) == dataset and item['sha256'] == digest
+                     for item in receipt['dependencies']), 'recording absent from build input receipt'
+          providers = json.loads((build / 'provider-selection.json').read_text())
+          assert 'nxrs-device/playback' in providers['dependency_resolution']['driver_features'], 'playback catalogue not selected'
+          image = (build / 'nuttx/nuttx.bin').read_bytes()
+          assert image.count(recording) == 1, 'firmware must contain exactly one complete recording'
+          print(f'PASS: one complete recording in firmware, {len(recording)} bytes, SHA-256 {digest}')
+          PY
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/cores3-playback/nuttx/nuttx
+          # The Simple Boot image must end before the settings partition.
+          # This checks linkage/static size; it does not qualify runtime RAM.
+          PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/cores3-playback \
+            --report target/cores3-playback/footprint.json \
+            --linked-flash 15728640 --image 15728640 --static-ram 327680
+      - name: Verify Zed Cargo metadata and build scripts
+        run: |
+          source target/qemu-tools/environment.sh
+          cargo nxrs editor --build-dir target/cores3-playback
+          cargo nxrs editor check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: cores3-sensor-playback-build
+          include-hidden-files: true
+          path: |
+            target/cores3-playback-build.log
+            target/playback/*.json
+            target/playback/*.toml
+            target/playback/*.log
+            target/cores3-playback/nuttx/nuttx
+            target/cores3-playback/nuttx/nuttx.bin
+            target/cores3-playback/nuttx/nuttx.map
+            target/cores3-playback/nuttx/.config
+            target/cores3-playback/*.json
+            target/cores3-playback/*.sha256
+            target/cores3-playback/*.config
+            target/cores3-playback/*.txt
   esp32s3:
     name: Xtensa firmware execution (qualification)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Budget 56 min for setup, builds, measured replay and preceding scenarios on slower runners,
+    # 24 min for 12 aiding cases, and 10 min for evidence upload and cleanup.
+    # Each execution scenario retains its own timeout.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -29,17 +131,22 @@ jobs:
           submodules: true
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
-          toolchain: 1.90.0
+          toolchain: 1.100.0
+      - name: Check native stack monitor read failures
+        run: python3 -m unittest discover -s tests/nuttx-std/tracker-sim -p test_stackmonitor_native.py -v
       - name: Install build and emulator dependencies
         run: |
-          bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs libncurses-dev zlib1g-dev libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+          bash .github/scripts/install-ubuntu-packages.sh \
+            bison flex gperf kconfig-frontends genromfs xxd libncurses-dev zlib1g-dev \
+            libgcrypt20-dev libglib2.0-dev libpixman-1-dev libsdl2-2.0-0 libslirp-dev libfdt-dev \
+            ninja-build cmake netcat-openbsd pkg-config
           python3 -m venv target/qemu-venv
           target/qemu-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
           echo "$GITHUB_WORKSPACE/target/qemu-venv/bin" >> "$GITHUB_PATH"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: target/qemu-tools/*.tar.xz
-          key: qemu-linux-x64-9.0.0-20240606-gcc14.2-20241119-rust1.90.0.0-v1
+          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
       - name: Install and verify pinned compiler and QEMU archives
         run: bash tools/install-qemu-tools.sh
       - name: Build the ESP32-S3 firmware and verify target linkage
@@ -53,12 +160,286 @@ jobs:
         run: |
           source target/qemu-tools/environment.sh
           python3 tests/host/test-nuttx-sim.py "$(command -v qemu-system-xtensa)" --qemu-image target/nuttx-qemu/nuttx/nuttx.merged.bin --log target/nuttx-qemu/console.log --cycles 1 --require-std-main
+      - name: Verify persistent settings after interrupted flash operations and exhaustion
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          fixture=tests/nuttx-std/persistence
+          out=target/persistence-qualification
+          cargo nxrs build --manifest-path "$fixture/Cargo.toml" \
+            --target esp32s3_qemu_persistence --target-c-source "$fixture/flash.c" --out "$out"
+          python3 "$fixture/run.py" "$out" --output "$out/results"
+      - name: Exercise both IMU models over I2C and SPI with FIFO overflow and reopen
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          fixture=tests/nuttx-std/imu-qemu
+          out=target/imu-qemu
+          for variant in bmi270-i2c bmi270-spi lsm6dso-i2c lsm6dso-spi; do
+            sensor=${variant%-*}
+            bus=${variant##*-}
+            overlay=()
+            case "$variant" in
+              bmi270-spi) overlay=(--overlay "$fixture/spi.overlay.toml");;
+              lsm6dso-i2c) overlay=(--overlay "$fixture/lsm6dso.overlay.toml");;
+              lsm6dso-spi) overlay=(--overlay "$fixture/lsm6dso-spi.overlay.toml");;
+            esac
+            report="target/imu-qemu-results/$variant"
+            mkdir -p "$report/nuttx"
+            cargo nxrs build --manifest-path "$fixture/Cargo.toml" \
+              --target esp32s3_devkit_imu_qemu \
+              --target-c-source "$fixture/imu_bus.c" \
+              --target-c-source "$fixture/${sensor}_lower.c" \
+              --out "$out" "${overlay[@]}" 2>&1 | tee "$report/build-wrapper.log"
+            python3 "$fixture/run.py" "$out" --sensor "$sensor" --bus "$bus"
+            cp "$out/nuttx/nuttx.merged.bin" "$report/nuttx/"
+            cp "$out/console-0-$bus.log" "$out/results.json" "$out/provider-selection.json" \
+              "$out/resolved-profile.json" "$out/resolved.config" "$out/provenance.txt" "$report/"
+            find "$out/configuration" -name imu_config.rs -exec cp {} "$report/" \;
+          done
+      - name: Verify named and default display ownership through native SPI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo nxrs build --manifest-path tests/nuttx-std/display/Cargo.toml \
+            --target esp32s3_qemu_tracker_devices \
+            --overlay tests/nuttx-std/display/init.overlay.toml \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
+            --out target/display-qualification
+          source target/qemu-tools/environment.sh
+          python3 tests/nuttx-std/display/run.py --output target/display-qualification
+      - name: Build and link the physical camera fixture (no hardware execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          mkdir -p target/camera-device
+          bash tests/nuttx-std/camera/build.sh 2>&1 | tee target/camera-device/build.log
+      - name: Run one-IMU Motion Tracker and archive service logs
+        shell: bash
+        run: |
+          source target/qemu-tools/environment.sh
+          cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/logging/Cargo.toml \
+            --target esp32s3_qemu_tracker_logging \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/logging/init.c \
+            --out target/nuttx-qemu/tracker
+          node tests/nuttx-std/tracker-sim/headless.mjs \
+            target/nuttx-qemu/tracker/nuttx/nuttx.merged.bin target/nuttx-qemu/tracker-report.json
+
+      - name: Build the tracker emulator with UART2 and user networking
+        run: bash tools/build-tracker-qemu.sh
+      - name: Verify named and default touch ownership through native input
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/Cargo.toml \
+            --target esp32s3_qemu_tracker \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/gnss_readiness.c \
+            --out target/tracker-devices
+          python3 tests/nuttx-std/tracker-sim/run.py \
+            target/tracker-devices/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa \
+            --qemu-data target/tracker-qemu \
+            --log target/tracker-devices/devices.log
+          # Use wall-clock timing for peer-driven jitter to avoid amplifying
+          # host scheduling delays into guest-time UART silence.
+          python3 tests/nuttx-std/tracker-sim/run.py \
+            target/tracker-devices/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa \
+            --qemu-data target/tracker-qemu \
+            --gnss-readiness --wall-clock --log target/tracker-devices/gnss-jitter.log
+      - name: Qualify ESP32-S3 periodic clock adjustment
+        run: |
+          source target/qemu-tools/environment.sh
+          export NXRS_QEMU_SOURCE_ARCHIVE="$(find target/tracker-qemu -maxdepth 1 -name 'qemu-*.tar.gz' -print -quit)"
+          python3 -m unittest discover -s tests/host -p test_qemu_systimer.py -v
+          python3 -m unittest discover -s tests/host -p test_esp32s3_timekeeping.py -v
+          fixture=tests/nuttx-std/esp32s3-time
+          python3 "$fixture/run.py" --self-test
+          out="$PWD/target/esp32s3-time-contract"
+          sdk="$out/nuttx/arch/xtensa/src/chip/esp-hal-3rdparty/components"
+          NXRS_TARGET_C_FLAGS="-I$sdk/esp_hw_support/include -I$sdk/esp_common/include -I$sdk/soc/esp32s3/include -I$sdk/soc/esp32s3/register" \
+            cargo nxrs build --manifest-path "$fixture/Cargo.toml" --target esp32s3_time_sync \
+              --overlay "$fixture/slew.overlay.toml" --target-c-source "$fixture/reference.c" \
+              --size-optimized --out "$out"
+          python3 "$fixture/run.py" --image "$out/nuttx/nuttx" --qemu-dir target/tracker-qemu \
+            --output "$out/captures" --repeat 1
+      - name: Build the production motion tracker for the modem fixture
+        shell: bash
+        run: |
+          cargo nxrs fetch tls
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_upload \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --out target/tracker-upload-sim 2>&1 | tee target/tracker-upload-build.log
+      - name: Guard tracker firmware footprint
+        shell: bash
+        run: |
+          set -o pipefail
+          source target/qemu-tools/environment.sh
+          export PYTHONPATH=tests
+          python3 -m rtos_harness.footprint_budget target/nuttx-qemu/tracker \
+            --report target/nuttx-qemu/tracker/footprint.json \
+            --linked-flash 470016 --image 540672 --static-ram 61440 | tee -a "$GITHUB_STEP_SUMMARY"
+          # The packager rounds the flash rodata offset up to a 64 KiB boundary.
+          # Linked flash retains its separate limit. See the qualification report.
+          # The navigation filter adds a 256 KiB code allowance. The first
+          # linked upload image measured 1,008,687 B; static RAM gates stay fixed.
+          # Runtime stack/heap and numerical playback remain separate gates.
+          python3 -m rtos_harness.footprint_budget target/tracker-upload-sim \
+            --report target/tracker-upload-sim/footprint.json \
+            --linked-flash 1064960 --image 1163264 --static-ram 104448 | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-upload-sim/nuttx/nuttx
+      - name: Verify live reports and TLS recovery after explicit and silent PPP loss
+        run: |
+          python3 tests/nuttx-std/tracker-sim/upload.py \
+            target/tracker-upload-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --log target/tracker-upload-sim/upload.log
+      - name: Qualify production RAM syslog over authenticated PPP/TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests/nuttx-std/tracker-sim -p test_ram_syslog.py -v
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_ram_syslog \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --out target/tracker-ram-syslog 2>&1 | tee target/tracker-ram-syslog-build.log
+          source target/qemu-tools/environment.sh
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-ram-syslog/nuttx/nuttx
+          python3 tests/nuttx-std/tracker-sim/ram_syslog.py \
+            target/tracker-ram-syslog/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --log target/tracker-ram-syslog/upload.log
+      - name: Build the Motion Tracker BLE export fixture
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
+            --overlay tests/profiles/motion-tracker-probe.overlay.toml \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --out target/tracker-coexist-sim 2>&1 | tee target/tracker-coexist-build.log
+          grep -Fx 'compact_inlining=1' target/tracker-coexist-sim/provenance.txt
+          source target/qemu-tools/environment.sh
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-coexist-sim/nuttx/nuttx
+          # The coexistence build includes BLE map rendering and cellular summaries.
+          # Fixed aiding allocation and retained evidence: tests/gnss-aiding-integration/RESULTS.md.
+          PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-coexist-sim \
+            --report target/tracker-coexist-sim/footprint.json \
+            --linked-flash 999424 --image 1081344 --static-ram 151552 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Build the Motion Tracker GNSS aiding fixture
+        shell: bash
+        run: |
+          set -o pipefail
+          # The aiding scenario needs the pairing QR from the virtual LCD.
+          NXRS_TARGET_C_FLAGS=-DTRACKER_PAIRING_PANEL \
+            cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
+              --overlay tests/profiles/motion-tracker-probe.overlay.toml \
+              --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+              --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+              --out target/tracker-aiding-sim 2>&1 | tee target/tracker-aiding-build.log
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        id: tracker-python
+        with:
+          python-version: '3.13'
+      - name: Verify BLE export, map write recovery, and memory safeguards
+        shell: bash
+        env:
+          TRACKER_PYTHON: ${{ steps.tracker-python.outputs.python-path }}
+        run: |
+          "$TRACKER_PYTHON" -m venv target/tracker-peer
+          target/tracker-peer/bin/pip install bumble==0.0.236 pillow==13.0.0 zxing-cpp==3.0.0 grpcio-tools==1.76.0 protobuf==6.33.6
+          target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_coexist.py
+          mkdir -p target/tracker-proto
+          target/tracker-peer/bin/python -m grpc_tools.protoc -I service/navigation/proto \
+            --python_out=target/tracker-proto service/navigation/proto/sensor.proto
+          source target/qemu-tools/environment.sh
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --export --ppp-reconnects 3 --timeout 480 --log target/tracker-coexist-sim/coexist.log
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --export --packing-only --extended-gnss --acl-payload 251 \
+            --export-seconds 20 --ppp-reconnects 0 --timeout 120 --log target/tracker-coexist-sim/packing.log
+          PYTHONPATH=target/tracker-proto target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --export --protobuf --packing-only --acl-payload 251 \
+            --export-seconds 20 --ppp-reconnects 0 --timeout 120 --log target/tracker-coexist-sim/protobuf.log
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --tiles --tile-write-loss --timeout 140 --log target/tracker-coexist-sim/tiles.log
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --wall-clock --source-faults --timeout 80 --log target/tracker-coexist-sim/source-faults.log
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: yongkyuns/imu_gnss_fusion
+          ref: 9be33dfec980dbbaf318963bf9887f994bbef403
+          path: target/playback-source
+          persist-credentials: false
+      - name: Verify initialized fusion through recorded GNSS outage with BLE and PPP recovery
+        shell: bash
+        run: |
+          set -o pipefail
+          source target/qemu-tools/environment.sh
+          # setup-python later in the job selects the peer interpreter. The
+          # native Kconfig build still needs the installed build environment.
+          export PATH="$GITHUB_WORKSPACE/target/qemu-venv/bin:$PATH"
+          python3 tools/prepare-sensor-playback.py --source target/playback-source \
+            --window 1330 1570 --output target/tracker-fusion-input/outage.bin
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
+            --overlay target/tracker-fusion-input/outage.toml \
+            --overlay tests/profiles/motion-tracker-probe.overlay.toml \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --out target/tracker-fusion-sim 2>&1 | tee target/tracker-fusion-build.log
+          python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-fusion-sim/nuttx/nuttx
+          target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_fusion_coexist.py
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/fusion_coexist.py \
+            target/tracker-fusion-sim/nuttx/nuttx.merged.bin \
+            --recording target/tracker-fusion-input/outage.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --timeout 360 --log target/tracker-fusion-sim/coexist.log
+      - name: Verify cellular GNSS aiding and cached prediction with BLE and collector TLS
+        shell: bash
+        run: |
+          source target/qemu-tools/environment.sh
+          target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_time_aiding.py
+          target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/time_aiding.py \
+            target/tracker-aiding-sim/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --case valid unavailable wrong-pin truncated delayed receiver-utc ppp-loss \
+              live predicted artifact-malformed artifact-truncated artifact-loss \
+            --timeout 120 --log target/tracker-aiding-sim/time-aiding.log
       - name: Retain firmware, provenance, linkage and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nuttx-esp32s3-qemu-qualification
+          include-hidden-files: true
           path: |
+            target/**/math-*
             target/nuttx-qemu/nuttx/nuttx
             target/nuttx-qemu/nuttx/nuttx.merged.bin
             target/nuttx-qemu/nuttx/nuttx.map
@@ -66,4 +447,131 @@ jobs:
             target/nuttx-qemu/*.config
             target/nuttx-qemu/*.sha256
             target/nuttx-qemu/*.log
+            target/nuttx-qemu/esp-hal-patches.json
+            target/persistence-qualification/results/**/*.log
+            target/persistence-qualification/results/**/results.json
+            target/persistence-qualification/resolved-profile.json
+            target/imu-qemu/*.log
+            target/imu-qemu/abi-report.json
+            target/imu-qemu/native-context.json
+            target/imu-qemu/provider-selection.json
+            target/imu-qemu/xtensa-esp32s3-nuttx.json
+            target/imu-qemu/resolved.config
+            target/imu-qemu/nuttx/nuttx
+            target/imu-qemu/nuttx/nuttx.map
+            target/imu-qemu/results.json
+            target/imu-qemu/resolved-profile.json
+            target/imu-qemu/provenance.txt
+            target/imu-qemu/configuration/*/imu_config.rs
+            target/imu-qemu-results/**
+            target/display-qualification/*.json
+            target/display-qualification/*.txt
+            target/display-qualification/*.config
+            target/display-qualification/*.log
+            target/display-qualification/*.sha256
+            target/display-qualification/nuttx/nuttx
+            target/display-qualification/nuttx/nuttx.map
+            target/display-qualification/nuttx/nuttx.merged.bin
+            target/display-qualification/nuttx/.config
+            target/tracker-devices/*.json
+            target/tracker-devices/*.txt
+            target/tracker-devices/*.config
+            target/tracker-devices/*.log
+            target/tracker-devices/*.sha256
+            target/tracker-devices/nuttx/nuttx
+            target/tracker-devices/nuttx/nuttx.map
+            target/tracker-devices/nuttx/nuttx.merged.bin
+            target/tracker-devices/nuttx/.config
+            target/camera-device/*.json
+            target/camera-device/*.txt
+            target/camera-device/*.config
+            target/camera-device/*.log
+            target/camera-device/*.sha256
+            target/camera-device/nuttx/nuttx
+            target/camera-device/nuttx/nuttx.map
+            target/camera-device/nuttx/nuttx.bin
+            target/camera-device/nuttx/.config
+            target/esp32s3-time-contract/captures/
+            target/nuttx-qemu/tracker-report.json
+            target/nuttx-qemu/tracker/nuttx/nuttx
+            target/nuttx-qemu/tracker/nuttx/nuttx.bin
+            target/nuttx-qemu/tracker/nuttx/nuttx.map
+            target/nuttx-qemu/tracker/nuttx/.config
+            target/nuttx-qemu/tracker/footprint.json
+            target/nuttx-qemu/tracker/provider-selection.json
+            target/nuttx-qemu/tracker/provenance.txt
+            target/nuttx-qemu/tracker/resolved-profile.json
+            target/nuttx-qemu/tracker/resolved.config
+            target/nuttx-qemu/tracker/abi-report.json
+            target/nuttx-qemu/tracker/binaries.sha256
             target/nuttx-qemu/harness-source.tar
+            target/tracker-upload-build.log
+            target/tracker-upload-sim/*upload*.log
+            target/tracker-upload-sim/*.failure.json
+            target/tracker-upload-sim/nuttx/nuttx
+            target/tracker-upload-sim/nuttx/nuttx.bin
+            target/tracker-upload-sim/nuttx/.config
+            target/tracker-upload-sim/nuttx/nuttx.merged.bin
+            target/tracker-upload-sim/nuttx/nuttx.map
+            target/tracker-upload-sim/resolved.config
+            target/tracker-upload-sim/resolved-profile.json
+            target/tracker-upload-sim/binaries.sha256
+            target/tracker-upload-sim/abi-report.json
+            target/tracker-upload-sim/provenance.txt
+            target/tracker-upload-sim/footprint.json
+            target/tracker-upload-sim/provider-selection.json
+            target/tracker-ram-syslog-build.log
+            target/tracker-ram-syslog/*upload*.log
+            target/tracker-ram-syslog/*.collector.ndjson
+            target/tracker-ram-syslog/nuttx/nuttx
+            target/tracker-ram-syslog/nuttx/nuttx.merged.bin
+            target/tracker-ram-syslog/nuttx/nuttx.map
+            target/tracker-ram-syslog/resolved.config
+            target/tracker-ram-syslog/resolved-profile.json
+            target/tracker-ram-syslog/binaries.sha256
+            target/tracker-ram-syslog/abi-report.json
+            target/tracker-ram-syslog/provenance.txt
+            target/tracker-coexist-build.log
+            target/tracker-coexist-sim/nuttx/nuttx
+            target/tracker-coexist-sim/nuttx/nuttx.bin
+            target/tracker-coexist-sim/nuttx/nuttx.map
+            target/tracker-coexist-sim/nuttx/nuttx.merged.bin
+            target/tracker-coexist-sim/nuttx/.config
+            target/tracker-coexist-sim/abi-report.json
+            target/tracker-coexist-sim/resolved-profile.json
+            target/tracker-coexist-sim/provenance.txt
+            target/tracker-coexist-sim/footprint.json
+            target/tracker-coexist-sim/provider-selection.json
+            target/tracker-coexist-sim/*tiles*.log
+            target/tracker-coexist-sim/coexist.log
+            target/tracker-coexist-sim/source-faults.log
+            target/tracker-coexist-sim/coexist.resources.json
+            target/tracker-coexist-sim/packing.log
+            target/tracker-coexist-sim/packing.resources.json
+            target/tracker-coexist-sim/protobuf.log
+            target/tracker-coexist-sim/protobuf.resources.json
+            target/tracker-fusion-input/*.json
+            target/tracker-fusion-input/*.toml
+            target/tracker-fusion-build.log
+            target/tracker-fusion-sim/coexist.log
+            target/tracker-fusion-sim/coexist.resources.json
+            target/tracker-fusion-sim/*.failure.json
+            target/tracker-fusion-sim/resolved-profile.json
+            target/tracker-fusion-sim/provider-selection.json
+            target/tracker-fusion-sim/abi-report.json
+            target/tracker-fusion-sim/resolved.config
+            target/tracker-fusion-sim/binaries.sha256
+            target/tracker-fusion-sim/provenance.txt
+            target/tracker-fusion-sim/nuttx/nuttx
+            target/tracker-fusion-sim/nuttx/nuttx.merged.bin
+            target/tracker-fusion-sim/nuttx/.config
+            target/tracker-aiding-build.log
+            target/tracker-aiding-sim/time-aiding-*.log
+            target/tracker-aiding-sim/*.failure.json
+            target/tracker-aiding-sim/nuttx/nuttx
+            target/tracker-aiding-sim/nuttx/nuttx.merged.bin
+            target/tracker-aiding-sim/provenance.txt
+            target/tracker-aiding-sim/resolved.config
+            target/tracker-coexist-sim/*.failure.json
+            target/tracker-coexist-sim/resolved.config
+            target/tracker-coexist-sim/binaries.sha256

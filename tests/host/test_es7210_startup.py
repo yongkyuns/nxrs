@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "upstream/nuttx/patches/0125-es7210-startup-errors.patch"
+PATCH = ROOT / "upstream/nuttx/patches/0211-es7210-startup-errors.patch"
 PINNED_BLOB = "10591f85038df00227d9415830a58de7d676d891"
 
 HARNESS = r'''
@@ -32,6 +32,7 @@ HARNESS = r'''
 #define audinfo(...) ((void)0)
 #define auderr(...) ((void)0)
 #define AUDIOIOC_START 1
+#define AUDIOIOC_STOP 2
 struct audio_lowerhalf_s { int unused; };
 struct i2c_master_s { int unused; };
 struct i2s_dev_s { int unused; };
@@ -61,7 +62,7 @@ static const uint8_t expected[][2] = {
   {0x05,0x00}, {0x06,0x04}, {0x4b,0x0f}, {0x4c,0x0f},
   {0x00,0x71}, {0x00,0x41}
 };
-static int fail_at, failure, success, writes, i2s_calls, submissions, delay;
+static int fail_at, failure, success, writes, i2s_calls, setup_failure, stop_calls, submissions, delay;
 static struct i2c_master_s bus;
 static struct i2s_dev_s i2s;
 static int transfer(struct i2c_master_s *p, struct i2c_msg_s *m, int n) {
@@ -78,9 +79,17 @@ static int i2s_call(struct i2s_dev_s *p, unsigned value, int operation) {
   CHECK(p == &i2s && !fail_at && writes == 30);
   CHECK(operation == i2s_calls++);
   CHECK(value == (operation == 0 ? 1u : operation == 1 ? 2u : operation == 2 ? 16u : 16000u));
-  return 0;
+  return i2s_calls == setup_failure ? failure : success;
 }
-#define I2S_IOCTL(p,c,a) i2s_call(p,c,0)
+static int i2s_ioctl(struct i2s_dev_s *p, unsigned command) {
+  if (command == AUDIOIOC_STOP) {
+    CHECK(p == &i2s && setup_failure > 1 && i2s_calls == setup_failure);
+    ++stop_calls;
+    return 0;
+  }
+  return i2s_call(p,command,0);
+}
+#define I2S_IOCTL(p,c,a) i2s_ioctl(p,c)
 #define I2S_RXCHANNELS(p,n) i2s_call(p,n,1)
 #define I2S_RXDATAWIDTH(p,n) i2s_call(p,n,2)
 #define I2S_RXSAMPLERATE(p,n) i2s_call(p,n,3)
@@ -105,7 +114,8 @@ static int start(struct es7210_dev_s *p) {
 int main(int argc, char **argv) {
   CHECK(argc == 4);
   fail_at = atoi(argv[1]); failure = -atoi(argv[2]); success = atoi(argv[3]);
-  CHECK(fail_at >= 0 && fail_at <= 30 && failure < 0);
+  CHECK(fail_at >= 0 && fail_at <= 34 && failure < 0);
+  if (fail_at > 30) { setup_failure = fail_at - 30; fail_at = 0; }
   struct es7210_dev_s p = {
     .i2c = &bus, .i2s = &i2s, .lower = {100000, 0x40},
     .samprate = 16000, .nchannels = 2, .bpsamp = 16
@@ -117,6 +127,13 @@ int main(int argc, char **argv) {
     CHECK(delay == (fail_at == 1 ? 0 : 10));
     /* Clearing the transient bus failure must allow a fresh complete reset. */
     fail_at = 0; writes = 0; delay = 0;
+    result = start(&p);
+  }
+  if (setup_failure) {
+    CHECK(result == failure && p.result == failure && !p.running);
+    CHECK(writes == 30 && i2s_calls == setup_failure && submissions == 0);
+    CHECK(stop_calls == (setup_failure > 1 ? 1 : 0) && delay == 10);
+    setup_failure = 0; writes = 0; delay = 0; i2s_calls = 0;
     result = start(&p);
   }
   CHECK(result == 0 && p.result == 0 && p.running);
@@ -223,6 +240,14 @@ class Es7210StartupTests(unittest.TestCase):
                             result = self.run_case(True, multi, fail_at, error, success)
                             self.assertEqual(result.returncode, 0, result.stderr)
                             self.assertIn("PASS", result.stdout)
+
+    def test_i2s_setup_failure_prevents_submission_and_allows_retry(self):
+        for multi in (False, True):
+            for success in (0, 1):
+                for failure in range(31, 35):
+                    with self.subTest(multi=multi, success=success, failure=failure):
+                        result = self.run_case(True, multi, failure, 5, success)
+                        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_unpatched_driver_is_rejected_by_the_same_failure_oracle(self):
         for multi in (False, True):

@@ -10,7 +10,6 @@ pub(crate) fn render_instances(
     graph: &Composition,
     catalogs: &crate::bindings::Catalogs,
     capability: &str,
-    stack: u64,
 ) -> Result<String> {
     graph.validate_instances(catalogs, &std::collections::BTreeMap::new())?;
     let mut source = String::from("// Generated canonical device instances.\n");
@@ -79,14 +78,102 @@ pub(crate) fn render_instances(
             format!("DEVICE_{}", instances.len())
         };
         let reference = driver.sensor_reference;
+        let period = device
+            .navigation_period_ms
+            .map_or(String::new(), |period| format!(", {period}"));
+        let pps = match device
+            .pps
+            .as_ref()
+            .map(|resource| &graph.resources[resource])
+        {
+            Some(Resource::GpioInterrupt { device, .. }) => format!(", pps = {device:?}"),
+            Some(_) => return Err("PPS requires a GPIO interrupt resource".into()),
+            None => String::new(),
+        };
         source.push_str(&format!(
-            "declare_device!({name}, {id:?}, {driver_type}, {arguments}, {stack}, {reference});\n"
+            "declare_device!({name}, {id:?}, {driver_type}, {arguments}, {reference}{period}{pps});\n"
         ));
         instances.insert(id, name);
     }
 
+    append_accessors(&mut source, graph, catalogs, capability, &instances)?;
+    Ok(source)
+}
+
+/// Keep permanent IDs and aliases while substituting the recorded input.
+/// Only the IMU catalogue owns the shared bytes and clock; GNSS borrows it.
+pub(crate) fn render_playback_instances(
+    graph: &Composition,
+    catalogs: &crate::bindings::Catalogs,
+    capability: &str,
+    playback: &crate::playback::Playback,
+) -> Result<String> {
+    graph.validate_instances(catalogs, &std::collections::BTreeMap::new())?;
+    let mut source = String::from(
+        "// Generated playback instances; recorded IMU data is shared by configured lanes.\n",
+    );
+    if capability == "imu" {
+        let dataset = playback
+            .dataset
+            .to_str()
+            .ok_or("invalid playback dataset path")?;
+        source.push_str(&format!(
+            "pub(super) static PLAYBACK: acquisition::playback::Recording = acquisition::playback::Recording::new(include_bytes!({dataset:?}), {});\n",
+            playback.imu_count,
+        ));
+    } else if capability != "gnss" {
+        return Err("playback only substitutes IMU and GNSS devices".into());
+    }
+    let primary = graph.aliases.get(capability);
+    let mut devices = graph.devices_for(catalogs, capability).collect::<Vec<_>>();
+    devices.sort_by_key(|(id, _)| (primary.is_none_or(|primary| primary.as_str() != *id), *id));
+    let mut instances = std::collections::BTreeMap::new();
+    for (index, (id, _)) in devices.into_iter().enumerate() {
+        let name = if primary.is_some_and(|primary| primary == id) {
+            "PRIMARY_DEVICE".to_owned()
+        } else {
+            format!("DEVICE_{index}")
+        };
+        let lane = if capability == "imu" {
+            format!(", {index}")
+        } else {
+            String::new()
+        };
+        source.push_str(&format!(
+            "declare_device!({name}, {id:?}{lane});\n"
+        ));
+        instances.insert(id, name);
+    }
+    append_accessors(&mut source, graph, catalogs, capability, &instances)?;
+    Ok(source)
+}
+
+fn append_accessors(
+    source: &mut String,
+    graph: &Composition,
+    catalogs: &crate::bindings::Catalogs,
+    capability: &str,
+    instances: &std::collections::BTreeMap<&str, String>,
+) -> Result<()> {
     source.push_str("pub mod devices {\n");
-    for (accessor, id) in graph.accessors(catalogs, capability)? {
+    let accessors = graph.accessors(catalogs, capability)?;
+    // The SDK catalogue supplies this fallback. Product catalogues generate
+    // only the physical device and alias accessors they declare.
+    if capability == "imu"
+        && catalogs
+            .package(capability)
+            .is_some_and(|catalogue| catalogue.name == "nxrs-device")
+        && !accessors.contains_key("secondary")
+    {
+        source.push_str("pub use super::unavailable_secondary as secondary;\n");
+    }
+    for (accessor, id) in accessors {
+        if graph.native_endpoints.contains_key(id) {
+            source.push_str(&format!(
+                "pub use ::{capability}::construction::primary as r#{accessor};\n"
+            ));
+            continue;
+        }
         let instance = instances
             .get(id)
             .ok_or("accessor references an inactive device")?;
@@ -95,7 +182,7 @@ pub(crate) fn render_instances(
         ));
     }
     source.push_str("}\n");
-    Ok(source)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -175,7 +262,7 @@ mod tests {
         let package = Package::load_capability(&composition, "fixture").unwrap();
         let mut catalogs = crate::bindings::Catalogs::default();
         catalogs.insert("fixture", package.clone()).unwrap();
-        let generated = render_instances(&graph, &catalogs, "fixture", 16384).unwrap();
+        let generated = render_instances(&graph, &catalogs, "fixture").unwrap();
         assert_eq!(generated.matches("declare_device!(").count(), 2);
         assert!(!generated.contains("imu"));
         assert!(!generated.contains("gnss"));
@@ -204,7 +291,7 @@ mod tests {
                     pub fn open_i2c(_: (super::resource::Config<'_>, u8), _: ()) -> I2cResource {{}}
                 }}
                 macro_rules! declare_device {{
-                    ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $value:expr, $irq:expr, $stack:literal, $reference:tt) => {{
+                    ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $value:expr, $irq:expr, $reference:tt) => {{
                         const _: fn() = || {{ let _: $resource = $open($value, ()); let _: Option<&str> = $irq; }};
                         static $name: Instance<$sensor, $resource> = Instance {{ taken: AtomicBool::new(false), marker: PhantomData }};
                     }};
@@ -249,7 +336,7 @@ mod tests {
             String::from_utf8_lossy(&result.stderr)
         );
 
-        let render = |graph: &Composition| render_instances(graph, &catalogs, "fixture", 16384);
+        let render = |graph: &Composition| render_instances(graph, &catalogs, "fixture");
         let mut invalid = graph.clone();
         invalid
             .aliases
@@ -296,14 +383,14 @@ mod tests {
             "imu".into(),
             profile.composition().unwrap().unwrap().devices["imu"].clone(),
         );
-        assert!(render_instances(&invalid, &mixed, "fixture", 16384)
+        assert!(render_instances(&invalid, &mixed, "fixture")
             .unwrap_err()
             .contains("conflicting physical device"));
 
         // The same compatible cannot be instantiated independently by two HAL
         // classes. Aliases, not duplicate capability registrations, share it.
         catalogs.insert("other", package).unwrap();
-        assert!(render_instances(&graph, &catalogs, "fixture", 16384)
+        assert!(render_instances(&graph, &catalogs, "fixture")
             .unwrap_err()
             .contains("multiple capability owners"));
     }
@@ -370,14 +457,15 @@ mod tests {
                     .unwrap(),
             )
             .unwrap();
-        let imu = render_instances(&graph, &catalogs, "imu", 16384).unwrap();
+        let imu = render_instances(&graph, &catalogs, "imu").unwrap();
         assert!(imu.contains("::r#test_imu::AnotherSensor<resources::Bus>"));
-        assert!(imu.contains(", 16384, false);"));
+        assert!(!imu.contains("unavailable_secondary"));
+        assert!(imu.contains(", false);"));
         assert!(!imu.contains("peripheral::imu"));
         assert!(imu
             .contains("(resource::Config { path: \"/dev/i2c0\", frequency: 400000 }, 104), None"));
-        let gnss = render_instances(&graph, &catalogs, "gnss", 32768).unwrap();
-        assert!(gnss.contains("::r#ubx::NeoM9n<Serial>, \"/dev/ttyS1\", 38400, 32768"));
+        let gnss = render_instances(&graph, &catalogs, "gnss").unwrap();
+        assert!(gnss.contains("::r#ubx::NeoM9n<Serial>, \"/dev/ttyS1\", 921600, false"));
         for invalid in [
             "",
             "Self",
@@ -437,7 +525,7 @@ mod tests {
                 struct Instance<S, R>(std::marker::PhantomData<(S, R)>);
                 impl<S, R> crate::Device for Instance<S, R> {{}}
                 macro_rules! declare_device {{
-                    ($name:ident, $id:literal, $sensor:ty, $resources:ty, $open:path, $value:expr, $irq:expr, $stack:literal, $reference:tt) => {{
+                    ($name:ident, $id:literal, $sensor:ty, $resources:ty, $open:path, $value:expr, $irq:expr, $reference:tt) => {{
                         const _: fn() = || {{ let _: $resources = $open($value, ()); let _: Option<&str> = $irq; }};
                         static $name: Instance<$sensor, $resources> = Instance(std::marker::PhantomData);
                     }};
@@ -450,7 +538,7 @@ mod tests {
                 struct Instance<R>(std::marker::PhantomData<R>);
                 impl<R> crate::Device for Instance<R> {{}}
                 macro_rules! declare_device {{
-                    ($name:ident, $id:literal, $receiver:ty, $path:literal, $baud:literal, $stack:literal, $reference:tt) => {{
+                    ($name:ident, $id:literal, $receiver:ty, $path:literal, $baud:literal, $reference:tt) => {{
                         static $name: Instance<$receiver> = Instance(std::marker::PhantomData);
                     }};
                 }}

@@ -18,13 +18,13 @@ from check_examples import ROOT, block, environment
 PAGE = 'controller.md'
 PROJECT = ROOT / 'website/examples/controller'
 PROFILE = ROOT / 'tests/profiles/esp32s3-qemu-led-mock.toml'
-IMAGE = ROOT / 'target/build/controller/esp32s3-qemu-led-mock/nuttx/nuttx.merged.bin'
+IMAGE = ROOT / 'target/build/controller-esp32s3_qemu_led_mock/nuttx/nuttx.merged.bin'
 REPORT = ROOT / 'target/controller-tutorial'
 MANIFEST = 'website/examples/controller/Cargo.toml'
 HOST = ['cargo', 'run', '--locked', '--manifest-path', MANIFEST, '--bin', 'controller']
 TEST = ['cargo', 'test', '--locked', '--manifest-path', MANIFEST]
 BUILD = ['cargo', 'nxrs', 'build', '--manifest-path', MANIFEST,
-         '--profile', 'esp32s3-qemu-led-mock']
+         '--target', 'esp32s3_qemu_led_mock']
 DEFAULT_OUTPUT = ['ready: off', 'on: on', 'status: on', 'off: off', 'stopped: off']
 STOP_OUTPUT = ['ready: off', 'on: on', 'status: on', 'stopped: off']
 INVALID_OUTPUT = ['ready: off', 'on: on', 'stopped: off']

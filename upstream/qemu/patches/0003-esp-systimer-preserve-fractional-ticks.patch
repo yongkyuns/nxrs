@@ -1,0 +1,26 @@
+--- a/hw/timer/esp_systimer.c
++++ b/hw/timer/esp_systimer.c
+@@ -10,6 +10,7 @@
+ 
+ #include "qemu/osdep.h"
+ #include "qemu/log.h"
++#include "qemu/host-utils.h"
+ #include "qemu/error-report.h"
+ #include "qapi/error.h"
+ #include "qapi/visitor.h"
+@@ -40,8 +41,13 @@
+  */
+ static void esp_systimer_update_counter(ESPSysTimerCounter *counter) {
+     const int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+-    const int64_t elapsed_ns = now - counter->base;
+-    const int64_t ticks = (elapsed_ns * (ESP_SYSTIMER_CNT_CLK / 1000000)) / 1000;
++    /* Difference of absolute tick positions preserves the fractional 16 MHz
++     * phase across reads. Rounding each elapsed interval and rebasing to now
++     * loses a fraction on every update, or stops a frequently read counter.
++     * muldiv64 also avoids overflow at large virtual-clock timestamps. */
++    const uint64_t ticks =
++        muldiv64(now, ESP_SYSTIMER_CNT_CLK, NANOSECONDS_PER_SECOND) -
++        muldiv64(counter->base, ESP_SYSTIMER_CNT_CLK, NANOSECONDS_PER_SECOND);
+     counter->value = (counter->value + ticks) & ESP_SYSTIMER_52BIT_MASK;
+     counter->base = now;
+ }

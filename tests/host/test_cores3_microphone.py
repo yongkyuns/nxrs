@@ -9,8 +9,7 @@ import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "upstream/nuttx/patches/0124-esp32s3-cores3-microphone.patch"
-BOARD = "boards/xtensa/esp32s3/esp32s3-m5-cores3/"
+BOARD = ROOT / "platform/cores3/board/src"
 
 CONFIG = """
 #define CONFIG_ESP32S3_I2C0_SDAPIN 12
@@ -46,7 +45,7 @@ struct i2s_dev_s *esp_i2sbus_initialize(int);
 struct audio_lowerhalf_s *es7210_initialize(struct i2c_master_s *,
     struct i2s_dev_s *, const struct es7210_lower_s *);
 int audio_register(const char *, struct audio_lowerhalf_s *);
-void up_mdelay(unsigned int);
+int nxsig_usleep(unsigned int);
 void syslog(int, const char *, ...);
 #endif
 """
@@ -113,7 +112,9 @@ int audio_register(const char *name, struct audio_lowerhalf_s *p) {
   assert(!strcmp(name, "pcm_in0") && p == &codec); ++registrations;
   return mode == 5 ? -EEXIST : 0;
 }
-void up_mdelay(unsigned int ms) { assert(ms == 10); }
+int nxsig_usleep(unsigned int us) {
+  assert(us == 10000); return mode == 10 ? -EINTR : 0;
+}
 void syslog(int priority, const char *format, ...) {
   assert(priority == LOG_ERR && strstr(format, "restore failed")); ++logs;
 }
@@ -131,7 +132,7 @@ int main(int argc, char **argv) {
     if (mode == 6) assert(writes == 0);
   } else {
     int expected = fail_at ? -EIO : mode == 1 || mode == 3 ? -ENODEV :
-        mode == 4 ? -ENOMEM : mode == 5 ? -EEXIST : mode == 7 ? -EINVAL : -ENXIO;
+        mode == 4 ? -ENOMEM : mode == 5 ? -EEXIST : mode == 7 ? -EINVAL : mode == 10 ? -EINTR : -ENXIO;
     assert(result == expected);
     if (mode == 8) {
       assert(logs == 1 && pmic[0x90] == (original_enable | 2));
@@ -141,7 +142,7 @@ int main(int argc, char **argv) {
       assert(pmic[0x93] == original_volt);
     }
     assert(closes == (mode == 1 || mode == 5 ? 0 : 1));
-    if (mode == 1 || mode == 2 || mode == 7 || fail_at) assert(starts == 0);
+    if (mode == 1 || mode == 2 || mode == 7 || mode == 10 || fail_at) assert(starts == 0);
   }
   int previous_ops = operations;
   assert(cores3_microphone_initialize() == result);
@@ -149,13 +150,6 @@ int main(int argc, char **argv) {
   puts("PASS"); return 0;
 }
 '''
-
-
-def new_source():
-    section = PATCH.read_text().split("+++ b/" + BOARD + "src/esp32s3_microphone.c\n", 1)[1]
-    section = section.split("diff --git ", 1)[0]
-    return "".join(line[1:] for line in section.splitlines(keepends=True)
-                   if line.startswith("+"))
 
 
 class CoreS3MicrophoneTests(unittest.TestCase):
@@ -168,14 +162,14 @@ class CoreS3MicrophoneTests(unittest.TestCase):
         cls.addClassCleanup(cls.temp.cleanup)
         cls.root = Path(cls.temp.name)
         (cls.root / "test_native.h").write_text(HEADER)
-        for name in ("nuttx/arch.h", "nuttx/audio/audio.h", "nuttx/audio/es7210.h",
+        for name in ("nuttx/signal.h", "nuttx/audio/audio.h", "nuttx/audio/es7210.h",
                      "nuttx/audio/i2s.h", "nuttx/i2c/i2c_master.h", "syslog.h",
                      "esp32s3_i2c.h", "espressif/esp_i2s.h"):
             p = cls.root / name
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text('#include "test_native.h"\n')
         (cls.root / "nuttx/config.h").write_text(CONFIG)
-        (cls.root / "board.c").write_text(new_source())
+        (cls.root / "board.c").write_text((BOARD / "esp32s3_microphone.c").read_text())
         (cls.root / "harness.c").write_text(HARNESS)
         cls.command = cls.compiler + ["-std=c11", "-Wall", "-Wextra", "-Werror",
                          "-I", str(cls.root), str(cls.root / "board.c"),
@@ -183,7 +177,7 @@ class CoreS3MicrophoneTests(unittest.TestCase):
         subprocess.run(cls.command, check=True, capture_output=True, text=True, timeout=30)
 
     def test_bringup_and_native_failures(self):
-        for mode in range(10):
+        for mode in range(11):
             with self.subTest(mode=mode):
                 result = subprocess.run([str(self.root / "witness"), str(mode), "0", "0"],
                                         capture_output=True, text=True, timeout=5)
@@ -215,17 +209,16 @@ class CoreS3MicrophoneTests(unittest.TestCase):
         self.assertEqual(profile["hal"], {})
         self.assertFalse(profile["requires-qemu"])
         config = profile["kconfig"]
-        self.assertFalse(set(config["enable"]) & set(config["disable"]))
-        for setting in ("ESP32S3_I2C0_SDAPIN=12", "ESP32S3_I2C0_SCLPIN=11",
-                        "ESPRESSIF_I2S0_MCLKPIN=0", "ESPRESSIF_I2S0_BCLKPIN=34",
-                        "ESPRESSIF_I2S0_WSPIN=33", "ESPRESSIF_I2S0_DINPIN=14"):
-            self.assertIn(setting, config["set"])
-            self.assertIn("CONFIG_" + setting, config["require"])
-        for symbol in ("ESP32S3_M5_CORES3_MIC", "AUDIO_ES7210", "SYSTEM_NXRECORDER"):
-            self.assertIn(symbol, config["enable"])
-            self.assertIn("CONFIG_" + symbol + "=y", config["require"])
-        self.assertIn("ESPRESSIF_I2S0_TX", config["disable"])
-        self.assertIn("# CONFIG_ESPRESSIF_I2S0_TX is not set", config["require"])
+        for key, value in {
+            "ESP32S3_I2C0_SDAPIN": 12, "ESP32S3_I2C0_SCLPIN": 11,
+            "ESPRESSIF_I2S0_MCLKPIN": 0, "ESPRESSIF_I2S0_BCLKPIN": 34,
+            "ESPRESSIF_I2S0_WSPIN": 33, "ESPRESSIF_I2S0_DINPIN": 14,
+            "ESP32S3_M5_CORES3_MIC": True, "AUDIO_ES7210": True,
+            "SYSTEM_NXRECORDER": True, "ESPRESSIF_I2S0_TX": False,
+        }.items():
+            self.assertEqual(config["values"].get(key), value, key)
+            self.assertEqual(config["require"].get(key), value, key)
+
 
 
 if __name__ == "__main__":

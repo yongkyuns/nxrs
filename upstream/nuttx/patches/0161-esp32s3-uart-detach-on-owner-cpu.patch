@@ -1,0 +1,144 @@
+Subject: [PATCH] esp32s3: release UART interrupts on their allocating CPU
+
+On SMP the last UART close can run on a different CPU from the first
+open. Looking up the interrupt on the closing CPU leaks the previous
+route. A later open on the allocating CPU then fails with no available
+UART interrupt. Use the UART's recorded CPU to select the SDK handle.
+Mask the UART source before calling the SDK to drain and release the route.
+
+Keep the route on SDK failure and retry its release before the next
+open. Retire this patch when the pinned UART lower half tears down the
+route on its owner and the cross-core reopen witness passes.
+
+--- a/arch/xtensa/src/common/espressif/esp_irq.c
++++ b/arch/xtensa/src/common/espressif/esp_irq.c
+@@ -812,46 +812,37 @@
+ }
+ 
+ /****************************************************************************
+- * Name: esp_teardown_irq
+- *
+- * Description:
+- *   This function undoes the operations done by esp_setup_irq.
+- *   It detaches an interrupt source from a CPU interrupt and frees the
+- *   CPU interrupt.
+- *
+- * Input Parameters:
+- *   source        - Interrupt source (see irq.h) to be detached from the
+- *                   CPU interrupt.
+- *   cpuint        - CPU interrupt from which the interrupt source will
+- *                   be detached.
+- *
+- * Returned Value:
+- *   None.
+- *
+- ****************************************************************************/
+-
+-void esp_teardown_irq(int source, int cpuint)
++ * Name: esp_teardown_irq_on_cpu
++ *
++ * Description:
++ *   Detach an interrupt from its allocating CPU. The SDK synchronizes
++ *   cross-core callbacks and frees the interrupt on that CPU.
++ *
++ * Returned Value:
++ *   Zero on success, or a negated errno on failure. An SDK failure leaves
++ *   the handle and its callback adapter registered for retry.
++ *
++ ****************************************************************************/
++
++int esp_teardown_irq_on_cpu(int source, int cpu)
+ {
+   esp_err_t ret;
+-  int cpu = this_cpu();
+   int irq = source < 0 ? source + ETS_INTERNAL_INTR_SOURCE_OFF :
+                         ESP_SOURCE2IRQ(source);
+   intr_handle_t intr_handle = esp_get_handle(cpu, irq);
+   struct intr_adapter_from_nuttx *adapter = g_handle_map[cpu][irq].adapter;
+ 
+-  UNUSED(cpuint);
+-
+   if (intr_handle == IRQ_UNMAPPED)
+     {
+-      irqwarn("No handle found for source %d\n", source);
+-      return;
++      irqwarn("No handle found for source %d on CPU %d\n", source, cpu);
++      return -ENOENT;
+     }
+ 
+   ret = esp_intr_free(intr_handle);
+   if (ret != ESP_OK)
+     {
+       irqerr("Failed to free interrupt %d\n", source);
+-      return;
++      return -EIO;
+     }
+ 
+   /* Detach first: no SDK callback may retain the adapter when it is freed.
+@@ -860,6 +851,13 @@
+ 
+   esp_clear_handle(cpu, irq);
+   kmm_free(adapter);
++  return OK;
++}
++
++void esp_teardown_irq(int source, int cpuint)
++{
++  UNUSED(cpuint);
++  esp_teardown_irq_on_cpu(source, this_cpu());
+ }
+ 
+ /****************************************************************************
+--- a/arch/xtensa/src/common/espressif/esp_irq.h
++++ b/arch/xtensa/src/common/espressif/esp_irq.h
+@@ -176,6 +176,7 @@
+  ****************************************************************************/
+ 
+ void esp_teardown_irq(int source, int cpuint);
++int esp_teardown_irq_on_cpu(int source, int cpu);
+ 
+ /****************************************************************************
+  * Name:  esp_get_cpuint
+--- a/arch/xtensa/src/esp32s3/esp32s3_serial.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_serial.c
+@@ -548,7 +548,16 @@
+ {
+   struct esp32s3_uart_s *priv = dev->priv;
+ 
+-  DEBUGASSERT(priv->cpuint == -ENOMEM);
++  /* If last close could not detach, finish releasing that route first. */
++
++  if (priv->cpuint >= 0)
++    {
++      int ret = esp_teardown_irq_on_cpu(priv->periph, priv->cpu);
++      if (ret < 0)
++        {
++          return ret;
++        }
++    }
+ 
+   /* Set up to receive peripheral interrupts on the current CPU */
+ 
+@@ -586,14 +595,14 @@
+ 
+   DEBUGASSERT(priv->cpuint != -ENOMEM);
+ 
+-  /* Disable and detach the CPU interrupt */
+-
+-  up_disable_irq(priv->irq);
+-
+-  /* Disassociate the peripheral interrupt from the CPU interrupt */
+-
+-  esp_teardown_irq(priv->periph, priv->cpuint);
+-  priv->cpuint = -ENOMEM;
++  /* Mask the source even if the last close cannot retire its route. */
++
++  esp32s3_lowputc_disable_all_uart_int(priv, NULL);
++
++  if (esp_teardown_irq_on_cpu(priv->periph, priv->cpu) == OK)
++    {
++      priv->cpuint = -ENOMEM;
++    }
+ }
+ 
+ /****************************************************************************

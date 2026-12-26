@@ -38,9 +38,9 @@ if sys.argv[2] == sys.argv[3]:
     raise SystemExit('Host key and password database must have different paths')
 PY
 ARGS=(
-  --app-manifest tests/nuttx-std/ssh/Cargo.toml
+  --manifest-path tests/nuttx-std/ssh/Cargo.toml
   --app-package nxrs-std-ssh --bin nxrs-std-ssh --command ssh_probe
-  --priority 100 --stack-size 65536 --profile esp32s3-wifi
+  --priority 100 --stack-size 65536 --target esp32s3_wifi
   --out "$OUT" --abi-profile minimal --size-optimized --trace-only-backtrace --panic-immediate-abort
   --target-c-source tests/nuttx-std/ssh/nuttx/fixture.c
   --target-c-source tests/nuttx-std/wifi/ffi/credentials.c

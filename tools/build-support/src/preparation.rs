@@ -12,6 +12,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod construction;
+
 pub const ENVIRONMENT: &str = "NXRS_PREPARED_CONFIGURATION";
 
 /// Generate the selected provider's configuration and return every source input.
@@ -41,7 +43,7 @@ pub fn prepare_package(
 
 fn inputs(package: &Package, profile: &Profile) -> Vec<PathBuf> {
     let mut inputs: Vec<_> = package.inputs().map(|input| input.path.clone()).collect();
-    inputs.extend(profile.source_paths().cloned());
+    inputs.extend(profile.watch_paths().cloned());
     inputs.sort();
     inputs.dedup();
     inputs
@@ -69,12 +71,37 @@ fn render(
         ));
     }
 
-    let composition = profile
-        .composition()?
-        .ok_or_else(|| format!("{name}/{provider} configuration requires a composition"))?;
-    let stack = crate::profile::sensor_stack(&profile.data[capability])?;
-    let source =
-        configuration::render_instances(&composition, profile.catalogs(), capability, stack)?;
+    let composition = match profile.composition()? {
+        Some(composition) => composition,
+        // Existing native profiles can acquire their default endpoint without a
+        // composition header. Authored aliases still require version 1.
+        None if crate::composition::NATIVE_CAPABILITIES.contains(&capability) => {
+            return Ok(Some((
+                format!("{capability}_config.rs"),
+                format!(
+                    "pub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
+                ),
+            )));
+        }
+        None => {
+            return Err(format!(
+                "{name}/{provider} configuration requires a composition"
+            ))
+        }
+    };
+    let source = if let Some(playback) = profile
+        .playback()
+        .filter(|_| ["imu", "gnss"].contains(&capability))
+    {
+        configuration::render_playback_instances(
+            &composition,
+            profile.catalogs(),
+            capability,
+            playback,
+        )?
+    } else {
+        configuration::render_instances(&composition, profile.catalogs(), capability)?
+    };
     Ok(Some((format!("{capability}_config.rs"), source)))
 }
 
@@ -109,6 +136,7 @@ fn identity(
             include_str!("bindings.rs"),
             include_str!("composition.rs"),
             include_str!("profile.rs"),
+            include_str!("playback.rs"),
             include_str!("nuttx_resources.rs"),
         )
         .as_bytes(),
@@ -131,7 +159,9 @@ fn identity(
     ))
 }
 
-/// Render consumed path catalogues before Cargo and publish an immutable handoff.
+/// Check selected production consumers, render their catalogues and publish an
+/// immutable handoff. Pass Cargo's normal dependency graph, without build or dev
+/// dependencies; host generators and explicit qualification are separate callers.
 pub fn prepare_consumers<'a>(
     consumers: impl IntoIterator<Item = (&'a Path, &'a BTreeSet<String>)>,
     profile: &Profile,
@@ -143,13 +173,24 @@ pub fn prepare_consumers<'a>(
     reject_symlink(&out)?;
     let mut selected = BTreeMap::new();
     for (directory, features) in consumers {
-        let manifest = crate::profile::manifest(&directory.join("Cargo.toml"))?;
-        let Some(declarations) = device_capabilities(&manifest)? else {
-            continue;
-        };
         let directory = directory
             .canonicalize()
             .map_err(|error| error.to_string())?;
+        let manifest = crate::profile::manifest(&directory.join("Cargo.toml"))?;
+        if !construction_owner(&directory, &manifest, profile)? {
+            construction::check(&directory, &manifest, &out)?;
+        }
+        let Some(declarations) = device_capabilities(&manifest)? else {
+            continue;
+        };
+        if profile.playback().is_some()
+            && declarations
+                .iter()
+                .any(|capability| ["imu", "gnss"].contains(capability))
+            && (!features.contains("imu") || !features.contains("gnss"))
+        {
+            return Err("playback requires the product to consume both IMU and GNSS from its shared catalogue".into());
+        }
         let mut capabilities = BTreeMap::new();
         for capability in declarations
             .into_iter()
@@ -187,6 +228,44 @@ pub fn prepare_consumers<'a>(
     reject_symlink(&path)?;
     write_if_changed(&path, &text)?;
     Ok(Some(path))
+}
+
+fn construction_owner(
+    directory: &Path,
+    manifest: &serde_json::Value,
+    profile: &Profile,
+) -> Result<bool> {
+    // Explicit qualification can construct recorded devices without a physical catalogue.
+    if manifest.pointer("/package/metadata/nxrs/qualification-only")
+        == Some(&serde_json::Value::Bool(true))
+        && profile
+            .composition()?
+            .is_some_and(|graph| graph.mode() == crate::composition::Mode::Qualification)
+    {
+        return Ok(true);
+    }
+    let name = manifest["package"]["name"].as_str().unwrap_or("");
+    if manifest
+        .pointer("/package/metadata/nxrs/kind")
+        .and_then(serde_json::Value::as_str)
+        == Some("capability")
+        && crate::profile::package_capabilities(name).is_ok_and(|capabilities| capabilities.iter().all(|capability| crate::profile::CAPABILITIES.contains(capability)))
+    {
+        // Preserve standalone and detached copies of the actual capability
+        // packages. Merely adding HAL metadata to a consumer is not sufficient.
+        return Ok(true);
+    }
+    for capability in device_capabilities(manifest)?.unwrap_or_default() {
+        let Some(expected) = profile.consumer_catalogue(capability)? else {
+            continue;
+        };
+        if name == expected.name
+            && same_declarations(&Package::load_capability(directory, capability)?, &expected)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Validate the selected catalogue's inputs and copy its output into Cargo's OUT_DIR.
@@ -356,6 +435,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn explicit_qualification_can_construct_fixture_devices() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let profile = Profile::resolve(&root, "mps2-an521-tracker-replay").unwrap();
+        let ordinary = Profile::resolve(&root, "mps2-an521-mock").unwrap();
+        let manifest = serde_json::json!({
+            "package": {
+                "name": "test-fixture",
+                "metadata": {"nxrs": {"qualification-only": true}}
+            }
+        });
+        assert!(construction_owner(&root, &manifest, &profile).unwrap());
+        assert!(!construction_owner(&root, &manifest, &ordinary).unwrap());
+        let unmarked = serde_json::json!({"package": {"name": "test-fixture"}});
+        assert!(!construction_owner(&root, &unmarked, &profile).unwrap());
+    }
+
+    #[test]
+    fn construction_requires_the_selected_catalogue_not_just_its_metadata() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let profile = Profile::resolve(&root, "mock").unwrap();
+        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+        let directory = temp.0.join("wiring");
+        fs::create_dir_all(directory.join("src")).unwrap();
+        fs::write(
+            directory.join("Cargo.toml"),
+            r#"
+[package]
+name = "external-wiring"
+version = "0.1.0"
+[package.metadata.nxrs]
+device-capabilities = ["imu"]
+[features]
+imu = []
+"#,
+        )
+        .unwrap();
+        fs::write(
+            directory.join("src/lib.rs"),
+            "use motion::{construction::Instance};\n",
+        )
+        .unwrap();
+        let features = BTreeSet::from(["imu".to_owned()]);
+        let prepare = |profile: &Profile| {
+            prepare_consumers(
+                [(directory.as_path(), &features)],
+                profile,
+                "x86_64-unknown-linux-gnu",
+                "linux",
+                &temp.0.join("configuration"),
+            )
+        };
+        let error = prepare(&profile).unwrap_err();
+        assert!(
+            error.contains("external-wiring uses the construction API"),
+            "{error}"
+        );
+
+        let mut catalogues = crate::bindings::Catalogs::default();
+        catalogues
+            .insert("imu", Package::load_capability(&directory, "imu").unwrap())
+            .unwrap();
+        let selected = Profile::from_data_with_catalogs(profile.data, vec![], catalogues);
+        assert!(prepare(&selected).unwrap().is_some());
+    }
+
+    #[test]
     fn detached_catalogues_must_preserve_resource_feature_declarations() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let profile = Profile::resolve(&root, "m5stack-cores3-gnss").unwrap();
@@ -373,8 +518,8 @@ mod tests {
                 "[package]\ndescription = 'Detached distribution'",
             )
             .replace(
-                "resource-features = { i2c = \"i2c\", spi = \"spi\" }",
-                "resource-features = { spi = \"spi\", i2c = \"i2c\" }",
+                "i2c = \"i2c\", spi = \"spi\"",
+                "spi = \"spi\", i2c = \"i2c\"",
             );
         assert_eq!(
             render(&detached, "imu", &profile, "nuttx").unwrap(),
@@ -478,6 +623,142 @@ mod tests {
         assert!(apply(&handoff, &profile)
             .unwrap_err()
             .contains("handoff changed"));
+    }
+
+    #[test]
+    fn native_preparation_tracks_aliases_paths_and_consumed_features() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let directory = root.join("platform");
+        for (capability, name, other) in [
+            ("led", "esp32s3-userled", "display"),
+            ("display", "m5stack-cores3-display", "led"),
+            ("touch", "m5stack-cores3-dual-imu", "display"),
+            ("audio", "esp32s3-camera-microphone", "display"),
+            ("camera", "esp32s3-camera", "display"),
+        ] {
+            let mut profile = Profile::resolve(&root, name).unwrap();
+            if profile.data.get("composition").is_none() {
+                profile.data["composition"] = serde_json::json!({"version": 1, "mode": "hardware"});
+            }
+            profile.data["hal"][other] = serde_json::json!("nuttx");
+            profile.data[other] = serde_json::json!({"device": format!("/dev/{other}")});
+            profile.data["aliases"][format!("{capability}_status")] =
+                serde_json::json!(capability);
+            profile.load_catalogs(&root).unwrap();
+            let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+            let cache = temp.0.join("configuration");
+            let out = temp.0.join("cargo");
+            let target = "xtensa-esp32s3-nuttx";
+            let features = BTreeSet::from([capability.into()]);
+            let prepare = |profile: &Profile| {
+                prepare_consumers(
+                    [(directory.as_path(), &features)],
+                    profile,
+                    target,
+                    "nuttx",
+                    &cache,
+                )
+                .unwrap()
+                .unwrap()
+            };
+            let apply = |path: &Path, profile: &Profile| {
+                consume(path, &directory, capability, profile, target, "nuttx", &out)
+            };
+            assert!(profile.driver_features(capability).unwrap().is_empty());
+            assert!(prepare_consumers(
+                [(directory.as_path(), &BTreeSet::new())],
+                &profile,
+                target,
+                "nuttx",
+                &cache,
+            )
+            .unwrap()
+            .is_none());
+            let first = prepare(&profile);
+            apply(&first, &profile).unwrap().unwrap();
+            let output = out.join(format!("{capability}_config.rs"));
+            let original = fs::read_to_string(&output).unwrap();
+            assert!(original.contains("as r#status;"));
+            assert!(
+                consume(&first, &directory, other, &profile, target, "nuttx", &out)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(!out.join(format!("{other}_config.rs")).exists());
+
+            profile.data["aliases"]
+                .as_object_mut()
+                .unwrap()
+                .remove(&format!("{capability}_status"));
+            profile.data["aliases"][format!("{capability}_indicator")] =
+                serde_json::json!(capability);
+            let aliases = prepare(&profile);
+            assert_ne!(aliases, first);
+            assert!(apply(&first, &profile)
+                .unwrap_err()
+                .contains("stale prepared"));
+            apply(&aliases, &profile).unwrap().unwrap();
+            let changed = fs::read_to_string(&output).unwrap();
+            assert!(changed.contains("as r#indicator;") && !changed.contains("as r#status;"));
+
+            if capability == "audio" {
+                profile.data[capability]["slot"] = serde_json::json!("right");
+            } else {
+                profile.data[capability]["device"] =
+                    serde_json::json!(format!("/dev/another-{capability}"));
+            }
+            let path_changed = prepare(&profile);
+            assert_ne!(path_changed, aliases);
+            assert!(apply(&aliases, &profile)
+                .unwrap_err()
+                .contains("stale prepared"));
+            apply(&path_changed, &profile).unwrap().unwrap();
+            assert_eq!(fs::read_to_string(&output).unwrap(), changed);
+
+            for key in ["composition", "resources", "devices", "aliases"] {
+                profile.data.as_object_mut().unwrap().remove(key);
+            }
+            // Sensor composition still requires version 1. Check the native
+            // defaults after removing those independent sensor bindings.
+            for sensor in ["imu", "gnss", "battery"] {
+                profile.data["hal"].as_object_mut().unwrap().remove(sensor);
+                profile.data.as_object_mut().unwrap().remove(sensor);
+            }
+            let default = prepare(&profile);
+            apply(&default, &profile).unwrap().unwrap();
+            assert_eq!(fs::read_to_string(&output).unwrap(), format!(
+                "pub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
+            ));
+            profile.data["aliases"] =
+                serde_json::json!({(format!("{capability}_status")): capability});
+            assert!(prepare_consumers(
+                [(directory.as_path(), &features)],
+                &profile,
+                target,
+                "nuttx",
+                &cache,
+            )
+            .unwrap_err()
+            .contains("version header"));
+
+            profile.data.as_object_mut().unwrap().remove("aliases");
+            profile.data["hal"][capability] = serde_json::json!("none");
+            profile.data.as_object_mut().unwrap().remove(capability);
+            let disabled = prepare(&profile);
+            apply(&disabled, &profile).unwrap().unwrap();
+            assert!(!output.exists());
+            profile.data["hal"]
+                .as_object_mut()
+                .unwrap()
+                .remove(capability);
+            profile.load_catalogs(&root).unwrap();
+            let unbound = prepare(&profile);
+            apply(&unbound, &profile).unwrap().unwrap();
+            assert!(!output.exists());
+        }
     }
 
     #[test]

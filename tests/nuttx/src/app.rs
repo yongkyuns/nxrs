@@ -6,8 +6,8 @@ use camera_test_support::{AppState, CameraProduct, Progress};
 use camera::{Camera, DeviceError, Format, PixelFormat};
 use nuttx_support::DeviceCamera;
 use nuttx_support::FileStorage;
-use transport::PacketSink;
-use camera_service::{CameraState, CaptureProgress};
+use camera_test_support::packet::PacketSink;
+use camera::capture::{Progress as CaptureProgress, State as CameraState};
 
 extern "C" {
     fn rc_sim_note(phase: u32);
@@ -49,7 +49,7 @@ where
     let storage = FileStorage::create(output, 3, 4).expect("NuttX file create");
     assert!(matches!(
         FileStorage::create(output, 3, 4),
-        Err(storage::DeviceError::Busy)
+        Err(media_recording::DeviceError::Busy)
     ));
     let mut product = CameraProduct::<_, _, _, 4, 2>::new(camera, storage, transport).unwrap();
     assert_eq!(product.camera.start(format), Ok(format));

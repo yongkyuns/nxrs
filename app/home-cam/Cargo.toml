@@ -11,25 +11,26 @@ path = "src/main.rs"
 name = "home_cam"
 
 [dependencies]
-nxrs-console = { path = "../../hal/console" }
-nxrs-execution = { path = "../../hal/execution" }
-nxrs-detector = { path = "../../hal/detector" }
 nxrs-connectivity-service = { path = "../../service/connectivity" }
-nxrs-enrollment = { path = "../../service/enrollment" }
-nxrs-config = { path = "../../hal/config" }
+nxrs-console = { path = "../../hal/console" }
+nxrs-os = { path = "../../os" }
+nxrs-ssh = { path = "../../shared/ssh" }
+nxrs-detector = { path = "../../hal/detector" }
+nxrs-enrollment = { path = "../../shared/enrollment" }
+nxrs-settings = { path = "../../hal/settings" }
 nxrs-camera = { path = "../../hal/camera" }
-nxrs-camera-service = { path = "../../service/camera" }
-nxrs-stream-service = { path = "../../service/stream" }
-nxrs-firmware-update = { path = "../../service/firmware-update" }
-nxrs-detection-service = { path = "../../service/detection" }
-nxrs-detection-wire = { path = "../../service/detection-wire" }
-nxrs-tls = { path = "../../hal/tls" }
+nxrs-device = { path = "../../platform", features = ["audio", "camera"] }
+nxrs-audio = { path = "../../hal/audio" }
+nxrs-media-stream-service = { path = "../../service/media-stream" }
+nxrs-firmware-update = { path = "../../shared/firmware-update" }
+nxrs-person-detection-service = { path = "../../service/person-detection", features = ["wire"] }
+nxrs-tls = { path = "../../shared/tls" }
 nxrs-boot = { path = "../../hal/boot" }
 nxrs-watchdog = { path = "../../hal/watchdog" }
 nxrs-wifi = { path = "../../hal/wifi" }
 
 [package.metadata.nxrs]
-required-capabilities = ["camera", "wifi", "tls", "config", "boot", "watchdog", "console", "execution"]
+required-capabilities = ["camera", "wifi", "tls", "settings", "console", "execution"]
 
 [package.metadata.nxrs.firmware]
 bin = "home-cam"

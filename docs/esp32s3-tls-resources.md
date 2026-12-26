@@ -1,12 +1,8 @@
 # ESP32-S3 camera/TLS resource qualification
 
-The baseline camera/Wi-Fi/TLS **interoperability fixture**, built with size optimization,
-LTO and immediate abort, is **1,027,064 B (1.027 MB / 0.979 MiB)**. This is the
-whole NuttX flash image, not TLS alone or a shipping camera product. Measured
-source `c507da6d98fbb3016677949f7b737a5ae80ac462` has the same tree as merged
-main `409445b24850a9d347245ecd305aa3210d2f90ad`. Image SHA-256:
-`d82fe42f9c6892d1e50b2087f67cb571c36844b3dd8a12ce6962f2abcd87f469`.
-The build recipe is in [Device TLS](../hal/tls/README.md).
+A connected camera needs room for its application and runtime as well as the TLS handshake and records. This study accounts for both flash and live memory in one ESP32-S3 camera/Wi-Fi/TLS interoperability fixture. Use it to see which components consume the budget. A shipping camera needs its own matched measurement.
+
+The fixture used size optimization, link-time optimization (LTO), and immediate abort. Its complete NuttX image is **1,027,064 B (1.027 MB / 0.979 MiB)**. Measured source `c507da6d98fbb3016677949f7b737a5ae80ac462` has the same tree as merged main `409445b24850a9d347245ecd305aa3210d2f90ad`. Image SHA-256: `d82fe42f9c6892d1e50b2087f67cb571c36844b3dd8a12ce6962f2abcd87f469`. The build recipe is in [Device TLS](../shared/tls/README.md).
 
 ## Flash breakdown
 
@@ -88,7 +84,7 @@ that is a separate runtime resource, not part of the 1 MB flash figure.
 
 The fixture-only `entropy-probe` executable observes nonblocking `/dev/random`
 reads without printing samples or enabling TLS. In the existing build recipe,
-use `--app-manifest tests/nuttx-std/wifi/Cargo.toml --app-package nxrs-std-wifi
+use `--manifest-path tests/nuttx-std/wifi/Cargo.toml --app-package nxrs-std-wifi
 --bin entropy-probe --command entropy_probe --stack-size 8192` and add both
 `--target-c-source tests/nuttx-std/wifi/ffi/entropy-flags.c` and
 `--target-c-source tests/nuttx-std/wifi/ffi/credentials.c`.
@@ -107,14 +103,15 @@ case requires successful output; it reports contention and maximum observed
 duration. This cannot preempt a stalled call, establish entropy quality or prove
 worst-case latency. Clock resolution also limits timing.
 
-For pre-radio startup observations, add `--kconfig-disable NSH_NETINIT` and
-`--kconfig-disable NETUTILS_NETINIT` to the fixture build, then run
+For pre-radio startup observations, add
+`--overlay tests/nuttx-std/wifi/cold-start.overlay.toml` to the fixture build, then run
 `entropy_probe cold` before `ifup wlan0` and `entropy_probe station`.
 NXInit also starts networking
-when `NETUTILS_NETINIT` is enabled, independently of NSH. The builder records
-and verifies both overrides while preserving profile requirements and
-forbidden-option checks. A reset/startup observation does not qualify a
-power-loss cycle or the bootloader's earlier entropy source.
+when `NETUTILS_NETINIT` is enabled, independently of NSH. The overlay disables
+both startup paths and releases their inherited address settings. The builder
+verifies the resulting configuration and mandatory requirements. A reset/startup
+observation does not qualify a power-loss cycle or the bootloader's earlier
+entropy source.
 
 On a physical ESP32-S3, three station connection/shutdown cycles produced:
 

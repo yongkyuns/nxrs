@@ -14,3 +14,6 @@ cfg_if::cfg_if! {
 }
 
 pub(super) use selected::open;
+
+#[cfg(feature = "software-jpeg")]
+pub(crate) use selected::JpegOperations;

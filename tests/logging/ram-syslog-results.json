@@ -1,0 +1,333 @@
+{
+  "schema_version": 1,
+  "recorded_utc": "2026-11-29T23:57:26.697197+00:00",
+  "scope": "Complete production RAM syslog and telemetry integration, including restart admission; matched baseline/candidate static costs, host behavior and explicit runtime qualification limits.",
+  "baseline_commit": "e917566aa0e21b8f159c16e2ddc47417d68dcb15",
+  "candidate_source": {
+    "base_commit": "e917566aa0e21b8f159c16e2ddc47417d68dcb15",
+    "product_input_count": 1127,
+    "product_input_manifest_sha256": "3a616f3cd178024647aa12473097b3ba6d755c92bcefba0e059d051d7b80e3db",
+    "inputs_unchanged_during_build": true,
+    "identity_note": "Uncommitted candidate at build time; publication mapping is retained with the raw archive. The manifest identifies source/build inputs without circular self-commit claims."
+  },
+  "target": {
+    "app": "motion-tracker",
+    "profile": "m5stack-cores3-stamp-catm",
+    "triple": "xtensa-esp32s3-nuttx",
+    "sdk": "esp-1.100.0.0",
+    "rust_commit": "860c29730837cf4d09ed05567438603730388d2a",
+    "nuttx_commit": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+    "same_installed_compiler_and_output_path": true,
+    "same_sysroot_path": true,
+    "trace_only_backtrace": true,
+    "panic_immediate_abort": false,
+    "native_configuration_intentionally_changed": true,
+    "runtime_executed": false
+  },
+  "measurements_bytes": {
+    "loaded_firmware": {
+      "baseline": 902324,
+      "candidate": 906304,
+      "delta": 3980
+    },
+    "static_resident_ram_including_iram": {
+      "baseline": 161164,
+      "candidate": 165292,
+      "delta": 4128
+    },
+    "packaged_image": {
+      "baseline": 1007568,
+      "candidate": 1007976,
+      "delta": 408
+    },
+    "individual_entry_frames": {
+      "tracker": {
+        "baseline": 4896,
+        "candidate": 4928,
+        "delta": 32
+      },
+      "communications": {
+        "baseline": 7040,
+        "candidate": 7248,
+        "delta": 208
+      },
+      "selected_ordinary_logger": {
+        "baseline": 592,
+        "candidate": 576,
+        "delta": -16
+      },
+      "raw_backtrace_formatter": {
+        "baseline": 128,
+        "candidate": 128,
+        "delta": 0
+      }
+    },
+    "communications_task_stack_reservation": {
+      "baseline": 23552,
+      "candidate": 23552,
+      "delta": 0
+    },
+    "scope": "ELF storage/resident accounting and compiler entry reservations, not measured live heap or complete task stack high water. Image layout padding is accounted separately."
+  },
+  "runtime_storage": {
+    "static_ring_total_bytes": 4104,
+    "ring_header_bytes": 8,
+    "ring_payload_bytes": 4096,
+    "native_static_driver_bytes": 32,
+    "native_file_operations_flash_bytes": 48,
+    "rust_reader_admission_state_bytes": 1,
+    "rust_logger_ownership_state_bytes": 1,
+    "communications_arc_request": {
+      "baseline": 240,
+      "candidate": 272,
+      "delta": 32
+    },
+    "communications_arc_new_allocation_count": 0,
+    "native_reader_request_bytes": 20,
+    "removed_native_console_device_request_bytes": 80,
+    "removed_native_console_path_request_bytes": 13,
+    "net_live_heap_delta_bytes": null,
+    "native_setup_scope": "RAMLOG device registration inode, native VFS descriptor/file-table growth, allocator headers/rounding, other initialization, cleanup and lifetime peaks.",
+    "logger_backend": "Existing boxed logger remains; LevelFilter plus zero-sized callback capture in both selected paths. This is not a new per-record allocation.",
+    "rust_type_layouts": "The release profile has debug=false. The inspected ELFs contain native C DWARF but no selected Rust struct DIEs; individual Logs, Telemetry, Shared and radio Export/Output sizeof values are not claimed.",
+    "added_workers": 0,
+    "added_rust_log_queues": 0,
+    "added_retained_transport_frames": 0
+  },
+  "bounds": {
+    "rust_line_bytes": 256,
+    "native_reads_per_attempt": 1,
+    "raw_bytes_per_read": 96,
+    "minimum_ms_between_attempt_completion_and_next_attempt": 100,
+    "maximum_ndjson_frame_bytes": 264,
+    "in_flight_deadline_seconds": 3,
+    "native_overwrite_loss": "unknown",
+    "wire_loss_value": null,
+    "destinations_per_chunk": 1,
+    "preference": "negotiated authenticated BLE, then authenticated collector"
+  },
+  "native_configuration": {
+    "passed": true,
+    "sha256": "66d25e15aae79f1adb7d3cdd2c8b59186897775c11ca0017a0d599b59ff1f4f9",
+    "resolved_equals_effective": true,
+    "required": {
+      "CONFIG_BUILD_FLAT": "y",
+      "CONFIG_SYSLOG": "y",
+      "CONFIG_RAMLOG": "y",
+      "CONFIG_RAMLOG_SYSLOG": "y",
+      "CONFIG_RAMLOG_NONBLOCKING": "y",
+      "CONFIG_RAMLOG_BUFSIZE": "4104",
+      "CONFIG_SYSLOG_MAX_CHANNELS": "1",
+      "CONFIG_SYSLOG_DEVPATH": "\"/dev/kmsg\"",
+      "CONFIG_SYSLOG_BUFFER": "y",
+      "CONFIG_SYSLOG_BUFSIZE": "64",
+      "CONFIG_DEV_CONSOLE": "y",
+      "CONFIG_ESP32S3_USBSERIAL": "y",
+      "CONFIG_SERIAL_CONSOLE_TXBUFSIZE": "1024"
+    },
+    "disabled": [
+      "CONFIG_SMP",
+      "CONFIG_ARCH_SYSLOG",
+      "CONFIG_SYSLOG_NONE",
+      "CONFIG_SYSLOG_REGISTER",
+      "CONFIG_SYSLOG_IOCTL",
+      "CONFIG_SYSLOG_INTBUFFER",
+      "CONFIG_SYSLOG_DEFAULT",
+      "CONFIG_SYSLOG_CHAR",
+      "CONFIG_SYSLOG_CHARDEV",
+      "CONFIG_SYSLOG_CONSOLE",
+      "CONFIG_CONSOLE_SYSLOG",
+      "CONFIG_SYSLOG_FILE",
+      "CONFIG_SYSLOG_STREAM",
+      "CONFIG_SYSLOG_RPMSG",
+      "CONFIG_SYSLOG_RPMSG_SERVER",
+      "CONFIG_SYSLOG_RTT",
+      "CONFIG_SYSLOG_CDCACM",
+      "CONFIG_SYSLOG_TO_SCHED_NOTE"
+    ],
+    "syslog_ramlog_values": {
+      "CONFIG_SYSLOG": "y",
+      "CONFIG_SYSLOG_DEFAULT_MASK": "0xff",
+      "CONFIG_SYSLOG_MAX_CHANNELS": "1",
+      "CONFIG_RAMLOG": "y",
+      "CONFIG_RAMLOG_NONBLOCKING": "y",
+      "CONFIG_RAMLOG_POLLTHRESHOLD": "1",
+      "CONFIG_SYSLOG_BUFFER": "y",
+      "CONFIG_SYSLOG_BUFSIZE": "64",
+      "CONFIG_SYSLOG_DEVPATH": "\"/dev/kmsg\"",
+      "CONFIG_RAMLOG_SYSLOG": "y",
+      "CONFIG_RAMLOG_BUFFER_SECTION": "\"\"",
+      "CONFIG_RAMLOG_BUFSIZE": "4104"
+    }
+  },
+  "selected_logger": {
+    "native_admission_returns_zero": true,
+    "route": "bounded Rust line -> syslog_submit -> syslog_write -> sole native RAMLOG channel",
+    "stderr_fallback_still_linked": true,
+    "repeat_native_install": "Reuse only the backend successfully installed by this app; no allocation.",
+    "overlapping_app_install": "One compare-and-exchange; WouldBlock before sink/facade setup.",
+    "foreign_logger": "Refuse without invoking it; fixed error bytes enter native sink directly.",
+    "foreign_concurrent_install": "Initial facade setup still requires no unrelated concurrent global installer."
+  },
+  "checks": {
+    "target_abi_witnesses": 135,
+    "target_abi_errors": 0,
+    "raw_SIG_IGN_control": "existing expected unsupported binding; not general signal qualification",
+    "linked_stack_guard": true,
+    "exact_image_payload_and_checksum": true,
+    "motion_tracker_unit_tests": 26,
+    "fault_windows_zero_rust_allocator_calls": 10,
+    "fault_allocating_positive_controls": 1,
+    "hal_and_app_native_python_controls": 6,
+    "invalid_native_configurations": 28,
+    "hal_zero_rust_allocator_windows": 18,
+    "hal_allocating_positive_controls": 2,
+    "app_logger_process_cases": [
+      "cold/repeated and installer thread exit",
+      "overlapping setup",
+      "foreign refusal"
+    ],
+    "app_repeat_install_zero_rust_allocator_windows": 2,
+    "app_repeat_install_allocating_positive_controls": 1,
+    "regression_negative_controls": "Initial source fails repeat/busy; Boolean source fails busy; final source passes.",
+    "pinned_native_driver_controls": 10,
+    "telemetry_unit_tests": 31,
+    "telemetry_collector_tests": 5,
+    "telemetry_public_contract_tests": 2,
+    "telemetry_encoding_admission_zero_rust_allocator_windows": 2,
+    "telemetry_allocating_positive_controls": 1,
+    "python_collector_controls": 7,
+    "architecture_packages": 96,
+    "hal_boundary_regressions": 31,
+    "profile_regressions": 26,
+    "headless_host_tracker": "8 frames, advancing samples and clean exit; closing diagnostic reader preserved acquisition",
+    "documentation_content_tests": 9,
+    "api_catalog_and_syslog_rustdoc": "pass",
+    "swift_local_tests": "not run; normal macOS/client CI required"
+  },
+  "identities": {
+    "baseline_elf_sha256": "9a49ba28b87229d44f987640e210da7500521798d08c027e80556702cd61e378",
+    "baseline_image_sha256": "a4ec17497ff656f2154fa7aaed4786260fa1814f211cc498d8c9bf38fbec3bb1",
+    "candidate_elf_sha256": "c91eface7ab3a7f9c2f4352c84c9dd3c9c35e46fc93cc7dd567dd9c43f568798",
+    "candidate_image_sha256": "45057c80c0529ef742282d65c0aae2dfc9c117629ed4c00c4eda1076e49d5bf4",
+    "candidate_config_sha256": "66d25e15aae79f1adb7d3cdd2c8b59186897775c11ca0017a0d599b59ff1f4f9"
+  },
+  "image_accounting": {
+    "matched_elf_payload_bytes": 906304,
+    "zero_mmu_padding_bytes": 101584,
+    "header_segment_footer_bytes": 88,
+    "image_bytes": 1007976,
+    "every_byte_accounted": true,
+    "mapped_flash_physical_offsets_match_elf": true
+  },
+  "evidence_archive": "nxrs-ram-syslog-evidence.tar.gz",
+  "evidence_members": {
+    "cores3-release/build-command.json": {
+      "bytes": 2048,
+      "sha256": "23402aeaafb3e8e27b3194216ae9d68016c86ebeae81253b32cfa949ea3b5e2e"
+    },
+    "cores3-release/source-consistency.json": {
+      "bytes": 382,
+      "sha256": "e5c88cf6d6ccaac91956bf943d20e517af23bc5ae8bbd80f2e5fdbe1c8cfeb8b"
+    },
+    "cores3-release/comparison.json": {
+      "bytes": 10984,
+      "sha256": "1ecb03d924ec620110b4f0414d02ad7a219430b18adcddb83bef5b6e045d13c3"
+    },
+    "cores3-release/target-inspection.json": {
+      "bytes": 13655,
+      "sha256": "f32b541bfa6f2960c3b2b664636fba66024c2e6dc3664e952518307e43ce69c3"
+    },
+    "cores3-release/configuration-check.json": {
+      "bytes": 1610,
+      "sha256": "f0bcf84e0d1a53fa2cc2c82bd281e41252701d499f9bc259ea00dc714a0afab3"
+    },
+    "cores3-release/selected-route.json": {
+      "bytes": 2159,
+      "sha256": "f817d9d1b188a9f39999e12812c8c3f5e9d4e95fa39f216b6e54729322e74c7e"
+    },
+    "cores3-release/paired-logger.json": {
+      "bytes": 2348,
+      "sha256": "4fc80735084b5996078c8b0873fd289b9ec6a6573fd2cd847fa917de8aef6edf"
+    },
+    "cores3-release/runtime-layout.json": {
+      "bytes": 2845,
+      "sha256": "6c3eff689fb34ff97316a28623da06a7b66379720cb68e4196ecee32ec87f6ac"
+    },
+    "cores3-release/native-storage.json": {
+      "bytes": 1191,
+      "sha256": "9b3889a4b96fd75e2a8134d4f099686e89f41f57ded9a48f90043de3398d9df7"
+    },
+    "cores3-release/image-payload-verification.json": {
+      "bytes": 3715,
+      "sha256": "a15e4606da40ad6c2d78eeb63ee95e9636bca687a2f582aa1abd8a66a8a19dff"
+    },
+    "cores3-release/abi-report.json": {
+      "bytes": 64250,
+      "sha256": "739b6696fd66520058136ddf842432daf7b16f1f7f8f9f6d69a02a1e88df4240"
+    },
+    "hal/result.json": {
+      "bytes": 5826,
+      "sha256": "443234a428d5326d19f268fc9b6ef53ca2a36ba145bb7200a2c267c96f3d2381"
+    },
+    "hal/restart/result.json": {
+      "bytes": 10106,
+      "sha256": "b5442f5e12539793c6075acef933e88daf94add43e7ac23314d65b031cb13560"
+    },
+    "hal/restart-final/result.json": {
+      "bytes": 10284,
+      "sha256": "d6f38c5bc6ef5de4384665a0be14dc1bc06f97f25ad42935be91f0becb6213ac"
+    },
+    "telemetry/result.json": {
+      "bytes": 7350,
+      "sha256": "1dddc147595a2322501c7d3c53c2d34ceff2298d1794a3b568286eaf8d79d37a"
+    },
+    "host/app-tests-release.log": {
+      "bytes": 6253,
+      "sha256": "b4cd8daa2e3a06582cddab7b1f3b696a4151c92664f8c0b7e60dee51be77d3a4"
+    },
+    "host/ramlog-buffer.log": {
+      "bytes": 1897,
+      "sha256": "0227fd5efdb4f1766070062f68ee395e0694bb27a3276c9d96d03ab5ced43f45"
+    },
+    "host/architecture-final.log": {
+      "bytes": 84,
+      "sha256": "9c8e061acc1c57aa2a89900341cb66a77794556e92ae26170f47f7e38fbc71e3"
+    },
+    "host/hal-boundaries.log": {
+      "bytes": 5392,
+      "sha256": "3977bb2874d53fe74cbd2f693565d8b4c40ea8fdd2aba52e715e60e107ea9789"
+    },
+    "host/platform-profiles.log": {
+      "bytes": 4796,
+      "sha256": "38c624b1e6a2fed70c2e611041f201fb207e4c95a3605262b1df845597690757"
+    },
+    "host/host-tracker-smoke.log": {
+      "bytes": 166,
+      "sha256": "e00cec3106f51534917b7890a6019bfde8ec404584533df78a9a0daa88785531"
+    },
+    "host/doc-content.log": {
+      "bytes": 1125,
+      "sha256": "b2a25a0aa073b98c62489dc3aa51bd1eda7c9c942c3eafe222af50fda69ae612"
+    },
+    "host/api-catalog.json": {
+      "bytes": 250,
+      "sha256": "c876c2b2a7d8fe6daa73aae99877eed57c45f477660e95582c78a7a5414db4e3"
+    },
+    "host/syslog-rustdoc.log": {
+      "bytes": 348,
+      "sha256": "1d8084b1e1cc0a7b14a240a8ebf523877bc904d2515a0c7414f72e0dc86e3d5e"
+    }
+  },
+  "limits": [
+    "This is the whole integration cost, not isolated fmt overhead or a new defmt comparison.",
+    "Native setup/VFS/TLS/allocator costs and task stack high water are not runtime measurements.",
+    "A fixed output line does not bound arbitrary user formatting, argument evaluation or its panic/allocation behavior.",
+    "Host native-driver exclusion is emulated; physical IRQ duration, scheduling and BLE/TLS throughput remain unqualified.",
+    "Diagnostics share ordered transport bandwidth. An admitted frame precedes a later summary until completion or stream failure.",
+    "Native overwrite and native C interleaving have no exact loss counter; chunks can split UTF-8 and lines.",
+    "An iOS full writer drops optional logs. Same-read sensor priority does not guarantee headroom against already admitted diagnostics.",
+    "Panic/OOM/ISR/crash retention and watchdog/reset behavior are separate open qualification; the logger is task-context only.",
+    "The local emulator scenario blocked in the earlier turn was not retried or replaced with an equivalent manual runtime."
+  ]
+}

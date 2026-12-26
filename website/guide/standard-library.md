@@ -1,8 +1,8 @@
 # Standard-library APIs
 
-Rust's standard library is the starting point for application code in NXRS. NuttX provides the underlying operating-system facilities; the Rust target integration connects those facilities to `std`.
+Much of firmware looks like ordinary applications: wait for work, move data, write a record, or open a connection. Start with Rust’s standard APIs for those operations. A target still has to supply the relevant OS resources and fit the application’s timing and memory budgets.
 
-Use this chapter after [Your first application](first-application.md). The commands run from the NXRS checkout and use its pinned host toolchain. They demonstrate API behavior; the [NuttX walkthrough](firmware.md) covers target builds.
+The recipes below run on your computer from the NXRS checkout. [Building for NuttX](firmware.md) takes the same APIs through a target build.
 
 ## Choose the interface for the operation
 
@@ -16,7 +16,7 @@ Use this chapter after [Your first application](first-application.md). The comma
 | IP communication | `std::net` | Network interface, addresses, and socket support |
 | Owned data | `Vec`, `String`, `Box`, collections | Capacity and allocation budget |
 
-API availability follows the selected target and NuttX configuration. The [Rust integration reference](../../docs/nuttx-std.md) lists the integration details and tests. Rust's [standard-library documentation](https://doc.rust-lang.org/std/) describes the APIs themselves.
+API availability follows the selected target and NuttX configuration. The [Rust integration reference](../../docs/nuttx-std.md) lists the integration details and tests. Rust's [standard-library documentation](https://doc.rust-lang.org/std/) describes the APIs themselves. Compare their linked, live-memory and failure costs in [Rust std costs on NuttX](../../docs/rust-std-overhead.md).
 
 ## Threads and events
 
@@ -42,7 +42,7 @@ Use condition variables with a predicate checked under the same mutex. Decide ho
 
 ## Memory and collections
 
-Select storage from the workload: fixed arrays for fixed-size data, preallocated collections for bounded variable data, and dynamic allocation where the lifetime and budget allow it. A channel's capacity bounds its slots; payload allocations and retained buffers belong in the same memory budget.
+Use fixed arrays for fixed-size data and preallocate collections when you know the bound. Include retained buffers and payload allocations in the memory budget.
 
 ```sh
 cargo run --locked -p nxrs-std-demo -- --case fixed
@@ -52,7 +52,7 @@ cargo run --locked -p nxrs-std-demo -- --case maps
 
 [Performance and memory](performance.md) describes image size, thread stacks, heap use, and communication measurements.
 
-`Vec::with_capacity` reserves capacity; it does not prevent later growth. Check a collection's length against your application limit before inserting. Include data owned by each element: a queue of `Vec<u8>` values bounds message count but can still retain a large amount of payload memory.
+`Vec::with_capacity` reserves space. Check the length before inserting to enforce a limit. If you queue `Vec<u8>` values, bound both the message count and the bytes per message.
 
 Use an owned value when work crosses a thread boundary. For a large payload, decide whether to move an existing allocation or use a bounded, reusable buffer pool. Small copied messages often need no additional abstraction. The `ownership` and `queues` recipes provide further exercises:
 

@@ -15,7 +15,9 @@ struct MonitorView: View {
     var body: some View {
         Group {
             if model.enrolled { tabs }
-            else { HomeSetupView(model: model, replacing: false) }
+            else {
+                HomeSetupView(model: model, replacing: false)
+            }
         }
         .tint(HomeTheme.forest)
         .preferredColorScheme(settings.colorScheme)

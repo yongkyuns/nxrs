@@ -60,6 +60,16 @@ def check(site: Path, prefix: str) -> dict:
             checked += 1
             target_name = target.relative_to(site).as_posix()
             fragment = resolved.fragment
+            # Rustdoc re-export redirects forward the requested fragment.
+            target_page = pages.get(target_name)
+            if (fragment and target_name.startswith('api/') and target_page
+                    and target_page.redirect and target_page.main_count == 0):
+                destination = urlsplit(urljoin(resolved.geturl(), target_page.redirect))
+                canonical = unquote(destination.path.removeprefix(prefix))
+                if (destination.scheme == 'https' and destination.netloc == 'nxrs.test'
+                        and destination.path.startswith(prefix + 'api/') and not destination.fragment
+                        and canonical in pages):
+                    target_name = canonical
             # Browsers first match a literal fragment, then its decoded form.
             # Rustdoc uses percent-encoded generic types in both hrefs and IDs.
             if (fragment and target_name in pages

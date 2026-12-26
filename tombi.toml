@@ -1,0 +1,10 @@
+[[schemas]]
+path = "tools/build-support/schema/profile.schema.json"
+strict = false
+include = ["platform/*/profile.toml", "platform/*/profiles/*.toml", "tests/profiles/*.toml"]
+exclude = ["**/*.overlay.toml", "**/*-overlay.toml"]
+
+[[schemas]]
+path = "tools/build-support/schema/overlay.schema.json"
+strict = false
+include = ["**/*.overlay.toml", "**/*-overlay.toml", "**/overlays/*.toml"]

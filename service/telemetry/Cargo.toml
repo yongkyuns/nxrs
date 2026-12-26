@@ -4,8 +4,12 @@ version.workspace = true
 edition.workspace = true
 
 [lib]
-name = "telemetry_service"
+name = "telemetry"
+
+[features]
+default = []
+collector-tls = ["dep:nxrs-tls", "dep:log"]
 
 [dependencies]
-nxrs-camera = { path = "../../hal/camera" }
-nxrs-transport = { path = "../../hal/transport" }
+nxrs-tls = { path = "../../shared/tls", optional = true }
+log = { version = "0.4", optional = true }

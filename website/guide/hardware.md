@@ -1,8 +1,8 @@
 # Drivers and HALs
 
-Hardware access is split between NuttX board support, Rust resource adapters, device drivers, and capability interfaces. This chapter helps you choose the right integration point, add a peripheral, and understand which behavior still needs a board test.
+When a program changes boards, its device operations should still have a familiar shape. This guide helps you choose the smallest Rust interface that fits an operation, from a standard file or socket to a bus adapter, chip driver, or managed capability.
 
-Start with a working [NuttX build](firmware.md) and the [architecture overview](overview.md). You need the board schematic and the selected BSP's resource configuration before changing physical wiring.
+Before changing physical wiring, check the schematic, the NuttX board support package (BSP), and the [profile](profiles.md) used by your build. Those sources tell you what the board actually exposes.
 
 ## NuttX owns board support
 
@@ -19,6 +19,7 @@ Device configuration, ioctls, cancellable readiness, and radio-control operation
 | Operation | Appropriate boundary | What stays below the application |
 | --- | --- | --- |
 | Read or write an ordinary file | `std::fs` and `std::io` | Filesystem mount and native device setup |
+| Save small named settings records | `settings::Store` | NuttX named record controls and descriptor ownership |
 | Exchange IP packets | `std::net` or an intentional packet-output contract | Interface and radio configuration |
 | Configure a peripheral bus transaction | Resource adapter using a Rust bus trait | Native request layout and bus descriptor |
 | Read or configure a particular chip | Chip driver | Register protocol and device-specific conversion |
@@ -35,9 +36,18 @@ Use existing Rust bus traits where they express the operation. Keep controller i
 
 The current adapters are concrete integrations. For example, the [I²C adapter](../../driver/i2c/) owns NuttX bus transactions, and the [GPIO adapter](../../driver/gpio/) currently supports rising-edge interrupt registration and input reads. Chip drivers consume the relevant Rust traits. A host test can inject a scripted bus to exercise the protocol without introducing a pretend host hardware backend.
 
+### How a bus reaches a chip driver
+
+A resource adapter sits below the chip protocol. Product composition selects the bus configuration and device address, opens the resource, and explicitly moves that Rust value into the chip driver. The driver uses a bus trait and owns the supplied adapter; ordinary Rust construction carries the dependency. There is no implicit bus injection.
+
+A static catalogue handle identifies the configured device. For the composed acquisition devices, opening an exclusive session constructs the driver/resource path, and joined retirement releases it. Multiple aliases can identify the same physical instance without creating a second session. See [device identity and acquisition](#device-identity-and-acquisition).
+
+The [sensor-bus tutorial](sensor-bus.md) demonstrates this construction with
+two different sensors, each connected through two resource adapters in QEMU.
+
 ## Capability HALs
 
-A capability HAL presents a subsystem interface, such as storage, transport, a camera, or a data-acquisition device. It owns its public Rust API, errors, resource lifetime, and OS-specific implementation selection.
+A capability HAL presents a subsystem interface, such as Wi-Fi, a camera, or a data-acquisition device. It owns its public Rust API, errors, resource lifetime, and OS-specific implementation selection.
 
 The application can acquire a capability through its documented constructor or select a named device through the portable catalogue. Services consume that interface rather than constructing board-specific drivers. A synchronous driver call and a streaming acquisition session are different APIs because their lifetimes differ.
 
@@ -45,7 +55,9 @@ For example, a data logger can separate input acquisition from formatting, recor
 
 ### Device identity and acquisition
 
-For capabilities using the static device catalogue, a named accessor identifies a canonical configured device. Several aliases can refer to that same device; an alias is not an additional physical instance. Sharing the reference does not create another active acquisition. The device's acquisition API enforces its ownership contract.
+For capabilities using the static device catalogue, a named accessor identifies one configured device. Several aliases can refer to that same device; an alias is not an additional physical instance. Sharing the reference does not acquire the hardware. Competing exclusive acquisitions can both compile; the provider checks ownership at runtime and reports `Busy` for competing use. An unfinished cleanup can instead report its cleanup error. Audio streams acquire in their worker and report startup errors through the stream. Rust's type rules govern the acquired handle.
+
+This protects callers using the configured NXRS object. Direct native opens and independently constructed objects are outside that guarantee. The [ownership contract](../../docs/static-device-composition.md#permanent-device-objects-and-temporary-sessions) explains those limits. The [NuttX path comparison](../../docs/nuttx-device-access.md#paths-and-device-ownership) explains how typed access builds on the existing native driver.
 
 Other capabilities have operation-specific factories. Do not assume every HAL has a universal `open()` method or identical exclusivity semantics. Read the owning API: a synchronous output, a packet sink and an acquisition session have different resource needs. The [static-device reference](../../docs/static-device-composition.md) describes the catalogue's implemented scope and ownership rules.
 
@@ -64,6 +76,7 @@ Keep callbacks, buffers and descriptors alive until the producer has stopped. Fo
 | `hal/<capability>/` | Public capability API and implementations |
 | `hal/<capability>/src/platform/` | OS-specific implementation selection |
 | Provider-local `ffi/` directories | Native ABI bindings |
+| `shared/acquisition/` | Internal worker lifetimes, cancellation and readiness |
 | `platform/src/` or a product-owned composition package | Named devices and typed constructors |
 | `platform/<family>/profile.toml` and `platform/nuttx/` | Product and target configuration |
 | `service/` | Reusable application behavior |

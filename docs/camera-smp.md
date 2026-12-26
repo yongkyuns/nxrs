@@ -1,9 +1,6 @@
 # Detector SMP qualification
 
-Signed WROOM builds and the unsigned `esp32s3-camera-stream` profile share two
-NuttX CPUs and a 500 ms observation interval. The profile's `compute-core`
-resource pins synchronous PICO numerical execution to core 1. Capture and
-detection use their existing Rust workers.
+Numerical inference can compete with capture for CPU time. On these dual-core ESP32-S3 builds, the profile places the synchronous PICO computation on core 1. Capture and detection keep their existing Rust workers. The scope is signed WROOM builds and the unsigned `esp32s3-camera-stream` profile, both with two NuttX CPUs and a 500 ms observation interval. NuttX schedules the rest of the pipeline normally.
 
 The NuttX factory validates placement before enabling SIMD. Rust serializes
 numerical execution and restores SIMD state before restoring affinity, including

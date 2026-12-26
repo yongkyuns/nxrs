@@ -25,6 +25,9 @@ _SPEC.loader.exec_module(PLATFORM_CONFIG)
 # Keep exact equality so missing, duplicate and unexpected apps cannot pass.
 FIRMWARE_APPS = {
     "home-cam": ("nxrs-home-cam", "home-cam", "home_cam"),
+    "motion-tracker": ("nxrs-motion-tracker", "motion-tracker", "motion_tracker"),
+    "microduck": ("nxrs-microduck", "microduck", "microduck"),
+    "smartwatch": ("nxrs-smartwatch", "smartwatch", "smartwatch"),
     "event-demo": ("nxrs-event-demo", "event-demo", "event_demo"),
     "dual-imu-demo": ("nxrs-dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
     "std-demo": ("nxrs-std-demo", "std-demo", "std_demo"),
@@ -34,6 +37,9 @@ def firmware_profiles():
     paths = [*PLATFORMS.glob("*/profile.toml"), *PLATFORMS.glob("*/profiles/*.toml"),
              *FIXTURES.glob("*.toml")]
     for path in sorted(paths):
+        if path.name.endswith(".overlay.toml"):
+            # *.overlay.toml files modify a profile; they are not profiles.
+            continue
         name = tomllib.loads(path.read_text())["name"] if path.name == "profile.toml" else path.stem
         if PLATFORM_CONFIG.resolve(name).get("board"):
             yield name, path
@@ -50,15 +56,24 @@ APP_OWNED = (
 )
 
 
+def native_settings(profile):
+    config = profile.get("kconfig", {})
+    return {**config.get("values", {}), **config.get("require", {}),
+            **profile.get("resolved-nuttx-resources", {}).get("kconfig", {})}
+
+
 class FirmwareFrontendTests(unittest.TestCase):
+    def assert_native(self, config, *settings):
+        for setting in settings:
+            name, value = setting.removeprefix("CONFIG_").split("=", 1)
+            self.assertEqual(config.get(name), value, name)
+
     def test_native_ram_timer_profile_keeps_internal_memory_observation_controls(self):
         profile = PLATFORM_CONFIG.resolve("esp32s3-ram-native-baseline")
         self.assertEqual(profile["hal"], {})
-        required = set(profile["kconfig"]["require"])
-        self.assertTrue({"CONFIG_USEC_PER_TICK=1000", "CONFIG_RR_INTERVAL=10",
-                         "CONFIG_MQ_MAXMSGSIZE=248", "CONFIG_STACK_COLORATION=y",
-                         "CONFIG_ESP32S3_USBSERIAL=y", "CONFIG_BUILD_FLAT=y"} <= required)
-        self.assertTrue({"ESP32S3_SPIRAM", "SMP", "NET"} <= set(profile["kconfig"]["disable"]))
+        self.assert_native(native_settings(profile), "USEC_PER_TICK=1000",
+                           "MQ_MAXMSGSIZE=248", "STACK_COLORATION=y", "ESP32S3_USBSERIAL=y",
+                           "BUILD_FLAT=y", "ESP32S3_SPIRAM=n", "SMP=n", "NET=n")
 
     def test_invalid_diagnostic_symbols_fail_before_build_inputs_are_touched(self):
         for option, symbol in product(
@@ -109,7 +124,7 @@ class FirmwareFrontendTests(unittest.TestCase):
 
     def cargo_firmware(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["cargo", "+1.90.0", "firmware", *args],
+            ["cargo", "+1.100.0", "firmware", *args],
             cwd=ROOT,
             check=True,
             capture_output=True,
@@ -137,15 +152,26 @@ class FirmwareFrontendTests(unittest.TestCase):
                 data = PLATFORM_CONFIG.resolve(profile_name)
                 for key in ("board", "target", "crossdev", "machine", "image"):
                     self.assertIsInstance(data.get(key), str, f"{platform} missing {key}")
-                    self.assertTrue(data[key])
+                    if key == "crossdev" and data["board"] == "sim:nsh":
+                        self.assertEqual(data[key], "")
+                    else:
+                        self.assertTrue(data[key])
                 features = data.get("hal")
                 self.assertIsInstance(features, dict)
                 # Hardware qualification does not implicitly select sensor mocks.
-                expected = {"m5stack-cores3-gnss": {"gnss": "nuttx", "imu": "nuttx"},
+                cores3 = {"gnss": "nuttx", "imu": "nuttx"}
+                expected = {"m5stack-cores3-gnss": cores3,
+                            "m5stack-cores3-microduck": {"execution": "nuttx", "ble": "nuttx"},
+                            "m5stack-cores3-microduck-dynamixel": {"execution": "nuttx", "ble": "nuttx"},
                             "m5stack-cores3-display": {"display": "nuttx"},
                             "cores3-microphone": {},
-                            "cores3-imu-qualification": {"gnss": "nuttx", "imu": "nuttx"},
-                            "cores3-protected-qualification": {"gnss": "nuttx", "imu": "nuttx"},
+                            "m5stack-cores3-dual-imu": dict.fromkeys(
+                                ("imu", "gnss", "console", "syslog", "display", "touch", "settings",
+                                 "ble", "tls", "battery", "execution", "boot", "watchdog", "time", "wifi"), "nuttx",
+                            ),
+                            "cores3-imu-qualification": cores3,
+                            "cores3-protected-qualification": cores3,
+                            "esp32s3-devkit-imu-qemu": {"imu": "nuttx", "gnss": "none"},
                             "esp32s3-devkit-imu-qualification": {"imu": "nuttx"},
                             "esp32s3-devkit-imu-protected-qualification": {"imu": "nuttx"},
                             "esp32s3-devkit-imu-sensor-reference": {"imu": "nuttx"},
@@ -157,16 +183,22 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "esp32s3-mpsc": {},
                             "pico2w-mpsc": {},
                             "pico2w-std-qualification": {},
-                            "esp32s3-qemu-led-mock": {"imu": "mock", "gnss": "mock", "led": "mock"},
-                            "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx"},
+                            "nrf5340-dk": {},
+                            "nrf5340-dk-rtc": {},
+                            "mps2-an521-std-overhead": {},
+                            "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
+                            "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
+                            "pico2w-pulse": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
                             "esp32s3-userled": {"imu": "mock", "gnss": "mock", "led": "nuttx"},
-                            "esp32s3-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx"},
+                            "esp32s3-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
+                            "wroom-pulse": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
                             "pico2-tls": {"tls": "nuttx"},
                             "esp32s3-camera": {"camera": "nuttx"},
                             "esp32s3-camera-stream": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx"},
                             "esp32s3-camera-stream-single-core": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx"},
                             "esp32s3-camera-stream-mcuboot": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx"},
-                            "esp32s3-camera-stream-startup": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx", "watchdog": "nuttx", "config": "nuttx", "console": "nuttx", "execution": "nuttx"},
+                            "esp32s3-camera-stream-startup": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx", "watchdog": "nuttx", "settings": "nuttx", "console": "nuttx", "execution": "nuttx"},
+                            "esp32s3-camera-stream-ssh": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx", "watchdog": "nuttx", "settings": "nuttx", "ssh": "nuttx"},
                             "esp32s3-camera-stream-protected-build": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "none"},
                             "esp32s3-camera-stream-vww": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx"},
                             "esp32s3-camera-stream-video": {"camera": "nuttx", "wifi": "nuttx", "detector": "none"},
@@ -177,43 +209,151 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-radio": {"wifi": "nuttx", "ble": "nuttx"},
                             "pico2w-wifi": {"wifi": "nuttx"},
                             "pico2w-ble": {"ble": "nuttx"}}
+                expected["wroom-pulse-smp-psram"] = expected["wroom-pulse"]
                 for name, bindings in expected.items():
                     if name.startswith("esp32s3-camera-stream") or name == "esp32s3-camera-tls":
                         bindings.update(console="nuttx", execution="nuttx")
+                expected["esp32s3-camera-microphone"] = {
+                    **expected["esp32s3-camera-stream-startup"], "audio": "nuttx",
+                }
+                expected["m5stack-cores3-tracker"] = expected["m5stack-cores3-dual-imu"]
+                expected["cores3-main-radio-replay"] = expected["m5stack-cores3-dual-imu"]
+                expected["cores3-tracker-development-pairing"] = expected["m5stack-cores3-dual-imu"]
+                expected["cores3-radio-rapid-replay"] = expected["cores3-main-radio-replay"]
+                expected["m5stack-cores3-stamp-catm"] = {
+                    **expected["m5stack-cores3-dual-imu"], "cellular": "nuttx",
+                }
+                tracker = dict.fromkeys(
+                    ("battery", "console", "display", "gnss", "imu", "settings", "touch"), "nuttx",
+                )
+                expected["esp32s3-qemu-tracker"] = {**tracker, "cellular": "nuttx"}
+                expected["esp32s3-qemu-tracker-upload"] = {
+                    **expected["esp32s3-qemu-tracker"], "tls": "nuttx",
+                }
+                expected["esp32s3-qemu-tracker-ram-syslog"] = {
+                    **expected["esp32s3-qemu-tracker-upload"], "syslog": "nuttx",
+                }
+                expected["esp32s3-qemu-tracker-coexist"] = {
+                    **expected["esp32s3-qemu-tracker-upload"], "ble": "nuttx", "execution": "nuttx",
+                    "boot": "nuttx", "watchdog": "nuttx",
+                }
+                expected["esp32s3-qemu-tracker-smp"] = expected["esp32s3-qemu-tracker-coexist"]
+                expected["cores3-tracker-diagnostics"] = expected["m5stack-cores3-stamp-catm"]
+                expected["esp32s3-qemu-tracker-diagnostics"] = expected["esp32s3-qemu-tracker-coexist"]
+                expected["esp32s3-qemu-tracker-devices"] = tracker
+                expected["esp32s3-qemu-tracker-dashboard"] = {**tracker, "ble": "nuttx", "tls": "nuttx"}
+                expected["esp32s3-esp-emu-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
+                expected["esp32s3-esp-emu-tracker-drive"] = expected["esp32s3-esp-emu-tracker"]
+                expected["esp32s3-qemu-tracker-headless"] = {"imu": "nuttx"}
+                expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
+                expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
+                expected["nuttx-sim-audio"] = {"audio": "nuttx"}
+                expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
+                expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
+                expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
+                for name in ("mps2-an521-time-sync", "mps2-an521-time-size", "esp32s3-time-sync"):
+                    expected[name] = {"gnss": "mock", "imu": "mock", "time": "nuttx"}
+                expected["m5stack-cores3-camera-hardware"] = dict.fromkeys(
+                    ("camera", "console", "detector", "execution", "tls", "wifi"), "nuttx",
+                )
+                expected["cores3-camera-qualification"] = {
+                    **expected["m5stack-cores3-camera-hardware"], "tls": "nuttx",
+                }
+                expected["m5stack-cores3-camera"] = {
+                    **expected["cores3-camera-qualification"],
+                    **dict.fromkeys(("boot", "settings", "watchdog"), "nuttx"),
+                }
+                expected["cores3-camera-pil"] = expected["m5stack-cores3-camera"]
+                expected["mps2-an521-camera-pil"] = {"camera": "mock", "imu": "mock", "gnss": "mock"}
+                expected["esp32s3-qemu-camera-pil"] = expected["mps2-an521-camera-pil"]
+                expected["pico2w-camera-loopback"] = {"camera": "mock"}
+                expected["pico2w-camera-pil"] = {
+                    "camera": "mock",
+                    **dict.fromkeys(("console", "execution", "settings", "tls", "wifi"), "nuttx"),
+                }
+                expected["pico2w-tracker-playback"] = dict.fromkeys(
+                    ("imu", "gnss", "wifi", "ble", "tls", "console", "execution", "syslog"), "nuttx",
+                )
+                expected["cores3-retained-crash"] = {"imu": "none", "gnss": "none", "watchdog": "nuttx"}
+                expected["mps2-an521-retained-crash"] = {"imu": "none", "gnss": "none"}
+                expected["pico2w-retained-crash"] = {"watchdog": "nuttx"}
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
                 if not features:
                     self.assertFalse(data.get("requires-qemu", True), f"{platform} needs HAL selections")
-                kconfig = data.get("kconfig")
-                self.assertIsInstance(kconfig, dict)
-                for key in ("enable", "disable", "set", "require"):
-                    self.assertIsInstance(kconfig.get(key), list)
-                    self.assertTrue(all(isinstance(value, str) for value in kconfig[key]))
-                self.assertIsInstance(kconfig.get("forbid-regex"), str)
+                kconfig = data.get("kconfig", {})
+                self.assertLessEqual(set(kconfig), {"values", "require"})
+                for table in kconfig.values():
+                    self.assertIsInstance(table, dict)
+                    self.assertTrue(all(isinstance(value, str) for value in table.values()))
                 text = platform.read_text()
                 for name in APP_OWNED:
                     self.assertNotIn(name, text, f"{platform} owns app policy {name}")
 
+    def test_controller_uses_the_existing_same_pad_peripheral_profiles(self):
+        cases = (
+            ("wroom-pulse", "/dev/pwm0", "/dev/gpio2",
+             ("ESP32S3_DEVKIT_GPIO_IRQ_PIN=14", "ESPRESSIF_LEDC_CHANNEL0_PIN=14",
+              "ESPRESSIF_LEDC_GPIO_READBACK=y")),
+            ("pico2w-pulse", "/dev/pwm7", "/dev/gpio14",
+             ("RP23XX_PWM7A_GPIO=14", "RASPBERRYPI_PICO_2_GPIO_IRQ_RISING=y")),
+        )
+        for name, pwm, pin, native in cases:
+            with self.subTest(profile=name):
+                data = PLATFORM_CONFIG.resolve(name)
+                self.assertEqual(data["hal"]["pulse"], "nuttx")
+                self.assertEqual(data["pulse"], {"pwm-device": pwm, "input-device": pin})
+                self.assert_native(data["kconfig"]["require"], *native, "DEV_GPIO_NPOLLWAITERS=1")
+                output = PLATFORM_CONFIG.cargo_output(data, "pulse", "nuttx")
+                self.assertIn(f"cargo:rustc-env=NXRS_PULSE_PWM_DEVICE={pwm}", output)
+                self.assertIn(f"cargo:rustc-env=NXRS_PULSE_INPUT_DEVICE={pin}", output)
+                self.assertFalse(any("NXRS_PULSE_STACK_BYTES" in line for line in output))
+
+    def test_controller_uses_hardware_profiles_without_weakening_qualification_admission(self):
+        manifest = "website/examples/pulse-controller/Cargo.toml"
+        for profile in ("wroom-pulse", "pico2w-pulse", "esp32s3-qemu-pulse-mock"):
+            with self.subTest(profile=profile):
+                output = self.cargo_firmware("build", "--manifest-path", manifest,
+                                             "--target", profile.replace("-", "_"), "--dry-run")
+                self.assertEqual(json.loads(output.stdout)["command"], "controller")
+        for profile, symbol in (("wroom-pulse", "ESP32S3_DEVKIT_GPIO_IRQ_PIN"),
+                                ("pico2w-pulse", "RP23XX_PWM7A_GPIO")):
+            with self.subTest(profile=profile, symbol=symbol):
+                result = subprocess.run(
+                    ["cargo", "+1.100.0", "firmware", "build", "--manifest-path", manifest,
+                     "--target", profile.replace("-", "_"), "--kconfig-set", f"{symbol}=13", "--dry-run"],
+                    cwd=ROOT, text=True, capture_output=True, timeout=60)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"Kconfig override for {symbol} conflicts with profile requirement", result.stderr)
+        for profile in ("esp32s3-peripherals", "pico2w-peripherals"):
+            with self.subTest(profile=profile):
+                result = subprocess.run(
+                    ["cargo", "+1.100.0", "firmware", "build", "--manifest-path", manifest,
+                     "--target", profile.replace("-", "_"), "--dry-run"], cwd=ROOT, text=True,
+                    capture_output=True, timeout=60)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("qualification composition requires", result.stderr)
+
     def test_cores3_sensor_resources_and_invalid_bindings(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-gnss")
-        self.assertIn("USEC_PER_TICK=1000", data["kconfig"]["set"])
-        self.assertIn("CONFIG_USEC_PER_TICK=1000", data["kconfig"]["require"])
+        self.assert_native(native_settings(data), "USEC_PER_TICK=1000",
+                           "UART1_BAUD=921600", "ESP32S3_RX_FIFO_THRD=64")
         graph = data["resolved-composition"]["graph"]
         self.assertEqual(graph["resources"]["receiver_uart"],
-                         {"kind": "uart", "device": "/dev/ttyS1", "baud": 38400})
+                         {"kind": "uart", "device": "/dev/ttyS1", "baud": 921600})
         self.assertEqual(graph["resources"]["sensor_bus"],
                          {"kind": "i2c", "device": "/dev/i2c0", "frequency": 400000})
         self.assertEqual(graph["devices"]["imu"]["address"], 0x68)
         self.assertEqual(graph["devices"]["imu"]["wake"], {"kind": "periodic"})
-        self.assertEqual((graph["stack_bytes"], graph["gnss_stack_bytes"]), (16384, 16384))
+        self.assertNotIn("stack_bytes", graph)
+        self.assertNotIn("gnss_stack_bytes", graph)
         for path, value in (
                 (("resources", "receiver_uart", "baud"), True),
                 (("resources", "receiver_uart", "device"), "/dev/../ttyS1"),
                 (("devices", "imu", "address"), 0x70),
                 (("resources", "sensor_bus", "frequency"), 0),
                 (("devices", "imu", "wake"), {"kind": "interrupt", "resource": "missing"}),
-                (("gnss", "stack-bytes"), 1),
                 (("hal", "gnss"), "mock"),
                 (("hal", "imu"), "mock")):
             with self.subTest(path=path, value=value):
@@ -225,218 +365,316 @@ class FirmwareFrontendTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     PLATFORM_CONFIG.composition_config(invalid)
 
+    def test_cores3_tracker_defaults_match_combined_radio_replay(self):
+        product = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
+        replay = PLATFORM_CONFIG.resolve("cores3-main-radio-replay")
+        self.assertEqual(product["cpus"], 2)
+        # Direct-init replay has different shell/network startup settings.
+        # The radio, sensor and memory budgets must remain matched.
+        startup = {"NSH_DISABLEBG", "NETUTILS_NETINIT"}
+        self.assertEqual({k: v for k, v in native_settings(product).items() if k not in startup},
+                         {k: v for k, v in native_settings(replay).items() if k not in startup})
+        self.assertEqual(product["hal"], replay["hal"])
+        rapid = PLATFORM_CONFIG.resolve("cores3-radio-rapid-replay")
+        self.assertEqual(rapid["hal"], replay["hal"])
+        self.assertEqual(rapid["kconfig"], replay["kconfig"])
+        self.assertEqual(rapid["init"]["network"], "on-acquire")
+        self.assertEqual(rapid["init"]["args"], ["1000", "rapid-reconnects"])
+        self.assertEqual(product["devices"]["navigation"]["pps"], "gnss_pps")
+        self.assertEqual(product["devices"]["navigation"]["navigation-period-ms"], 500)
+        self.assert_native(native_settings(product),
+                           "ESP32S3_SPIRAM_SPEED=40", "ESP32S3_INSTRUCTION_CACHE_32KB=y",
+                           "ESP32S3_INSTRUCTION_CACHE_LINE_SIZE=32", "ESP32S3_DATA_CACHE_64KB=y",
+                           "ESP32S3_DATA_CACHE_LINE_SIZE=32", "ESPRESSIF_WIFI_BT_COEXIST=y", "ESPRESSIF_BLE=y")
+        self.assertNotEqual(native_settings(product).get("BLUETOOTH_CNTRL_HOST_FLOW_DISABLE"), "y")
+        self.assert_native(native_settings(product), "BOARD_CRASHDUMP_EARLY=y",
+                           "BOARD_RESET_ON_ASSERT=2")
+
+    def test_cores3_tracker_selects_distinct_devices_on_the_shared_bus(self):
+        data = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
+        graph = data["resolved-composition"]["graph"]
+        primary = graph["devices"][graph["aliases"]["imu"]]
+        secondary = graph["devices"][graph["aliases"]["imu_secondary"]]
+        self.assertEqual((primary["address"], secondary["address"]), (0x69, 0x68))
+        self.assertEqual(primary["bus"], secondary["bus"])
+        gauge = graph["devices"][graph["aliases"]["battery"]]
+        self.assertEqual((gauge["bus"], gauge["address"]), ("sensor_bus", 0x34))
+        for address in (0x35, 0x69):
+            invalid = copy.deepcopy(data)
+            invalid["devices"][graph["aliases"]["battery"]]["address"] = address
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                PLATFORM_CONFIG.composition_config(invalid)
+        self.assertEqual(graph["devices"][graph["aliases"]["gnss"]]["bus"], "receiver_uart")
+        self.assertEqual(data["display"]["device"], "/dev/spi2")
+        self.assertEqual(data["touch"]["device"], "/dev/input0")
+        self.assert_native(native_settings(data), "MTD_CONFIG_NAMED=y")
+
     def test_camera_profiles_share_smp_budget_and_keep_a_single_core_control(self):
         signed = PLATFORM_CONFIG.resolve('esp32s3-camera-stream-startup')
         unsigned = PLATFORM_CONFIG.resolve('esp32s3-camera-stream')
+        maintenance = PLATFORM_CONFIG.resolve('esp32s3-camera-stream-ssh')
         control = PLATFORM_CONFIG.resolve('esp32s3-camera-stream-single-core')
         self.assertEqual(signed['cpus'], unsigned['cpus'])
         self.assertEqual(signed['detector'], unsigned['detector'])
         self.assertEqual(signed['detector']['sample-ms'], 500)
         self.assertEqual(signed['detector']['compute-core'], 1)
-        for profile in (signed, unsigned):
-            config = profile['kconfig']
-            self.assertIn('SMP', config['enable'])
-            self.assertNotIn('SMP', config['disable'])
-            self.assertIn('CONFIG_SMP_NCPUS=2', config['require'])
+        self.assertEqual(maintenance['cpus'], signed['cpus'])
+        self.assertEqual(maintenance['detector']['compute-core'], signed['detector']['compute-core'])
+        for profile in (signed, unsigned, maintenance):
+            self.assertEqual(profile['cpus'], 2)
+            config = native_settings(profile)
+            self.assert_native(config, 'ESP32S3_SYSTIMER_CLOCK=y', 'ESP32S3_TICKLESS=n',
+                               'NET_TCP_WRITE_BUFFERS=y', 'NET_SEND_BUFSIZE=16384',
+                               'NET_MAX_SEND_BUFSIZE=16384', 'NET_TCP_NWRBCHAINS=16',
+                               'NET_TCP_ALLOC_WRBCHAINS=0')
             for counter in ('ARCH_PERF_EVENTS', 'PERF_OVERFLOW_CORRECTION'):
-                self.assertNotIn(counter, config['enable'])
-                self.assertRegex('CONFIG_' + counter + '=y', config['forbid-regex'])
-        self.assertIn('# CONFIG_SMP is not set', control['kconfig']['require'])
+                self.assertNotEqual(config.get(counter), 'y')
+        self.assertEqual(control['cpus'], 1)
         self.assertNotIn('compute-core', control['detector'])
+        for profile in (signed, maintenance, PLATFORM_CONFIG.resolve('m5stack-cores3-camera')):
+            self.assert_native(native_settings(profile), 'BOARD_CRASHDUMP_EARLY=y',
+                               'BOARD_RESET_ON_ASSERT=2')
 
     def test_cargo_frontend_help_is_successful(self):
         output = self.cargo_firmware("--help").stdout
-        self.assertIn("cargo nxrs build --app <app> --platform <platform>", output)
+        self.assertIn("cargo nxrs build <app-target>", output)
 
     def test_radio_profiles_keep_both_transports_and_station_requirements(self):
         for board in ("esp32s3", "pico2w"):
             with self.subTest(board=board):
-                config = PLATFORM_CONFIG.resolve(f'{board}-radio')['kconfig']
-                self.assertFalse(set(config['enable']) & set(config['disable']))
+                config = native_settings(PLATFORM_CONFIG.resolve(f'{board}-radio'))
                 for feature in ('NET_IPv4', 'NET_UDP', 'NET_BROADCAST',
                                 'WIRELESS_BLUETOOTH_HOST', 'NET_BLUETOOTH', 'NETUTILS_DHCPC'):
-                    self.assertIn('CONFIG_' + feature + '=y', config['require'])
+                    self.assert_native(config, 'CONFIG_' + feature + '=y')
                 for setting in ('BLUETOOTH_MAX_CONN=1', 'PREALLOC_MQ_MSGS=32'):
-                    self.assertIn('CONFIG_' + setting, config['require'])
-                self.assertNotIn('IEEE80211_BROADCOM_FRAME_TRACE', config['enable'])
+                    self.assert_native(config, setting)
+                self.assertNotEqual(config.get('IEEE80211_BROADCOM_FRAME_TRACE'), "y")
         esp_profile = PLATFORM_CONFIG.resolve('esp32s3-radio')
         self.assertEqual(esp_profile['image'], 'nuttx.bin')
         self.assertFalse(esp_profile['requires-qemu'])
-        esp = esp_profile['kconfig']
-        self.assertIn('ESP32S3_QEMU_IMAGE', esp['disable'])
-        self.assertNotIn('ESP32S3_QEMU_IMAGE', esp['enable'])
-        self.assertIn('CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y', esp['require'])
-        self.assertIn('CONFIG_ESPRESSIF_WIFI_BT_COEXIST=y', esp['require'])
-        self.assertIn('BOARD_INITTHREAD_STACKSIZE=8192', esp['set'])
-        self.assertIn('CONFIG_BOARD_INITTHREAD_STACKSIZE=8192', esp['require'])
+        esp = native_settings(esp_profile)
+        self.assertEqual(esp.get('ESP32S3_QEMU_IMAGE'), "n")
+        self.assert_native(esp, 'CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y')
+        self.assert_native(esp, 'CONFIG_ESPRESSIF_WIFI_BT_COEXIST=y')
+        self.assert_native(esp, 'BOARD_INITTHREAD_STACKSIZE=8192')
 
     def test_wifi_scan_profile_has_driver_resources_but_no_boot_credentials(self):
         data = PLATFORM_CONFIG.resolve('esp32s3-wifi')
-        config = data['kconfig']
+        config = native_settings(data)
         for feature in ('SCHED_LPWORK', 'PTHREAD_MUTEX_TYPES', 'SYSLOG_CONSOLE',
                         'DRIVERS_WIRELESS', 'DRIVERS_IEEE80211',
                         'NETDEV_WIRELESS_IOCTL', 'NETDEV_WIRELESS_HANDLER',
-                        'NETDEV_LATEINIT', 'TIMER', 'PTHREAD_MUTEX_TYPES',
-                        'SYSLOG_CONSOLE'):
-            self.assertIn(feature, config['enable'])
-        for feature in ('NETDEV_IOCTL', 'NETDEV_WIRELESS_IOCTL',
-                        'NETDEV_WIRELESS_HANDLER', 'DRIVERS_IEEE80211',
-                        'NETDEV_LATEINIT', 'TIMER'):
-            self.assertIn('CONFIG_' + feature + '=y', config['require'])
+                        'NETDEV_LATEINIT', 'TIMER', 'NETDEV_IOCTL'):
+            self.assertEqual(config.get(feature), "y")
         for setting in ('TLS_TASK_NELEM=1', 'SCHED_LPWORKSTACKSIZE=4096',
                         'ESPRESSIF_WIFI_SCAN_RESULT_SIZE=4096',
                         'IOB_NBUFFERS=100', 'IOB_BUFSIZE=400', 'NET_ETH_PKTSIZE=1514'):
-            self.assertIn(setting, config['set'])
-            self.assertIn('CONFIG_' + setting, config['require'])
+            self.assert_native(config, setting)
         for feature in ('WIRELESS_WAPI', 'NETINIT_DHCPC', 'ESPRESSIF_BLE'):
-            self.assertIn(feature, config['disable'])
-        self.assertIn('NETUTILS_DHCPC', config['enable'])
-        self.assertIn('NETDB_DNSCLIENT', config['enable'])
-        self.assertIn('CONFIG_NET_BINDTODEVICE=y', config['require'])
-        self.assertIn('SERIAL_TERMIOS', config['enable'])
-        self.assertIn('CONFIG_SERIAL_TERMIOS=y', config['require'])
+            self.assertEqual(config.get(feature), "n")
+        self.assertEqual(config.get('NETUTILS_DHCPC'), "y")
+        self.assertEqual(config.get('NETDB_DNSCLIENT'), "y")
+        self.assert_native(config, 'CONFIG_NET_BINDTODEVICE=y')
+        self.assertEqual(config.get('SERIAL_TERMIOS'), "y")
         for setting in ('ARP_SEND_DELAYMSEC=200', 'ARP_SEND_MAXTRIES=5'):
-            self.assertIn(setting, config['set'])
-            self.assertIn('CONFIG_' + setting, config['require'])
+            self.assert_native(config, setting)
         for feature in ('DEBUG_WIRELESS_INFO', 'DEBUG_NET_INFO'):
-            self.assertIn(feature, config['disable'])
+            self.assertEqual(config.get(feature), "n")
         self.assertFalse(any('SSID' in value or 'PASSPHRASE' in value
-                             for value in config['set']))
+                             for value in config))
 
     def test_camera_profile_selects_standard_capture_and_freenove_wiring(self):
-        data = tomllib.loads((WROOM / 'esp32s3-camera.toml').read_text())
+        data = PLATFORM_CONFIG.resolve('esp32s3-camera')
         self.assertEqual(data['hal'], {'camera': 'nuttx'})
         self.assertEqual(data['image'], 'nuttx.bin')
-        config = data['kconfig']
+        config = native_settings(data)
         for feature in ('ESP32S3_CAM', 'VIDEO_STREAM', 'VIDEO_OV3660',
                         'ESP32S3_I2C0', 'ESP32S3_DEVKIT_FREENOVE_CAMERA'):
-            self.assertIn(feature, config['enable'])
-            self.assertIn('CONFIG_' + feature + '=y', config['require'])
-        self.assertIn('ESP32S3_CAMERA', config['disable'])
+            self.assertEqual(config.get(feature), "y")
         for pin, value in {'XCLK': 15, 'PCLK': 13, 'VSYNC': 6, 'HREF': 7,
                            'D0': 11, 'D1': 9, 'D2': 8, 'D3': 10,
                            'D4': 12, 'D5': 18, 'D6': 17, 'D7': 16}.items():
-            self.assertIn(f'ESP32S3_CAM_{pin}_PIN={value}', config['set'])
-        self.assertIn('ESP32S3_I2C0_SDAPIN=4', config['set'])
-        self.assertIn('ESP32S3_I2C0_SCLPIN=5', config['set'])
-        self.assertIn('ESP32S3_CAM_XCLK_FREQUENCY=16000000', config['set'])
+            self.assert_native(config, f'ESP32S3_CAM_{pin}_PIN={value}')
+        self.assert_native(config, 'ESP32S3_I2C0_SDAPIN=4')
+        self.assert_native(config, 'ESP32S3_I2C0_SCLPIN=5')
+        self.assert_native(config, 'ESP32S3_CAM_XCLK_FREQUENCY=16000000')
         # PSRAM must actually back malloc; DMA descriptors remain kernel/internal.
         for feature in ('ESP32S3_SPIRAM_USER_HEAP', 'MM_KERNEL_HEAP', 'SCHED_LPWORK'):
-            self.assertIn('CONFIG_' + feature + '=y', config['require'])
+            self.assert_native(config, 'CONFIG_' + feature + '=y')
 
     def test_stream_profile_preserves_camera_wiring_and_enables_only_station_radio(self):
-        base = tomllib.loads((WROOM / 'esp32s3-camera.toml').read_text())
+        base = PLATFORM_CONFIG.resolve('esp32s3-camera')
         data = tomllib.loads((WROOM / 'esp32s3-camera-stream.toml').read_text())
         self.assertEqual(data['extends'], 'esp32s3-camera')
         self.assertEqual(data['hal'], {'wifi': 'nuttx', 'detector': 'nuttx',
                                        'console': 'nuttx', 'execution': 'nuttx'})
         self.assertEqual(data['console'], {'device': '/dev/ttyACM0'})
         self.assertEqual(data['scheduling'], {'background': 80, 'normal': 90})
-        config = data['kconfig']
-        for setting in base['kconfig']['set']:
-            if setting.startswith(('ESP32S3_CAM_', 'ESP32S3_I2C0_')):
-                self.assertIn(setting, config['set'])
+        config = native_settings(PLATFORM_CONFIG.resolve('esp32s3-camera-stream'))
+        for key, value in native_settings(base).items():
+            if key.startswith(('ESP32S3_CAM_', 'ESP32S3_I2C0_')):
+                self.assertEqual(config.get(key), value)
         for feature in ('ESP32S3_CAM', 'VIDEO_OV3660', 'ESPRESSIF_WIFI',
                         'ESPRESSIF_WIFI_STATION', 'NET_TCP', 'NET_UDP',
                         'ESP32S3_SPIRAM_USER_HEAP', 'SCHED_CRITMONITOR',
-                        'ARCH_PERF_EVENTS', 'PERF_OVERFLOW_CORRECTION', 'NET_TCP_WRITE_BUFFERS',
                         'ESP32S3_INSTRUCTION_CACHE_32KB', 'NET_TCP_SELECTIVE_ACK',
                         'ESP32S3_SPIRAM_SPEED_80M', 'ESP32S3_DATA_CACHE_64KB',
                         'ESP32S3_DATA_CACHE_LINE_64B', 'ESP32S3_SPIRAM_MEMTEST',
                         'NET_TCP_OUT_OF_ORDER'):
-            self.assertIn(feature, config['enable'])
-            self.assertIn('CONFIG_' + feature + '=y', config['require'])
+            self.assertEqual(config.get(feature), "y")
         for feature in ('ESPRESSIF_BLE', 'NETINIT_DHCPC', 'ESP32S3_QEMU_IMAGE'):
-            self.assertIn(feature, config['disable'])
-        self.assertFalse(any('SSID' in value or 'PASSPHRASE' in value for value in config['set']))
-        for setting in ('NET_SEND_BUFSIZE=16384', 'NET_MAX_SEND_BUFSIZE=16384',
-                        'ESP32S3_CAM_XCLK_DRIVE_STRENGTH=0',
+            self.assertEqual(config.get(feature), "n")
+        self.assertFalse(any('SSID' in value or 'PASSPHRASE' in value for value in config))
+        for setting in ('ESP32S3_CAM_XCLK_DRIVE_STRENGTH=0',
                         'NET_TCP_PREALLOC_CONNS=16', 'NET_TCP_ALLOC_CONNS=0',
-                        'NET_TCP_NWRBCHAINS=16', 'NET_TCP_ALLOC_WRBCHAINS=0',
                         'NET_PREALLOC_DEVIF_CALLBACKS=64', 'NET_ALLOC_DEVIF_CALLBACKS=0',
                         'NET_TCP_OUT_OF_ORDER_BUFSIZE=4096'):
-            self.assertIn(setting, config['set'])
-            self.assertIn('CONFIG_' + setting, config['require'])
+            self.assert_native(config, setting)
         for derived in ('ESP32S3_SPIRAM_SPEED=80', 'ESP32S3_DATA_CACHE_SIZE=0x10000',
                         'ESP32S3_DATA_CACHE_LINE_SIZE=64'):
-            self.assertIn('CONFIG_' + derived, config['require'])
+            self.assert_native(config, 'CONFIG_' + derived)
+        maintenance = PLATFORM_CONFIG.resolve('esp32s3-camera-stream-ssh')
+        self.assertEqual(native_settings(maintenance).get('NET_TCP_WRITE_BUFFERS'), 'y')
 
     def test_cargo_frontend_lists_apps_and_platforms(self):
         apps = self.cargo_firmware("--list-apps").stdout.splitlines()
         self.assertEqual(apps, sorted(FIRMWARE_APPS))
 
         platforms = self.cargo_firmware("--list-platforms").stdout.splitlines()
-        self.assertEqual(platforms, ["cores3", "linux", "macos", "pico2w", "web", "windows", "wroom"])
+        self.assertEqual(platforms, ["cores3", "linux", "macos", "nrf5340", "pico2w", "web", "windows", "wroom"])
         self.assertEqual(sorted(path.parent.name for path in PLATFORMS.glob("*/profile.toml")), platforms)
 
     def test_pico_radio_profile_excludes_gpio25_led_and_boot_credentials(self):
         data = PLATFORM_CONFIG.resolve("pico2w-wifi")
         self.assertEqual(data["radio-firmware"], "cyw43439")
         self.assertFalse(data["requires-qemu"])
-        config = data["kconfig"]
+        config = native_settings(data)
         for disabled in ("ARCH_LEDS", "USERLED", "NETINIT_DHCPC", "WIRELESS_WAPI",
                          "DEBUG_WIRELESS_INFO", "DEBUG_NET_INFO"):
-            self.assertIn(disabled, config["disable"])
-        self.assertIn("RP23XX_INFINEON_CYW43439", config["enable"])
-        self.assertIn("NETDB_DNSCLIENT", config["enable"])
-        self.assertIn("CONFIG_NETDB_DNSCLIENT=y", config["require"])
+            self.assertEqual(config.get(disabled), "n")
+        self.assertEqual(config.get("RP23XX_INFINEON_CYW43439"), "y")
+        self.assertEqual(config.get("NETDB_DNSCLIENT"), "y")
         for feature in ("SYSLOG_CDCACM", "DEBUG_WIRELESS_ERROR"):
-            self.assertIn(feature, config["enable"])
-            self.assertIn("CONFIG_" + feature + "=y", config["require"])
+            self.assertEqual(config.get(feature), "y")
         # DEV_CONSOLE activates physical UART init on this pinned ARM port.
-        self.assertIn("DEV_CONSOLE", config["disable"])
-        self.assertIn("SYSLOG_CONSOLE", config["disable"])
+        self.assertEqual(config.get("DEV_CONSOLE"), "n")
+        self.assertEqual(config.get("SYSLOG_CONSOLE"), "n")
         self.assertFalse(any("SSID" in setting or "PASSPHRASE" in setting or
-                             "FIRMWARE_BIN_PATH" in setting for setting in config["set"]))
+                             "FIRMWARE_BIN_PATH" in setting for setting in config))
 
     def test_usb_bootloader_trigger_is_limited_to_pico_development(self):
         for name, _ in firmware_profiles():
-            config = PLATFORM_CONFIG.resolve(name)["kconfig"]
+            config = native_settings(PLATFORM_CONFIG.resolve(name))
             enabled = name in ("pico2w-wifi", "pico2w-ble", "pico2w-radio", "pico2w-mpsc",
-                               "pico2w-std-qualification", "pico2w-peripherals")
-            self.assertEqual("CDCACM_1200BPS_BOOTLOADER" in config["enable"], enabled)
+                               "pico2w-std-qualification", "pico2w-peripherals", "pico2w-pulse",
+                               "pico2w-camera-loopback", "pico2w-camera-pil", "pico2w-tracker-playback",
+                               "pico2w-retained-crash")
+            self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled)
             if enabled:
                 for symbol in ("BOARD_USBDEV_BOOTLOADER", "CDCACM_1200BPS_BOOTLOADER"):
-                    self.assertIn(f"CONFIG_{symbol}=y", config["require"])
+                    self.assert_native(config, f"CONFIG_{symbol}=y")
 
     def test_radio_profiles_omit_retired_instrumentation_and_keep_bounded_logs(self):
         for platform in ("pico2w-radio", "esp32s3-radio"):
-            config = PLATFORM_CONFIG.resolve(platform)["kconfig"]
+            config = native_settings(PLATFORM_CONFIG.resolve(platform))
             for symbol in ("NET_STATISTICS", "NETDEV_STATISTICS",
                            "IEEE80211_BROADCOM_FRAME_TRACE"):
-                self.assertNotIn(symbol, config["enable"])
-                self.assertNotIn(f"CONFIG_{symbol}=y", config["require"])
-            self.assertFalse(any("DUMPPACKET" in symbol for symbol in config["enable"]))
+                self.assertNotEqual(config.get(symbol), "y")
+            self.assertFalse(any("DUMPPACKET" in symbol for symbol, value in config.items() if value == "y"))
             if platform == "pico2w-radio":
-                self.assertIn("DEBUG_WIRELESS_WARN", config["enable"])
-                self.assertIn("CONFIG_DEBUG_WIRELESS_WARN=y", config["require"])
+                self.assertEqual(config.get("DEBUG_WIRELESS_WARN"), "y")
                 for symbol in ("RAMLOG", "RAMLOG_SYSLOG", "RAMLOG_NONBLOCKING"):
-                    self.assertIn(symbol, config["enable"])
-                    self.assertIn(f"CONFIG_{symbol}=y", config["require"])
-                self.assertIn("CONFIG_RAMLOG_BUFSIZE=4096", config["require"])
-                self.assertIn("SYSLOG_CDCACM", config["disable"])
+                    self.assertEqual(config.get(symbol), "y")
+                self.assert_native(config, "CONFIG_RAMLOG_BUFSIZE=4096")
+                self.assertEqual(config.get("SYSLOG_CDCACM"), "n")
+
+    def test_coexistence_fixture_uses_the_product_psram_budget(self):
+        upload = native_settings(PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-upload"))
+        self.assertNotEqual(upload.get("ESP32S3_SPIRAM"), "y")
+        for profile in ("esp32s3-qemu-tracker-coexist", "esp32s3-qemu-tracker-smp",
+                        "esp32s3-qemu-tracker-diagnostics"):
+            with self.subTest(profile=profile):
+                config = native_settings(PLATFORM_CONFIG.resolve(profile))
+                for setting in ("ESP32S3_SPIRAM", "ESP32S3_SPIRAM_USER_HEAP"):
+                    self.assertEqual(config.get(setting), "y")
+                self.assertEqual(config.get("ESP32S3_SPIRAM_TYPE_ESPPSRAM64"), "y")
+                self.assertEqual(config.get("ESP32S3_SPIRAM_COMMON_HEAP"), "n")
+
+    def test_tracker_profiles_route_system_logs_to_bounded_ram_only(self):
+        for profile in ("m5stack-cores3-dual-imu", "m5stack-cores3-stamp-catm",
+                        "cores3-tracker-diagnostics", "esp32s3-qemu-tracker-ram-syslog"):
+            with self.subTest(profile=profile):
+                data = PLATFORM_CONFIG.resolve(profile)
+                self.assertEqual(data["hal"]["syslog"], "nuttx")
+                self.assertEqual(data["console"]["device"], "/dev/console")
+                config = native_settings(data)
+                if profile == "esp32s3-qemu-tracker-ram-syslog":
+                    upload = native_settings(PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-upload"))
+                    self.assertEqual({k: config[k] for k in upload}, upload)
+                    for name, value in {"SYSLOG": "y", "RAMLOG_SYSLOG": "y",
+                                        "RAMLOG_NONBLOCKING": "y", "RAMLOG_BUFSIZE": "4104",
+                                        "SYSLOG_MAX_CHANNELS": "1", "SYSLOG_DEVPATH": '"/dev/kmsg"',
+                                        "SYSLOG_CONSOLE": "n", "SYSLOG_DEFAULT": "n"}.items():
+                        self.assertEqual(config[name], value)
+                    continue
+                for name in ("SYSLOG", "RAMLOG", "RAMLOG_SYSLOG", "RAMLOG_NONBLOCKING"):
+                    self.assertEqual(config.get(name), "y")
+                for setting in ("RAMLOG_BUFSIZE=4104", "SYSLOG_MAX_CHANNELS=1",
+                                'SYSLOG_DEVPATH="/dev/kmsg"'):
+                    self.assert_native(config, setting)
+                for name in ("SYSLOG_CONSOLE", "SYSLOG_DEFAULT", "SYSLOG_CHAR",
+                             "SYSLOG_STREAM", "SYSLOG_RPMSG", "SYSLOG_RTT", "SYSLOG_CDCACM",
+                             "SYSLOG_REGISTER", "SYSLOG_IOCTL", "SYSLOG_INTBUFFER", "CONSOLE_SYSLOG"):
+                    self.assertEqual(config.get(name), "n")
 
     def test_station_profiles_accept_the_broadcast_dhcp_replies_they_request(self):
         for platform in ("esp32s3-wifi", "pico2w-wifi"):
             with self.subTest(platform=platform):
-                config = PLATFORM_CONFIG.resolve(platform)["kconfig"]
-                self.assertIn("NETUTILS_DHCPC_BOOTP_FLAGS=0x8000", config["set"])
-                self.assertIn("NET_BROADCAST", config["enable"])
-                self.assertIn("CONFIG_NET_BROADCAST=y", config["require"])
+                config = native_settings(PLATFORM_CONFIG.resolve(platform))
+                self.assert_native(config, "NETUTILS_DHCPC_BOOTP_FLAGS=0x8000")
+                self.assertEqual(config.get("NET_BROADCAST"), "y")
                 for setting in ("ARP_SEND_DELAYMSEC=200", "ARP_SEND_MAXTRIES=5"):
-                    self.assertIn(setting, config["set"])
-                    self.assertIn("CONFIG_" + setting, config["require"])
+                    self.assert_native(config, setting)
 
     def test_cargo_frontend_resolves_app_and_profile_without_a_shell_backend(self):
+        profiles = {
+            "home-cam": "esp32s3-camera-stream-startup",
+            "motion-tracker": "m5stack-cores3-dual-imu",
+            # Capability admission for the frontend dry run; watch display geometry is tested by its host fixture.
+            "smartwatch": "m5stack-cores3-dual-imu",
+        }
         for app,(package,binary,command) in FIRMWARE_APPS.items():
-            output=json.loads(self.cargo_firmware("build","--app",app,"--profile",("esp32s3-camera-stream-startup" if app=="home-cam" else "pico2-mock"),"--dry-run").stdout)
+            output = json.loads(self.cargo_firmware(
+                "build", app.replace("-", "_") + "-" + profiles.get(app, "pico2-mock").replace("-", "_"), "--dry-run",
+            ).stdout)
             self.assertEqual(output["deployment"]["app_package"],package)
             self.assertEqual(output["bin"],binary)
             self.assertEqual(output["command"],command)
             self.assertEqual(output["backend"],"nuttx")
-        for target in ("wroom","cores3","pico2w"):
-            output=json.loads(self.cargo_firmware("build","--app","std-demo","--platform",target,"--dry-run").stdout)
+        for target in ("freenove_wroom","cores3","pico2w","nrf5340"):
+            output=json.loads(self.cargo_firmware("build", "std_demo-" + target, "--dry-run").stdout)
             self.assertEqual(output["backend"],"nuttx")
+        fixture = json.loads(self.cargo_firmware(
+            "build", "--manifest-path", "tests/microduck-pil/Cargo.toml",
+            "--target", "m5stack_cores3_microduck",
+            "--overlay", "tests/profiles/microduck-pil.overlay.toml", "--dry-run",
+        ).stdout)
+        self.assertEqual(fixture["deployment"]["app_package"], "nxrs-microduck-pil")
+        self.assertEqual(fixture["command"], "microduck_pil")
+
+    def test_default_cores3_tracker_starts_directly_and_shell_build_remains_available(self):
+        def budgets(target):
+            result = json.loads(self.cargo_firmware("build", target, "--dry-run").stdout)
+            return result["deployment"]["resource-budgets"]
+
+        default = budgets("motion_tracker-cores3")
+        entry = default["startup-entry"]
+        self.assertEqual(entry["entrypoint"], "motion_tracker_main")
+        for field in ("priority", "stack-bytes"):
+            self.assertEqual(entry[field], default["registered-command"][field])
+        shell = budgets("motion_tracker-m5stack_cores3_dual_imu")
+        self.assertNotIn("startup-entry", shell)
+        self.assertNotIn("startup-entry", budgets("dual_imu_demo-cores3"))
 
     def test_invalid_app_or_platform_is_rejected_before_backend(self):
         for args in [
@@ -446,7 +684,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         ]:
             with self.subTest(args=args):
                 result = subprocess.run(
-                    ["cargo", "+1.90.0", "firmware", *args, "--dry-run"],
+                    ["cargo", "+1.100.0", "firmware", *args, "--dry-run"],
                     cwd=ROOT,
                     check=False,
                     capture_output=True,

@@ -9,9 +9,9 @@ test "${NUTTX_STD_COMPAT_FIXES:-0}" = 1 || {
 }
 OUT="$ROOT/target/nuttx-esp32s3-std"
 bash tools/build-nuttx-std-app.sh \
-  --app-manifest tests/nuttx-std/userled/Cargo.toml \
+  --manifest-path tests/nuttx-std/userled/Cargo.toml \
   --app-package nxrs-std-userled --bin nxrs-std-userled --command rust_std \
-  --priority 100 --stack-size 65536 --platform esp32s3-userled \
+  --priority 100 --stack-size 65536 --target esp32s3_userled \
   --out "$OUT" --abi-profile minimal \
   --target-c-source tests/nuttx-std/userled/nuttx/fixture.c
 
@@ -53,9 +53,16 @@ cfgs = [cfg for cfg in selection[0]['cfgs'] if cfg.startswith(('platform=', 'hal
 assert cfgs == ['platform="nuttx"'], f'wrong LED platform selection: {cfgs}'
 assert dict(selection[0]['env'])['NXRS_USERLED_PATH'] == '/dev/nxrs-userled'
 assert 'static=led_native' in selection[0]['linked_libs'], 'LED package did not own its native archive'
+composition_id, = [package['id'] for package in metadata['packages']
+                   if package['name'] == 'nxrs-device']
+composition_roots = [m for m in messages if m.get('reason') == 'compiler-artifact'
+                     and m['package_id'] == composition_id and m['target']['name'] == 'device']
+assert len(composition_roots) == 1, 'composition library missing or duplicated'
+assert composition_roots[0]['features'] == ['led'], 'LED fixture enabled unrelated composition features'
 (out / 'userled-hal-selection.json').write_text(json.dumps({
     'package': 'nxrs-led', 'target': 'led', 'artifact': led_roots[0],
     'platform': 'esp32s3-userled', 'device': '/dev/nxrs-userled', 'cfgs': cfgs,
+    'composition_artifact': composition_roots[0],
     'native_libraries': selection[0]['linked_libs'],
 }, indent=2) + '\n')
 PY_EVIDENCE
@@ -69,10 +76,13 @@ qualification=userled-esp32s3
 provider_path=/dev/nxrs-userled
 lower_half=instrumented-test-not-physical-gpio
 USERLED_PROVENANCE
-sha256sum hal/led/Cargo.toml tools/build-support/cargo/hal.rs hal/led/src/lib.rs hal/led/src/api.rs \
+sha256sum hal/led/Cargo.toml tools/build-support/cargo/capability.rs hal/led/src/lib.rs hal/led/src/api.rs \
+  hal/led/src/ownership.rs platform/Cargo.toml platform/src/lib.rs platform/src/nuttx/led.rs \
   hal/led/src/platform/mod.rs hal/led/src/platform/nuttx/mod.rs \
   hal/led/src/platform/nuttx/ffi/userled.c \
-  tools/build-support/Cargo.toml tools/build-support/src/lib.rs \
+  tools/build-support/Cargo.toml tools/build-support/cargo/composition.rs \
+  tools/build-support/src/lib.rs tools/build-support/src/configuration.rs \
+  tools/build-support/src/composition.rs tools/build-support/src/preparation.rs \
   tools/build-support/src/profile.rs tools/build-support/src/native.rs \
   tools/build-support/src/native_nuttx.rs tools/build/nuttx/std-app/Makefile \
   tests/profiles/esp32s3-userled.toml tests/profiles/esp32s3-qemu-mock.toml \

@@ -35,6 +35,11 @@ struct HomeSettingsView: View {
                         Label(model.busy ? "Checking connection…" : "Check connection", systemImage: "arrow.clockwise")
                     }.disabled(model.busy || model.isPreview)
                 }.listRowBackground(HomeTheme.surface)
+                if !LegacyTrackerArchives.files.isEmpty {
+                    Section {
+                        NavigationLink("Previous tracker recordings") { LegacyTrackerArchives() }
+                    }.listRowBackground(HomeTheme.surface)
+                }
                 Section("Make it yours") {
                     Picker(selection: $settings.preferences.appearance) {
                         Text("Follow iPhone").tag(HomeAppearance.system)
@@ -149,5 +154,29 @@ private struct ConnectionHelpView: View {
                 }
             }
         }.navigationTitle("Connection help").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+
+/// Existing archives stay in the camera app's sandbox after upgrade.
+struct LegacyTrackerArchives: View {
+    static var files: [URL] {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return [] }
+        let directory = support.appendingPathComponent("Motion Tracker", isDirectory: true)
+        return ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
+            .filter { $0.pathExtension == "ndjson" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Self.files, id: \.self) { file in
+                    ShareLink(item: file) {
+                        Label(file.deletingPathExtension().lastPathComponent, systemImage: "square.and.arrow.up")
+                    }
+                }
+            } footer: { Text("Save these archives to Files and import them in Nxrs Motion.") }
+        }.navigationTitle("Tracker recordings")
     }
 }

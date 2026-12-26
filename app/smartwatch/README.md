@@ -1,0 +1,70 @@
+# Smartwatch
+
+The watch reference application displays the device's UTC time, battery
+estimate, wellness readings and notification count on a 240×240 RGB565
+screen. Touch switches between the watch face, activity values and alerts.
+The entry point acquires the display, touch and optional battery through the
+portable device catalogue. The application uses the existing UI strip surface,
+bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
+missing or stale data represented by absent values.
+
+## Try the watch without hardware
+
+Run the scripted host scenario from the repository root. It supplies synthetic
+observations and touch input to the same `Watch` presentation object used by
+the firmware entry point.
+
+```sh
+cargo test --locked -p nxrs-native-integration --test smartwatch --release
+```
+
+To inspect the actual rendered frames, create a preview directory and run the
+test with its optional framebuffer export.
+
+```sh
+mkdir -p target/watch-preview
+NXRS_WATCH_PREVIEW="$PWD/target/watch-preview" \
+  cargo test --locked -p nxrs-native-integration --test smartwatch --release
+```
+
+The PPM files are the simulated panel pixels after each event in
+[smartwatch.json](../../tests/native/fixtures/smartwatch.json). The fixture
+checks expected page selection, exact pixel agreement with a fresh full
+repaint, missed touch rejection, partial display errors and recovery. Its
+shared [scenario and panel model](../../tests/native/tests/support/wearable.rs)
+uses explicit event IDs and monotonic simulated microseconds; host elapsed
+time describes only the native fixture.
+
+## Resource and lifecycle contract
+
+A 240×240 full RGB565 frame would require 115,200 payload bytes. The application's
+eight-row surface reserves 3,840 bytes once. The host Rust allocator probe
+verifies that reservation and zero allocator calls in presentation, including
+first draw, input-driven changes and display-error recovery. The simulated
+panel keeps a full frame for verification outside firmware memory.
+
+The scene compares header, main content, health cards and tab selection.
+Unchanged scenes send zero pixel bytes; a minute change on the watch face
+transfers the 96-row main region (46,080 bytes). An assumed 32 MHz SPI panel
+would require at least 28.8 ms for a full transfer and 11.52 ms for that update,
+before commands, driver overhead and scheduling.
+
+The application uses one bounded 16-event touch inbox and the existing touch
+acquisition owner. It waits on either touch or the next clock/display retry
+deadline. A lost touch invalidates the gesture before the next admitted event.
+A partial display error invalidates the scene, retries at one-second intervals,
+and exits with the last display error after three consecutive failures.
+Touch acquisition is explicitly stopped and joined on exit. The entry task
+has a provisional 12 KiB reservation; native stack high-water, actual
+display bus timing and whole-image SRAM are to be qualified on the selected
+Nordic target.
+
+This first host slice connects the real UI/clock/battery entry contracts.
+The health, recorder, authenticated peer, notification content, alarm,
+power-policy, Nordic display/touch driver and NuttX SIM integration work
+remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its
+child issues. The host test establishes portable presentation behavior and
+allocation cost at the modeled display boundary. The host fixture also drives
+the firmware's bounded input loop through touch and closed-input exit.
+Native timing and the physical touch worker still require target or SIM
+qualification.

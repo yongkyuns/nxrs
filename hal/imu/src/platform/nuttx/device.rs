@@ -57,6 +57,8 @@ impl<S: Imu> Device<S> {
         // A configured IRQ failure must never select the periodic mode.
         let irq = irq_path.map(|path| open_irq(path, state)).transpose()?;
         let resources = open()?;
+        // Give the host timebase an origin before this sensor can capture data.
+        acquisition::monotonic_us();
         let sensor = initialize(resources, settings).inspect_err(|_| {
             // An interrupted configuration may have left the sensor active.
             state.mark_faulted();
@@ -73,14 +75,14 @@ impl<S: Imu> Device<S> {
     }
 
     /// Apply optional sensor setup before publication, retaining cleanup on failure.
-    pub(super) fn prepare(
+    pub(super) fn prepare<P>(
         mut self,
-        configure: impl FnOnce(&mut S) -> Result<(), peripheral::imu::Error>,
-    ) -> Result<Self, DeviceError> {
-        if let Err(error) = configure(&mut self.sensor) {
-            return Err(self.cleanup().err().unwrap_or(error.into()));
+        configure: impl FnOnce(&mut S) -> Result<P, peripheral::imu::Error>,
+    ) -> Result<(Self, P), DeviceError> {
+        match configure(&mut self.sensor) {
+            Ok(prepared) => Ok((self, prepared)),
+            Err(error) => Err(self.cleanup().err().unwrap_or(error.into())),
         }
-        Ok(self)
     }
 
     pub(super) fn applied_config(&self) -> AppliedConfig {
@@ -92,36 +94,77 @@ impl<S: Imu> Device<S> {
         stop: &AtomicBool,
         wake: &File,
         emit: &mut dyn FnMut(Event) -> bool,
+        mut observe: impl FnMut(&mut S, &mut dyn FnMut(Event) -> bool) -> bool,
     ) -> Result<(), DeviceError> {
-        let origin = Instant::now();
         let mut sequence = 0u64;
         let sample_interval_us = 1_000_000_000u32.div_ceil(self.applied.rate_millihz);
+        // Three later delivery opportunities tolerate scheduling interference
+        // without indefinitely preserving a stream that cannot be read.
+        let mut snapshot_retries = 0;
+        let period_us = u64::from(self.applied.delivery_interval_us);
+        let period = Duration::from_micros(period_us);
+        // Allow four delivery opportunities, with room for scheduling jitter
+        // at high sample rates. FIFO overflow remains an independent fault.
+        let progress_us = (period_us * 4).max(250_000);
+        let progress_window = Duration::from_micros(progress_us);
+        // First use has a separate bounded window for device and shared-bus
+        // startup. Once samples arrive, the normal delivery window applies.
+        let initial_window = Duration::from_micros(progress_us.max(2_000_000));
+        let mut progress_deadline = Instant::now() + initial_window;
         let result = (|| {
             while !stop.load(Ordering::Acquire) {
-                let Some(ready) = self.signal.wait(wake)? else {
+                let Some(ready) = self.signal.wait(wake, progress_deadline)? else {
                     break;
                 };
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
                 self.trace.wake(ready.periodic_deadline);
-                let now = origin.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
-                let drained = self.sensor.read_available(|sample| {
+                let read_start_us = acquisition::monotonic_us();
+                let drained = self.trace.scope("drain", || self.sensor.read_available(acquisition::monotonic_us, |sample| {
                     sequence = sequence.saturating_add(1);
                     emit(Event::Sample(ImuSample {
                         sequence,
-                        timestamp_ms: now,
+                        timestamp_us: sample.capture_us.unwrap_or(read_start_us),
+                        is_capture_time: sample.capture_us.is_some(),
                         sample_interval_us,
                         accel_mps2: sample.accel_mps2,
                         gyro_rps: sample.gyro_rps,
                     }))
-                });
+                }));
                 self.trace.drain(matches!(&drained, Ok(Some(_))));
-                let Some(count) = drained? else {
-                    break;
-                };
-                self.signal.drained(count)?;
+                match drained {
+                    Ok(Some(count)) => {
+                        snapshot_retries = 0;
+                        // An asserted IRQ with an empty FIFO may be transient.
+                        // Retry at the delivery cadence within the same deadline.
+                        let pending = self.signal.drained()?;
+                        let now = Instant::now();
+                        if count != 0 {
+                            progress_deadline = now + progress_window;
+                            if !observe(&mut self.sensor, emit) {
+                                break;
+                            }
+                        } else if now >= progress_deadline {
+                            return Err(DeviceError::SampleTimeout);
+                        } else if pending && !self.signal.retry(wake, period, progress_deadline)? {
+                            break;
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(Error::WouldBlock) if snapshot_retries < 3 => {
+                        snapshot_retries += 1;
+                        if !self.signal.retry(wake, period, progress_deadline)? {
+                            break;
+                        }
+                    }
+                    Err(error) => return Err(error.into()),
+                }
             }
             Ok(())
         })();
-        self.cleanup().and(result)
+        let cleanup = self.cleanup();
+        result.and(cleanup)
     }
 
     fn cleanup(&mut self) -> Result<(), DeviceError> {
@@ -164,6 +207,7 @@ mod tests {
         }
         fn read_available(
             &mut self,
+            _: impl FnMut() -> u64,
             _: impl FnMut(Measurement) -> bool,
         ) -> Result<Option<usize>, Error> {
             panic!("unsupported mode")

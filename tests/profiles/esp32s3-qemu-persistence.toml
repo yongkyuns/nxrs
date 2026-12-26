@@ -1,0 +1,12 @@
+extends = "esp32s3-qemu-mock"
+
+[hal]
+settings = "nuttx"
+
+[kconfig.values]
+MTD = true
+MTD_BYTE_WRITE = true
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NONE = false
+MTD_CONFIG_NAMED = true
+MTD_CONFIG_NAME_LEN = 32

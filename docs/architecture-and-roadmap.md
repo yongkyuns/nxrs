@@ -1,5 +1,7 @@
 # Nxrs: portable embedded architecture and roadmap
 
+> **Design history.** These stages preserve earlier decisions and migration scope. Start with [architecture and source ownership](architecture.md) for the implemented boundaries and [current status](../website/guide/status.md) for validation.
+
 **Revision:** 10 — product-platform selection plus qualified multi-app/multi-instance composition.
 **Updated:** September 29, 2026.
 **Documentation baseline:** `686d59c46484a66d12085ab946e6a882970a869f` (merged PR #2).
@@ -117,7 +119,7 @@ This is the target structure, not a claim that these packages already exist:
 | `hal/imu/` | Public `nxrs-imu` facade |
 | `hal/imu/api/` | Common contract without backend dependencies |
 | `hal/imu/nuttx/`, `hal/imu/native/`, `hal/imu/web/`, `hal/imu/mock/` | Physical, OS and qualification providers where implemented |
-| `hal/gnss/`, `hal/camera/`, `hal/storage/`, `hal/transport/` | The same capability-local organization |
+| `hal/gnss/`, `hal/camera/`, `service/media-recording/` | The same capability-local organization |
 | `driver/` | Repository-owned device protocols when needed |
 | `platform/`, `platform/nuttx/` | Board configuration and target startup/link integration |
 | `tools/` | Focused build and validation scripts |
@@ -324,7 +326,7 @@ as distinct claims; host/browser/QEMU tests do not prove physical deadlines.
 | Board pins, buses, registered devices, memory | The board's existing definition and startup path; use devicetree where actually supported. |
 | Service instances and connections | Handwritten Rust in the selected app. |
 | Rates, capacities, and other app settings | Typed Rust configuration; feed settings from the existing build configuration where useful. |
-| HAL resource/provider selection | `cargo nxrs build --app ... --platform ...` selects one product platform; that platform owns provider features plus board/target configuration. Providers remain dependencies of their facade, not the app. |
+| HAL resource/provider selection | `cargo nxrs build <app-target>` selects one product platform; that platform owns provider features plus board/target configuration. Providers remain dependencies of their facade, not the app. |
 
 Retain the goal of ergonomic Kconfig/devicetree-quality configuration, not a
 requirement to recreate Zephyr's tooling. Do not maintain a second hardware graph
@@ -347,7 +349,7 @@ for crates needing no such work. [E05]
 Cargo is now the canonical developer-facing build surface:
 
 ~~~sh
-cargo nxrs build --app event-demo --profile pico2-mock
+cargo nxrs build event_demo-pico2_mock
 ~~~
 
 The repository alias invokes the narrowly scoped host-side
@@ -488,19 +490,13 @@ the same ownership principles only when that concrete boundary is introduced.
 **Capability-local provider selection is implemented.** The former global
 `nxrs-hal` / `hal/platform` binding has been removed.
 
-IMU/GNSS services acquire resources from `nxrs-imu` and `nxrs-gnss`;
-deployment binds IMU/GNSS to mock implementations for the current
-event-demo qualification profiles. This is the preferred ownership model for
-sensor services, not a rule that apps can never use HAL facades directly.
+The demos acquire sensors through `nxrs-imu` and `nxrs-gnss`. Deployment binds IMU/GNSS to mock implementations for the event-demo qualification profiles. The HALs own acquisition and normalized publication.
 
-The native nxrs app acquires camera/storage/transport through
-`nxrs-camera`, `nxrs-storage`, and `nxrs-transport`. The build
-selects those bindings through the actual `linux`, `macos` or `windows` OS
-profile, reusing shared Rust file/socket code. Neither app nor service manifest
+The native camera qualification uses `nxrs-camera` and `nxrs-media-recording`
+for replay and recording. UDP uses `std::net::UdpSocket`. Neither app nor service manifest
 names concrete provider packages.
 
-Product-facing build selection is now `cargo firmware --app <app> --platform
-<platform>`. The app's existing Cargo metadata owns entry/resource settings;
+Product-facing build selection uses `cargo nxrs build <app-target>`. The app's existing Cargo metadata owns entry/resource settings;
 the selected platform owns board/target facts and underlying capability-provider
 bindings. Continue extending this pattern to physical/web products while proving
 that minimal images exclude unselected Rust/C providers and registrations.
@@ -508,12 +504,11 @@ that minimal images exclude unselected Rust/C providers and registrations.
 ### M4 — Prove multi-app, multi-instance configuration
 
 **Implemented.** `app/event-demo` and `app/dual-imu-demo` are separate
-ordinary Rust firmware binaries that both reuse `nxrs-navigation-services`
+ordinary Rust firmware binaries that both reuse `nxrs-imu` and `nxrs-navigation-services`
 and contain handwritten composition roots. Neither app depends on the other.
 
-The dual-IMU app creates two independent `ImuService` instances and two
-`FusionService` instances. Each IMU service independently acquires a HAL
-resource at `start()`; with the mock provider both resources begin at sequence
+The dual-IMU app creates two independent IMU streams and two
+`FusionService` instances. Each stream independently acquires a device; with the mock provider both resources begin at sequence
 1. The app pauses one instance while verifying the other continues, then resumes
 the paused instance. This proves multi-instance service/resource ownership
 without a registry, global HAL object, generated instance table, or universal

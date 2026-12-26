@@ -1,0 +1,50 @@
+# The full app uses NuttX GATT over an H4 controller attached to UART2.
+extends = "esp32s3-qemu-tracker-devices"
+hal = { ble = "nuttx", tls = "nuttx" }
+
+[resources.controller_uart]
+binding = "uart2"
+kconfig = { ESP32S3_UART2_TXPIN = 13, ESP32S3_UART2_RXPIN = 7 }
+baud = 115200
+
+[kconfig.values]
+DEBUG_FEATURES = true
+DEBUG_ASSERTIONS = true
+DEBUG_ERROR = true
+DEBUG_WIRELESS = true
+ALLOW_BSD_COMPONENTS = true
+NET = true
+NET_SOCKOPTS = true
+NET_BLUETOOTH = true
+NETDEV_LATEINIT = true
+NETDEV_IOCTL = true
+DRIVERS_WIRELESS = true
+DRIVERS_BLUETOOTH = true
+WIRELESS = true
+WIRELESS_BLUETOOTH = true
+WIRELESS_BLUETOOTH_HOST = true
+BLUETOOTH_UART = true
+BLUETOOTH_UART_SHIM = true
+BLUETOOTH_UART_OTHER = true
+ESP32S3_RNG = true
+DEV_RANDOM = true
+NSH_NETINIT = false
+NSH_PIPELINE = false
+NETUTILS_NETINIT = false
+INIT_ENTRYPOINT = '"tracker_sim_init"'
+INIT_ENTRYNAME = '"tracker_sim_init"'
+UART2_RXBUFSIZE = 2048
+ESP32S3_RX_FIFO_THRD = 1
+UART2_TXBUFSIZE = 512
+FT5X06_POLL_IDLE_MS = 40
+BLUETOOTH_TXCMD_STACKSIZE = 8192
+BLUETOOTH_TXCONN_STACKSIZE = 8192
+SCHED_LPWORKSTACKSIZE = 4096
+IOB_NBUFFERS = 32
+IOB_BUFSIZE = 256
+
+[kconfig.require]
+NET_BLUETOOTH = true
+WIRELESS_BLUETOOTH_HOST = true
+BLUETOOTH_UART_SHIM = true
+BLUETOOTH_UART_OTHER = true

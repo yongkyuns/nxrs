@@ -3,6 +3,11 @@
 use super::resource;
 #[cfg(feature = "spi")]
 use super::spi_resource;
+#[allow(
+    unused_imports,
+    reason = "The generated accessor uses this only without a secondary IMU."
+)]
+pub use ::imu::construction::unavailable_secondary;
 use ::imu::construction::Instance;
 #[cfg(feature = "probe")]
 use ::imu::{AppliedConfig, Config, Event, Session};
@@ -28,11 +33,10 @@ macro_rules! declare_sensor_reference {
     ($name:ident, $sensor:ty, $reference:tt) => {};
 }
 macro_rules! declare_device {
-    ($name:ident, $id:literal, $sensor:ty, $resources:ty, $open:path, $binding:expr, $irq:expr, $stack:expr, $reference:tt) => {
+    ($name:ident, $id:literal, $sensor:ty, $resources:ty, $open:path, $binding:expr, $irq:expr, $reference:tt) => {
         static $name: Instance<$sensor, $resources> = Instance::new(
             $id,
             $irq,
-            $stack,
             |trace| $open($binding, trace),
             |bus, settings| {
                 let interface = bus

@@ -1,17 +1,25 @@
 [workspace]
 resolver = "2"
-exclude = ["vendor/microflow"]
+exclude = ["vendor/microflow", "vendor/ppproto", "vendor/zune-jpeg", "vendor/jpeg-encoder"]
 members = [
     "app/event-demo",
     "app/dual-imu-demo",
     "app/std-demo",
     "app/ao-stress",
     "app/home-cam",
+    "app/motion-tracker",
+    "app/microduck",
+    "app/smartwatch",
     "tools/build",
+    "tools/protobuf-codegen",
+    "tools/memory-explorer",
     "tools/build-support",
     "platform",
     "tools/detector-build-support",
+    "driver/axp2101",
     "driver/bmi270",
+    "driver/dynamixel",
+    "driver/feetech",
     "driver/i2c",
     "driver/ili9342c",
     "driver/spi",
@@ -19,43 +27,57 @@ members = [
     "driver/pwm",
     "driver/adc",
     "driver/lsm6dso",
+    "driver/max30208",
+    "driver/max86141",
     "driver/peripheral",
     "driver/ubx",
+    "driver/sim7080",
     "driver/linux/gio",
     "hal/detector",
     "hal/display",
-    "service/camera",
-    "service/detection",
-    "service/detection-wire",
-    "service/firmware-update",
-    "service/enrollment",
-    "service/stream",
+    "hal/touch",
+    "hal/cellular",
+    "service/person-detection",
     "service/connectivity",
-    "shared/messaging",
-    "shared/simulation",
-    "service/navigation",
-    "service/recording",
+    "service/media-stream",
     "service/telemetry",
-    "hal/acquisition",
-    "hal/common",
-    "hal/config",
+    "service/ui",
+    "os",
+    "shared/acquisition",
+    "shared/delay",
+    "shared/enrollment",
+    "shared/firmware-update",
+    "shared/map",
+    "shared/messaging",
+    "shared/text",
+    "shared/lock-order",
+    "shared/simulation",
+    "service/health",
+    "service/navigation",
+    "service/logging",
+    "shared/radio-types",
+    "hal/settings",
     "hal/console",
-    "hal/execution",
+    "shared/ssh",
     "hal/wifi",
     "hal/ble",
     "hal/imu",
     "hal/gnss",
     "hal/led",
-    "hal/transport",
-    "hal/tls",
+    "hal/pulse",
+    "shared/tls",
     "hal/boot",
     "hal/watchdog",
+    "hal/battery",
     "hal/rtc",
     "hal/flash",
-    "hal/storage",
+    "service/media-recording",
     "hal/camera",
+    "hal/audio",
     "tests/nuttx/support",
     "tests/allocation-probe",
+    "tests/microduck-pil",
+    "tests/microduck-dynamixel",
     "tests/service-footprint",
     "tests/portable",
     "tests/native",
@@ -66,44 +88,58 @@ members = [
     "tests/nuttx-std/device-composition/imu",
     "tests/nuttx-std/device-composition/gnss",
     "tests/nuttx-std/imu-protected/runtime",
+    "tests/nuttx-std/imu-qemu",
     "tests/nuttx-std/imu-qualification",
     "tests/nuttx-std/udp",
     "tests/nuttx-std/display",
+    "tests/nuttx-std/tracker-radio-replay",
+    "tests/nuttx-std/tracker-sim",
+    "tests/nuttx-std/tracker-sim/logging",
+    "tests/nuttx-std/tracker-sim/cortex-m33",
+    "tests/logging",
     "tests/nuttx-std/display/lvgl",
     "tests/nuttx-std/userled",
     "tests/nuttx-std/peripherals",
+    "tests/nuttx-std/persistence",
     "tests/nuttx-std/tls-identity",
     "tests/nuttx-std/wifi",
     "tests/nuttx-std/ssh",
     "tests/nuttx-std/ble",
     "tests/nuttx-std/radio",
     "tests/nuttx-std/camera",
+    "tests/nuttx-std/audio",
     "tests/nuttx-std/stream",
+    "tests/nuttx-std/camera-pil",
+    "tests/nuttx-std/camera-pil/qemu",
     "tests/rtos-bench/rust",
 ]
 default-members = [
+    "os",
     "platform",
     "app/std-demo",
     "app/ao-stress",
     "app/home-cam",
-    "service/camera",
-    "service/detection",
-    "service/stream",
+    "app/motion-tracker",
+    "service/person-detection",
     "service/connectivity",
-    "service/enrollment",
-    "shared/messaging",
-    "service/recording",
+    "service/media-stream",
     "service/telemetry",
+    "service/ui",
+    "shared/enrollment",
+    "shared/map",
+    "shared/messaging",
+    "shared/text",
     "hal/imu",
     "hal/gnss",
     "hal/led",
-    "hal/common",
+    "hal/pulse",
+    "shared/radio-types",
     "hal/wifi",
     "hal/ble",
-    "hal/transport",
-    "hal/storage",
-    "hal/config",
+    "service/media-recording",
+    "hal/settings",
     "hal/camera",
+    "hal/audio",
     "hal/detector",
 ]
 
@@ -119,9 +155,20 @@ version = "0.1.0"
 # provenance and regression witnesses are recorded under upstream/microflow. The macro compiler
 # and other dependencies remain registry-pinned in Cargo.lock.
 microflow = { path = "vendor/microflow" }
+zune-jpeg = { path = "vendor/zune-jpeg" }
 
 [profile.release.package.nxrs-detector]
 opt-level = 3
+
+# The fixed Microduck policy is a numerical control workload. Keep its dense
+# layers optimized for execution while the rest of the image uses size tuning.
+[profile.release.package.nxrs-microduck]
+opt-level = 3
+
+# The tracker uses size optimization without the extra stack pressure seen
+# with z in the GNSS worker. QEMU checks windowed stack code and headroom.
+[profile.release.package.nxrs-motion-tracker]
+opt-level = "s"
 
 # Image preparation is part of the real-time detector workload. Optimizing only
 # its caller leaves the decoder's non-inlined loops at the workspace size level.
@@ -131,7 +178,27 @@ opt-level = 3
 [profile.release.package.zune-core]
 opt-level = 3
 
-[profile.release.package.nxrs-detection-service]
+# Raw camera providers encode every frame on the capture worker.
+[profile.release.package.jpeg-encoder]
+opt-level = 3
+
+[profile.release.package.nxrs-camera]
+opt-level = 3
+
+[profile.release.package.nxrs-person-detection-service]
+opt-level = 3
+
+# Navigation propagates and conditions a fixed 21-state covariance at the
+# sensor cadence. Optimize its numerical kernels for execution.
+[profile.release.package.sensor_fusion]
+opt-level = 3
+
+# These packages provide the fusion worker's numerical operations and
+# navigation adaptation. Preserve their optimized execution path.
+[profile.release.package.stack-algebra]
+opt-level = 3
+
+[profile.release.package.nxrs-navigation-services]
 opt-level = 3
 
 [profile.dev]

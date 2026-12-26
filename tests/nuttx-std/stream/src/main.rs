@@ -12,17 +12,16 @@ mod model {
 #[cfg(target_os = "nuttx")]
 pub(crate) mod device {
     use camera::{Camera, JpegQuality};
-    use connectivity_service::Reconnector;
     use home_cam::{LiveCamera, StreamOutput, TlsOptions};
     use std::io::Read;
     use std::net::{Ipv4Addr, TcpListener};
     use std::sync::{
-        atomic::{AtomicU8, Ordering},
-        mpsc::{sync_channel, Receiver, SyncSender, TrySendError},
         Arc,
+        atomic::{AtomicU8, Ordering},
+        mpsc::{Receiver, SyncSender, TrySendError, sync_channel},
     };
     use std::time::{Duration, Instant};
-    use wifi::{Command, DeliveryError, Event, LinkState, ProviderStatus, Rejected};
+    use wifi::{Command, DeliveryError, Event, LinkState, ProviderStatus, Reconnector, Rejected};
 
     const BYTES: usize = 320 * 240 * 2;
     const STARTUP_HEALTH_AGE_MS: u64 = 5000;
@@ -34,6 +33,7 @@ pub(crate) mod device {
             password_length: *mut u32,
         ) -> i32;
         fn nxrs_stream_metrics(values: *mut u32, times: *mut u64) -> i32;
+        fn nxrs_stream_metrics_cores(values: *mut u32, times: *mut u64, cores: *mut u64) -> i32;
         fn nxrs_stream_address(address: *mut u8) -> i32;
         fn console_ready(descriptor: i32) -> i32;
 
@@ -58,7 +58,11 @@ pub(crate) mod device {
         }
         home_cam::network::Profile::new(
             &ssid[..ssid_length as usize],
-            &password[..password_length as usize],
+            if password_length == 0 {
+                connectivity::WifiAuth::Open
+            } else {
+                connectivity::WifiAuth::Wpa2Personal(&password[..password_length as usize])
+            },
         )
         .map_err(|_| "invalid credentials".into())
     }
@@ -144,10 +148,10 @@ pub(crate) mod device {
         online: bool,
         attempts: u64,
         rejoined: u64,
-        previous: &mut Option<[u64; 3]>,
+        previous: &mut Option<[u64; 6]>,
     ) -> Result<(), String> {
-        let mut memory = [0; 2];
-        let mut times = [0; 3];
+        let mut memory = [0; 6];
+        let mut times = [0; 6];
 
         {
             let mut stack = [0; 2];
@@ -156,8 +160,12 @@ pub(crate) mod device {
                 println!("NXRS_STREAM_STACK budget={} used={}", stack[0], stack[1]);
             }
         }
-        // SAFETY: writable arrays match the two scalar output arrays in C.
-        if unsafe { nxrs_stream_metrics(memory.as_mut_ptr(), times.as_mut_ptr()) } != 0 {
+        let (base, cores) = times.split_at_mut(3);
+        // SAFETY: writable arrays match the three output arrays in C.
+        if unsafe {
+            nxrs_stream_metrics_cores(memory.as_mut_ptr(), base.as_mut_ptr(), cores.as_mut_ptr())
+        } != 0
+        {
             return Err("resource measurement failed".into());
         }
         let Some(last) = previous.replace(times) else {
@@ -175,6 +183,23 @@ pub(crate) mod device {
             ));
         }
         let busy = 1000 - idle_us * 1000 / elapsed_us;
+        if times[3] == 2 && last[3] == 2 {
+            let cpu0 = times[4]
+                .checked_sub(last[4])
+                .ok_or("CPU 0 idle counter regressed")?;
+            let cpu1 = times[5]
+                .checked_sub(last[5])
+                .ok_or("CPU 1 idle counter regressed")?;
+            println!(
+                "NXRS_STREAM_CORES cpu0_busy_pm={} cpu1_busy_pm={}",
+                1000 - cpu0.min(elapsed_us) * 1000 / elapsed_us,
+                1000 - cpu1.min(elapsed_us) * 1000 / elapsed_us
+            );
+        }
+        println!(
+            "NXRS_STREAM_HEAP user_free={} user_largest={} kernel_free={} kernel_largest={}",
+            memory[2], memory[3], memory[4], memory[5]
+        );
         let stats = live.stats();
         let discarded = stats
             .camera_discarded
@@ -191,6 +216,13 @@ pub(crate) mod device {
             times[2] / 1000,
             u8::from(online),
             stats.stream.errors
+        );
+        println!(
+            "NXRS_CAMERA_FRESHNESS captured={} age_total_ms={} age_max_ms={} superseded={}",
+            stats.captured,
+            stats.capture_age_total_ms,
+            stats.capture_age_max_ms,
+            stats.camera_superseded.unwrap_or(0)
         );
         if let Some(tls) = stats.tls {
             println!(
@@ -277,6 +309,7 @@ pub(crate) mod device {
         duration: super::session::Duration,
         reconnect: u64,
         detection_enabled: bool,
+        ordered_frames: bool,
         sample_interval_ms: u64,
         width: u16,
         height: u16,
@@ -313,16 +346,18 @@ pub(crate) mod device {
         let (width, height, port) = (options.width, options.height, options.port);
         let result: Result<(), String> = (|| {
             if detection_enabled {
-                use detection_service::{Error, Policy, Worker, WorkerOptions};
+                use person_detection::{Error, Policy, Session, WorkerOptions};
                 stage("detection_spawn");
-                let worker = Worker::spawn(
+                let detection = Session::start(
                     WorkerOptions {
                         frame_capacity: BYTES,
                         sample_interval_ms,
-                        stack_bytes: super::model::STACK_BYTES,
+                        stack_bytes: detector::execution_budget().ok_or("detector execution budget unavailable")?.stack_bytes,
                     },
+                    Policy::default(),
                     || {
-                        execution::configure_current(execution::Priority::Normal)
+                        // Match the product: inference and media delivery use normal priority.
+                        os::execution::configure_current(os::execution::Priority::Normal)
                             .map_err(|_| Error::Worker)?;
                         stage("detection_worker");
                         report_model_stack();
@@ -361,8 +396,6 @@ pub(crate) mod device {
                     },
                 )
                 .map_err(|error| format!("detection worker {error:?}"))?;
-                let detection = home_cam::SecurityDetection::new(worker, Policy::default())
-                    .map_err(|error| format!("detection composition {error:?}"))?;
                 live.attach_detection(detection)
                     .map_err(|error| format!("detection attach {error:?}"))?;
                 println!("NXRS_DETECTION_ENABLED sample_ms={sample_interval_ms}");
@@ -442,7 +475,8 @@ pub(crate) mod device {
                     );
                     reported_errors = stats.stream.errors;
                 }
-                if stats.captured != captured {
+                let advanced = stats.captured != captured;
+                if advanced {
                     captured = stats.captured;
                     last_capture = elapsed;
                 }
@@ -474,9 +508,10 @@ pub(crate) mod device {
                     .min()
                     .unwrap_or(elapsed + 5)
                     .min(elapsed + 5);
-                std::thread::park_timeout(Duration::from_millis(
-                    wake.saturating_sub(now(origin)).max(1),
-                ));
+                let remaining = wake.saturating_sub(now(origin));
+                if !advanced || remaining != 0 {
+                    std::thread::park_timeout(Duration::from_millis(remaining.max(1)));
+                }
             }
             report(
                 &live,
@@ -539,8 +574,123 @@ pub(crate) mod device {
         Ok(health)
     }
 
+    // Same hardware and clock settings, with no Wi-Fi, detector or stream
+    // client. Measure useful frames and active owner work separately.
+    fn measure_camera(mode: &str) -> Result<(), String> {
+        if mode == "jpeg" {
+            unsafe extern "C" {
+                fn nxrs_stream_cp_context_check() -> i32;
+                fn nxrs_stream_vector_check() -> i32;
+            }
+            // SAFETY: synchronous fixture checks own and join their test task.
+            let context = unsafe { nxrs_stream_cp_context_check() };
+            if context != i32::MIN {
+                println!("NXRS_CP_CONTEXT_SELFTEST result={context}");
+                if context != 0 {
+                    return Err(format!("CP context self-test {context}"));
+                }
+            }
+            let vector = unsafe { nxrs_stream_vector_check() };
+            if vector != i32::MIN {
+                println!("NXRS_JPEG_SIMD_SELFTEST result={vector}");
+                if vector != 0 {
+                    return Err(format!("JPEG vector self-test {vector}"));
+                }
+            }
+        }
+        use camera::{Camera, Format, PixelFormat};
+        let pixels = match mode {
+            "raw" => PixelFormat::Rgb565,
+            "yuyv" | "borrow-yuyv" => PixelFormat::Yuyv,
+            "jpeg" => PixelFormat::Jpeg,
+            _ => return Err("use measure-camera raw|yuyv|borrow-yuyv|jpeg".into()),
+        };
+        let format = Format {
+            width: 320,
+            height: 240,
+            pixels,
+        };
+        let mut camera = camera::open().map_err(|e| format!("camera open {e:?}"))?;
+        camera
+            .set_jpeg_quality(camera::JpegQuality::new(81).unwrap())
+            .map_err(|e| format!("quality {e:?}"))?;
+        if camera
+            .start(format)
+            .map_err(|e| format!("camera start {e:?}"))?
+            != format
+        {
+            return Err("unexpected format".into());
+        }
+        let mut storage = vec![0; 320 * 240 * 2];
+        let data = storage.as_mut_slice();
+        let origin = Instant::now();
+        let mut times = [0; 3];
+        let mut memory = [0; 2];
+        let result: Result<(), String> = (|| {
+            if unsafe { nxrs_stream_metrics(memory.as_mut_ptr(), times.as_mut_ptr()) } != 0 {
+                return Err("camera measurement clock unavailable".into());
+            }
+            let start_cpu = times[2];
+            let mut frames = 0u32;
+            let mut total_poll = 0u128;
+            let mut max_poll = 0u128;
+            while origin.elapsed() < Duration::from_secs(5) {
+                let before = Instant::now();
+                let frame = if mode == "borrow-yuyv" {
+                    camera
+                        .poll_frame_ref(now(origin))
+                        .map_err(|e| format!("borrowed camera read {e:?}"))?
+                        .map(|(capture, bytes)| {
+                            assert_eq!(capture.len, bytes.len());
+                            capture
+                        })
+                } else {
+                    camera
+                        .poll_frame(now(origin), data)
+                        .map_err(|e| format!("camera read {e:?}"))?
+                };
+                let elapsed = before.elapsed().as_micros();
+                if let Some(frame) = frame {
+                    if frame.format != format
+                        || frame.len > data.len()
+                        || !format.accepts_len(frame.len)
+                        || (pixels == PixelFormat::Jpeg
+                            && (!data[..frame.len].starts_with(&[0xff, 0xd8])
+                                || !data[..frame.len].ends_with(&[0xff, 0xd9])))
+                    {
+                        return Err("invalid camera frame".into());
+                    }
+                    frames += 1;
+                    total_poll += elapsed;
+                    max_poll = max_poll.max(elapsed);
+                } else {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            if frames == 0
+                || unsafe { nxrs_stream_metrics(memory.as_mut_ptr(), times.as_mut_ptr()) } != 0
+            {
+                return Err("no camera measurement".into());
+            }
+            println!(
+                "NXRS_CAMERA_RATE mode={mode} frames={frames} elapsed_us={} poll_us={} max_poll_us={max_poll} cpu_us={} discarded={}",
+                origin.elapsed().as_micros(),
+                total_poll / u128::from(frames),
+                times[2].saturating_sub(start_cpu),
+                camera.discarded_frames().unwrap_or(0)
+            );
+            Ok(())
+        })();
+        let stopped = camera.stop().map_err(|e| format!("camera stop {e:?}"));
+        result?;
+        stopped
+    }
+
     pub fn run() -> Result<(), String> {
         let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+        if arguments.first().is_some_and(|s| s == "measure-camera") && arguments.len() == 2 {
+            return measure_camera(&arguments[1]);
+        }
         let startup_mode = arguments.first().is_some_and(|value| value == "boot-tls");
         let mut startup = if startup_mode {
             let watchdog =
@@ -555,9 +705,16 @@ pub(crate) mod device {
         if let Some(result) = super::model::batch_command(&arguments) {
             return result;
         }
+        if !connectivity::configured(connectivity::Route::Wifi) {
+            return Err("stream qualification requires a Wi-Fi profile binding".into());
+        }
         let tls_mode = startup_mode || arguments.first().is_some_and(|value| value == "tls");
         if tls_mode {
             arguments.remove(0);
+        }
+        let ordered_frames = arguments.last().is_some_and(|v| v == "ordered");
+        if ordered_frames {
+            arguments.pop();
         }
         let (arguments, detection_enabled, sample_interval_ms) = {
             let mut arguments = arguments;
@@ -581,7 +738,7 @@ pub(crate) mod device {
             )
         };
         if !matches!(arguments.len(), 2 | 4 | 5) {
-            return Err("usage: stream_test [tls] SECONDS|continuous RECONNECT_AT_SECONDS [WIDTH HEIGHT [QUALITY]] [no-detection] [sample-ms=N]".into());
+            return Err("usage: stream_test [tls] SECONDS|continuous RECONNECT_AT_SECONDS [WIDTH HEIGHT [QUALITY]] [no-detection] [sample-ms=N] [ordered]".into());
         }
         let reconnect: u64 = arguments[1].parse().map_err(|_| "reconnect time")?;
         if startup_mode && super::model::ENABLED && !detection_enabled {
@@ -615,6 +772,7 @@ pub(crate) mod device {
             duration,
             reconnect,
             detection_enabled,
+            ordered_frames,
             sample_interval_ms,
             width,
             height,
@@ -622,7 +780,7 @@ pub(crate) mod device {
         };
         stage("credential_reader");
         let mut profile_store = if startup_mode {
-            Some(config::open().map_err(|error| format!("config open {error:?}"))?)
+            Some(settings::open_credentials().map_err(|error| format!("settings open {error:?}"))?)
         } else {
             None
         };
@@ -674,6 +832,7 @@ pub(crate) mod device {
                 if tls_mode {
                     stage("wifi_preflight");
                     wait_addressed(&mut network, &receiver, origin)?;
+                    println!("NXRS_TLS_ADDRESS ip={}", address()?);
                     if provision {
                         // Prove these credentials work, then use the common
                         // joined retirement below before writing data flash.
@@ -696,6 +855,12 @@ pub(crate) mod device {
                         device
                             .set_jpeg_quality(quality)
                             .map_err(|error| format!("JPEG quality {error:?}"))?;
+                        if !options.ordered_frames {
+                            match device.set_frame_selection(camera::FrameSelection::LatestReady) {
+                                Ok(()) | Err(camera::DeviceError::Unsupported) => {}
+                                Err(error) => return Err(format!("frame selection {error:?}")),
+                            }
+                        }
                         stage("pipeline_setup");
                         let stop = tls_stop.clone();
                         let live = LiveCamera::<_, BYTES, _>::new_tls(
@@ -704,14 +869,14 @@ pub(crate) mod device {
                                 .try_clone()
                                 .map_err(|error| format!("listener clone {error:?}"))?,
                             std::array::from_fn(|_| vec![0; BYTES]),
-                            stream_service::Options::default(),
+                            media_stream::Options::default(),
                             TlsOptions {
                                 stack_bytes: 64 * 1024,
                                 poll_interval: Duration::from_millis(2),
                             },
                             move || {
-                                // Keep model observations schedulable during encryption.
-                                execution::configure_current(execution::Priority::Background)
+                                // Match the product: TLS media delivery runs at normal priority.
+                                os::execution::configure_current(os::execution::Priority::Normal)
                                     .map_err(|_| home_cam::Error::Worker)?;
                                 super::console::initialize(stop)
                             },
@@ -768,6 +933,12 @@ pub(crate) mod device {
                     device
                         .set_jpeg_quality(quality)
                         .map_err(|error| format!("JPEG quality {error:?}"))?;
+                    if !options.ordered_frames {
+                        match device.set_frame_selection(camera::FrameSelection::LatestReady) {
+                            Ok(()) | Err(camera::DeviceError::Unsupported) => {}
+                            Err(error) => return Err(format!("frame selection {error:?}")),
+                        }
+                    }
                     stage("pipeline_setup");
                     let live = LiveCamera::<_, BYTES, _>::new(
                         device,
@@ -775,7 +946,7 @@ pub(crate) mod device {
                         vec![0; BYTES],
                         vec![0; BYTES],
                         vec![0; BYTES],
-                        stream_service::Options::default(),
+                        media_stream::Options::default(),
                     )
                     .map_err(|error| format!("composition {error:?}"))?;
                     run_live(live, &mut network, &receiver, &options, None, origin, false)?;

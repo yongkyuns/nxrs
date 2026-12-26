@@ -22,8 +22,8 @@ The two physical microphones feed ES7210 MIC1/MIC2. Do not interpret the native
 codec's four-channel capability report as four onboard microphones. Qualification
 uses **two channels, signed 16-bit little-endian PCM, 16 kHz**.
 
-`0124-esp32s3-cores3-microphone.patch` adds the board registration, selected only
-by `CONFIG_ESP32S3_M5_CORES3_MIC`. It requires the physical pins and RX-only I2S0
+The [CoreS3 board registration](../platform/cores3/board/src/esp32s3_microphone.c)
+is selected by `CONFIG_ESP32S3_M5_CORES3_MIC`. It requires the physical pins and RX-only I2S0
 master mode with MCLK both in Kconfig dependencies and C compile-time guards.
 It enables only ALDO2 using masked updates: AXP2101 address `0x34`, register
 `0x93` low five bits = 28, register `0x90` bit 1. An already-enabled rail at a
@@ -49,8 +49,7 @@ even if registration failed. Reboot after a failed bring-up.
 
 ```sh
 python3 -m unittest discover -s tests/host -p test_cores3_microphone.py -v
-cargo nxrs build --app std-demo --platform cores3 \
-  --profile cores3-microphone --out target/cores3-microphone
+cargo nxrs build std_demo-cores3_microphone --out target/cores3-microphone
 ```
 
 Use the [CoreS3 board guide](m5stack-cores3.md) for board details and the
@@ -77,8 +76,7 @@ nxrecorder> q
 Wait briefly between `recordraw` and `stop`. A successful `/dev/null` run checks
 control flow only: it does not prove either microphone produced valid sound.
 Do not substitute `cat /dev/audio/pcm_in0` for the native audio ioctl/buffer
-protocol. A future Rust adapter must wrap that protocol, not invent `Read` PCM
-semantics for this endpoint.
+protocol. The existing Rust audio HAL uses that native protocol.
 
 ## Retain a short sample
 
@@ -115,14 +113,14 @@ independent microphone response from identical/nonzero buffers alone.
 ## Startup errors and firmware qualification
 
 The boot probe cannot establish codec availability at the time recording starts.
-`0125-es7210-startup-errors.patch` makes gain/reset programming return at the first
-failed I2C write and makes stream start propagate that error before entering I2S
-or submitting capture buffers. It clears the running flag and retains the error.
+`0211-es7210-startup-errors.patch` makes gain/reset programming return at the first
+failed I2C write and makes stream start propagate that error before entering I2S. A failed I2S setup
+also returns immediately; if START succeeded, the driver attempts STOP
+before returning. No capture buffers are submitted on these failure paths.
 A later start attempts the complete reset again. Register values, write order,
 and successful-path delays are unchanged.
 
-The native startup witness extracts the actual startup routines, applies patch
-0125 in an isolated copy, and compiles the routines with fault-injected native
+The native startup witness extracts the actual startup routines, applies the startup-error patch in an isolated copy, and compiles the routines with fault-injected native
 calls. Its independent oracle checks all 30 register writes. It covers 240
 write-failure/retry cases across both session signatures, two error values and
 zero/positive successful I2C return conventions. Eight success controls compare
@@ -161,8 +159,8 @@ not a successful firmware build.
 
 ## Remaining qualification gates
 
-The original board host test compiles the C source extracted from patch 0124
-using mock native declarations. It exercises 10 bring-up scenarios and 14 I2C
+The board host test compiles the actual board source using mock native
+declarations. It exercises 11 bring-up scenarios and 14 I2C
 failure cases, including writes which reach the PMIC but return an error. It
 also checks profile constraints and rejects a wrong MCLK pin or enabled TX.
 Neither board nor codec host tests validate the NuttX ABI, Kconfig resolution,
@@ -180,31 +178,26 @@ Before promoting this path from draft/bring-up support, retain evidence for:
 4. Repeated record/stop and restart, bounded stop latency, stable free memory,
    and timeout/fault behavior. Test a second attempted recorder session.
 
-Patch 0125 fixes codec reset/gain write error propagation, not the full native
-streaming lifecycle. I2S setup/receive failure reporting, asynchronous DMA error
+The startup-error patch fixes codec reset/gain write error propagation, not the full native
+streaming lifecycle. I2S receive failure reporting, asynchronous DMA error
 delivery, stop/callback quiescence and broader channel/format capability claims
 still need qualification or correction before a production Rust audio HAL.
 
-### Evidence recorded during implementation
+### Evidence
 
-The initial bring-up recorded four passing board-host test methods and patch
-application against reconstructed post-0123 CoreS3 board files. The startup-error
-follow-up locally passed three codec test methods (250 process executions,
-including negative controls) and seven post-link-validator test methods. Local
-codec tests used retrieved startup-function excerpts and register definitions,
-not a complete SDK checkout; their log explicitly reports that distinction.
-The new CI job requires the full pinned source before running the same witness.
-Python syntax, workflow structure, action pins and shell syntax were checked.
+The board rollback, codec startup and post-link validator tests are run by the
+qualification workflow. The complete ES7210 source is unchanged between the
+original NuttX pin and the current 13.1.1 pin. The host tests require its exact
+blob and use its real register definitions.
 
-The local environment has no Rust/Xtensa toolchain, outbound Git access or
-connected CoreS3. Full patch-series application, actual configuration resolution,
-firmware linking and physical capture are not claimed by these local results.
-Use completed CI artifacts and hardware transcripts for those gates.
+Target images must pass the post-link checks above before flashing. Physical
+capture, channel independence, and bounded retirement still require the
+hardware checks in this guide.
 
 ### Primary references
 
 - [M5Stack CoreS3 documentation](https://docs.m5stack.com/en/core/CoreS3).
 - [CoreS3 v1.0 schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/490/Sch_M5_CoreS3_v1.0.pdf), power and audio sheets.
 - [M5Unified AXP2101 voltage/enable implementation](https://github.com/m5stack/M5Unified/blob/master/src/utility/power/AXP2101_Class.inl).
-- [Pinned NuttX ES7210 driver](https://github.com/apache/nuttx/blob/2b5c0de5e933281c209f954a63b99cf10c132346/drivers/audio/es7210.c).
-- [Pinned NuttX ES7210 board example](https://github.com/apache/nuttx/blob/2b5c0de5e933281c209f954a63b99cf10c132346/boards/xtensa/esp32s3/lckfb-szpi-esp32s3/src/esp32s3_board_es7210.c).
+- [Pinned NuttX ES7210 driver](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/drivers/audio/es7210.c).
+- [Pinned NuttX ES7210 board example](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/xtensa/esp32s3/lckfb-szpi-esp32s3/src/esp32s3_board_es7210.c).

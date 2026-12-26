@@ -23,7 +23,7 @@ python3 tools/init_reference.py /tmp/nxrs-monitor-reference --media-origin https
 ./target/debug/nxrs-gateway-control /tmp/nxrs-monitor-reference/config.json
 ```
 
-Rust 1.90.0 and the separate Cargo.lock pin the host build. Initialization refuses
+Rust 1.100.0 and the separate Cargo.lock pin the host build. Initialization refuses
 an existing destination, creates a 0700 directory and 0600 files, and generates
 separate 256-bit viewer/publisher tokens. Configuration stores their SHA-256
 hashes, not plaintext. Tokens must be generated, not human passwords. Never
@@ -58,6 +58,21 @@ permissions. Administrative actions remain denied in the legacy profile; strict
 revocation mode adds a **separate privileged management token** for a private
 loopback API. That token must never appear in viewer enrollment or media grants.
 
+A service enrollment with `"scope": "camera_source"` admits authenticated
+loopback RTSP reads of its configured camera paths in strict mode. Use the
+viewer ID as the RTSP username and a separate generated token as its password.
+Ordinary viewer and publisher enrollments retain their existing permissions.
+The gateway reconciles WebRTC and RTSP sessions independently. Revoking a
+camera-source account retires its readers while other accounts and the
+publisher can continue. [Matter reader and outage handling](matter/README.md).
+
+The Matter bridge resolves its selected source on the loopback control
+listener at `GET /service/v1/sites/{site}/cameras/{camera}/source`. The strict
+gateway returns the current RTSP path and username only for a matching
+`camera_source` credential. RTSP requests from a configured bridge carry
+the site and camera ID so authorization can verify the mapping again.
+Detection streams include the authenticated site in `X-Nxrs-Site-Id`.
+
 Responses use `no-store`; bodies are limited to 16 KiB, handlers to 64 per
 listener, request/body time to five seconds, configuration to 64 KiB and catalogs
 to 64 cameras. Proxy/socket/header limits remain a deployment responsibility.
@@ -91,6 +106,11 @@ VPN peer removal is a separate network operation, not application identity.
 
 ## Reference and regression tests
 
+The opt-in [Matter camera fixture](tests/matter/README.md) qualifies commissioning,
+both WebRTC offer directions, trickled ICE and decoded generated video for
+[#388](https://github.com/yongkyuns/nxrs/issues/388). It does not enable a
+production Matter endpoint or change existing gateway dependencies.
+
 The dedicated workflows separate different kinds of evidence:
 
 | Workflow | What it exercises |
@@ -101,7 +121,7 @@ The dedicated workflows separate different kinds of evidence:
 | `monitoring-systemd.yml` | Strict deployment generation and one-time state; real service-manager permissions, active video, selective revocation, controller-crash fail-stop and persistent recovery |
 | `monitoring-ios.yml` | Native Swift/WebRTC application playback/build qualification, with its separately scoped test transport |
 
-MediaMTX 1.21.2 archives are checksum-pinned in `deploy/dependencies.json`.
+MediaMTX 1.21.4 archives are checksum-pinned in `deploy/dependencies.json`.
 Run the non-privileged Linux references with an already verified binary:
 
 ```sh
@@ -131,7 +151,7 @@ images. Python transitive test packages are not yet a fully hash-locked deployme
 ## Camera coordination and remaining qualification
 
 The parallel camera work landed on main at `c81f017` and was followed by HAL error
-isolation in #23 (`e5cdb1d`). Its current `app/home-cam` / `service/stream`
+isolation in #23 (`e5cdb1d`). Its current `app/home-cam` / `service/media-stream`
 implementation and `tests/nuttx-std/stream/README.md` provide the device-side MJPEG
 handoff. The gateway should be its single device-side viewer and fan out after
 encoding/MediaMTX, rather than introduce a second capture owner or firmware

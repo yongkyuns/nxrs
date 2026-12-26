@@ -1,6 +1,6 @@
 //! Exercise the public frontend, including selection before any target SDK is needed.
 use nxrs_build::TempDir;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     env, fs,
     path::Path,
@@ -84,6 +84,10 @@ fn editor_switch_preserves_project_settings_on_invalid_build() {
     let settings: Value = serde_json::from_slice(&before).unwrap();
     assert!(settings["lsp"]["clangd"].is_object());
     assert_eq!(
+        settings["lsp"]["rust-analyzer"]["binary"]["ignore_system_version"],
+        true
+    );
+    assert_eq!(
         settings["lsp"]["rust-analyzer"]["initialization_options"]["cargo"]["extraEnv"]
             ["NXRS_PLATFORM"],
         "host"
@@ -94,6 +98,261 @@ fn editor_switch_preserves_project_settings_on_invalid_build() {
         "Zed Rust profile: host"
     );
     assert_eq!(fs::read(path).unwrap(), before);
+}
+
+#[test]
+fn editor_check_rejects_stale_metadata_features_and_can_select_host() {
+    use std::{io::Write, process::Stdio};
+
+    let root = fixture();
+    fs::write(
+        root.0.join("Cargo.toml"),
+        "[package]\nname = \"editor-probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n[features]\ncurrent = []\n",
+    ).unwrap();
+    fs::create_dir(root.0.join("src")).unwrap();
+    fs::write(root.0.join("src/lib.rs"), "").unwrap();
+    fs::write(
+        root.0.join("Cargo.lock"),
+        "version = 4\n[[package]]\nname = \"editor-probe\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+
+    let editor = |action: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nxrs-build"));
+        command.current_dir(&root.0).args(["editor", action]);
+        command
+    };
+    let board = root.0.join("platform/unprepared");
+    fs::create_dir_all(&board).unwrap();
+    fs::write(
+        board.join("profile.toml"),
+        "name = \"unprepared\"\nboard = \"fixture:nsh\"\ntarget = \"xtensa-esp32s3-nuttx\"\n[hal]\n",
+    ).unwrap();
+    let mut choose = editor("select-profile")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    choose.stdin.take().unwrap().write_all(b"1\n").unwrap();
+    let selection = success(choose.wait_with_output().unwrap());
+    assert!(selection.contains("unprepared (fixture:nsh, prepare on selection)"));
+    assert!(selection.contains("Zed Rust profile: host"));
+
+    let settings_path = root.0.join(".zed/settings.json");
+    let mut settings: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+    let features = "/lsp/rust-analyzer/initialization_options/cargo";
+    settings.pointer_mut(features).unwrap()["features"] = json!(["editor-probe/current"]);
+    fs::write(&settings_path, serde_json::to_vec(&settings).unwrap()).unwrap();
+    assert!(success(editor("check").output().unwrap()).contains("PASS: editor Cargo metadata"));
+
+    settings.pointer_mut(features).unwrap()["features"] = json!(["obsolete-package/current"]);
+    fs::write(&settings_path, serde_json::to_vec(&settings).unwrap()).unwrap();
+    let failure = editor("check").output().unwrap();
+    assert!(!failure.status.success());
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("obsolete-package/current"));
+}
+
+#[test]
+fn app_target_resolves_the_application_default_and_preserves_explicit_profiles() {
+    let root = fixture();
+    let os = env::consts::OS;
+    let directory = host_profile(&root.0).parent().unwrap().join("profiles");
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("host-alternate.toml"), "extends = 'host'\n").unwrap();
+    fs::write(
+        root.0.join("app/probe/targets.toml"),
+        format!("{os} = 'host-alternate'\n"),
+    )
+    .unwrap();
+    let identity = format!("probe-{os}");
+    let run = |args: &[&str]| frontend(&root.0, &root.0, args);
+    let report: Value =
+        serde_json::from_str(&success(run(&["build", &identity, "--dry-run"]))).unwrap();
+    assert_eq!(report["app_target"], identity);
+    assert_eq!(report["deployment"]["platform"], "host-alternate");
+    assert_eq!(
+        report["output"],
+        json!(root
+            .0
+            .canonicalize()
+            .unwrap()
+            .join("target/build")
+            .join(&identity))
+    );
+    let flags: Value = serde_json::from_str(&success(run(&[
+        "build",
+        "--app",
+        "probe",
+        "--target",
+        os,
+        "--dry-run",
+    ])))
+    .unwrap();
+    assert_eq!(flags, report);
+    let explicit: Value = serde_json::from_str(&success(run(&[
+        "build",
+        "--app",
+        "probe",
+        "--platform",
+        os,
+        "--dry-run",
+    ])))
+    .unwrap();
+    assert_eq!(explicit["deployment"]["platform"], "host");
+    let exact: Value = serde_json::from_str(&success(run(&[
+        "build",
+        "probe-host_alternate",
+        "--dry-run",
+    ])))
+    .unwrap();
+    assert_eq!(exact["deployment"]["platform"], "host-alternate");
+    let pinned: Value =
+        serde_json::from_str(&success(run(&["build", "probe-profile_host", "--dry-run"]))).unwrap();
+    assert_eq!(pinned["deployment"]["platform"], "host");
+    assert!(success(run(&["targets", "--all"]))
+        .lines()
+        .any(|name| name == "host_alternate"));
+    assert!(!run(&["build", "probe-unknown", "--dry-run"])
+        .status
+        .success());
+    assert!(
+        !run(&["build", &identity, "--profile", "host", "--dry-run"])
+            .status
+            .success()
+    );
+    assert!(!root.0.join("target").exists());
+    fs::write(
+        root.0.join("Cargo.toml"),
+        "[workspace]\nresolver = '2'\nmembers = ['app/probe']\n",
+    )
+    .unwrap();
+    let app_manifest = root.0.join("app/probe/Cargo.toml");
+    fs::write(
+        &app_manifest,
+        fs::read_to_string(&app_manifest)
+            .unwrap()
+            .replace("[workspace]\n", ""),
+    )
+    .unwrap();
+    fs::copy(
+        root.0.join("app/probe/Cargo.lock"),
+        root.0.join("Cargo.lock"),
+    )
+    .unwrap();
+    assert!(success(run(&["editor", "select", &identity]))
+        .contains(&format!("Zed Rust selection: {identity}")));
+    assert!(success(run(&["editor", "check"])).contains("PASS: editor Cargo build scripts"));
+    fs::write(
+        root.0.join("app/probe/targets.toml"),
+        format!("{os} = 'host'\n"),
+    )
+    .unwrap();
+    let stale = run(&["editor", "check"]);
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("has changed; select it again"));
+}
+
+#[test]
+fn editor_prompts_for_compatible_workspace_entries_even_with_cached_builds() {
+    use std::{io::Write, process::Stdio};
+
+    let root = fixture();
+    fs::write(root.0.join("Cargo.toml"), "[workspace]\nresolver = '2'\nmembers = ['app/aaa-basic', 'app/aaa-incompatible', 'app/compatible', 'tests/qualification']\n").unwrap();
+    fs::create_dir_all(root.0.join("hal/wifi")).unwrap();
+    fs::write(root.0.join("hal/wifi/Cargo.toml"), "[package]\nname = 'nxrs-wifi'\nversion = '0.1.0'\n[package.metadata.nxrs]\nplatforms = ['nuttx']\n").unwrap();
+    for (path, package, requirements) in [
+        ("app/aaa-basic", "basic", "[]"),
+        ("app/aaa-incompatible", "incompatible", "['wifi', 'gnss']"),
+        ("app/compatible", "compatible", "['wifi']"),
+        ("tests/qualification", "qualification", "['wifi']"),
+    ] {
+        let directory = root.0.join(path);
+        fs::create_dir_all(directory.join("src")).unwrap();
+        fs::write(directory.join("src/main.rs"), "fn main() {}\n").unwrap();
+        fs::write(directory.join("Cargo.toml"), format!("[package]\nname = '{package}'\nversion = '0.1.0'\nedition = '2021'\n[package.metadata.nxrs]\nrequired-capabilities = {requirements}\n")).unwrap();
+    }
+    let profile = root.0.join("platform/unprepared");
+    fs::create_dir_all(&profile).unwrap();
+    fs::write(profile.join("profile.toml"), "name = 'unprepared'\nboard = 'fixture:nsh'\ntarget = 'xtensa-esp32s3-nuttx'\n[hal]\nwifi = 'nuttx'\n[wifi]\ninterface = 'wlan0'\n").unwrap();
+    fs::write(
+        root.0.join("tests/profiles/unprepared-test.toml"),
+        "extends = 'unprepared'\n",
+    )
+    .unwrap();
+    let cached = root.0.join("target/editor/basic");
+    fs::create_dir_all(&cached).unwrap();
+    fs::write(
+        cached.join("resolved-profile.json"),
+        r#"{"profile":"unprepared","cli_overlays":[]}"#,
+    )
+    .unwrap();
+    fs::write(
+        cached.join("provider-selection.json"),
+        serde_json::to_vec(&json!({
+            "app_manifest": root.0.join("app/aaa-basic/Cargo.toml").canonicalize().unwrap()
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    for (profile, choice, package) in [
+        ("unprepared", "app/compatible/Cargo.toml", "compatible"),
+        ("unprepared-test", "3", "qualification"),
+        ("unprepared", "", ""),
+    ] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+            .current_dir(&root.0)
+            .args(["editor", "select-profile"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(command.stdin.take().unwrap(), "{profile}\n{choice}").unwrap();
+        let result = command.wait_with_output().unwrap();
+        let output = String::from_utf8_lossy(&result.stdout);
+        let errors = String::from_utf8_lossy(&result.stderr);
+        assert!(output.contains("Application number"), "{output}\n{errors}");
+        assert!(!output.contains("aaa-incompatible"));
+        if choice.is_empty() {
+            assert!(result.status.success());
+            assert!(!output.contains("Preparing unprepared for"));
+        } else {
+            // The fixture intentionally lacks the native SDK and math configuration.
+            assert!(!result.status.success());
+            assert!(
+                output.contains(&format!("Preparing {profile} for {package}")),
+                "{output}\n{errors}"
+            );
+        }
+        assert!(!errors.contains("Cached profile"), "{errors}");
+        assert!(!root.0.join(".zed/settings.json").exists());
+    }
+    let mut normal = Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+        .current_dir(&root.0)
+        .args(["editor", "select"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    normal
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"compatible\nunprepared\n")
+        .unwrap();
+    let result = normal.wait_with_output().unwrap();
+    let output = String::from_utf8_lossy(&result.stdout);
+    assert!(!result.status.success());
+    assert!(output.contains("Choose an application:"));
+    assert!(output.contains("Choose a target for compatible:"));
+    assert!(
+        output.contains("Preparing compatible-unprepared"),
+        "{output}\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!output.contains("Select a number, profile name"));
+    assert!(!root.0.join(".zed/settings.json").exists());
 }
 
 fn write_imu_fixture(root: &Path) {
@@ -116,6 +375,7 @@ fn write_imu_fixture(root: &Path) {
     for package in [
         "hal/imu",
         "platform",
+        "driver/axp2101",
         "driver/bmi270",
         "driver/lsm6dso",
         "driver/ubx",
@@ -141,7 +401,7 @@ fn write_imu_profile(root: &Path, name: &str, body: &str) {
     fs::write(
         root.join(format!("tests/profiles/{name}.toml")),
         format!(
-            "target-os = [\"nuttx\"]\nexecution = \"nuttx\"\nboard = \"fixture:board\"\ntarget = \"thumbv8m.main-nuttx-eabi\"\ncrossdev = \"arm-none-eabi-\"\n[hal]\nimu = \"nuttx\"\n{body}"
+            "target-os = [\"nuttx\"]\nexecution = \"nuttx\"\nboard = \"fixture:board\"\ntarget = \"thumbv8m.main-nuttx-eabi\"\ncrossdev = \"arm-none-eabi-\"\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\nimu = \"nuttx\"\n{body}"
         ),
     )
     .unwrap();
@@ -158,7 +418,7 @@ fn typed_imu_profile(mode: &str) -> String {
          [devices.imu]\ncompatible = \"bosch,bmi270\"\nbus = \"sensor_bus\"\naddress = 104\n\
          [devices.imu.wake]\nkind = \"periodic\"\n\
          [aliases]\nimu = \"imu\"\n\
-         [imu]\nstack-bytes = 16384\n"
+"
     )
 }
 
@@ -293,6 +553,154 @@ fn profile_honors_the_explicit_root_from_another_directory() {
 }
 
 #[test]
+fn profile_discovery_reports_the_selected_board_and_schema() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let output = success(frontend(&root, &root, &[
+        "profile", "discover", "--platform", "cores3", "--field", "resources.sensor_bus.frequency",
+    ]));
+    let field: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(field["enum"], json!([100000, 400000]));
+    let output = success(frontend(&root, &root, &[
+        "profile", "schema", "--platform", "cores3", "--overlay-schema",
+    ]));
+    let schema: Value = serde_json::from_str(&output).unwrap();
+    assert!(schema["properties"].get("remove-devices").is_some());
+    assert!(schema["properties"].get("extends").is_none());
+    let choices = schema["properties"]["resources"]["additionalProperties"]["properties"]["binding"]["enum"].as_array().unwrap();
+    assert!(choices.contains(&json!("i2c0")) && !choices.contains(&json!("qemu_spi")));
+}
+
+#[test]
+fn configuration_entry_points_reject_profile_typos_without_preparing_an_sdk() {
+    let root = fixture();
+    let path = root.0.join("tests/profiles/typo.toml");
+    for invalid in ["[buid]\nsize-optimized=true", "[build]\nsize_optimized=true", "[kconfig]\nenabel=['NET']"] {
+        fs::write(&path, format!("board='fixture:nsh'\n{invalid}\n")).unwrap();
+        for args in [
+            vec!["profile", "--platform", "typo"],
+            vec!["build", "--app", "probe", "--profile", "typo", "--dry-run"],
+            vec!["config", "show", "--app", "probe", "--profile", "typo"],
+        ] {
+            let error = failure(frontend(&root.0, &root.0, &args));
+            assert!(error.contains("unknown profile field") && error.contains("typo.toml"), "{error}");
+        }
+    }
+    assert!(!root.0.join("target").exists());
+}
+
+#[test]
+fn nuttx_preflight_requires_explicit_math_and_rejects_conflicting_overrides() {
+    let root = fixture();
+    let path = root.0.join("tests/profiles/math-test.toml");
+    let target = "thumbv8m.main-nuttx-eabihf";
+    let base = format!("execution='nuttx'\nboard='fixture:board'\ntarget='{target}'\n");
+    let args = ["build", "--app", "probe", "--profile", "math-test", "--dry-run"];
+    fs::write(&path, &base).unwrap();
+    let error = failure(frontend(&root.0, &root.0, &args));
+    assert!(error.contains("must explicitly declare [math]"), "{error}");
+
+    fs::write(&path, format!("{base}[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Cortex-M33 has no hardware double precision.'\n")).unwrap();
+    let report: Value = serde_json::from_str(&success(frontend(&root.0, &root.0, &args))).unwrap();
+    assert_eq!(report["deployment"]["math"]["requirements"]["f32"], "hardware");
+    assert_eq!(report["deployment"]["math"]["requirements"]["library"], "toolchain");
+    for override_args in [
+        ["--kconfig-disable", "ARCH_FPU"],
+        ["--kconfig-enable", "ARM_FPU_ABI_SOFT"],
+        ["--kconfig-enable", "LIBM"],
+        ["--kconfig-disable", "LIBM_TOOLCHAIN"],
+    ] {
+        let request: Vec<_> = args.into_iter().chain(override_args).collect();
+        let error = failure(frontend(&root.0, &root.0, &request));
+        assert!(error.contains("math"), "{error}");
+    }
+    assert!(!root.0.join("target").exists(), "preflight must not prepare an SDK");
+}
+
+#[test]
+fn configuration_inspection_rejects_invalid_policy_before_native_preparation() {
+    let root = fixture();
+    fs::write(root.0.join("tests/profiles/invalid-policy.toml"),
+        "board='fixture:nsh'\ntarget='thumbv8m.main-nuttx-eabi'\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[build]\nsize-optimized=true\ncompact-inlining=true\n").unwrap();
+    let error = failure(frontend(&root.0, &root.0,
+        &["config", "show", "--app", "probe", "--profile", "invalid-policy"]));
+    assert!(error.contains("compact inlining requires a size-optimized ESP32-S3 NuttX build"), "{error}");
+    assert!(!root.0.join("target").exists());
+}
+
+#[test]
+fn profile_and_dry_run_explain_effective_panic_policy_and_command_budget() {
+    let root = fixture();
+    // Keep the written path different from the resolved path on every host.
+    let path = root.0.join("tests/profiles/../profiles/lean.toml");
+    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[build]\nsize-optimized=true\n").unwrap();
+    let profile: Value = serde_json::from_str(&success(frontend(&root.0, &root.0,
+        &["profile", "--platform", "lean"]))).unwrap();
+    assert_eq!(profile["build-policy"]["panic-immediate-abort"]["value"], true);
+    assert_eq!(profile["build-policy"]["panic-immediate-abort"]["origin"]["kind"], "default");
+    assert_eq!(profile["build-policy"]["size-optimized"]["origin"]["source"], json!(path.canonicalize().unwrap()));
+    assert_eq!(profile["build-policy"]["compact-inlining"]["value"], true);
+
+    let inspect = |extra: &[&str]| -> Value {
+        let args: Vec<_> = ["build", "--app", "probe", "--profile", "lean", "--dry-run"]
+            .into_iter().chain(extra.iter().copied()).collect();
+        serde_json::from_str(&success(frontend(&root.0, &root.0, &args))).unwrap()
+    };
+    let default = inspect(&[]);
+    assert_eq!(default["deployment"]["build-policy"], profile["build-policy"]);
+    assert_eq!(default["deployment"]["resource-budgets"]["registered-command"]["stack-bytes"], 32768);
+    assert!(default["deployment"]["resource-budgets"].get("startup-entry").is_none());
+    let diagnostic = inspect(&["--panic-diagnostics", "--stack-size", "8192"]);
+    assert_eq!(diagnostic["deployment"]["build-policy"]["panic-immediate-abort"]["value"], false);
+    assert_eq!(diagnostic["deployment"]["build-policy"]["panic-immediate-abort"]["origin"]["argument"], "--panic-diagnostics");
+    assert_eq!(diagnostic["deployment"]["resource-budgets"]["registered-command"]["stack-bytes"], 8192);
+
+    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[build]\ntrace-only-backtrace=true\n").unwrap();
+    let reporting = inspect(&[]);
+    assert_eq!(reporting["deployment"]["build-policy"]["panic-immediate-abort"]["value"], false);
+    assert_eq!(reporting["deployment"]["build-policy"]["panic-reporting"], true);
+    fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[build]\nsize-optimized=false\n").unwrap();
+    let explicit = inspect(&["--size-optimized"]);
+    assert_eq!(explicit["deployment"]["build-policy"]["size-optimized"]["value"], false);
+    assert_eq!(explicit["deployment"]["build-policy"]["size-optimized"]["origin"]["kind"], "profile");
+    assert!(!root.0.join("target").exists());
+}
+
+#[test]
+fn dry_run_distinguishes_registered_command_and_startup_entry_budgets() {
+    let root = fixture();
+    let base = root.0.join("tests/profiles/../profiles/startup-base.toml");
+    fs::write(&base, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[init]\n").unwrap();
+    fs::write(root.0.join("tests/profiles/startup.toml"), "extends='startup-base'\n").unwrap();
+    let inspect = || -> Value {
+        let report: Value = serde_json::from_str(&success(frontend(&root.0, &root.0,
+            &["build", "--app", "probe", "--profile", "startup", "--dry-run",
+                "--command", "boot_probe", "--stack-size", "16384", "--priority", "90"]))).unwrap();
+        report["deployment"]["resource-budgets"].clone()
+    };
+    let inherited = inspect();
+    assert_eq!(inherited["registered-command"]["command"], "boot_probe");
+    assert_eq!(inherited["registered-command"]["stack-bytes"], 16384);
+    assert_eq!(inherited["registered-command"]["priority"], 90);
+    assert_eq!(inherited["startup-entry"]["entrypoint"], "boot_probe_main");
+    assert_eq!(inherited["startup-entry"]["stack-bytes"], 16384);
+    assert_eq!(inherited["startup-entry"]["priority"], 90);
+    assert_eq!(inherited["startup-entry"]["origins"]["stack-bytes"]["kind"], "registered command");
+    assert_eq!(inherited["startup-entry"]["origins"]["priority"]["kind"], "registered command");
+
+    fs::write(&base, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[init]\nstack-bytes=8192\npriority=120\n").unwrap();
+    let explicit = inspect();
+    assert_eq!(explicit["registered-command"], inherited["registered-command"]);
+    assert_eq!(explicit["startup-entry"]["entrypoint"], "boot_probe_main");
+    assert_eq!(explicit["startup-entry"]["stack-bytes"], 8192);
+    assert_eq!(explicit["startup-entry"]["priority"], 120);
+    assert_eq!(explicit["startup-entry"]["origins"]["stack-bytes"],
+        json!({"kind":"profile", "source":base.canonicalize().unwrap(), "field":"init.stack-bytes"}));
+    assert_eq!(explicit["startup-entry"]["origins"]["priority"],
+        json!({"kind":"profile", "source":base.canonicalize().unwrap(), "field":"init.priority"}));
+    assert!(!root.0.join("target").exists());
+}
+
+#[test]
 fn profile_cli_reports_the_resolved_imu_and_its_provenance() {
     let root = fixture();
     write_imu_fixture(&root.0);
@@ -360,7 +768,7 @@ fn profile_applies_declared_and_cli_overlays_in_order_with_raw_and_semantic_iden
         format!(
             "target-os = [\"nuttx\"]\nexecution = \"nuttx\"\nboard = \"fixture:board\"\n\
              target = \"thumbv8m.main-nuttx-eabi\"\ncrossdev = \"arm-none-eabi-\"\n\
-             overlays = [\"patches/ancestor.toml\"]\n[hal]\nimu = \"nuttx\"\n{}",
+             nuttx-config = \"base.conf\"\noverlays = [\"patches/ancestor.toml\", \"patches/declared.conf\"]\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\nimu = \"nuttx\"\n{}",
             typed_imu_profile("hardware")
         ),
     )
@@ -371,6 +779,13 @@ fn profile_applies_declared_and_cli_overlays_in_order_with_raw_and_semantic_iden
     )
     .unwrap();
 
+    fs::write(root.0.join("tests/profiles/base.conf"), "CONFIG_PORT=2200\n").unwrap();
+    fs::write(
+        root.0.join("tests/profiles/patches/declared.conf"),
+        "CONFIG_PORT=2201\n",
+    )
+    .unwrap();
+    fs::write(root.0.join("overlays/extra.conf"), "CONFIG_PORT=2202\n").unwrap();
     let address_overlay = |address| format!("[devices.imu]\naddress = {address}\n");
     fs::write(
         root.0.join("tests/profiles/patches/ancestor.toml"),
@@ -397,6 +812,8 @@ fn profile_applies_declared_and_cli_overlays_in_order_with_raw_and_semantic_iden
                 "--overlay",
                 "overlays/first.toml",
                 "--overlay",
+                "overlays/extra.conf",
+                "--overlay",
                 "overlays/last.toml",
             ],
         ));
@@ -418,9 +835,12 @@ fn profile_applies_declared_and_cli_overlays_in_order_with_raw_and_semantic_iden
     let expected = [
         ("tests/profiles/base.toml", "profile"),
         ("tests/profiles/derived.toml", "profile"),
+        ("tests/profiles/base.conf", "native-config"),
         ("patches/ancestor.toml", "declared-overlay"),
+        ("patches/declared.conf", "declared-overlay"),
         ("patches/child.toml", "declared-overlay"),
         ("overlays/first.toml", "command-line-overlay"),
+        ("overlays/extra.conf", "command-line-overlay"),
         ("overlays/last.toml", "command-line-overlay"),
         ("platform/nuttx/resources/fixture.toml", "bsp-resources"),
     ];
@@ -438,6 +858,10 @@ fn profile_applies_declared_and_cli_overlays_in_order_with_raw_and_semantic_iden
         .as_str()
         .unwrap()
         .to_owned();
+    fs::write(root.0.join("overlays/extra.conf"), "CONFIG_PORT=2203\n").unwrap();
+    let native_edit = inspect();
+    assert_eq!(native_edit["resolved-composition"]["semantic-digest"], semantic);
+    assert_ne!(native_edit["resolved-composition"]["input-fingerprint"], fingerprint);
     fs::write(
         root.0.join("overlays/last.toml"),
         format!(
@@ -450,7 +874,7 @@ fn profile_applies_declared_and_cli_overlays_in_order_with_raw_and_semantic_iden
     assert_eq!(edited["resolved-composition"]["semantic-digest"], semantic);
     assert_ne!(
         edited["resolved-composition"]["input-fingerprint"],
-        fingerprint
+        native_edit["resolved-composition"]["input-fingerprint"]
     );
 
     let reversed = success(frontend(
@@ -552,6 +976,11 @@ fn cli_overlay_repairs_a_removed_alias_and_dry_run_matches_inspection() {
         plan["deployment"]["resolved-composition"]["semantic-digest"],
         inspected["resolved-composition"]["semantic-digest"]
     );
+    assert_eq!(plan["deployment"]["hardware"], inspected["hardware"]);
+    assert_eq!(inspected["hardware"]["scope"], "declared");
+    let devices = &inspected["hardware"]["controllers"]["/dev/i2c0"]["devices"];
+    assert_eq!(devices["replacement"]["aliases"], serde_json::json!(["imu"]));
+    assert!(devices.get("imu").is_none());
 
     // A named overlay is resolved before a normal build reaches Cargo too.
     fs::create_dir_all(root.0.join("tests/profiles/overlays")).unwrap();
@@ -565,7 +994,7 @@ fn cli_overlay_repairs_a_removed_alias_and_dry_run_matches_inspection() {
         format!(
             "target-os = [\"nuttx\"]\nexecution = \"nuttx\"\nboard = \"fixture:board\"\n\
              target = \"thumbv8m.main-nuttx-eabi\"\ncrossdev = \"arm-none-eabi-\"\n\
-             overlays = [\"overlays/invalid.toml\"]\n[hal]\nimu = \"nuttx\"\n{}",
+             overlays = [\"overlays/invalid.toml\"]\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\nimu = \"nuttx\"\n{}",
             typed_imu_profile("hardware")
         ),
     )
@@ -958,6 +1387,26 @@ fn dry_run_rejects_options_for_another_backend() {
             assert!(error.contains("NuttX"), "{profile}: {error}");
         }
     }
+    let error = failure(frontend(
+        &root.0,
+        &root.0,
+        &[
+            "build",
+            "--app",
+            "probe",
+            "--profile",
+            "host",
+            "--panic-diagnostics",
+            "--dry-run",
+        ],
+    ));
+    assert!(error.contains("NuttX"), "{error}");
+    let error = failure(frontend(
+        &root.0,
+        &root.0,
+        &["build", "--panic-diagnostics", "--panic-immediate-abort"],
+    ));
+    assert!(error.contains("--panic-diagnostics conflicts"), "{error}");
     for args in [
         vec!["--html", "template.html"],
         vec!["--unmodified-browser-std"],
@@ -1029,13 +1478,95 @@ fn malformed_and_conflicting_kconfig_requests_fail_before_reading_build_inputs()
 }
 
 #[test]
+fn diagnostic_profile_validates_target_and_owns_native_settings() {
+    let root = fixture();
+    let path = root.0.join("tests/profiles/diagnostic-test.toml");
+    let profile = "execution = 'nuttx'\nboard = 'fixture:board'\ntarget = 'thumbv8m.main-nuttx-eabi'\n[math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[build]\n";
+    let args = [
+        "build", "--app", "probe", "--profile", "diagnostic-test", "--dry-run",
+    ];
+    fs::write(&path, format!("{profile}diagnostics = true\n")).unwrap();
+    success(frontend(&root.0, &root.0, &args));
+    let missing_macros: Vec<_> = args
+        .into_iter()
+        .chain(["--kconfig-set", "DEBUG_SYMBOLS_LEVEL=\"-g\""])
+        .collect();
+    let error = failure(frontend(&root.0, &root.0, &missing_macros));
+    assert!(error.contains("build.diagnostics requirement"), "{error}");
+    fs::write(&path, format!("{profile}diagnostics = true\ndiagnostics-trace-bytes = 65536\ndiagnostics-heap-backtrace-depth = 4\n")).unwrap();
+    success(frontend(&root.0, &root.0, &args));
+    let buffer_conflict: Vec<_> = args.into_iter()
+        .chain(["--kconfig-set", "DRIVERS_NOTERAM_BUFSIZE=8192"])
+        .collect();
+    let error = failure(frontend(&root.0, &root.0, &buffer_conflict));
+    assert!(error.contains("build.diagnostics requirement"), "{error}");
+    let capture_conflict: Vec<_> = args.into_iter()
+        .chain(["--kconfig-set", "SYSTEM_TRACE_CAPTURE=n"])
+        .collect();
+    let error = failure(frontend(&root.0, &root.0, &capture_conflict));
+    assert!(error.contains("build.diagnostics requirement"), "{error}");
+    for (setting, reason) in [
+        ("diagnostics-trace-bytes = 3", "diagnostics-trace-bytes"),
+        ("diagnostics-trace-bytes = 4097", "diagnostics-trace-bytes"),
+        ("diagnostics-trace-bytes = 4194308", "diagnostics-trace-bytes"),
+        ("diagnostics-trace-bytes = '65536'", "diagnostics-trace-bytes"),
+        ("diagnostics-heap-backtrace-depth = 17", "diagnostics-heap-backtrace-depth"),
+        ("diagnostics-heap-backtrace-depth = -1", "diagnostics-heap-backtrace-depth"),
+    ] {
+        fs::write(&path, format!("{profile}diagnostics = true\n{setting}\n")).unwrap();
+        let error = failure(frontend(&root.0, &root.0, &args));
+        assert!(error.contains(reason), "{error}");
+    }
+    fs::write(&path, format!("{profile}diagnostics = false\ndiagnostics-trace-bytes = 65536\n")).unwrap();
+    assert!(failure(frontend(&root.0, &root.0, &args)).contains("require build.diagnostics"));
+    fs::write(&path, format!("{profile}diagnostics = true\n")).unwrap();
+    let conflict: Vec<_> = args.into_iter()
+        .chain(["--kconfig-disable", "MM_ALLOC_REQUEST_TRACE"])
+        .collect();
+    let error = failure(frontend(&root.0, &root.0, &conflict));
+    assert!(error.contains("build.diagnostics requirement"), "{error}");
+
+    fs::write(&path, format!("{profile}diagnostics = false\n")).unwrap();
+    success(frontend(&root.0, &root.0, &conflict));
+    success(frontend(&root.0, &root.0, &missing_macros));
+    fs::write(&path, format!("{profile}diagnostics = 'true'\n")).unwrap();
+    let error = failure(frontend(&root.0, &root.0, &args));
+    assert!(error.contains("build.diagnostics must be a boolean"), "{error}");
+
+    fs::write(&path, format!("{profile}diagnostics = true\nprotected-runtime = true\n")).unwrap();
+    let error = failure(frontend(&root.0, &root.0, &args));
+    assert!(error.contains("build.diagnostics requires flat NuttX"), "{error}");
+}
+
+#[test]
+fn esp32s3_diagnostics_admit_smp_with_shared_clock_before_native_preparation() {
+    let root = fixture();
+    let path = root.0.join("tests/profiles/diagnostic-test.toml");
+    let profile = "execution = 'nuttx'\nboard = 'fixture:board'\ntarget = 'xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[build]\ndiagnostics = true\n";
+    fs::write(&path, profile).unwrap();
+    let args = ["build", "--app", "probe", "--profile", "diagnostic-test", "--dry-run"];
+    for request in [["--kconfig-enable", "SMP"], ["--kconfig-set", "SMP=y"], ["--kconfig-disable", "SMP"]] {
+        let command: Vec<_> = args.into_iter().chain(request).collect();
+        success(frontend(&root.0, &root.0, &command));
+    }
+    fs::write(&path, format!("cpus = 2\n{profile}")).unwrap();
+    success(frontend(&root.0, &root.0, &args));
+    for request in [["--kconfig-enable", "PERF_OVERFLOW_CORRECTION"],
+                    ["--kconfig-disable", "ESP32S3_SYSTIMER_PERF"]] {
+        let command: Vec<_> = args.into_iter().chain(request).collect();
+        let error = failure(frontend(&root.0, &root.0, &command));
+        assert!(error.contains("build.diagnostics requirement"), "{error}");
+    }
+    assert!(!root.0.join("target").exists(), "preflight must not prepare native output");
+}
+
+#[test]
 fn native_dry_run_reports_literal_requests_and_preserves_required_configuration() {
     let root = fixture();
     fs::write(
         root.0.join("tests/profiles/native-test.toml"),
         "execution = \"nuttx\"\nboard = \"fixture:board\"\ntarget = \"thumbv8m.main-nuttx-eabi\"\n\
-         [hal]\n[kconfig]\nrequire = [\"CONFIG_REQUIRED_SIZE=4096\"]\n\
-         forbid-regex = \"^CONFIG_FORBIDDEN=y$\"\n",
+         [math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[kconfig.require]\nREQUIRED_SIZE = 4096\nFORBIDDEN = false\n",
     )
     .unwrap();
     let base = [
@@ -1048,6 +1579,20 @@ fn native_dry_run_reports_literal_requests_and_preserves_required_configuration(
         "artifacts",
         "--dry-run",
     ];
+    fs::write(root.0.join("trace.conf"), "CONFIG_REQUIRED_SIZE=8192\n").unwrap();
+    let args: Vec<_> = base.into_iter().chain(["--overlay", "trace.conf"]).collect();
+    let error = failure(frontend(&root.0, &root.0, &args));
+    assert!(error.contains("profile requirement") && error.contains("trace.conf:1"), "{error}");
+    fs::write(root.0.join("trace.overlay.toml"), "[kconfig.values]\nREQUIRED_SIZE=8192\n").unwrap();
+    let args: Vec<_> = base.into_iter().chain(["--overlay", "trace.overlay.toml"]).collect();
+    let error = failure(frontend(&root.0, &root.0, &args));
+    assert!(error.contains("profile requirement") && error.contains("kconfig.values.REQUIRED_SIZE"), "{error}");
+    let error = failure(frontend(
+        &root.0,
+        &root.0,
+        &["profile", "--platform", "host", "--overlay", "trace.conf"],
+    ));
+    assert!(error.contains("Kconfig overlays require a NuttX board"), "{error}");
     let request = [
         "--kconfig-enable",
         "NET_IPv4",
@@ -1087,7 +1632,7 @@ fn native_dry_run_reports_literal_requests_and_preserves_required_configuration(
         ("--kconfig-disable", "DEV_URANDOM", "builder requirement"),
         ("--kconfig-set", "SIG_DEFAULT=y", "builder requirement"),
         ("--kconfig-set", "REQUIRED_SIZE=8192", "profile requirement"),
-        ("--kconfig-set", "FORBIDDEN=y", "forbidden by the profile"),
+        ("--kconfig-set", "FORBIDDEN=y", "profile requirement"),
     ] {
         let args: Vec<_> = base.into_iter().chain([option, assignment]).collect();
         let output = frontend(&root.0, &root.0, &args);
@@ -1221,4 +1766,17 @@ fn main() {}
     assert_eq!(receipt["profile"], "host");
     assert_eq!(receipt["os"], env::consts::OS);
     assert!(!outside.0.join("artifacts").exists());
+
+    let profile = host_profile(&root.0);
+    let original = fs::read_to_string(&profile).unwrap();
+    fs::write(&profile, format!("{original}\n[cargo]\ndefault-features=false\n[cargo.features]\nfirst=true\ndefault-marker=true\nthird=true\n")).unwrap();
+    let overlay = root.0.join("tests/profiles/features.overlay.toml");
+    fs::write(&overlay, "[cargo.features]\ndefault-marker=false\nsecond=true\n").unwrap();
+    success(frontend(&root.0, &outside.0, &[
+        "build", "--app", "probe", "--profile", "host", "--overlay", "tests/profiles/features.overlay.toml",
+        "--features", "fourth", "--out", "artifacts",
+    ]));
+    let receipt: Value = serde_json::from_slice(&fs::read(root.0.join("artifacts/provider-selection.json")).unwrap()).unwrap();
+    assert_eq!(receipt["cargo"]["default-features"], false);
+    assert_eq!(receipt["dependency_resolution"]["package_features"].as_object().unwrap().values().next().unwrap(), &json!(["first", "fourth", "second", "third"]));
 }

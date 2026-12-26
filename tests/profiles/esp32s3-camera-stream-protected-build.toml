@@ -10,7 +10,6 @@ image-class = "b8c23dde-977a-454f-88ea-7cafafe51a90"
 
 [detector]
 model = "pico"
-stack-bytes = 131072
 sample-ms = 500
 
 [mcuboot]
@@ -23,3 +22,13 @@ scratch-size = 0x40000
 header-size = 32
 write-align = 32
 erase-size = 4096
+
+[kconfig.values]
+ARCH_PERF_EVENTS = false
+PERF_OVERFLOW_CORRECTION = false
+
+[kconfig.require]
+ARCH_PERF_EVENTS = false
+PERF_OVERFLOW_CORRECTION = false
+TIMER_ARCH = false
+ALARM_ARCH = false

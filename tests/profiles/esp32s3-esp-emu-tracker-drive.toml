@@ -1,0 +1,8 @@
+# Recorded navigation places the full display framebuffer in emulated PSRAM.
+extends = "esp32s3-esp-emu-tracker"
+
+[kconfig.values]
+XTENSA_EXTMEM_BSS = true
+
+[kconfig.require]
+XTENSA_EXTMEM_BSS = true

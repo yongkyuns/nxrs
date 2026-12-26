@@ -1,0 +1,24 @@
+--- a/arch/xtensa/src/esp32s3/esp32s3_psram_quad.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_psram_quad.c
+@@ -473,7 +473,9 @@
+    * that user selected. SPI0/1 registers are all set correctly
+    */
+ 
+-  /* FIXME: spi_timing_enter_mspi_high_speed_mode(true); */
++#ifdef CONFIG_ESP32S3_SPIRAM_SPEED_120M
++  esp32s3_spi_timing_set_mspi_high_speed(true);
++#endif
+ 
+   return OK;
+ }
+--- a/arch/xtensa/src/esp32s3/esp32s3_spi_timing.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_spi_timing.c
+@@ -73,7 +73,7 @@
+ #  if defined(CONFIG_ESP32S3_SPIRAM_SPEED_80M)
+ #    define ESP32S3_SPI_TIMING_PSRAM_CORE_CLK       160
+ #  endif
+-#elif defined(ESP32S3_SPI_TIMING_PSRAM_STR_MODE)
++#elif defined(CONFIG_ESP32S3_SPIRAM_MODE_QUAD)
+ #  if defined(CONFIG_ESP32S3_SPIRAM_SPEED_120M)
+ #    if ESP32S3_SPI_TIMING_CORE_CLOCK_DIV == 1
+ #      define ESP32S3_SPI_TIMING_PSRAM_CORE_CLK     120

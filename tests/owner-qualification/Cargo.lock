@@ -71,6 +71,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "embedded-hal"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "361a90feb7004eca4019fb28352a9465666b24f840f5c3cddf0ff13920590b89"
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -131,6 +137,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "nxrs-acquisition"
+version = "0.1.0"
+dependencies = [
+ "nxrs-build-support",
+]
+
+[[package]]
+name = "nxrs-allocation-probe"
+version = "0.1.0"
+
+[[package]]
 name = "nxrs-build-support"
 version = "0.1.0"
 dependencies = [
@@ -144,8 +161,37 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-hal-common"
+name = "nxrs-gnss"
 version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-acquisition",
+ "nxrs-build-support",
+ "nxrs-messaging",
+ "nxrs-peripheral",
+ "nxrs-simulation",
+]
+
+[[package]]
+name = "nxrs-gpio"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+ "nxrs-build-support",
+]
+
+[[package]]
+name = "nxrs-imu"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-acquisition",
+ "nxrs-build-support",
+ "nxrs-gpio",
+ "nxrs-messaging",
+ "nxrs-peripheral",
+ "nxrs-simulation",
+]
 
 [[package]]
 name = "nxrs-linux-gio"
@@ -155,19 +201,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-lock-order"
+version = "0.1.0"
+
+[[package]]
 name = "nxrs-messaging"
 version = "0.1.0"
+dependencies = [
+ "triple_buffer",
+]
+
+[[package]]
+name = "nxrs-navigation-services"
+version = "0.1.0"
+dependencies = [
+ "nxrs-gnss",
+ "nxrs-imu",
+ "nxrs-messaging",
+]
 
 [[package]]
 name = "nxrs-owner-qualification"
 version = "0.1.0"
 dependencies = [
+ "nxrs-allocation-probe",
+ "nxrs-gnss",
+ "nxrs-imu",
+ "nxrs-lock-order",
  "nxrs-messaging",
+ "nxrs-navigation-services",
  "nxrs-std-wifi",
  "nxrs-wifi",
  "serde",
  "serde_json",
+ "triple_buffer",
 ]
+
+[[package]]
+name = "nxrs-peripheral"
+version = "0.1.0"
+
+[[package]]
+name = "nxrs-radio-types"
+version = "0.1.0"
+
+[[package]]
+name = "nxrs-simulation"
+version = "0.1.0"
 
 [[package]]
 name = "nxrs-std-wifi"
@@ -183,9 +263,9 @@ version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
- "nxrs-hal-common",
  "nxrs-linux-gio",
  "nxrs-messaging",
+ "nxrs-radio-types",
 ]
 
 [[package]]
@@ -286,9 +366,9 @@ dependencies = [
 
 [[package]]
 name = "serde_spanned"
-version = "1.1.1"
+version = "1.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6662b5879511e06e8999a8a235d848113e942c9124f211511b16466ee2995f26"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
 ]
@@ -357,18 +437,27 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.5+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow 1.0.4",
 ]
 
 [[package]]
 name = "toml_writer"
-version = "1.1.1+spec-1.1.0"
+version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "756daf9b1013ebe47a8776667b466417e2d4c5679d441c26230efd9ef78692db"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
+
+[[package]]
+name = "triple_buffer"
+version = "9.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e875ab7068a75b74f419da453927e05527c36f0001b3c7aad3ce443640683487"
+dependencies = [
+ "crossbeam-utils",
+]
 
 [[package]]
 name = "typenum"

@@ -12,6 +12,15 @@ pub enum DeviceError {
     InvalidData,
 }
 
+pub trait Sealed {}
+
+/// The permanent identity of the configured LED set. Names and aliases share
+/// this object; opening it acquires exclusive control until the handle drops.
+pub trait Device: Sealed + Sync {
+    fn id(&self) -> &'static str;
+    fn open(&'static self) -> Result<impl Led + Send + 'static, DeviceError>;
+}
+
 /// Supported logical LED indices. Bit n denotes index n, not its current state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LedSet(u32);
@@ -41,6 +50,7 @@ impl LedSet {
 
 /// Synchronous LED controls. No worker, queue or allocation is required by this
 /// contract. Execution time still depends on the selected provider/driver.
+/// `open()` exclusively acquires the configured LED set until the owner drops.
 /// Dropping a resource does not promise to turn the LEDs off.
 pub trait Led {
     fn supported(&self) -> LedSet;

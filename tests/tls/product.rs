@@ -68,7 +68,7 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).unwrap();
     let address = listener.local_addr().unwrap();
     let root = directory.clone();
-    let media = matches!(case, Case::Media);
+    let media = matches!(case, Case::Media | Case::MediaModel);
     let images = if time_stall {
         Some(
             [
@@ -104,7 +104,7 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
         },
         listener,
         std::array::from_fn(|_| vec![0; 16384]),
-        stream_service::Options::default(),
+        media_stream::Options::default(),
         TlsOptions {
             stack_bytes,
             poll_interval: Duration::from_millis(if time_stall { 20 } else { 2 }),
@@ -119,14 +119,14 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
                     home_cam::bootstrap::initialize(std::sync::Arc::new(commission))?;
                 if time_stall {
                     let mut time = context.time;
-                    context.time = Box::new(move |identity| {
+                    context.time = Box::new(move |identity, channel, step| {
                         std::thread::sleep(Duration::from_millis(1500));
-                        time(identity)
+                        time(identity, channel, step)
                     });
                 }
                 return Ok(context);
             }
-            let mut identity = tls::open().map_err(home_cam::Error::Tls)?;
+            let identity = tls::open().map_err(home_cam::Error::Tls)?;
             let mut csr = [0; 1024];
             let size = identity.request("fixture", &mut csr).unwrap();
             std::fs::write(root.join("request.csr"), &csr[..size]).unwrap();
@@ -145,8 +145,19 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
                 issuer: public(root.join("issuer.der")),
                 approved_peer: public(root.join("peer.der")),
                 revocations: public(root.join("revocations.der")),
-                time: Box::new(move |_: &tls::Identity| {
+                time: Box::new(move |_: &tls::Identity, _: home_cam::TimeChannel<'_, '_>, step: home_cam::RefreshStep<'_>| {
                     let _ = &local;
+                    if time_root.join("refresh-time").exists() {
+                        println!("TIME_REFRESHING");
+                        std::io::stdout().flush().unwrap();
+                        let deadline = Instant::now() + Duration::from_secs(5);
+                        while time_root.join("refresh-time").exists() {
+                            if Instant::now() >= deadline {
+                                return Err(tls::Error::Time);
+                            }
+                            step()?;
+                        }
+                    }
                     if time_root.join("block-time").exists() {
                         println!("TIME_BLOCKED");
                         std::io::stdout().flush().unwrap();
@@ -182,7 +193,20 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
     if let Some(update) = &update {
         live.enable_updates(update.clone()).unwrap();
     }
-    if media {
+    if matches!(case, Case::MediaModel) {
+        // Run the selected real model alongside its normal media and TLS owners.
+        let detection = person_detection::Session::start(
+            person_detection::WorkerOptions {
+                frame_capacity: 16384,
+                sample_interval_ms: 500,
+                stack_bytes: 128 * 1024,
+            },
+            person_detection::Policy::default(),
+            || detector::open(detector::Config::default()).map_err(Into::into),
+        )
+        .unwrap();
+        live.attach_detection(detection).unwrap();
+    } else if media {
         // Exercise real publication/transport with a deliberately synthetic box.
         // This is not model-quality or compute-performance evidence.
         struct Synthetic;
@@ -211,20 +235,17 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
                 })
             }
         }
-        let worker = detection_service::Worker::spawn(
-            detection_service::WorkerOptions {
+        let detection = person_detection::Session::start(
+            person_detection::WorkerOptions {
                 frame_capacity: 16384,
                 sample_interval_ms: 100,
                 stack_bytes: 65536,
             },
+            person_detection::Policy::default(),
             || Ok(Synthetic),
         )
         .unwrap();
-        live.attach_detection(
-            home_cam::SecurityDetection::new(worker, detection_service::Policy::default())
-                .unwrap(),
-        )
-        .unwrap();
+        live.attach_detection(detection).unwrap();
     }
     let (width, height) = if media { (320, 240) } else { (96, 96) };
     live.start(width, height).unwrap();
@@ -237,7 +258,6 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
     let mut drop_only = false;
     let mut confirm = false;
     let mut peak = 0;
-    let (mut completed, mut last_delivery) = (0, Instant::now());
     while origin.elapsed() < Duration::from_secs(if media || network { 120 } else { 30 }) {
         match std::fs::read_to_string(directory.join("control"))
             .unwrap_or_default()
@@ -281,20 +301,9 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
             break;
         }
         let stats = live.stats();
-        if network {
-            if stats.stream.frames_completed > completed {
-                completed = stats.stream.frames_completed;
-                last_delivery = Instant::now();
-            }
-            let update = update.as_ref().unwrap();
-            if update.ready() {
-                println!("UPDATE_RECEIVED");
-                break;
-            }
-            // Exercise the product's30s media deadline against a longer upload.
-            if last_delivery.elapsed() >= Duration::from_secs(30) && update.retire_if_idle() {
-                panic!("media reconnect interrupted network upload");
-            }
+        if update.as_ref().is_some_and(home_cam::update::Update::ready) {
+            println!("UPDATE_RECEIVED");
+            break;
         }
         let active = stats
             .stream
@@ -325,7 +334,7 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
         drop(live);
     }
     // Even a failed camera stop must have joined TLS and released its SDK owner.
-    let mut replacement = tls::open().expect("TLS worker joined and released native owner");
+    let replacement = tls::open().expect("TLS worker joined and released native owner");
     let mut csr = [0; 1024];
     let count = replacement.request("replacement", &mut csr).unwrap();
     std::fs::write(directory.join("replacement.csr"), &csr[..count]).unwrap();

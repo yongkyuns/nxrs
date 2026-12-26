@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1440" viewBox="0 0 800 1440" role="img" aria-labelledby="title description">
+  <title id="title">IMU module ownership and profile selection</title>
+  <desc id="description">The application owns its event inbox and session handle and opens the primary IMU through the generated device bindings. The profile and ordered overlays select the chip, bus and wake source at build time. The profile resolver uses the BSP resource mapping to derive both the typed Rust endpoint bindings and native Kconfig requirements. The NuttX build combines these requirements and explicit profile settings with the board defconfig, runs olddefconfig, checks the effective configuration and compiles the selected upper halves. The generated device bindings create the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The I2C character driver receives I2CIOC_TRANSFER and dispatches to an i2c_master_s transfer callback. The SPI character driver receives SPIIOC_TRANSFER and drives a spi_dev_s through lock, select and exchange callbacks. For this demo both lower halves call the fixture sensor register and FIFO model. The HAL owns either the BMI270 GPIO interrupt handle, backed by the fixture edge, or the LSM6DSO periodic deadline, backed by an OS timed wait. Each image selects one combination. Physical boards register their controller lower halves and configure pins.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
+      <feFlood flood-color="#24374A" flood-opacity="0.055" result="shadow-color"/>
+      <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
+      <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+      .card { fill: #FFFFFF; stroke: #D7E1EB; stroke-width: 1.2; }
+      .label { fill: #203042; font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: #596B7D; font-size: 18px; }
+      .edge { fill: none; stroke: #8A9CAF; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: #596B7D; font-size: 16px; }
+    </style>
+  </defs>
+  <rect width="800" height="1440" rx="24" fill="#FCFDFE"/>
+
+  <g id="node-app" data-panel="true">
+    <rect x="24" y="20" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="39" y="40" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <text x="200" y="52" text-anchor="middle" class="label" font-size="22">Application</text>
+    <text x="200" y="79" text-anchor="middle" class="subtitle">Owns inbox · session handle</text>
+    <text x="200" y="104" text-anchor="middle" class="subtitle">Requests settings + sink</text>
+  </g>
+  <g id="node-profile" data-panel="true">
+    <rect x="424" y="20" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="439" y="40" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="600" y="52" text-anchor="middle" class="label" font-size="22">Profile + overlay</text>
+    <text x="600" y="79" text-anchor="middle" class="subtitle">Compatible · bus binding · wake</text>
+    <text x="600" y="104" text-anchor="middle" class="subtitle">Kconfig values &amp; requirements</text>
+  </g>
+  <path id="edge-profile-resolve" data-from="profile" data-to="resolve" d="M600 124 V158" class="edge" stroke-dasharray="4 6"/>
+  <g id="node-resolve" data-panel="true">
+    <rect x="424" y="160" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="600" y="192" text-anchor="middle" class="label" font-size="22">Resolved profile</text>
+    <text x="600" y="219" text-anchor="middle" class="subtitle">BSP resource mapping</text>
+    <text x="600" y="244" text-anchor="middle" class="subtitle">Typed endpoints + Kconfig</text>
+  </g>
+  <path id="edge-app-catalogue" data-from="app" data-to="catalogue" d="M200 124 V312" class="edge"/>
+  <text x="216" y="200" text-anchor="start" class="edge-label">Named device</text>
+  <path id="edge-resolve-catalogue" data-from="resolve" data-to="catalogue" d="M510 264 V290 H320 V312" class="edge" stroke-dasharray="4 6"/>
+  <text x="420" y="283" text-anchor="middle" class="edge-label">Rust bindings</text>
+  <path id="edge-resolve-native-config" data-from="resolve" data-to="native-config" d="M680 264 V312" class="edge" stroke-dasharray="4 6"/>
+  <g id="node-catalogue" data-panel="true">
+    <rect x="24" y="314" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="200" y="346" text-anchor="middle" class="label" font-size="22">Generated device bindings</text>
+    <text x="200" y="373" text-anchor="middle" class="subtitle">nxrs-device · device::imu()</text>
+    <text x="200" y="398" text-anchor="middle" class="subtitle">static Instance&lt;S, R&gt;</text>
+  </g>
+  <g id="node-native-config" data-panel="true">
+    <rect x="424" y="314" width="352" height="132" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="600" y="346" text-anchor="middle" class="label" font-size="22">NuttX configuration</text>
+    <text x="600" y="373" text-anchor="middle" class="subtitle">Board defconfig + profile settings</text>
+    <text x="600" y="398" text-anchor="middle" class="subtitle">olddefconfig → checked .config</text>
+    <text x="600" y="423" text-anchor="middle" class="subtitle">Compile selected native drivers</text>
+  </g>
+  <path id="edge-catalogue-hal" data-from="catalogue" data-to="hal" d="M200 418 V478" class="edge"/>
+  <text x="216" y="452" text-anchor="start" class="edge-label">open()</text>
+  <path id="edge-native-config-nuttx" data-from="native-config" data-to="nuttx" d="M776 380 H788 V954 H778" class="edge" stroke-dasharray="4 6"/>
+
+  <g id="group-hal"><rect x="24" y="480" width="752" height="419" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="515" class="label" font-size="21">IMU HAL (hal/imu) · active acquisition</text></g>
+  <g id="node-session" data-panel="true">
+    <rect x="48" y="529" width="704" height="88" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="63" y="549" width="4" height="48" rx="2" fill="#73B9E2"/>
+    <text x="400" y="561" text-anchor="middle" class="label" font-size="22">Instance + session</text>
+    <text x="400" y="588" text-anchor="middle" class="subtitle">Active device · lease · worker · cancel pipe · sink</text>
+  </g>
+  <path id="edge-session-chip" data-from="session" data-to="chip" d="M219 617 V647" class="edge"/>
+  <path id="edge-session-wake" data-from="session" data-to="wake" d="M581 617 V647" class="edge"/>
+  <g id="node-chip" data-panel="true">
+    <rect x="48" y="649" width="342" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="219" y="681" text-anchor="middle" class="label" font-size="22">Selected chip driver</text>
+    <text x="219" y="708" text-anchor="middle" class="subtitle">driver/bmi270 or driver/lsm6dso</text>
+    <text x="219" y="733" text-anchor="middle" class="subtitle">Uses injected shared/delay</text>
+  </g>
+  <g id="node-wake" data-panel="true">
+    <rect x="410" y="649" width="342" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="581" y="681" text-anchor="middle" class="label" font-size="22">Selected wake source</text>
+    <text x="581" y="708" text-anchor="middle" class="subtitle">BMI270: GPIO IRQ handle</text>
+    <text x="581" y="733" text-anchor="middle" class="subtitle">LSM6DSO: periodic deadline</text>
+  </g>
+  <path id="edge-chip-bus" data-from="chip" data-to="bus" d="M219 753 V783" class="edge"/>
+  <text x="235" y="774" text-anchor="start" class="edge-label">Owns</text>
+  <g id="node-bus" data-panel="true">
+    <rect x="48" y="785" width="342" height="100" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="219" y="817" text-anchor="middle" class="label" font-size="22">Selected bus adapter</text>
+    <text x="219" y="844" text-anchor="middle" class="subtitle">driver/i2c or driver/spi</text>
+    <text x="219" y="869" text-anchor="middle" class="subtitle">Owns File · bus Hz · SPI CS / mode</text>
+  </g>
+  <path id="edge-bus-i2c-upper" data-from="bus" data-to="i2c-upper" d="M219 885 V915 H156 V933" class="edge"/>
+  <path id="edge-bus-spi-upper" data-from="bus" data-to="spi-upper" d="M219 885 V915 H400 V933" class="edge"/>
+  <text x="313" y="909" text-anchor="middle" class="edge-label">I²C or SPI</text>
+  <path id="edge-wake-wake-upper" data-from="wake" data-to="wake-upper" d="M581 753 V915 H644 V933" class="edge"/>
+
+  <g id="group-nuttx"><rect x="24" y="935" width="752" height="459" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="970" class="label" font-size="21">NuttX · selected upper and lower halves</text></g>
+  <g id="node-i2c-upper" data-panel="true">
+    <rect x="44" y="985" width="224" height="129" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="156" y="1017" text-anchor="middle" class="label" font-size="22">I²C upper half</text>
+    <text x="156" y="1044" text-anchor="middle" class="subtitle">CONFIG_I2C_DRIVER</text>
+    <text x="156" y="1069" text-anchor="middle" class="subtitle">/dev/i2c0 · 400 kHz</text>
+    <text x="156" y="1094" text-anchor="middle" class="subtitle">I2CIOC_TRANSFER</text>
+  </g>
+  <g id="node-spi-upper" data-panel="true">
+    <rect x="288" y="985" width="224" height="129" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="400" y="1017" text-anchor="middle" class="label" font-size="22">SPI upper half</text>
+    <text x="400" y="1044" text-anchor="middle" class="subtitle">CONFIG_SPI_DRIVER</text>
+    <text x="400" y="1069" text-anchor="middle" class="subtitle">/dev/spi2 · 4 MHz</text>
+    <text x="400" y="1094" text-anchor="middle" class="subtitle">SPIIOC_TRANSFER</text>
+  </g>
+  <g id="node-wake-upper" data-panel="true">
+    <rect x="532" y="985" width="224" height="129" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="644" y="1017" text-anchor="middle" class="label" font-size="22">GPIO / timed wait</text>
+    <text x="644" y="1044" text-anchor="middle" class="subtitle">CONFIG_DEV_GPIO</text>
+    <text x="644" y="1069" text-anchor="middle" class="subtitle">/dev/gpio-sim-imu</text>
+    <text x="644" y="1094" text-anchor="middle" class="subtitle">or poll timeout</text>
+  </g>
+  <path id="edge-i2c-upper-i2c-lower" data-from="i2c-upper" data-to="i2c-lower" d="M156 1114 V1148" class="edge"/>
+  <path id="edge-spi-upper-spi-lower" data-from="spi-upper" data-to="spi-lower" d="M400 1114 V1148" class="edge"/>
+  <path id="edge-wake-upper-wake-lower" data-from="wake-upper" data-to="wake-lower" d="M644 1114 V1148" class="edge"/>
+  <g id="node-i2c-lower" data-panel="true">
+    <rect x="44" y="1150" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="59" y="1170" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="156" y="1182" text-anchor="middle" class="label" font-size="22">I²C lower half</text>
+    <text x="156" y="1209" text-anchor="middle" class="subtitle">Fixture: i2c_master_s</text>
+    <text x="156" y="1234" text-anchor="middle" class="subtitle">transfer()</text>
+  </g>
+  <g id="node-spi-lower" data-panel="true">
+    <rect x="288" y="1150" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="303" y="1170" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <text x="400" y="1182" text-anchor="middle" class="label" font-size="22">SPI lower half</text>
+    <text x="400" y="1209" text-anchor="middle" class="subtitle">Fixture: spi_dev_s</text>
+    <text x="400" y="1234" text-anchor="middle" class="subtitle">lock/select/exchange</text>
+  </g>
+  <g id="node-wake-lower" data-panel="true">
+    <rect x="532" y="1150" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="644" y="1182" text-anchor="middle" class="label" font-size="22">Wake source</text>
+    <text x="644" y="1209" text-anchor="middle" class="subtitle">Fixture GPIO edge</text>
+    <text x="644" y="1234" text-anchor="middle" class="subtitle">or NuttX timer</text>
+  </g>
+  <path id="edge-i2c-lower-sensor" data-from="i2c-lower" data-to="sensor" d="M156 1254 V1288" class="edge"/>
+  <path id="edge-spi-lower-sensor" data-from="spi-lower" data-to="sensor" d="M400 1254 V1288" class="edge"/>
+  <g id="node-sensor" data-panel="true">
+    <rect x="44" y="1290" width="468" height="88" rx="15" class="card" filter="url(#shadow)"/>
+
+    <text x="278" y="1322" text-anchor="middle" class="label" font-size="22">Selected sensor model</text>
+    <text x="278" y="1349" text-anchor="middle" class="subtitle">Fixture: BMI270 or LSM6DSO registers and FIFO</text>
+  </g>
+  <path id="edge-sensor-wake-lower" data-from="sensor" data-to="wake-lower" d="M512 1334 H644 V1256" class="edge"/>
+  <text x="578" y="1322" text-anchor="middle" class="edge-label">BMI270 IRQ</text>
+  <text x="400" y="1421" text-anchor="middle" class="edge-label">Dashed: build-time selection. Solid: runtime access, ownership or signal.</text>
+
+</svg>

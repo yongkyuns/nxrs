@@ -1,0 +1,233 @@
+diff --git a/mm/mm_heap/mm.h b/mm/mm_heap/mm.h
+--- a/mm/mm_heap/mm.h
++++ b/mm/mm_heap/mm.h
+@@ -32,6 +32,7 @@
+ 
+ #include <nuttx/mutex.h>
+ #include <nuttx/sched.h>
++#include <nuttx/spinlock.h>
+ #include <nuttx/fs/procfs.h>
+ #include <nuttx/lib/math32.h>
+ #include <nuttx/mm/mempool.h>
+@@ -272,6 +273,9 @@
+ 
+   /* Free delay list, as sometimes we can't do free immdiately. */
+ 
++#ifdef CONFIG_SMP
++  spinlock_t mm_delaylock;
++#endif
+   FAR struct mm_delaynode_s *mm_delaylist[CONFIG_SMP_NCPUS];
+ 
+ #if CONFIG_MM_FREE_DELAYCOUNT_MAX > 0
+diff --git a/mm/mm_heap/mm_initialize.c b/mm/mm_heap/mm_initialize.c
+--- a/mm/mm_heap/mm_initialize.c
++++ b/mm/mm_heap/mm_initialize.c
+@@ -284,6 +284,9 @@
+    */
+ 
+   nxmutex_init(&heap->mm_lock);
++#ifdef CONFIG_SMP
++  spin_lock_init(&heap->mm_delaylock);
++#endif
+ 
+ #if defined(CONFIG_FS_PROCFS) && !defined(CONFIG_FS_PROCFS_EXCLUDE_MEMINFO)
+ #  if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
+diff --git a/mm/mm_heap/mm_lock.c b/mm/mm_heap/mm_lock.c
+--- a/mm/mm_heap/mm_lock.c
++++ b/mm/mm_heap/mm_lock.c
+@@ -149,15 +149,20 @@
+  * Name: mm_lock_irq
+  *
+  * Description:
+- *   Locking by pausing interruption
++ *   Protect the delayed-free lists from both IRQs and remote CPUs.
+  *
+  ****************************************************************************/
+ 
+ irqstate_t mm_lock_irq(FAR struct mm_heap_s *heap)
+ {
++#ifdef CONFIG_SMP
++  irqstate_t flags = spin_lock_irqsave_notrace(&heap->mm_delaylock);
++#else
+   irqstate_t flags = up_irq_save();
+ 
+   UNUSED(heap);
++#endif
++
+   kasan_bypass(true);
+ 
+   return flags;
+@@ -173,7 +178,11 @@
+ 
+ void mm_unlock_irq(FAR struct mm_heap_s *heap, irqstate_t state)
+ {
++  kasan_bypass(false);
++#ifdef CONFIG_SMP
++  spin_unlock_irqrestore_notrace(&heap->mm_delaylock, state);
++#else
+   UNUSED(heap);
+-  kasan_bypass(false);
+   up_irq_restore(state);
++#endif
+ }
+diff --git a/mm/mm_heap/mm_free.c b/mm/mm_heap/mm_free.c
+--- a/mm/mm_heap/mm_free.c
++++ b/mm/mm_heap/mm_free.c
+@@ -59,7 +59,11 @@
+ #  endif
+ 
+   tmp->flink = heap->mm_delaylist[this_cpu()];
++#ifdef CONFIG_SMP
++  __atomic_store_n(&heap->mm_delaylist[this_cpu()], tmp, __ATOMIC_RELAXED);
++#else
+   heap->mm_delaylist[this_cpu()] = tmp;
++#endif
+ 
+ #if CONFIG_MM_FREE_DELAYCOUNT_MAX > 0
+   heap->mm_delaycount[this_cpu()]++;
+diff --git a/mm/mm_heap/mm_malloc.c b/mm/mm_heap/mm_malloc.c
+--- a/mm/mm_heap/mm_malloc.c
++++ b/mm/mm_heap/mm_malloc.c
+@@ -69,52 +69,59 @@
+ {
+   bool ret = false;
+ #if defined(CONFIG_BUILD_FLAT) || defined(__KERNEL__)
+-  FAR struct mm_delaynode_s *tmp;
+-  irqstate_t flags;
+-
+-  /* Move the delay list to local */
+-
+-  flags = mm_lock_irq(heap);
+-
+-  tmp = heap->mm_delaylist[this_cpu()];
++  int slot;
++
++#ifdef CONFIG_SMP
++  /* An empty local list needs no lock on the normal allocation path.
++   * Migration after this hint is harmless: pressure checks all CPUs.
++   */
++
++  if (!force &&
++      __atomic_load_n(&heap->mm_delaylist[this_cpu()], __ATOMIC_RELAXED) ==
++      NULL)
++    {
++      return false;
++    }
++#endif
++
++  for (slot = 0; slot < (force ? CONFIG_SMP_NCPUS : 1); slot++)
++    {
++      FAR struct mm_delaynode_s *node;
++      irqstate_t flags = mm_lock_irq(heap);
++      int cpu = force ? slot : this_cpu();
+ 
+ #if CONFIG_MM_FREE_DELAYCOUNT_MAX > 0
+-  if (tmp == NULL ||
+-      (!force &&
+-        heap->mm_delaycount[this_cpu()] < CONFIG_MM_FREE_DELAYCOUNT_MAX))
+-    {
++      if (!force &&
++          heap->mm_delaycount[cpu] < CONFIG_MM_FREE_DELAYCOUNT_MAX)
++        {
++          mm_unlock_irq(heap, flags);
++          return false;
++        }
++
++      heap->mm_delaycount[cpu] = 0;
++#endif
++
++      node = heap->mm_delaylist[cpu];
++#ifdef CONFIG_SMP
++      __atomic_store_n(&heap->mm_delaylist[cpu], NULL, __ATOMIC_RELAXED);
++#else
++      heap->mm_delaylist[cpu] = NULL;
++#endif
+       mm_unlock_irq(heap, flags);
+-      return false;
+-    }
+-
+-  heap->mm_delaycount[this_cpu()] = 0;
+-#endif
+-
+-  heap->mm_delaylist[this_cpu()] = NULL;
+-
+-  mm_unlock_irq(heap, flags);
+-
+-  /* Test if the delayed is empty */
+-
+-  ret = tmp != NULL;
+-
+-  while (tmp)
+-    {
+-      FAR void *address;
+-
+-      /* Get the first delayed deallocation */
+-
+-      address = tmp;
+-      tmp = tmp->flink;
+-
+-      /* The address should always be non-NULL since that was checked in the
+-       * 'while' condition above.
+-       */
+-
+-      mm_delayfree(heap, address, false);
+-    }
+-
+-#endif
++
++      /* Free outside the list lock. Heap coalescing can take the mutex. */
++
++      while (node != NULL)
++        {
++          FAR struct mm_delaynode_s *next = node->flink;
++
++          mm_delayfree(heap, node, false);
++          node = next;
++          ret = true;
++        }
++    }
++#endif
++
+   return ret;
+ }
+ 
+@@ -183,6 +190,9 @@
+   size_t nodesize;
+   FAR void *ret = NULL;
+   int ndx;
++#if CONFIG_MM_FREE_DELAYCOUNT_MAX > 0 || defined(CONFIG_SMP)
++  bool retried = false;
++#endif
+ 
+   MM_REQUEST_BEGIN(heap, MM_REQUEST_MALLOC, size, NULL, 0);
+ 
+@@ -221,6 +231,9 @@
+ 
+   DEBUGASSERT(alignsize >= MM_ALIGN);
+ 
++#if CONFIG_MM_FREE_DELAYCOUNT_MAX > 0 || defined(CONFIG_SMP)
++retry:
++#endif
+   /* We need to hold the MM mutex while we muck with the nodelist. */
+ 
+   DEBUGVERIFY(mm_lock(heap));
+@@ -353,12 +366,13 @@
+ #endif
+     }
+ 
+-#if CONFIG_MM_FREE_DELAYCOUNT_MAX > 0
+-  /* Try again after free delay list */
+-
+-  else if (free_delaylist(heap, true))
+-    {
+-      MM_REQUEST_RETURN(heap, MM_REQUEST_MALLOC, mm_malloc(heap, size));
++#if CONFIG_MM_FREE_DELAYCOUNT_MAX > 0 || defined(CONFIG_SMP)
++  /* Reclaim stacks and other frees queued on an idle peer before OOM. */
++
++  else if (!retried && free_delaylist(heap, true))
++    {
++      retried = true;
++      goto retry;
+     }
+ #endif
+ 

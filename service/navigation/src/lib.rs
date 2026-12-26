@@ -1,22 +1,24 @@
-//! Active std services for the navigation demo.
-//!
-//! A service owns useful functionality and the platform capabilities required
-//! to implement it. IMU and GNSS acquire their HAL resources internally at
-//! start and move them into owner threads. Each active service owns one bounded
-//! event inbox, one logical wait point, and handles each event to completion.
-//! Fusion uses the same model for IMU/GNSS fan-in. Health remains synchronous
-//! to show that a service does not require a thread.
+//! Portable navigation observations, estimation and optional delivery.
 #![forbid(unsafe_code)]
 
-mod fusion;
-mod gnss;
-mod health;
-mod imu;
+pub mod observations;
+#[cfg(feature = "telemetry")]
+pub mod telemetry;
 
-#[cfg(test)]
+#[cfg(feature = "fusion")]
+mod estimator;
+#[cfg(feature = "fusion")]
+mod fusion;
+
+#[cfg(all(test, feature = "fusion"))]
 mod transcript_tests;
 
-pub use fusion::{FusionConfig, FusionHandle, FusionInputs, FusionService, FusionStats, NavState};
-pub use gnss::{GnssHandle, GnssProcessor, GnssService, GnssStats, GnssStatus};
-pub use health::{HealthService, HealthSnapshot};
-pub use imu::{ImuHandle, ImuProcessor, ImuService, ImuStats, ImuStatus};
+#[cfg(feature = "fusion")]
+pub use estimator::{Estimator, EstimatorIssue, NavState, Solution};
+#[cfg(feature = "fusion")]
+pub use fusion::{
+    FusionConfig, FusionHandle, FusionInputs, FusionService, FusionSnapshot, FusionStats,
+    GnssInput, ImuInput, PositionReader, SelectedPosition, Submit,
+};
+#[cfg(feature = "fusion")]
+pub use sensor_fusion::Config as EstimatorConfig;

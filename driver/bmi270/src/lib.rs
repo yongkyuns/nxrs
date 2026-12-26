@@ -10,8 +10,12 @@ pub use transport::{I2cBus, SpiBus};
 
 use embedded_hal::{delay::DelayNs, i2c::I2c, spi::SpiDevice};
 
-const CONFIG_CHUNK: usize = 30;
+// Largest even payload that fits the existing 64-byte I2C write adapter,
+// including the register byte. Also fits the SPI transaction buffer.
+const CONFIG_CHUNK: usize = 62;
 const FRAME_BYTES: u16 = 12;
+const SENSOR_TIME_MASK: u32 = (1 << 24) - 1;
+const SENSOR_TICKS_PER_SECOND: u32 = 25_600;
 // One complete frame is enough to raise a FIFO watermark interrupt.
 const WATERMARK_BYTES: u16 = FRAME_BYTES;
 pub type Bmi270<B, D> = Device<I2cBus<B>, D>;
@@ -22,6 +26,7 @@ pub struct Device<T, D> {
     delay: D,
     config: Config,
     reference_enabled: bool,
+    last_sample: Option<(u32, u64)>,
 }
 
 /// Sensor-specific acquisition settings. Defaults preserve the established HAL behavior.
@@ -30,6 +35,15 @@ pub struct Config {
     pub rate: Rate,
     pub accel_range: AccelRange,
     pub gyro_range: GyroRange,
+}
+
+impl Config {
+    fn counts_scale(self) -> [f32; 2] {
+        [
+            9.80665 * self.accel_range.full_scale_g() / 32768.0,
+            core::f32::consts::PI / 180.0 * self.gyro_range.full_scale_dps() / 32768.0,
+        ]
+    }
 }
 
 impl Default for Config {
@@ -161,6 +175,8 @@ pub enum Error {
     Bus,
     InvalidData,
     Timeout,
+    /// The FIFO length and sensor clock could not be read in the same slot.
+    UnstableSnapshot,
     Overflow,
 }
 
@@ -187,17 +203,20 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
             delay,
             config,
             reference_enabled: false,
+            last_sample: None,
         };
         sensor.initialize()?;
         Ok(sensor)
     }
     fn write(&mut self, register: u8, bytes: &[u8]) -> Result<(), Error> {
-        self.io.write(register, bytes)?;
-        // SPI requires a write-to-next-access gap even with power save disabled.
-        if T::WRITE_DELAY_NS != 0 {
-            self.delay.delay_ns(T::WRITE_DELAY_NS);
-        }
-        Ok(())
+        // Both interfaces require the normal-mode register synchronization gap.
+        self.write_with_delay(register, bytes, 2)
+    }
+    fn write_with_delay(&mut self, register: u8, bytes: &[u8], delay_us: u32) -> Result<(), Error> {
+        let result = self.io.write(register, bytes);
+        // Even a failed transaction may have written data to the sensor.
+        self.delay.delay_us(delay_us);
+        result
     }
     fn write_reg(&mut self, register: u8, value: u8) -> Result<(), Error> {
         self.write(register, &[value])
@@ -207,12 +226,10 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         if self.io.read_reg(0)? != 0x24 {
             return Err(Error::InvalidData);
         }
-        self.write_reg(0x7e, 0xb6)?;
-        self.delay.delay_us(2_000);
+        self.write_with_delay(0x7e, &[0xb6], 2_000)?;
         self.io.initialize()?; // Soft reset also resets SPI selection.
         let power = self.io.read_reg(0x7c)? & !1;
-        self.write_reg(0x7c, power)?;
-        self.delay.delay_us(450);
+        self.write_with_delay(0x7c, &[power], 450)?;
         self.write_reg(0x59, 0)?;
         // Keep the pinned Bosch image and bounded, even-sized chunks. Wire
         // framing is ours; bmi2 0.1.2's SPI read/write framing is not used.
@@ -223,10 +240,8 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
             let word = (index * CONFIG_CHUNK / 2) as u16;
             self.write(0x5b, &[(word & 0x0f) as u8, (word >> 4) as u8])?;
             self.write(0x5e, chunk)?;
-            self.delay.delay_us(2);
         }
-        self.write_reg(0x59, 1)?;
-        self.delay.delay_us(20_000);
+        self.write_with_delay(0x59, &[1], 20_000)?;
         if self.io.read_reg(0x21)? != 1 {
             return Err(Error::InvalidData);
         }
@@ -314,6 +329,28 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         }
         Ok(())
     }
+
+    /// Enable die temperature reporting while preserving the sensor power modes.
+    pub fn enable_temperature(&mut self) -> Result<(), Error> {
+        let power = self.io.read_reg(0x7d)? | 0x08;
+        self.write_reg(0x7d, power)?;
+        if self.io.read_reg(0x7d)? != power {
+            return Err(Error::InvalidData);
+        }
+        Ok(())
+    }
+
+    /// Read TEMPERATURE_0/1 together. The reset/unavailable code is not a temperature.
+    pub fn temperature_c(&mut self) -> Result<f32, Error> {
+        let mut bytes = [0; 2];
+        self.io.read(0x22, &mut bytes)?;
+        let raw = i16::from_le_bytes(bytes);
+        if raw == i16::MIN {
+            return Err(Error::InvalidData);
+        }
+        Ok(23.0 + f32::from(raw) / 512.0)
+    }
+
     pub fn stop(&mut self) -> Result<(), Error> {
         let reference = self.reference_enabled;
         let reference_stopped = if reference {
@@ -342,40 +379,127 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         reference_stopped
     }
 
+    fn sensor_ticks(&mut self) -> Result<u32, Error> {
+        let mut bytes = [0; 4];
+        self.io.read(0x18, &mut bytes[..3])?;
+        Ok(u32::from_le_bytes(bytes))
+    }
+
+    fn capture_time(
+        &self,
+        count: usize,
+        observed_ticks: u32,
+        period_ticks: u32,
+        start_us: u64,
+        end_us: u64,
+    ) -> Option<(u32, u64)> {
+        // At 25.6 kHz, 16 ticks equal 625 nominal microseconds.
+        let age_ticks = observed_ticks % period_ticks + (count / 12 - 1) as u32 * period_ticks;
+        let age_us = u64::from(age_ticks * 625 / 16);
+        let sample_ticks = observed_ticks.wrapping_sub(age_ticks) & SENSOR_TIME_MASK;
+        let earliest_us = start_us.saturating_sub(age_us);
+        let latest_us = end_us.checked_sub(age_us)?;
+        let capture_us = if let Some((last_ticks, last_us)) = self.last_sample {
+            let earliest_us = earliest_us.max(last_us.saturating_add(1));
+            let expected_ticks = (last_ticks + period_ticks) & SENSOR_TIME_MASK;
+            if sample_ticks != expected_ticks || earliest_us > latest_us {
+                return None;
+            }
+            let period_us = u64::from(period_ticks * 625 / 16);
+            // Correct sensor drift only when the established phase lies outside
+            // this observation's host-clock bracket.
+            (last_us + period_us).clamp(earliest_us, latest_us)
+        } else {
+            earliest_us.midpoint(latest_us)
+        };
+        Some((sample_ticks, capture_us))
+    }
+
+    fn timed_length(
+        &mut self,
+        period_ticks: u32,
+        now_us: &mut impl FnMut() -> u64,
+    ) -> Result<Option<(usize, u32, u64)>, Error> {
+        for _ in 0..3 {
+            // Take the first clock, status and length from one register burst.
+            // EVENT and INT_STATUS_0 are private to this driver and feature
+            // interrupts are disabled. Reading the burst does not pop the FIFO.
+            let mut snapshot = [0; 14];
+            let start_us = now_us();
+            self.io.read(0x18, &mut snapshot)?;
+            let end_us = now_us();
+            let before = u32::from_le_bytes([snapshot[0], snapshot[1], snapshot[2], 0]);
+            let status = snapshot[5];
+            if status & 1 != 0 {
+                return Err(Error::Overflow);
+            }
+            if status & 4 != 0 {
+                return Err(Error::Bus);
+            }
+            let count = usize::from(u16::from_le_bytes([snapshot[12], snapshot[13]]));
+            // Headerless gyro XYZ and accel XYZ require 12 bytes per frame.
+            if count > 2048 || count % 12 != 0 {
+                return Err(Error::InvalidData);
+            }
+            // The count and clock must imply exactly the next unread slot.
+            // A boundary crossed during the burst can change that inference.
+            if self.last_sample.is_some() && count > 0 {
+                if let Some((ticks, time)) =
+                    self.capture_time(count, before, period_ticks, start_us, end_us)
+                {
+                    return Ok(Some((count, ticks, time)));
+                }
+            }
+
+            // Establish the initial phase, or confirm an ambiguous burst,
+            // with two observations from the same sensor sampling slot.
+            let after = self.sensor_ticks()?;
+            let after_us = now_us();
+            if before / period_ticks != after / period_ticks {
+                continue;
+            }
+            if count == 0 {
+                return Ok(None);
+            }
+            let (ticks, time) = self
+                .capture_time(count, after, period_ticks, end_us, after_us)
+                .ok_or(Error::InvalidData)?;
+            return Ok(Some((count, ticks, time)));
+        }
+        Err(Error::UnstableSnapshot)
+    }
+
     /// Drain after an IRQ or ODR-derived wake. FIFO contents alone admit samples.
-    pub fn drain(&mut self, mut emit: impl FnMut(Sample) -> bool) -> Result<Option<usize>, Error> {
-        let mut status = [0];
-        self.io.read(0x1d, &mut status)?;
-        if status[0] & 1 != 0 {
-            return Err(Error::Overflow);
-        }
-        if status[0] & 4 != 0 {
-            return Err(Error::Bus);
-        }
-        let mut length = [0; 2];
-        self.io.read(0x24, &mut length)?;
-        let count = usize::from(u16::from_le_bytes(length));
-        // Headerless frames contain gyro XYZ followed by accel XYZ (12 bytes).
-        // Equal ODR, no auxiliary data/tags/time, and no downsampling are required.
-        if count > 2048 || count % 12 != 0 {
-            return Err(Error::InvalidData);
-        }
+    pub fn drain(
+        &mut self,
+        mut now_us: impl FnMut() -> u64,
+        mut emit: impl FnMut(Sample) -> bool,
+    ) -> Result<Option<usize>, Error> {
+        let period_ticks = SENSOR_TICKS_PER_SECOND * 1_000 / self.config.rate.milli_hz();
+        let Some((count, mut sample_ticks, mut capture_us)) =
+            self.timed_length(period_ticks, &mut now_us)?
+        else {
+            return Ok(Some(0));
+        };
+        let period_us = u64::from(period_ticks * 625 / 16);
         let mut remaining = count;
         let mut bytes = [0; 60];
-        let accel = 9.80665 * self.config.accel_range.full_scale_g() / 32768.0;
-        let gyro =
-            core::f32::consts::PI / 180.0 * self.config.gyro_range.full_scale_dps() / 32768.0;
+        let [accel, gyro] = self.config.counts_scale();
         while remaining != 0 {
             let n = remaining.min(bytes.len());
             self.io.read(0x26, &mut bytes[..n])?;
-            for frame in bytes[..n].chunks_exact(12) {
+            for frame in bytes[..n].as_chunks::<12>().0 {
                 let axis = |i| f32::from(i16::from_le_bytes([frame[i], frame[i + 1]]));
+                self.last_sample = Some((sample_ticks, capture_us));
                 if !emit(Sample {
+                    capture_us: Some(capture_us),
                     accel_mps2: [axis(6) * accel, axis(8) * accel, axis(10) * accel],
                     gyro_rps: [axis(0) * gyro, axis(2) * gyro, axis(4) * gyro],
                 }) {
                     return Ok(None);
                 }
+                sample_ticks = (sample_ticks + period_ticks) & SENSOR_TIME_MASK;
+                capture_us += period_us;
             }
             remaining -= n;
         }
@@ -391,15 +515,23 @@ mod tests {
     use std::vec::Vec;
     struct Delay {
         startup_waits: u8,
+        write_waits: usize,
+        last_wait_ns: u32,
     }
     impl Delay {
         fn new() -> Self {
-            Self { startup_waits: 0 }
+            Self {
+                startup_waits: 0,
+                write_waits: 0,
+                last_wait_ns: 0,
+            }
         }
     }
     impl DelayNs for Delay {
         fn delay_ns(&mut self, ns: u32) {
             self.startup_waits += u8::from(ns == 1_000_000);
+            self.write_waits += usize::from(ns == 2_000);
+            self.last_wait_ns = ns;
         }
     }
     struct Bus {
@@ -407,24 +539,35 @@ mod tests {
         fifo: Vec<u8>,
         cursor: usize,
         fail_data: bool,
+        fail_write: Option<(u8, u8)>,
         mismatch_read: Option<(u8, u8)>,
         startup_reads: usize,
+        writes: usize,
         ready_after: usize,
+        clock_after_length: Option<u32>,
     }
     impl Bus {
         fn new() -> Self {
             let mut registers = [0; 128];
             registers[0] = 0x24;
             registers[0x21] = 1;
+            registers[0x1a] = 0x10;
             Self {
                 registers,
                 fifo: Vec::new(),
                 cursor: 0,
                 fail_data: false,
+                fail_write: None,
                 mismatch_read: None,
                 startup_reads: 0,
+                writes: 0,
                 ready_after: 3,
+                clock_after_length: None,
             }
+        }
+
+        fn set_sensor_ticks(&mut self, ticks: u32) {
+            self.registers[0x18..=0x1a].copy_from_slice(&ticks.to_le_bytes()[..3]);
         }
     }
     impl ErrorType for Bus {
@@ -438,6 +581,7 @@ mod tests {
         ) -> Result<(), Self::Error> {
             match operations {
                 [Operation::Write(bytes)] => {
+                    self.writes += 1;
                     let reg = usize::from(bytes[0]);
                     if reg == 0x49 && bytes[1] & 0xc0 != 0 {
                         assert!(
@@ -447,6 +591,10 @@ mod tests {
                     }
                     if reg != 0x5e {
                         self.registers[reg..reg + bytes.len() - 1].copy_from_slice(&bytes[1..]);
+                    }
+                    // A write can reach the sensor before the bus reports failure.
+                    if self.fail_write == Some((bytes[0], bytes[1])) {
+                        return Err(ErrorKind::Other);
                     }
                 }
                 [Operation::Write(reg), Operation::Read(bytes)] => match reg[0] {
@@ -458,9 +606,16 @@ mod tests {
                             0x80
                         };
                     }
-                    0x24 => bytes.copy_from_slice(
-                        &(self.fifo.len() as u16 - self.cursor as u16).to_le_bytes(),
-                    ),
+                    0x18 if bytes.len() == 14 => {
+                        bytes.copy_from_slice(&self.registers[0x18..0x26]);
+                        bytes[12..].copy_from_slice(
+                            &(self.fifo.len() as u16 - self.cursor as u16).to_le_bytes(),
+                        );
+                        if let Some(ticks) = self.clock_after_length.take() {
+                            self.set_sensor_ticks(ticks);
+                            self.fifo.extend_from_slice(&[0; 12]);
+                        }
+                    }
                     0x26 => {
                         if self.fail_data {
                             return Err(ErrorKind::Other);
@@ -497,6 +652,9 @@ mod tests {
         }
         let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
         assert_eq!(sensor.delay.startup_waits, 3);
+        // Reset, power-save exit and configuration activation have their own
+        // longer waits. Every other write needs exactly one normal-mode gap.
+        assert_eq!(sensor.delay.write_waits + 3, sensor.io.bus.writes);
         assert_eq!(sensor.io.bus.registers[0x40] & 0x0f, Odr::Odr100 as u8);
         assert_eq!(sensor.io.bus.registers[0x42] & 0x0f, Odr::Odr100 as u8);
         assert_eq!(
@@ -510,6 +668,62 @@ mod tests {
         sensor.stop().unwrap();
         assert_eq!(sensor.io.bus.registers[0x58], 0);
         assert_eq!(sensor.io.bus.registers[0x7d], 0);
+    }
+
+    #[test]
+    fn die_temperature_preserves_power_and_decodes_signed_register_value() {
+        let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
+        sensor.enable_temperature().unwrap();
+        assert_eq!(sensor.io.bus.registers[0x7d], 0x0e);
+        for (raw, expected) in [
+            (0i16, 23.0),
+            (512, 24.0),
+            (-512, 22.0),
+            (1, 23.0 + 1.0 / 512.0),
+        ] {
+            sensor.io.bus.registers[0x22..0x24].copy_from_slice(&raw.to_le_bytes());
+            assert_eq!(sensor.temperature_c(), Ok(expected));
+        }
+        sensor.io.bus.registers[0x22..0x24].copy_from_slice(&i16::MIN.to_le_bytes());
+        assert_eq!(sensor.temperature_c(), Err(Error::InvalidData));
+        sensor.stop().unwrap();
+        assert_eq!(sensor.io.bus.registers[0x7d], 0);
+    }
+
+    #[test]
+    fn failed_writes_preserve_register_gaps_during_cleanup() {
+        let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
+        sensor.io.bus.fail_write = Some((0x54, 0x0a));
+        let before = sensor.delay.write_waits;
+        assert_eq!(sensor.enable_sensor_reference(), Err(Error::Bus));
+        assert_eq!(sensor.delay.write_waits - before, 2);
+
+        sensor.io.bus.fail_write = Some((0x54, 0x02));
+        let before = sensor.delay.write_waits;
+        assert_eq!(sensor.stop(), Err(Error::Bus));
+        assert_eq!(sensor.delay.write_waits - before, 4);
+        assert_eq!(sensor.io.bus.registers[0x7d], 0);
+    }
+
+    #[test]
+    fn failed_initialization_writes_preserve_longer_hardware_intervals() {
+        for (register, value, wait_ns) in [
+            (0x7e, 0xb6, 2_000_000),
+            (0x7c, 0, 450_000),
+            (0x59, 1, 20_000_000),
+        ] {
+            let mut bus = Bus::new();
+            bus.fail_write = Some((register, value));
+            let mut sensor = Device {
+                io: I2cBus::new(bus, 0x68).unwrap(),
+                delay: Delay::new(),
+                config: Config::default(),
+                reference_enabled: false,
+                last_sample: None,
+            };
+            assert_eq!(sensor.initialize(), Err(Error::Bus));
+            assert_eq!(sensor.delay.last_wait_ns, wait_ns);
+        }
     }
 
     #[test]
@@ -566,7 +780,7 @@ mod tests {
         }
         let mut sample = None;
         assert_eq!(
-            sensor.read_available(|value| {
+            sensor.read_available(|| 1_000_000, |value| {
                 sample = Some(value);
                 true
             }),
@@ -600,11 +814,12 @@ mod tests {
     #[test]
     fn each_available_frame_is_delivered_without_waiting_for_a_batch() {
         let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
-        for _ in 1..=3 {
+        for frame in 1..=3 {
+            sensor.io.bus.set_sensor_ticks(frame * 256);
             sensor.io.bus.fifo.extend_from_slice(&[0; 12]);
             let mut samples = Vec::new();
             assert_eq!(
-                sensor.drain(|sample| {
+                sensor.drain(|| 1_000_000 + u64::from(frame) * 10_000, |sample| {
                     samples.push(sample);
                     true
                 }),
@@ -615,7 +830,7 @@ mod tests {
                 (samples[0].accel_mps2, samples[0].gyro_rps),
                 ([0.0; 3], [0.0; 3])
             );
-            assert_eq!(sensor.drain(|_| panic!("duplicate sample")), Ok(Some(0)));
+            assert_eq!(sensor.drain(|| 1_000_000, |_| panic!("duplicate sample")), Ok(Some(0)));
         }
     }
     #[test]
@@ -628,42 +843,79 @@ mod tests {
         }
         let mut samples = Vec::new();
         assert_eq!(
-            sensor.drain(|sample| {
+            sensor.drain(|| 1_000_000, |sample| {
                 samples.push(sample);
                 true
             }),
             Ok(Some(7))
         );
         assert_eq!(samples.len(), 7);
+        let times: Vec<_> = samples
+            .iter()
+            .map(|sample| sample.capture_us.unwrap())
+            .collect();
+        assert_eq!(
+            times,
+            [940_000, 950_000, 960_000, 970_000, 980_000, 990_000, 1_000_000],
+        );
         for sample in &samples {
             assert!((sample.accel_mps2[0] - 9.80665).abs() < 1e-5);
             assert!((sample.accel_mps2[1] + 9.80665).abs() < 1e-5);
             assert!((sample.gyro_rps[2] - 17.453293).abs() < 1e-5);
         }
-        assert_eq!(sensor.drain(|_| panic!("replayed FIFO")), Ok(Some(0)));
+        assert_eq!(sensor.drain(|| 1_000_000, |_| panic!("replayed FIFO")), Ok(Some(0)));
+    }
+    #[test]
+    fn fifo_snapshot_keeps_consecutive_slots_across_wrap_and_rejects_reuse() {
+        let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
+        let mut times = Vec::new();
+        let mut emit = |sample: Sample| {
+            times.push(sample.capture_us.unwrap());
+            true
+        };
+        sensor.io.bus.set_sensor_ticks(0xff_fe80);
+        sensor.io.bus.fifo.extend_from_slice(&[0; 12]);
+        assert_eq!(sensor.drain(|| 50_000, &mut emit), Ok(Some(1)));
+        sensor.io.bus.set_sensor_ticks(0xff_ff80);
+        sensor.io.bus.fifo.extend_from_slice(&[0; 12]);
+        sensor.io.bus.clock_after_length = Some(0x10);
+        let mut clock = [59_900, 60_100].into_iter();
+        assert_eq!(sensor.drain(|| clock.next().unwrap(), &mut emit), Ok(Some(1)));
+        let mut clock = [65_600, 65_680].into_iter();
+        assert_eq!(sensor.drain(|| clock.next().unwrap(), &mut emit), Ok(Some(1)));
+        sensor.io.bus.set_sensor_ticks(0x120);
+        sensor.io.bus.fifo.extend_from_slice(&[0; 12]);
+        let mut clock = [76_775, 76_825].into_iter();
+        assert_eq!(sensor.drain(|| clock.next().unwrap(), &mut emit), Ok(Some(1)));
+        assert_eq!(times, [45_000, 55_000, 65_000, 75_525]);
+        sensor.io.bus.fifo.extend_from_slice(&[0; 12]);
+        assert_eq!(
+            sensor.drain(|| 1_000_000, |_| panic!("reused capture timestamp")),
+            Err(Error::InvalidData)
+        );
     }
     #[test]
     fn overflow_partial_frames_io_and_closed_consumers_are_explicit() {
         let mut sensor = Bmi270::<_, Delay>::open(Bus::new(), 0x68, Delay::new()).unwrap();
         sensor.io.bus.registers[0x1d] = 1;
         assert_eq!(
-            sensor.read_available(|_| true),
+            sensor.read_available(|| 1_000_000, |_| true),
             Err(peripheral::imu::Error::Overflow)
         );
         sensor.io.bus.registers[0x1d] = 0;
         sensor.io.bus.fifo.push(0);
         assert_eq!(
-            sensor.read_available(|_| true),
+            sensor.read_available(|| 1_000_000, |_| true),
             Err(peripheral::imu::Error::InvalidData)
         );
         sensor.io.bus.fifo.resize(24, 0);
         sensor.io.bus.fail_data = true;
         assert_eq!(
-            sensor.read_available(|_| true),
+            sensor.read_available(|| 1_000_000, |_| true),
             Err(peripheral::imu::Error::Io)
         );
         sensor.io.bus.fail_data = false;
-        assert_eq!(sensor.read_available(|_| false), Ok(None));
+        assert_eq!(sensor.read_available(|| 1_000_000, |_| false), Ok(None));
     }
     include!("spi_tests.rs");
 }

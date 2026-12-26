@@ -1,4 +1,6 @@
 pub use crate::fixtures::devices;
+#[cfg(feature = "playback")]
+pub use crate::playback::construction as playback;
 use crate::{DeviceError, Event, Session};
 struct Unconfigured;
 impl Session for Unconfigured {

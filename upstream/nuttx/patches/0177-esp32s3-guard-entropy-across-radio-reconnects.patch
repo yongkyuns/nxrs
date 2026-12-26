@@ -1,0 +1,29 @@
+Subject: [PATCH] esp32s3: keep guarded entropy available across Wi-Fi reconnects
+
+--- a/arch/xtensa/src/esp32s3/esp32s3_rng.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_rng.c
+@@ -165,6 +165,7 @@
+ #if (defined(CONFIG_ESPRESSIF_WIFI) || defined(CONFIG_ESPRESSIF_BLE)) && \
+     !defined(CONFIG_ESPRESSIF_AUTO_SLEEP) && !defined(CONFIG_PM) && !defined(CONFIG_ESP32S3_AUTO_SLEEP)
+   _lock_t lock;
++  unsigned int radios = 0;
+   ssize_t ret = -EAGAIN;
+ 
+   if (buflen == 0)
+@@ -185,10 +186,12 @@
+    */
+ 
+ #ifdef CONFIG_ESPRESSIF_WIFI
+-  if ((phy_get_modem_flag() & PHY_MODEM_WIFI) != 0)
+-#else
+-  if ((phy_get_modem_flag() & PHY_MODEM_BT) != 0)
+-#endif
++  radios |= PHY_MODEM_WIFI;
++#endif
++#ifdef CONFIG_ESPRESSIF_BLE
++  radios |= PHY_MODEM_BT;
++#endif
++  if ((phy_get_modem_flag() & radios) != 0)
+     {
+       ret = MIN(buflen, 32);
+       esp_fill_random(buffer, ret);

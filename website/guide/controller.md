@@ -1,10 +1,10 @@
 # Build a controller
 
-Run a small controller, send typed commands to an output owner, and wait for each command's result. Then close admission, finish accepted work, switch the output off and join the worker. The same ordinary Rust application runs on your host and on NuttX in QEMU.
+When a controller accepts a command, the caller still needs to learn whether the output changed. You’ll run a simulated LED controller whose replies distinguish a command entering the queue from the worker finishing it. The example also shows how to close admission, drain accepted work, and join the worker. You can run the same program on your computer and on NuttX in QEMU.
 
 **Before you start:** complete [Your first application](first-application.md) and the [bounded worker](services.md#run-the-worker-in-your-application). Target execution also needs the Ubuntu tool setup in [Building for NuttX](firmware.md). Run the commands in this chapter from the NXRS checkout.
 
-This tutorial uses the existing LED capability with an explicit mock provider. It exercises the Rust application and target integration without needing a board. The reported state records command results; physical LED behavior needs a separately configured and tested device.
+The mock LED reports the result of each command. You can follow the entire tutorial without a board.
 
 The [Rust API reference](../api.md) links the `led` library's `Led`, `LedSet`, `DeviceError`, and `open` documentation. The application-specific controller types are defined in the source package below.
 
@@ -329,17 +329,17 @@ Reuse the Ubuntu x86-64 tool setup and active Python environment from [Building 
 
 <!-- tutorial:controller-build -->
 ```sh
-cargo nxrs build --manifest-path website/examples/controller/Cargo.toml --profile esp32s3-qemu-led-mock
+cargo nxrs build --manifest-path website/examples/controller/Cargo.toml --target esp32s3_qemu_led_mock
 ```
 
-The build compiles this application's source, its dependencies, Rust standard-library integration and NuttX. The outputs are under `target/build/controller/esp32s3-qemu-led-mock/`. Boot that build's flash image:
+The build compiles this application's source, its dependencies, Rust standard-library integration and NuttX. The outputs are under `target/build/controller-esp32s3_qemu_led_mock/`. Boot that build's flash image:
 
 <!-- tutorial:controller-qemu -->
 ```sh
 (
   source target/qemu-tools/environment.sh
   qemu-system-xtensa -nographic -machine esp32s3 -nic none -no-reboot -snapshot \
-    -drive file=target/build/controller/esp32s3-qemu-led-mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
+    -drive file=target/build/controller-esp32s3_qemu_led_mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
 )
 ```
 
@@ -386,6 +386,11 @@ The repository's [First firmware tutorial workflow](../../.github/workflows/firs
 
 ## Adapt the application
 
-Start with the command and state definitions when adding behavior. Keep output effects in the owner, give every new command an explicit result, and decide how failures affect subsequent commands. If the application needs recording or networking, define those operations' completion and capacity contracts before introducing another owner.
+The [Matter LED example](../examples/matter-led/README.md) uses this controller
+to switch the simulated LED from Home Assistant.
+
+Start by defining the new command, its result, and how failure affects later commands. Keep output operations in the controller. If you add a recorder or network worker, decide how much work it can queue and when it reports success.
 
 [Designing an application](designing-applications.md) covers those choices. [Networking and storage](io.md) links the existing I/O contracts, and [Testing and debugging](testing.md) explains how to move from controlled fixtures to target and physical-device evidence.
+
+[Observe a PWM output](pulse-controller.md) adds a continuous stream of GPIO notifications and runs on WROOM and Pico 2 W.

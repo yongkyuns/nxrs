@@ -1,6 +1,10 @@
 # Peripheral composition architecture
 
-A named profile and its ordered overlays resolve to one validated composition.
+Two board revisions can expose the same named sensor to an application even
+when they wire it differently. A profile records those physical choices. Ordered
+overlays adjust them, and build preparation checks the complete result before
+generating the device construction. A named profile and its ordered overlays
+resolve to one validated composition.
 Hardware profiles bind IMU and GNSS aliases to concrete sensors and NuttX
 resources. The simulation profile binds those aliases to one shared scenario.
 Shared build preparation verifies package declarations and generates typed IMU
@@ -85,15 +89,15 @@ only when multiple implementations actually need the same operations.
 | `driver/ubx/` | Reusable M9 protocol driver |
 | `hal/imu/src/api.rs` | Application-facing IMU contract |
 | `hal/imu/src/session.rs` | Session contract implemented on the shared worker |
-| `hal/imu/src/platform/simulation.rs` | Adapter to a coordinated simulation session |
+| `hal/imu/src/platform/simulation/mod.rs` | Adapter to a coordinated simulation session |
 | `hal/imu/src/platform/mod.rs` | Selected acquisition exports |
 | `hal/imu/src/platform/nuttx/mod.rs` | Normalized acquisition and construction API |
 | `hal/imu/src/platform/nuttx/device.rs` | Ownership, stream metadata and acquisition |
 | `platform/src/nuttx/imu.rs` | Concrete IMU construction |
 | `driver/i2c/`, `driver/spi/` | NuttX-only embedded-hal resource adapters |
 | `driver/gpio/` | NuttX GPIO interrupt owner and embedded-hal input |
-| `hal/acquisition/` | Shared workers, cancellation and native readiness |
-| `hal/acquisition/src/probe/` | Optional acquisition and I²C/SPI timing |
+| `shared/acquisition/` | Shared worker lifetimes, cancellation and native readiness |
+| `shared/acquisition/src/probe/` | Optional acquisition and I²C/SPI timing |
 | `platform/src/nuttx/gnss.rs` | Concrete GNSS construction |
 | `hal/gnss/` | UART acquisition, stream metadata and simulation adapter |
 | `shared/simulation/` | Seeded scenario and logical clock |
@@ -150,9 +154,11 @@ Borrow declarative bindings, ordered overlays and logical aliases from
 NuttX BSP/Kconfig remains authoritative for pins, controller initialization and
 device registration. Composition records dependencies and ownership constraints;
 they do not require a runtime chain of alias, device and resource wrappers.
-An integrated peripheral may use a direct native endpoint; a composite device may
-need several typed resources. Those extensions remain future schema work: v1
-currently models IMU/GNSS with a bus and optional interrupt wiring.
+Version 1 models IMU/GNSS with a bus and optional interrupt wiring, and derives
+native LED, display, touch, audio and camera endpoints from their existing
+capability settings.
+Declarations for composite devices needing several typed resources remain
+future schema work.
 
 ## Profile composition v1
 
@@ -183,8 +189,9 @@ diagnostic settings fail. The build checks the effective configuration after
 
 The initial mappings cover CoreS3 I²C0/1 and UART1, and DevKit I²C0/1, its
 configurable GPIO IRQ and SPI2. CoreS3 UART1 keeps UART0 enabled and uses the USB
-console so `/dev/ttyS1` cannot change identity. CoreS3 does not register SPI and
-rejects that selection. Adding a binding requires checking BSP registration;
+console so `/dev/ttyS1` cannot change identity. The CoreS3 mappings for sensor
+buses reject SPI selection; the display profile configures its dedicated SPI
+bus separately. Adding a binding requires checking BSP registration;
 an entry cannot create missing bring-up support. Pins claimed by declared
 resources must not conflict. Other board peripherals, electrical suitability
 and hardware operation still require board qualification. Acquisition verifies
@@ -251,16 +258,13 @@ address = 0x68
 
 [devices.imu.wake]
 kind = "periodic"
-
-[imu]
-stack-bytes = 16384
 ~~~
 
 The `[hal] imu = "nuttx"` binding selects NuttX integration for this capability.
 The device's `compatible` selects the sensor. The capability API owns ODR and
 full-scale requests. The device is named `imu`, so firmware can access it through
-`composition::imu::imu()`. This single-IMU profile needs no alias;
-`composition::imu::primary_imu().open_default(sink)` acquires that same device.
+`device::imu::imu()`. This single-IMU profile needs no alias;
+`device::imu().open_default(sink)` acquires that same device.
 
 Composition version 1 is the migration boundary for physical sensor profiles.
 Move legacy IMU driver, address and wake settings into the device record,
@@ -269,7 +273,7 @@ and move bus speeds, BSP selection and pins into resources. Replace raw resource
 their duplicated Kconfig assignments. Move legacy GNSS UART selection and baud
 settings into a UART resource. A sole IMU or GNSS device is
 the default automatically; with multiple devices of a capability, select its
-default through `[aliases]`. The `[imu]` and `[gnss]` tables can supply `stack-bytes`.
+default through `[aliases]`. The capability HAL owns its acquisition worker stack.
 The resolver rejects unversioned sensor bindings and legacy physical fields
 before SDK setup.
 
@@ -289,11 +293,12 @@ sensor ODR. An interrupt acquisition failure remains an error. The M135 stock
 module uses periodic wakes because its interrupts are unwired.
 
 Device names identify configured instances: `[devices.imu]` generates
-`composition::imu::imu()`. Names use lowercase snake case; `self`, `super` and
+`device::imu::imu()`. Names use lowercase snake case; `self`, `super` and
 `crate` are reserved. Each physical IMU has one canonical static object with its
 own driver storage and ownership/fault record. `aliases.imu` selects
-`composition::imu::primary_imu()` for default acquisition. Additional
-`imu_<name>` aliases generate `composition::imu::<name>()` accessors:
+`device::imu()` for default acquisition. This accessor still selects the default
+when a different physical device is named `imu`. Additional
+`imu_<name>` aliases generate `device::imu::<name>()` accessors:
 
 ```toml
 [aliases]
@@ -303,15 +308,15 @@ imu_backup = "spare"     # separately declared device/endpoint
 ```
 
 Names and alias accessors share one namespace. A name may refer to only one
-device; redundant aliases for the same device are emitted once. `primary` is
-the default accessor, so use `aliases.imu` to select it. Changing an alias in an
+device; redundant aliases for the same device are emitted once. Use
+`aliases.imu` to select the device returned by `device::imu()`. Changing an alias in an
 overlay preserves direct device names and never creates another device owner.
 
 Applications import `imu::Device` and call `device.open(config, sink)` or
 `device.open_default(sink)`. References do not acquire hardware. Different devices
 may acquire independently; aliases share Busy/fault state until the prior worker,
 terminal delivery, sink and resource cleanup retire. GNSS follows the same
-ownership pattern through `composition::gnss::primary_gnss()` and
+ownership pattern through `device::gnss::primary_gnss()` and
 `gnss_<name>` aliases. The OS/resource adapter retains transaction serialization
 for a shared bus. See the
 [static-device contract](static-device-composition.md#permanent-device-objects-and-temporary-sessions)
@@ -346,10 +351,14 @@ Use repeatable `--overlay` arguments with `cargo nxrs profile` and
 `cargo nxrs build`, or declare an ordered `overlays` list in a named profile.
 Resolution merges ancestor profiles, the child profile, the declared overlays
 from ancestor to child, and then command-line overlays in argument order.
-Overlay files contain changes only and cannot recursively include overlays or
-change the target, BSP, execution OS or composition mode. Those changes require
-a named profile. Declared paths resolve against the profile file. Command-line
-paths resolve against the selected workspace root.
+TOML overlays contain changes only and cannot recursively include overlays or
+change the target, BSP, execution OS or composition mode. A TOML overlay can
+also add `[kconfig.values]` requests or `[kconfig.require]` assertions, an initially
+unbound `[hal]` binding, or `[console]` settings without a composition. See
+[Profiles and overlays](../website/guide/profiles.md#apply-an-overlay). Other
+profile field changes require a named profile. Declared paths resolve
+against the profile file. Command-line paths resolve against the selected
+workspace root. See [NuttX configuration](build-system.md#nuttx-configuration).
 
 In the current v1 path, the build frontend writes `resolved-profile.json` into the owned build output
 and passes its path to Cargo through `NXRS_RESOLVED_PROFILE`. HAL build scripts
@@ -359,7 +368,7 @@ may select a named profile and its declared overlays through `NXRS_PLATFORM` and
 `NXRS_SDK_ROOT`. The composition crate uses one Cargo adapter.
 The driver binding declarations select
 checked-in implementations. Shared build support renders fixed typed I²C/SPI/UART
-resource contracts, an implementation import and the validated stack budget.
+resource contracts and an implementation import.
 
 The `resolved-composition` report includes ordered source hashes, field
 provenance, a semantic digest of the normalized graph and target, and a separate
@@ -411,7 +420,7 @@ UBX driver. The HAL owns event delivery and configuration rollback.
 [resources.receiver_uart]
 binding = "uart1"
 kconfig = { ESP32S3_UART1_TXPIN = 17, ESP32S3_UART1_RXPIN = 18 }
-baud = 38400
+baud = 921600
 
 [devices.navigation]
 compatible = "u-blox,neo-m9n"
@@ -443,7 +452,7 @@ overlay rules without implicitly discarding stale address fields. See the
 [LSM6DSO](../tests/nuttx-std/imu-qualification/overlays/lsm6dso-spi.toml) examples.
 These DevKit overlays derive SPI2 registration and CS/SCK/MOSI/MISO pins
 10/4/5/6. They use the BSP's fixed single CS (`SPIDEV_USER(0)`). CoreS3 rejects
-these overlays because its bring-up does not register SPI. The acquisition loop
+these overlays through its sensor bus mappings. The acquisition loop
 and consumer API are unchanged; physical SPI qualification remains pending.
 The [SPI resource limitations](../driver/spi/README.md) still apply.
 
@@ -454,6 +463,10 @@ Composition/overlay version 1 uses the
 IMU and GNSS share the package-discovered generator and use canonical static
 instances in the composition crate. Chip and resource dependencies are selected
 before target compilation through ordinary additive Cargo features.
+The same generator exposes names for native LED, display, touch, audio and camera
+endpoints derived from each capability's existing `device` setting. These accessors
+refer to their HALs' existing static objects. See
+[current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints).
 
 Resolve once to a typed device/resource graph in `nxrs-build-support`. Both the
 CLI and shared Cargo adapter use that resolver. Emit inspectable resolved JSON and
@@ -527,7 +540,7 @@ deterministic. The event-demo supplies monotonic elapsed time to its pause,
 resume and stop schedule. A focused test supplies logical times and compares
 the ordered control decisions across different wake sequences. A test-only
 harness also advances the seeded source, injects normalized device messages
-through the IMU/GNSS service handlers, exercises pause/resume, and compares
+through the IMU/GNSS stream inputs, exercises pause/resume, and compares
 FusionService transcripts and loss counters under reversed producer wake
 orders. Its bounded sequencer admits messages in canonical EventKey order and
 acknowledges each service result. Production service inboxes follow arrival
@@ -538,8 +551,8 @@ and end-to-end deadlines are qualified.
 Existing independent mock-session tests remain explicit fixture tests.
 
 The `simulation` host profile declares a seed and the IMU and GNSS endpoint IDs.
-Run the existing navigation demo with `cargo nxrs build --app event-demo --profile simulation`
-and then `target/build/event-demo/simulation/cargo/release/event-demo`.
+Run the existing navigation demo with `cargo nxrs build event_demo-simulation`
+and then `target/build/event_demo-simulation/cargo/release/event-demo`.
 One wall-paced logical clock starts after both endpoints register. They observe
 the same seeded east–west trajectory. Each endpoint is exclusive and uses a
 bounded drop-oldest queue with observable sequence gaps. A test harness can own

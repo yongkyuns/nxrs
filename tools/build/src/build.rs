@@ -130,6 +130,25 @@ mod descriptor_tests {
             ("product", "start_product", 80, 16384)
         );
     }
+
+    #[test]
+    fn diagnostic_metadata_admits_only_probe_declarations() {
+        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let manifest = temporary.0.join("Cargo.toml");
+        let prefix = "[package]\nname=\"external-entry\"\nversion=\"0.0.0\"\n[features]\nprobe=[]\n[package.metadata.nxrs]\n";
+        for (fields, admitted) in [
+            ("diagnostic-features=[\"probe\"]", true),
+            ("diagnostic-features=[]", true),
+            ("diagnostic-features=\"probe\"", false),
+            ("diagnostic-features=[true]", false),
+            ("diagnostic-features=[\"trace\"]", false),
+            ("diagnostic-features=[\"probe\",\"trace\"]", false),
+            ("diagnostic_features=[\"probe\"]", false),
+        ] {
+            fs::write(&manifest, format!("{prefix}{fields}\n")).unwrap();
+            assert_eq!(App::load(&manifest, None).is_ok(), admitted, "{fields}");
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -141,12 +160,37 @@ pub struct Options {
     pub enable: Vec<String>,
     pub disable: Vec<String>,
     pub set: Vec<String>,
+    pub qualification_mutex_policy: Option<crate::mutex_policy::QualificationMutexPolicy>,
+    pub qualification_mutex_reason: Option<String>,
     pub abi: Option<String>,
     pub size: bool,
+    pub compact_inlining: bool,
     pub trace: bool,
     pub immediate: bool,
+    pub panic_diagnostics: bool,
 }
 impl Options {
+    /// Resolve product requests before forwarding ordinary Cargo options.
+    pub fn for_profile(&self, profile: &Profile) -> Result<Self> {
+        let mut options = self.clone();
+        if let Some(features) = profile.data["cargo"]["features"].as_object() {
+            for (feature, enabled) in features {
+                if enabled == true && !options.features.contains(feature) {
+                    options.features.push(feature.clone());
+                }
+            }
+        }
+        options.no_default_features |= profile.data["cargo"]["default-features"] == false;
+        options.validate()?;
+        Ok(options)
+    }
+
+    pub fn cargo_report(&self, profile: &Profile) -> Result<Value> {
+        let effective = self.for_profile(profile)?;
+        Ok(json!({"features": effective.features, "default-features": !effective.no_default_features,
+            "command-line-features": self.features, "command-line-no-default-features": self.no_default_features}))
+    }
+
     /// Literal native Kconfig requests, shared by planning and the target build.
     pub fn kconfig(&self) -> Result<BTreeMap<String, String>> {
         let mut requested = BTreeMap::new();
@@ -192,26 +236,9 @@ impl Options {
 
     pub fn validate(&self) -> Result<()> {
         self.kconfig()?;
+        crate::mutex_policy::validate_control(self)?;
         for feature in &self.features {
-            if feature
-                .split('/')
-                .next_back()
-                .is_some_and(|s| ["person-model", "pico-model"].contains(&s))
-            {
-                return Err(
-                    "model dependencies follow the profile; remove manual model features".into(),
-                );
-            }
-            // Cargo owns feature-name validation. Only reject malformed CLI values
-            // here; valid additive features include '+' and Unicode identifiers.
-            if feature.is_empty()
-                || feature.starts_with('-')
-                || feature
-                    .chars()
-                    .any(|c| c.is_whitespace() || c == ',' || c == '\0')
-            {
-                return Err("invalid Cargo feature".into());
-            }
+            crate::profile::validate_cargo_feature(feature)?;
         }
         if self
             .abi
@@ -219,6 +246,9 @@ impl Options {
             .is_some_and(|s| !["active", "minimal"].contains(&s))
         {
             return Err("invalid ABI profile".into());
+        }
+        if self.panic_diagnostics && (self.trace || self.immediate) {
+            return Err("--panic-diagnostics conflicts with the lean panic switches".into());
         }
         if self.immediate && !self.trace {
             return Err("immediate abort requires trace-only backtrace".into());
@@ -232,10 +262,14 @@ impl Options {
                 || !self.enable.is_empty()
                 || !self.disable.is_empty()
                 || !self.set.is_empty()
+                || self.qualification_mutex_policy.is_some()
+                || self.qualification_mutex_reason.is_some()
                 || self.abi.is_some()
                 || self.size
+                || self.compact_inlining
                 || self.trace
-                || self.immediate)
+                || self.immediate
+                || self.panic_diagnostics)
         {
             return Err("NuttX qualification switches require a NuttX profile".into());
         }
@@ -255,34 +289,7 @@ impl Options {
     }
 }
 
-pub(crate) fn kconfig_value(value: &str) -> bool {
-    if matches!(value, "y" | "m" | "n") {
-        return true;
-    }
-    let digits = value.strip_prefix('-').unwrap_or(value);
-    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
-    }
-    if let Some(hex) = value
-        .strip_prefix("0x")
-        .or_else(|| value.strip_prefix("0X"))
-    {
-        return !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit());
-    }
-    let Some(quoted) = value.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
-        return false;
-    };
-    let mut chars = quoted.chars();
-    while let Some(c) = chars.next() {
-        if c.is_control() || c == '"' {
-            return false;
-        }
-        if c == '\\' && !matches!(chars.next(), Some('"' | '\\')) {
-            return false;
-        }
-    }
-    true
-}
+pub(crate) use crate::profile::kconfig_value;
 
 pub fn selection(
     root: &Path,
@@ -327,6 +334,14 @@ pub fn selection_for_manifest(
     Ok(selected)
 }
 pub fn prepare_output(root: &Path, out: &Path) -> Result<PathBuf> {
+    output_directory(root, out, true)
+}
+
+pub(crate) fn check_output(root: &Path, out: &Path) -> Result<()> {
+    output_directory(root, out, false).map(|_| ())
+}
+
+fn output_directory(root: &Path, out: &Path, prepare: bool) -> Result<PathBuf> {
     let absolute = if out.is_absolute() {
         out.to_path_buf()
     } else {
@@ -342,6 +357,9 @@ pub fn prepare_output(root: &Path, out: &Path) -> Result<PathBuf> {
     while !ancestor.exists() {
         ancestor = ancestor.parent().ok_or("output parent missing")?;
     }
+    if !ancestor.is_dir() {
+        return Err(format!("build output parent {} is not a directory", ancestor.display()));
+    }
     let canonical = ancestor.canonicalize().map_err(|e| e.to_string())?;
     let resolved = canonical.join(absolute.strip_prefix(ancestor).map_err(|e| e.to_string())?);
     let repo = root.canonicalize().map_err(|e| e.to_string())?;
@@ -349,6 +367,9 @@ pub fn prepare_output(root: &Path, out: &Path) -> Result<PathBuf> {
         || resolved.starts_with(repo.join("external"))
         || resolved.starts_with(repo.join("platform"))
         || resolved.starts_with(repo.join("hal"))
+        || resolved.starts_with(repo.join("shared"))
+        || resolved.starts_with(repo.join("os"))
+        || resolved.starts_with(repo.join("service"))
         || resolved.starts_with(repo.join("app"))
         || resolved.starts_with(repo.join(".git"))
     {
@@ -374,12 +395,14 @@ pub fn prepare_output(root: &Path, out: &Path) -> Result<PathBuf> {
     if marker.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
         return Err("build ownership marker must not be a symlink".into());
     }
-    fs::create_dir_all(&resolved).map_err(|e| e.to_string())?;
+    if prepare {
+        fs::create_dir_all(&resolved).map_err(|e| e.to_string())?;
+    }
     if marker.exists() {
         if crate::read_json(&marker)? != json!({"workspace":repo}) {
             return Err("output belongs to another workspace".into());
         }
-    } else {
+    } else if prepare {
         write_json(&marker, &json!({"workspace":repo}))?;
     }
     Ok(resolved)
@@ -459,8 +482,21 @@ pub fn host(
     out: &Path,
     options: &Options,
 ) -> Result<()> {
+    run(&mut prepare_host(root, app, profile, out, options)?)
+}
+
+/// Prepare the host Cargo invocation and generated inputs for a build or editor check.
+pub fn prepare_host(
+    root: &Path,
+    app: &App,
+    profile: &Profile,
+    out: &Path,
+    options: &Options,
+) -> Result<Command> {
     let os = std::env::consts::OS;
     let mut evidence = deployment::validate(root, &app.manifest, profile, os)?;
+    evidence["cargo"] = options.cargo_report(profile)?;
+    let options = &options.for_profile(profile)?;
     options.validate_for_backend(os)?;
     let out = prepare_output(root, out)?;
     if options.clean {
@@ -492,8 +528,9 @@ pub fn host(
     evidence["dependency_resolution"] = selection.json();
     evidence["model_features"] = json!(selection.model_features);
     evidence["driver_features"] = json!(selection.driver_features);
+    evidence["capability_features"] = json!(selection.capability_features);
     write_json(&out.join("provider-selection.json"), &evidence)?;
-    run(&mut command)
+    Ok(command)
 }
 pub fn std_source(messages: &Path, sysroot: &Path, rustc: &Path, out: &Path) -> Result<()> {
     let mut selected = vec![];

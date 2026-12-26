@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+
+[package]
+name = "nxrs-time-sync-contract"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "time_sync"
+
+[features]
+default = []
+controller = ["dep:nxrs-os"]
+
+[dependencies]
+nxrs-os = { path = "../../../os", optional = true }
+
+[package.metadata.nxrs]
+qualification-only = true
+
+[package.metadata.nxrs.firmware]
+command = "time_sync"
+priority = 100
+stack-size = 32768
+
+[profile.release]
+opt-level = 2
+lto = false
+panic = "abort"

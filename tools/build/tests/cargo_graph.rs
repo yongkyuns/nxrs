@@ -81,7 +81,7 @@ fn succeeded(command: &mut Command) {
 }
 fn profile() -> Profile {
     Profile::from_data(
-        json!({"name":"fixture","hal":{"detector":"mock"},"detector":{"model":"pico","stack-bytes":16384,"sample-ms":100}}),
+        json!({"name":"fixture","hal":{"detector":"mock"},"detector":{"model":"pico","sample-ms":100}}),
         vec![],
     )
 }
@@ -90,6 +90,79 @@ fn contains(selection: &cargo_graph::Selection, name: &str) -> bool {
         .packages
         .iter()
         .any(|package| package.starts_with(&format!("{name} v")))
+}
+
+#[test]
+fn playback_requires_both_consumed_capabilities_before_adding_its_feature() {
+    let fixture = Fixture::new(
+        "[dependencies]\ndevices={package=\"nxrs-device\",path=\"../../sdk/devices\",features=[\"imu\",\"gnss\"]}\n",
+    );
+    fixture.write(
+        "sdk/Cargo.toml",
+        "[workspace]\nmembers=[\"devices\"]\nresolver=\"2\"\n",
+    );
+    fixture.write(
+        "sdk/devices/Cargo.toml",
+        "[package]\nname=\"nxrs-device\"\nversion=\"0.1.0\"\nedition=\"2021\"\n\
+         [features]\nimu=[]\ngnss=[]\nplayback=[]\nbmi270=[]\nubx=[]\ni2c=[]\n",
+    );
+    fixture.write("sdk/devices/src/lib.rs", "");
+    let mut recording = vec![0_u8; 64 + 28 + 64];
+    recording[..8].copy_from_slice(b"NXRSPL01");
+    recording[8..10].copy_from_slice(&1_u16.to_le_bytes());
+    recording[10..12].copy_from_slice(&64_u16.to_le_bytes());
+    for (offset, value) in [
+        (16, 1_u32),
+        (20, 1),
+        (24, 10_000),
+        (28, 28),
+        (32, 64),
+        (36, 10_000),
+    ] {
+        recording[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    recording[48..56].copy_from_slice(&64_u64.to_le_bytes());
+    recording[56..64].copy_from_slice(&92_u64.to_le_bytes());
+    fs::write(fixture.0.join("recording.bin"), recording).unwrap();
+    fixture.write("playback.toml", "[playback]\ndataset = 'recording.bin'\n");
+    let sdk = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let profile = Profile::resolve_with_overlays(
+        &sdk,
+        "m5stack-cores3-dual-imu",
+        &[fixture.0.join("playback.toml")],
+    )
+    .unwrap();
+    fixture.lock();
+    let mut build = fixture.build();
+    let selected = cargo_graph::resolve(&mut build, &profile).unwrap();
+    assert_eq!(selected.driver_features, ["devices/playback"]);
+    let (_, _, features) = selected
+        .path_packages()
+        .find(|(identity, _, _)| identity.starts_with("nxrs-device v"))
+        .unwrap();
+    assert!(features.contains("imu") && features.contains("gnss") && features.contains("playback"));
+    assert!(!features.contains("bmi270") && !features.contains("ubx") && !features.contains("i2c"));
+    succeeded(&mut build);
+
+    let manifest = fs::read_to_string(fixture.manifest()).unwrap();
+    for replacement in ["features=[\"imu\"]", "features=[\"gnss\"]", "optional=true"] {
+        fixture.write(
+            "consumer/app/Cargo.toml",
+            &manifest.replace("features=[\"imu\",\"gnss\"]", replacement),
+        );
+        fixture.lock();
+        let mut build = fixture.build();
+        let original: Vec<_> = build.get_args().map(|arg| arg.to_owned()).collect();
+        let error = cargo_graph::resolve(&mut build, &profile).unwrap_err();
+        assert!(error.contains("consume both IMU and GNSS"), "{error}");
+        assert_eq!(
+            original,
+            build
+                .get_args()
+                .map(|arg| arg.to_owned())
+                .collect::<Vec<_>>()
+        );
+    }
 }
 
 #[test]
@@ -277,6 +350,8 @@ fn queries_use_the_configured_compiler_environment_and_custom_target() {
     build
         .arg("--target")
         .arg(fixture.0.join("custom.json"))
+        .arg("-Zjson-target-spec")
+        .env("RUSTFLAGS", "-Zunstable-options")
         .env("RUSTC", &compiler)
         .env("CARGO_BUILD_RUSTC", &compiler)
         .env("RUSTC_BOOTSTRAP", "1")
@@ -306,7 +381,7 @@ fn an_unknown_frontend_option_cannot_silently_change_the_resolved_graph() {
 #[test]
 fn profile_driver_features_are_additive_and_unused_drivers_leave_the_graph() {
     let fixture = Fixture::new(
-        "[dependencies]\ndevices={package=\"nxrs-composition\",path=\"../../sdk/devices\",features=[\"imu\"]}\n\
+        "[dependencies]\ndevices={package=\"nxrs-device\",path=\"../../sdk/devices\",features=[\"imu\"]}\n\
          model={package=\"nxrs-detector\",path=\"../../sdk/hal/detector\"}\n",
     );
     fixture.write(
@@ -317,7 +392,7 @@ fn profile_driver_features_are_additive_and_unused_drivers_leave_the_graph() {
         "sdk/devices/Cargo.toml",
         r#"
 [package]
-name = "nxrs-composition"
+name = "nxrs-device"
 version = "0.1.0"
 edition = "2021"
 [features]
@@ -343,7 +418,7 @@ lsm6dso = { package = "nxrs-lsm6dso", path = "../lsm6dso", optional = true }
     let sdk = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut profile = Profile::resolve(&sdk, "m5stack-cores3-gnss").unwrap();
     profile.data["hal"]["detector"] = json!("nuttx");
-    profile.data["detector"] = json!({"model":"pico", "stack-bytes":16384, "sample-ms":100});
+    profile.data["detector"] = json!({"model":"pico", "sample-ms":100});
     for chips in [vec!["bmi270"], vec!["lsm6dso"], vec!["bmi270", "lsm6dso"]] {
         // Keep the real driver declarations, replacing only physical graph values.
         let mut data = profile.data.clone();
@@ -414,7 +489,7 @@ lsm6dso = { package = "nxrs-lsm6dso", path = "../lsm6dso", optional = true }
     assert!(!unconsumed
         .packages
         .iter()
-        .any(|p| p.starts_with("nxrs-composition v")));
+        .any(|p| p.starts_with("nxrs-device v")));
     // A missing second feature must not partially modify the original command.
     fixture.write("consumer/app/Cargo.toml", &manifest);
     let catalogue = fs::read_to_string(fixture.0.join("sdk/devices/Cargo.toml")).unwrap();
@@ -447,7 +522,7 @@ fn physical_resource_features_follow_only_consumed_device_buses() {
         .unwrap();
     let catalogue = sdk.join("platform");
     let fixture = Fixture::new(&format!(
-        "[dependencies]\ndevices={{package=\"nxrs-composition\",path={catalogue:?},features=[\"imu\"]}}\n"
+        "[dependencies]\ndevices={{package=\"nxrs-device\",path={catalogue:?},features=[\"imu\"]}}\n"
     ));
     fixture.lock();
     let base = Profile::resolve(&sdk, "m5stack-cores3-gnss").unwrap();
@@ -563,7 +638,7 @@ fn compile_selected_resource_archives(
     .unwrap();
     let mut archives = std::collections::BTreeSet::new();
     for (bus, package) in helpers {
-        let archive = prepared_resource::prepare(
+        let (archive, sources) = prepared_resource::prepare(
             package,
             target,
             &context,
@@ -576,7 +651,248 @@ fn compile_selected_resource_archives(
             format!("lib{bus}_native.a")
         );
         assert!(fs::metadata(&archive).unwrap().len() > 0);
+        assert_eq!(sources.len(), 1);
         archives.insert(*bus);
     }
     assert_eq!(archives.len(), helpers.len());
+}
+
+#[test]
+fn diagnostic_probes_select_the_app_only_for_diagnostic_profiles() {
+    let fixture = Fixture::new(
+        "[package.metadata.nxrs]\ndiagnostic-features=[\"probe\"]\n[features]\nprobe=[]\n",
+    );
+    nxrs_build::build::App::load(&fixture.manifest(), None).unwrap();
+    fixture.lock();
+    for diagnostics in [false, true] {
+        let mut build = fixture.build();
+        let profile = Profile::from_data(json!({"build":{"diagnostics":diagnostics}}), vec![]);
+        let selection = cargo_graph::resolve(&mut build, &profile).unwrap();
+        assert_eq!(
+            selection.diagnostic_features,
+            if diagnostics { vec!["probe"] } else { vec![] }
+        );
+        let (_, _, features) = selection
+            .path_packages()
+            .find(|(identity, _, _)| identity.starts_with("consumer v"))
+            .unwrap();
+        assert_eq!(features.contains("probe"), diagnostics);
+        succeeded(&mut build);
+    }
+}
+
+#[test]
+fn diagnostic_probes_follow_consumed_renamed_capabilities_without_activating_optional_ones() {
+    let fixture = Fixture::new("[dependencies]\nsensor={package=\"nxrs-detector\",path=\"../../sdk/hal/detector\",optional=true}\n[features]\nwith-sensor=[\"dep:sensor\"]\n");
+    fixture.write("sdk/hal/detector/Cargo.toml", "[package]\nname=\"nxrs-detector\"\nversion=\"0.1.0\"\nedition=\"2024\"\n[package.metadata.nxrs]\ndiagnostic-features=[\"probe\"]\n[features]\nprobe=[]\n");
+    fixture.write("sdk/hal/detector/src/lib.rs", "pub fn sensor() {}\n");
+    fixture.lock();
+    let diagnostic = Profile::from_data(json!({"build":{"diagnostics":true}}), vec![]);
+    let mut absent = fixture.build();
+    let selection = cargo_graph::resolve(&mut absent, &diagnostic).unwrap();
+    assert!(!contains(&selection, "nxrs-detector"));
+    assert!(selection.diagnostic_features.is_empty());
+    let mut active = fixture.build();
+    active.args(["--features", "with-sensor"]);
+    let selection = cargo_graph::resolve(&mut active, &diagnostic).unwrap();
+    assert_eq!(selection.diagnostic_features, ["sensor?/probe"]);
+    succeeded(&mut active);
+    let ordinary = Profile::from_data(json!({}), vec![]);
+    let mut active = fixture.build();
+    active.args(["--features", "with-sensor"]);
+    assert!(cargo_graph::resolve(&mut active, &ordinary)
+        .unwrap()
+        .diagnostic_features
+        .is_empty());
+}
+
+#[test]
+fn diagnostic_probes_follow_real_composition_in_a_detached_consumer() {
+    let composition = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../platform")
+        .canonicalize()
+        .unwrap();
+    let fixture = Fixture::new(&format!(
+        r#"
+[dependencies]
+catalogue = {{ package = "nxrs-device", path = {}, optional = true }}
+[features]
+catalogue-only = ["dep:catalogue"]
+with-gnss = ["dep:catalogue", "catalogue/gnss"]
+with-imu = ["dep:catalogue", "catalogue/imu"]
+"#,
+        serde_json::to_string(&composition).unwrap()
+    ));
+    fixture.write(
+        "consumer/app/src/main.rs",
+        r#"fn main() {
+    #[cfg(feature = "with-gnss")]
+    let _ = catalogue::gnss::primary_gnss();
+    #[cfg(feature = "with-imu")]
+    let _ = catalogue::imu();
+}
+"#,
+    );
+    fixture.lock();
+    for (features, diagnostics, imu, gnss) in [
+        ("with-gnss", true, false, true),
+        ("", true, false, false),
+        ("catalogue-only", true, false, false),
+        ("with-gnss", false, false, true),
+        ("with-imu", true, true, false),
+        ("with-gnss,with-imu", true, true, true),
+    ] {
+        let mut build = fixture.build();
+        // This fixture qualifies Cargo forwarding and the real portable modules;
+        // a developer's current target profile must not select native providers.
+        build
+            .env_remove("NXRS_PLATFORM")
+            .env_remove("NXRS_RESOLVED_PROFILE")
+            .env("CARGO_BUILD_JOBS", "1");
+        if !features.is_empty() {
+            build.args(["--features", features]);
+        }
+        let profile = Profile::from_data(json!({"build":{"diagnostics":diagnostics}}), vec![]);
+        let selection = cargo_graph::resolve(&mut build, &profile)
+            .unwrap_or_else(|error| panic!("{features}, diagnostics={diagnostics}: {error}"));
+        assert_eq!(contains(&selection, "nxrs-imu"), imu, "{features}");
+        assert_eq!(contains(&selection, "nxrs-gnss"), gnss, "{features}");
+        assert_eq!(
+            selection.diagnostic_features,
+            if diagnostics && !features.is_empty() {
+                vec!["catalogue?/probe"]
+            } else {
+                vec![]
+            },
+            "{features}"
+        );
+        for (identity, _, selected) in selection.path_packages() {
+            if ["nxrs-device", "nxrs-imu", "nxrs-gnss", "nxrs-acquisition"]
+                .iter()
+                .any(|name| identity.starts_with(&format!("{name} v")))
+            {
+                assert_eq!(selected.contains("probe"), diagnostics, "{identity}");
+            }
+            if identity.starts_with("nxrs-messaging v") {
+                assert!(!selected.contains("channels"), "{identity}: {selected:?}");
+            }
+        }
+        succeeded(&mut build);
+    }
+}
+
+#[test]
+fn diagnostics_recheck_new_requirements_after_cargo_feature_forwarding() {
+    let fixture = Fixture::new("[dependencies]\ncatalogue={path=\"../../sdk/catalogue\"}\n");
+    fixture.write(
+        "sdk/Cargo.toml",
+        "[workspace]\nmembers=[\"catalogue\",\"capture-backend\"]\nresolver=\"2\"\n",
+    );
+    fixture.write(
+        "sdk/catalogue/Cargo.toml",
+        r#"[package]
+name = "catalogue"
+version = "0.1.0"
+edition = "2021"
+[package.metadata.nxrs]
+diagnostic-features = ["probe"]
+[features]
+probe = ["dep:capture-backend"]
+[dependencies]
+capture-backend = { path = "../capture-backend", optional = true }
+"#,
+    );
+    fixture.write("sdk/catalogue/src/lib.rs", "");
+    fixture.write(
+        "sdk/capture-backend/Cargo.toml",
+        r#"[package]
+name = "capture-backend"
+version = "0.1.0"
+edition = "2021"
+[package.metadata.nxrs]
+diagnostic-features = ["probe"]
+[features]
+probe = []
+"#,
+    );
+    fixture.write("sdk/capture-backend/src/lib.rs", "");
+    fixture.lock();
+    let profile = Profile::from_data(json!({"build":{"diagnostics":true}}), vec![]);
+    let mut build = fixture.build();
+    let before: Vec<_> = build.get_args().map(ToOwned::to_owned).collect();
+    let error = cargo_graph::resolve(&mut build, &profile).unwrap_err();
+    assert!(error.contains("capture-backend"), "{error}");
+    assert!(error.contains("forward"), "{error}");
+    assert_eq!(
+        before,
+        build.get_args().map(ToOwned::to_owned).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn profile_selects_only_bound_connectivity_adapters() {
+    let fixture = Fixture::new(
+        "[dependencies]\nnetwork={package=\"detection-service\",path=\"../../sdk/service\"}\n",
+    );
+    fixture.write(
+        "sdk/service/Cargo.toml",
+        r#"
+[package]
+name = "detection-service"
+version = "0.1.0"
+edition = "2024"
+[package.metadata.nxrs.profile-features]
+wifi = { feature = "station", consumer-feature = "ip" }
+cellular = { feature = "modem", consumer-feature = "ip" }
+[features]
+default = ["ip"]
+ip = []
+station = ["ip", "dep:wifi"]
+modem = ["ip", "dep:modem"]
+[dependencies]
+wifi = { package = "wifi-adapter", path = "../wifi", optional = true }
+modem = { package = "cellular-adapter", path = "../modem", optional = true }
+"#,
+    );
+    for (dir, package) in [("wifi", "wifi-adapter"), ("modem", "cellular-adapter")] {
+        fixture.write(
+            &format!("sdk/{dir}/Cargo.toml"),
+            &format!("[package]\nname=\"{package}\"\nversion=\"0.1.0\"\nedition=\"2024\"\n"),
+        );
+        fixture.write(&format!("sdk/{dir}/src/lib.rs"), "");
+    }
+    fixture.write(
+        "sdk/Cargo.toml",
+        "[workspace]\nmembers=[\"service\",\"wifi\",\"modem\"]\nresolver=\"2\"\n",
+    );
+    fixture.lock();
+    for (wifi, modem) in [(false, false), (true, false), (false, true), (true, true)] {
+        let profile = Profile::from_data(
+            json!({"name":"fixture","hal":{"wifi":if wifi {"nuttx"} else {"none"},"cellular":if modem {"nuttx"} else {"none"}}}),
+            vec![],
+        );
+        let selection = cargo_graph::resolve(&mut fixture.build(), &profile).unwrap();
+        assert_eq!(contains(&selection, "wifi-adapter"), wifi);
+        assert_eq!(contains(&selection, "cellular-adapter"), modem);
+        assert_eq!(
+            selection.capability_features.len(),
+            usize::from(wifi) + usize::from(modem)
+        );
+    }
+    fixture.write(
+        "consumer/app/Cargo.toml",
+        "[package]\nname=\"consumer\"\nversion=\"0.1.0\"\nedition=\"2024\"\n[dependencies]\nnetwork={package=\"detection-service\",path=\"../../sdk/service\",default-features=false}\n",
+    );
+    let all = Profile::from_data(
+        json!({"name":"fixture","hal":{"wifi":"nuttx","cellular":"nuttx"}}),
+        vec![],
+    );
+    let selection = cargo_graph::resolve(&mut fixture.build(), &all).unwrap();
+    assert!(selection.capability_features.is_empty());
+    assert!(!contains(&selection, "wifi-adapter"));
+    assert!(!contains(&selection, "cellular-adapter"));
+    let unbound = Profile::from_data(json!({"name":"fixture","hal":{}}), vec![]);
+    let mut build = fixture.build();
+    build.args(["--features", "network/station"]);
+    assert!(cargo_graph::resolve(&mut build, &unbound).is_err());
 }

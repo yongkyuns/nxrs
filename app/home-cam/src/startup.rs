@@ -3,7 +3,7 @@
 use crate::{LiveCamera, StreamOutput};
 use boot::{Control, State};
 use camera::Camera;
-use camera_service::Frames;
+use camera::capture::Frames;
 use watchdog::ArmedWatchdog;
 use wifi::QuiescenceControl;
 
@@ -81,7 +81,7 @@ fn health<D: Camera, const N: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutp
     max_age_ms: u64,
 ) -> Option<Health> {
     if max_age_ms == 0
-        || live.capture.state() != camera_service::CameraState::Running
+        || live.capture.state() != camera::capture::State::Running
         || live.server.stopped()
     {
         return None;
@@ -249,22 +249,22 @@ mod tests {
             }
         }
     }
-    struct Output(Trace, stream_service::ServerStats, Option<crate::TlsStats>);
+    struct Output(Trace, media_stream::ServerStats, Option<crate::TlsStats>);
     impl StreamOutput for Output {
         fn poll(
             &mut self,
             _: u64,
             _: bool,
             _: Option<camera::Frame<'_>>,
-            _: Option<stream_service::Metadata<'_>>,
-        ) -> Result<stream_service::Progress, crate::Error> {
+            _: Option<media_stream::Metadata<'_>>,
+        ) -> Result<media_stream::Progress, crate::Error> {
             Ok(Default::default())
         }
         fn stop(&mut self) -> Result<(), crate::Error> {
             self.0.call("output");
             Ok(())
         }
-        fn stats(&self) -> (stream_service::ServerStats, Option<crate::TlsStats>) {
+        fn stats(&self) -> (media_stream::ServerStats, Option<crate::TlsStats>) {
             (self.1, self.2)
         }
         fn stopped(&self) -> bool {
@@ -273,7 +273,7 @@ mod tests {
     }
     fn live(trace: Trace) -> LiveCamera<Source, 4, [u8; 4], Output> {
         LiveCamera {
-            capture: camera_service::CameraService::with_buffers(
+            capture: camera::capture::Session::with_buffers(
                 Source(trace.clone()),
                 [[0; 4]],
                 [0; 4],
@@ -281,8 +281,8 @@ mod tests {
             .unwrap(),
             server: Output(
                 trace,
-                stream_service::ServerStats {
-                    latest_completed: Some(stream_service::CompletedFrame {
+                media_stream::ServerStats {
+                    latest_completed: Some(media_stream::CompletedFrame {
                         sequence: 1,
                         captured_ms: 100,
                         completed_ms: 101,
@@ -354,20 +354,18 @@ mod tests {
                 )?))
             }
         }
-        let worker = detection_service::Worker::spawn(
-            detection_service::WorkerOptions {
+        let detection = person_detection::Session::start(
+            person_detection::WorkerOptions {
                 frame_capacity: 4,
                 sample_interval_ms: 1,
                 stack_bytes: 65536,
             },
+            person_detection::Policy::default(),
             || Ok(Detector),
         )
         .unwrap();
         let mut live = live(trace(""));
-        live.attach_detection(
-            crate::SecurityDetection::new(worker, detection_service::Policy::default()).unwrap(),
-        )
-        .unwrap();
+        live.attach_detection(detection).unwrap();
         live.start(96, 96).unwrap();
         live.poll(100, true).unwrap();
         assert!(!healthy(&live, 110, 5000));

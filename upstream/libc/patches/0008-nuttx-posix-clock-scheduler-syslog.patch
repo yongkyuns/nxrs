@@ -1,0 +1,35 @@
+Subject: [PATCH] nuttx: add POSIX clock and scheduling calls and raw syslog
+
+Declare the existing NuttX clock_settime and pthread_setschedprio functions
+and the native bounded syslog_write function. Match the actual timeval
+tv_usec field, which is long even though suseconds_t is int32_t. This
+fixes the standard library socket-timeout layout on LP64 NuttX too.
+
+--- a/src/unix/nuttx/mod.rs
++++ b/src/unix/nuttx/mod.rs
+@@ -675,6 +675,10 @@
+     ) -> i32;
+ 
+     pub fn clock_gettime(clockid: clockid_t, tp: *mut timespec) -> i32;
++    pub fn clock_settime(clockid: clockid_t, tp: *const timespec) -> i32;
++    pub fn pthread_setschedprio(thread: pthread_t, prio: c_int) -> c_int;
++    // NuttX raw system log, returning a byte count or negative errno.
++    pub fn syslog_write(buffer: *const c_char, buflen: size_t) -> ssize_t;
+     pub fn futimens(fd: i32, times: *const timespec) -> i32;
+     pub fn pthread_condattr_setclock(attr: *mut pthread_condattr_t, clock_id: clockid_t) -> i32;
+     pub fn pthread_setname_np(thread: pthread_t, name: *const c_char) -> i32;
+--- a/src/unix/mod.rs
++++ b/src/unix/mod.rs
+@@ -70,8 +70,11 @@
+     #[exhaustive] // This one is not likely to ever change
+     pub struct timeval {
+         pub tv_sec: time_t,
+-        #[cfg(not(gnu_time_bits64))]
++        #[cfg(not(any(gnu_time_bits64, target_os = "nuttx")))]
+         pub tv_usec: crate::suseconds_t,
++        // NuttX declares the timeval member as long, including on LP64.
++        #[cfg(target_os = "nuttx")]
++        pub tv_usec: c_long,
+         // For 64 bit time on 32 bit linux glibc, suseconds_t is still
+         // a 32 bit type.  Use __suseconds64_t instead
+         #[cfg(gnu_time_bits64)]

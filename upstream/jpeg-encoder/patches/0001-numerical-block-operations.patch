@@ -1,0 +1,190 @@
+--- a/src/encoder.rs
++++ b/src/encoder.rs
+@@ -480,6 +480,14 @@
+         self.encode_image_internal::<_, DefaultOperations>(image)
+     }
+ 
++    /// Encode with caller-supplied numerical block operations.
++    pub fn encode_image_with_operations<I: ImageBuffer, OP: Operations>(
++        self,
++        image: I,
++    ) -> Result<(), EncodingError> {
++        self.encode_image_internal::<I, OP>(image)
++    }
++
+     fn encode_image_internal<I: ImageBuffer, OP: Operations>(
+         mut self,
+         image: I,
+@@ -736,12 +744,12 @@
+                                 buffer_width,
+                             );
+ 
+-                            OP::fdct(&mut block);
++                            OP::fdct(&mut block.0);
+ 
+                             let mut q_block = [0i16; 64];
+ 
+                             OP::quantize_block(
+-                                &block,
++                                &mut block.0,
+                                 &mut q_block,
+                                 &q_tables[component.quantization_table as usize],
+                             );
+@@ -1006,12 +1014,12 @@
+                         buffer_width,
+                     );
+ 
+-                    OP::fdct(&mut block);
++                    OP::fdct(&mut block.0);
+ 
+                     let mut q_block = [0i16; 64];
+ 
+                     OP::quantize_block(
+-                        &block,
++                        &mut block.0,
+                         &mut q_block,
+                         &q_tables[component.quantization_table as usize],
+                     );
+@@ -1187,6 +1195,9 @@
+     }
+ }
+ 
++#[repr(align(16))]
++struct AlignedBlock([i16; 64]);
++
+ fn get_block(
+     data: &[u8],
+     start_x: usize,
+@@ -1194,15 +1205,15 @@
+     col_stride: usize,
+     row_stride: usize,
+     width: usize,
+-) -> [i16; 64] {
+-    let mut block = [0i16; 64];
++) -> AlignedBlock {
++    let mut block = AlignedBlock([0i16; 64]);
+ 
+     for y in 0..8 {
+         for x in 0..8 {
+             let ix = start_x + (x * col_stride);
+             let iy = start_y + (y * row_stride);
+ 
+-            block[y * 8 + x] = (data[iy * width + ix] as i16) - 128;
++            block.0[y * 8 + x] = (data[iy * width + ix] as i16) - 128;
+         }
+     }
+ 
+@@ -1228,14 +1239,19 @@
+     num_bits
+ }
+ 
+-pub(crate) trait Operations {
++/// Numerical operations used by the encoder. Implementations must preserve
++/// the coefficient scaling and zigzag ordering of the scalar path.
++pub trait Operations {
++    /// Transform an aligned 8×8 block; coefficients are scaled by eight.
+     #[inline(always)]
+     fn fdct(data: &mut [i16; 64]) {
+         fdct(data);
+     }
+ 
++    /// Quantize a transformed block, writing coefficients in zigzag order.
++    /// The input block may be consumed in place.
+     #[inline(always)]
+-    fn quantize_block(block: &[i16; 64], q_block: &mut [i16; 64], table: &QuantizationTable) {
++    fn quantize_block(block: &mut [i16; 64], q_block: &mut [i16; 64], table: &QuantizationTable) {
+         for i in 0..64 {
+             let z = ZIGZAG[i] as usize & 0x3f;
+             q_block[i] = table.quantize(block[z], z);
+@@ -1243,7 +1259,8 @@
+     }
+ }
+ 
+-pub(crate) struct DefaultOperations;
++/// The portable integer transform and quantizer.
++pub struct DefaultOperations;
+ 
+ impl Operations for DefaultOperations {}
+ 
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -42,10 +42,10 @@
+ mod quantization;
+ mod writer;
+ 
+-pub use encoder::{ColorType, Encoder, JpegColorType, SamplingFactor};
++pub use encoder::{ColorType, DefaultOperations, Encoder, JpegColorType, Operations, SamplingFactor};
+ pub use error::EncodingError;
+ pub use image_buffer::{cmyk_to_ycck, rgb_to_ycbcr, ImageBuffer};
+-pub use quantization::QuantizationTableType;
++pub use quantization::{QuantizationTable, QuantizationTableType};
+ pub use writer::{Density, JfifWrite};
+ 
+ #[cfg(feature = "benchmark")]
+--- a/src/quantization.rs
++++ b/src/quantization.rs
+@@ -206,10 +206,12 @@
+     (reciprocals as i32, correction as i32)
+ }
+ 
++/// Baseline JPEG quantization factors.
++#[repr(C, align(16))]
+ pub struct QuantizationTable {
+     table: [NonZeroU16; 64],
+-    reciprocals: [i32; 64],
+-    corrections: [i32; 64],
++    reciprocals: [i16; 64],
++    corrections: [i16; 64],
+ }
+ 
+ impl QuantizationTable {
+@@ -230,14 +232,14 @@
+             }
+         };
+ 
+-        let mut reciprocals = [0i32; 64];
+-        let mut corrections = [0i32; 64];
++        let mut reciprocals = [0i16; 64];
++        let mut corrections = [0i16; 64];
+ 
+         for i in 0..64 {
+             let (reciprocal, correction) = compute_reciprocal(table[i].get() as u32);
+ 
+-            reciprocals[i] = reciprocal;
+-            corrections[i] = correction;
++            reciprocals[i] = reciprocal as i16;
++            corrections[i] = correction as i16;
+         }
+ 
+         QuantizationTable {
+@@ -287,12 +289,28 @@
+         (self.table[index].get() >> 3) as u8
+     }
+ 
++    /// Apply a numerical kernel to the natural-order coefficients, then
++    /// produce the JPEG zigzag order. The factor arrays and encoder block
++    /// are 16-byte aligned. The kernel uses the scalar quantizer's rule:
++    /// sign(x) * (((abs(x) + correction) * reciprocal) >> 15).
++    pub fn quantize_with(
++        &self,
++        block: &mut [i16; 64],
++        output: &mut [i16; 64],
++        kernel: impl FnOnce(&mut [i16; 64], &[i16; 64], &[i16; 64]),
++    ) {
++        kernel(block, &self.reciprocals, &self.corrections);
++        for (i, &z) in crate::writer::ZIGZAG.iter().enumerate() {
++            output[i] = block[usize::from(z) & 0x3f];
++        }
++    }
++
+     #[inline]
+     pub fn quantize(&self, in_value: i16, index: usize) -> i16 {
+         let value = in_value as i32;
+ 
+-        let reciprocal = self.reciprocals[index];
+-        let corrections = self.corrections[index];
++        let reciprocal = i32::from(self.reciprocals[index]);
++        let corrections = i32::from(self.corrections[index]);
+ 
+         let abs_value = value.abs();
+ 

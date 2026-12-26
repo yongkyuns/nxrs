@@ -19,6 +19,7 @@ pub(crate) trait Backend {
 pub(crate) struct Owner<B> {
     backend: B,
     fault: Option<DeviceError>,
+    staged: bool,
 }
 
 impl<B: Backend> Owner<B> {
@@ -26,6 +27,7 @@ impl<B: Backend> Owner<B> {
         let mut owner = Self {
             backend,
             fault: None,
+            staged: false,
         };
         owner.state()?;
         Ok(owner)
@@ -77,6 +79,7 @@ impl<B: Backend> Control for Owner<B> {
         if self.state()? != State::Stable {
             return Err(DeviceError::Busy);
         }
+        self.staged = false;
         // Also retain failure if the caller's reader unwinds mid-operation.
         self.fault = Some(DeviceError::Io);
         let result = self
@@ -89,6 +92,7 @@ impl<B: Backend> Control for Owner<B> {
             self.fault = Some(DeviceError::InvalidState);
             return Err(DeviceError::InvalidState);
         }
+        self.staged = true;
         Ok(())
     }
     fn state(&mut self) -> Result<State, DeviceError> {
@@ -103,6 +107,13 @@ impl<B: Backend> Control for Owner<B> {
     }
 
     fn request_trial(&mut self) -> Result<(), DeviceError> {
+        if !self.staged {
+            return Err(match self.state()? {
+                State::Stable => DeviceError::InvalidState,
+                _ => DeviceError::Busy,
+            });
+        }
+        self.staged = false;
         self.transition(State::Stable, State::Pending, B::request_trial)
     }
 
@@ -190,15 +201,103 @@ mod tests {
         .unwrap()
     }
     #[test]
+    fn authenticated_upload_stages_before_separate_trial_admission() {
+        use std::io::{self, Read, Write};
+
+        struct Upload<'a> {
+            input: &'a [u8],
+            output: [u8; 12],
+            sent: usize,
+        }
+        impl Read for Upload<'_> {
+            fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+                self.input.read(bytes)
+            }
+        }
+        impl Write for Upload<'_> {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                let count = (&mut self.output[self.sent..]).write(bytes)?;
+                self.sent += count;
+                Ok(count)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        for commit in [*firmware_update::COMMIT, *b"FAIL"] {
+            let mut control = owner(State::Stable);
+            let capacity = control.update_capacity().unwrap();
+            let mut input = [0x39; 269];
+            input[..4].copy_from_slice(&257u32.to_be_bytes());
+            input[261..265].copy_from_slice(firmware_update::END);
+            input[265..].copy_from_slice(&commit);
+            let mut transport = Upload {
+                input: &input,
+                output: [0; 12],
+                sent: 0,
+            };
+            let result = firmware_update::receive_staged(
+                &mut transport,
+                capacity,
+                |_| Ok(()),
+                |reader, length| {
+                    control
+                        .stage_update(reader, length)
+                        .map_err(|_| io::ErrorKind::Other.into())
+                },
+            );
+            assert_eq!(transport.sent, 12);
+            assert!(transport.input.is_empty());
+            assert_eq!(&transport.output[8..], firmware_update::RECEIVED);
+            if &commit == firmware_update::COMMIT {
+                result.unwrap();
+                assert_eq!(control.state(), Ok(State::Stable));
+                control.request_trial().unwrap();
+                assert_eq!(control.state(), Ok(State::Pending));
+            } else {
+                assert!(result.is_err());
+                assert_eq!(control.request_trial(), Err(DeviceError::Io));
+                let mut reopened = Owner::new(control.backend).unwrap();
+                assert_eq!(reopened.request_trial(), Err(DeviceError::InvalidState));
+            }
+        }
+    }
+    #[test]
+    fn reopening_requires_a_fresh_successful_stage() {
+        let mut control = owner(State::Stable);
+        assert_eq!(control.request_trial(), Err(DeviceError::InvalidState));
+        assert_eq!(control.backend.writes, 0);
+        control.stage_update(&mut &[0; 32][..], 32).unwrap();
+        let backend = control.backend;
+        let mut reopened = Owner::new(backend).unwrap();
+        assert_eq!(reopened.request_trial(), Err(DeviceError::InvalidState));
+        assert_eq!(reopened.backend.writes, 1);
+        reopened.stage_update(&mut &[0; 32][..], 32).unwrap();
+        // A failed second stage must invalidate the earlier successful stage.
+        assert_eq!(
+            reopened.stage_update(&mut &[0; 300][..], 512),
+            Err(DeviceError::Io)
+        );
+        assert_eq!(reopened.request_trial(), Err(DeviceError::Io));
+        let mut recovered = Owner::new(reopened.backend).unwrap();
+        assert_eq!(recovered.state(), Ok(State::Stable));
+        assert_eq!(recovered.request_trial(), Err(DeviceError::InvalidState));
+        recovered.stage_update(&mut &[0; 32][..], 32).unwrap();
+        recovered.request_trial().unwrap();
+        assert_eq!(recovered.state(), Ok(State::Pending));
+    }
+    #[test]
     fn trial_request_and_health_confirmation_have_separate_admission() {
         let mut control = owner(State::Stable);
         assert_eq!(control.confirm(), Err(DeviceError::Busy));
         assert_eq!(control.backend.writes, 0);
+        control.stage_update(&mut &[0; 32][..], 32).unwrap();
         control.request_trial().unwrap();
         assert_eq!(control.state(), Ok(State::Pending));
         assert_eq!(control.request_trial(), Err(DeviceError::Busy));
         assert_eq!(control.confirm(), Err(DeviceError::Busy));
-        assert_eq!(control.backend.writes, 1);
+        assert_eq!(control.backend.writes, 2);
         let mut control = owner(State::Trial);
         assert_eq!(control.request_trial(), Err(DeviceError::Busy));
         control.confirm().unwrap();
@@ -208,6 +307,7 @@ mod tests {
     fn failed_or_unobserved_writes_are_sticky() {
         for failure in [Some(DeviceError::Io), None] {
             let mut control = owner(State::Stable);
+            control.stage_update(&mut &[0; 32][..], 32).unwrap();
             control.backend.failure = failure;
             control.backend.ignore = true;
             let expected = failure.unwrap_or(DeviceError::InvalidState);
@@ -215,7 +315,7 @@ mod tests {
             assert_eq!(control.state(), Err(expected));
             assert_eq!(control.request_trial(), Err(expected));
             assert_eq!(control.confirm(), Err(expected));
-            assert_eq!(control.backend.writes, 1);
+            assert_eq!(control.backend.writes, 2);
         }
     }
     #[test]

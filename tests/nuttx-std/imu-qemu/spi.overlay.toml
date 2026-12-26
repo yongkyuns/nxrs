@@ -1,0 +1,16 @@
+remove-devices = ["imu"]
+remove-resources = ["sensor_bus"]
+
+[resources.sensor_spi]
+binding = "qemu_spi"
+frequency = 4_000_000
+
+[devices.imu_spi]
+compatible = "bosch,bmi270"
+bus = "sensor_spi"
+chip-select = 0
+spi-mode = 3
+wake = { kind = "interrupt", resource = "imu_irq" }
+
+[aliases]
+imu = "imu_spi"

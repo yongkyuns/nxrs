@@ -16,7 +16,7 @@ Applications and services do not know the selected board or provider identity.
 Developers select a platform through Cargo:
 
 ~~~sh
-cargo nxrs build --app event-demo --profile pico2-mock
+cargo nxrs build event_demo-pico2_mock
 ~~~
 
 The [CoreS3 navigation profile](../../docs/m5stack-cores3.md) adds raw UART/I²C

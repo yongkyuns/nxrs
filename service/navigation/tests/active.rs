@@ -1,131 +1,182 @@
-use imu::Device;
-use std::time::Duration;
+use imu::{Device, Session};
+use messaging::{
+    control::{Control, ControlRequest, RequestError},
+    reading::Reading,
+};
+use navigation::{FusionConfig, FusionHandle, FusionService, FusionSnapshot};
+use std::time::{Duration, Instant};
 
-use navigation::{FusionConfig, FusionService, GnssService, HealthService, ImuService};
-
-// These integration cases use the profile's same canonical primary device.
-// Hold the fixture through joined service shutdown, not just startup.
+// These cases share the profile's canonical sensors and must join before reuse.
 static PRIMARY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn start_services() -> (
-    navigation::FusionHandle,
-    navigation::ImuHandle,
-    navigation::GnssHandle,
-) {
-    let (fusion, inputs) = FusionService::with_config(FusionConfig {
-        inbox_capacity: 8,
-        output_capacity: 4,
-        publish_every_imu: 2,
-    });
-
-    let imu = ImuService::new(inputs.imu);
-    let gnss = GnssService::new(inputs.gnss);
-
-    (
-        fusion.start().unwrap(),
-        imu.start_on(composition::imu::primary_imu()).unwrap(),
-        gnss.start_on(composition::gnss::primary_gnss()).unwrap(),
-    )
+#[test]
+fn publication_open_failure_remains_terminal_after_the_callback_is_dropped() {
+    let _primary = PRIMARY.lock().unwrap();
+    let device = device::imu();
+    let mut occupied = device.open_default(|_| Ok(())).unwrap();
+    let (publisher, [mut owner, mut other]) = imu::stream::publication::<2>(Duration::from_secs(1));
+    assert_eq!(
+        imu::stream::start_published(device, publisher, |_| Ok(())).err(),
+        Some(imu::DeviceError::Busy)
+    );
+    occupied.request_stop().unwrap();
+    occupied.join().unwrap();
+    assert_eq!(owner.reading(Instant::now()), Reading::Fault);
+    assert_eq!(other.reading(Instant::now()), Reading::Fault);
 }
 
 #[test]
-fn active_services_own_hal_threads_and_lifecycle() {
+fn sensor_hals_publish_independently_without_navigation() {
     let _primary = PRIMARY.lock().unwrap();
-    let (fusion, imu, gnss) = start_services();
+    let (publisher, [mut reader]) = imu::stream::publication::<1>(Duration::from_secs(1));
+    let mut imu = imu::stream::start_published(device::imu(), publisher, |_| Ok(())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if matches!(reader.reading(Instant::now()), Reading::Live(_)) {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    imu.stop().unwrap();
+    assert!(imu.is_quiescent());
+    let (publisher, [mut reader]) = gnss::stream::publication::<1>(Duration::from_secs(1));
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let mut gnss =
+        gnss::stream::start_published(device::gnss::primary_gnss(), publisher, move |event| {
+            if matches!(event.value, gnss::Event::Fix(_) | gnss::Event::NoFix) {
+                let _ = tx.try_send(());
+            }
+            Ok(())
+        })
+        .unwrap();
+    rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(matches!(
+        reader.reading(Instant::now()),
+        Reading::Live(_) | Reading::Stale
+    ));
+    gnss.stop().unwrap();
+    assert!(gnss.is_quiescent());
+}
+
+fn start_waking(service: FusionService) -> FusionHandle {
+    let caller = std::thread::current();
+    service.start_with_wake(move || caller.unpark()).unwrap()
+}
+fn next_snapshot(fusion: &mut FusionHandle, deadline: Instant) -> FusionSnapshot {
+    loop {
+        if let Some(snapshot) = fusion.try_latest().unwrap() {
+            return snapshot;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero(), "fusion snapshot timed out");
+        std::thread::park_timeout(remaining);
+    }
+}
+fn request(control: &mut Control, command: ControlRequest) -> messaging::control::RequestId {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match control.try_request(command) {
+            Ok(id) => return id,
+            Err(RequestError::Full) => {
+                assert!(Instant::now() < deadline);
+                std::thread::park_timeout(Duration::from_millis(2));
+            }
+            Err(error) => panic!("request failed: {error:?}"),
+        }
+    }
+}
+
+#[test]
+fn retained_commands_and_ordered_navigation_share_existing_wait_points() {
+    let _primary = PRIMARY.lock().unwrap();
+    let (fusion, inputs) = FusionService::with_config(FusionConfig {
+        inbox_capacity: 8,
+        publish_every_imu: 2,
+        ..FusionConfig::default()
+    });
+    let mut fusion = start_waking(fusion);
+    let wake = std::thread::current();
+    let (mut imu, mut imu_control) = imu::stream::start_controlled(
+        device::imu(),
+        move |event| inputs.imu.accept(event),
+        move || wake.unpark(),
+    )
+    .unwrap();
+    let wake = std::thread::current();
+    let (mut gnss, mut gnss_control) = gnss::stream::start_controlled(
+        device::gnss::primary_gnss(),
+        move |event| inputs.gnss.accept(event),
+        move || wake.unpark(),
+    )
+    .unwrap();
     assert_eq!(
-        composition::imu::primary_imu().open_default(|_| Ok(())).err(),
+        device::imu().open_default(|_| Ok(())).err(),
         Some(imu::DeviceError::Busy)
     );
-    let (other_fusion, other_inputs) = FusionService::new();
-    let other_fusion = other_fusion.start().unwrap();
-    let other_imu = ImuService::new(other_inputs.imu)
-        .start_on(composition::imu::secondary())
-        .unwrap();
-
-    let mut health = HealthService::default();
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(2);
     let state = loop {
-        let state = fusion
-            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
-            .unwrap();
-        if state.imu_sequence != 0 && state.gnss_sequence != 0 {
+        let state = next_snapshot(&mut fusion, deadline).estimates[0].unwrap();
+        if (state.imu_sequence != 0 || state.rejected_imu != 0)
+            && (state.gnss_sequence != 0 || state.rejected_gnss != 0)
+        {
             break state;
         }
-        assert!(std::time::Instant::now() < deadline);
+        assert!(Instant::now() < deadline);
     };
-    let snapshot = health.observe(state);
-    assert!(snapshot.imu_alive && snapshot.gnss_alive);
-
+    assert!(!state.navigation_usable);
+    // A second independent IMU retains its own lifecycle and control.
+    let (other_fusion, other_inputs) = FusionService::new();
+    let mut other_fusion = start_waking(other_fusion);
+    let (mut other, other_control) = imu::stream::start_controlled(
+        device::imu::secondary(),
+        move |event| other_inputs.imu.accept(event),
+        || {},
+    )
+    .unwrap();
     assert!(
-        other_fusion
-            .recv_timeout(Duration::from_secs(2))
+        next_snapshot(&mut other_fusion, Instant::now() + Duration::from_secs(2)).estimates[0]
             .unwrap()
-            .imu_sequence
+            .rejected_imu
             > 0
     );
-    assert!(other_imu.stop().unwrap().produced > 0);
+    for command in [
+        ControlRequest::Pause,
+        ControlRequest::Resume,
+        ControlRequest::Status,
+    ] {
+        for control in [&mut imu_control, &mut gnss_control] {
+            let id = request(control, command);
+            assert_eq!(
+                control.try_request(ControlRequest::Status),
+                Err(RequestError::Busy)
+            );
+            let reply = control.try_completion().unwrap();
+            assert_eq!(reply.id, id);
+            assert_eq!(reply.request, command);
+            assert_eq!(
+                reply.result.unwrap().sampling,
+                command != ControlRequest::Pause
+            );
+        }
+        if command == ControlRequest::Pause {
+            let paused = imu_control.status().unwrap().stats.produced;
+            std::thread::sleep(Duration::from_millis(25));
+            assert_eq!(imu_control.status().unwrap().stats.produced, paused);
+            assert!(other_control.status().unwrap().sampling);
+        }
+    }
+    other.stop().unwrap();
+    assert!(other_control.status().unwrap().stats.produced > 0);
     other_fusion.stop().unwrap();
-
-    let imu_stats = imu.stop().unwrap();
-    let gnss_stats = gnss.stop().unwrap();
-    let fusion_stats = fusion.stop().unwrap();
-
-    assert!(imu_stats.produced > 0);
-    assert!(gnss_stats.produced > 0);
-    assert!(fusion_stats.inputs >= 2);
-
-    // A completed service shutdown releases the same device for its next owner.
-    use imu::Session;
-    composition::imu::primary_imu()
+    imu.stop().unwrap();
+    gnss.stop().unwrap();
+    assert!(imu_control.status().unwrap().stats.produced > 0);
+    assert!(gnss_control.status().unwrap().stats.produced > 0);
+    assert!(fusion.stop().unwrap().inputs >= 2);
+    device::imu()
         .open_default(|_| Ok(()))
         .unwrap()
         .join()
         .unwrap();
-}
-
-#[test]
-fn sensor_commands_are_processed_inside_the_service_loops() {
-    let _primary = PRIMARY.lock().unwrap();
-    let (fusion, imu, gnss) = start_services();
-
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while gnss.status().unwrap().stats.produced == 0 || imu.status().unwrap().stats.produced == 0 {
-        assert!(std::time::Instant::now() < deadline);
-        let _ = fusion.recv_timeout(Duration::from_millis(50));
-    }
-    let before = imu.status().unwrap();
-    assert!(before.sampling);
-    assert!(before.stats.produced > 0);
-
-    imu.pause().unwrap();
-    let paused = imu.status().unwrap();
-    assert!(!paused.sampling);
-    let paused_count = paused.stats.produced;
-    std::thread::sleep(Duration::from_millis(25));
-    assert_eq!(imu.status().unwrap().stats.produced, paused_count);
-
-    imu.resume().unwrap();
-    let resumed = imu.status().unwrap();
-    assert!(resumed.sampling);
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while imu.status().unwrap().stats.produced == paused_count {
-        assert!(std::time::Instant::now() < deadline);
-        let _ = fusion.recv_timeout(Duration::from_millis(50));
-    }
-
-    let gnss_before = gnss.status().unwrap();
-    gnss.pause().unwrap();
-    let gnss_paused = gnss.status().unwrap();
-    assert!(!gnss_paused.sampling);
-    assert!(gnss_paused.stats.produced >= gnss_before.stats.produced);
-    gnss.resume().unwrap();
-    let gnss_resumed = gnss.status().unwrap();
-    assert!(gnss_resumed.sampling);
-
-    let imu_stats = imu.stop().unwrap();
-    let gnss_stats = gnss.stop().unwrap();
-    let fusion_stats = fusion.stop().unwrap();
-    assert!(imu_stats.produced > 0);
-    assert!(gnss_stats.produced > 0);
-    assert!(fusion_stats.inputs > 0);
 }

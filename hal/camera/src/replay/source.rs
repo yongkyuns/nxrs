@@ -10,8 +10,8 @@ fn invalid(message: &'static str) -> io::Error {
 }
 
 /// Packed raw-frame replay. Loading is blocking setup; polling is a bounded
-/// in-memory copy. Supports Gray8 and packed RGB565, not compressed JPEG,
-/// row padding, live capture, or arbitrary video-container decoding.
+/// in-memory copy for packed Gray8, RGB565 and YUYV. Compressed JPEG,
+/// row padding, live capture, and arbitrary video-container decoding are unsupported.
 pub struct ReplayCamera {
     bytes: Vec<u8>,
     format: Format,

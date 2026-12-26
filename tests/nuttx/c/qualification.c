@@ -60,7 +60,26 @@ struct preemption
   unsigned int wakes;
   int error;
   int lock_scheduler;
+#ifdef CONFIG_ARCH_CHIP_ESP32S3
+  uint32_t boolean_register;
+#endif
 };
+
+#ifdef CONFIG_ARCH_CHIP_ESP32S3
+#define BOOLEAN_REGISTER_PATTERN 0xaa55u
+
+static void set_boolean_register(uint32_t value)
+{
+  __asm__ volatile("wsr %0, BR; rsync" : : "a"(value) : "memory");
+}
+
+static uint32_t read_boolean_register(void)
+{
+  uint32_t value;
+  __asm__ volatile("rsr %0, BR" : "=a"(value) : : "memory");
+  return value;
+}
+#endif
 
 static int wait_sem(sem_t *semaphore)
 {
@@ -89,6 +108,9 @@ static void *high_priority(void *argument)
       test->wakes++;
     }
 done:
+#ifdef CONFIG_ARCH_CHIP_ESP32S3
+  set_boolean_register(0x55aau);
+#endif
   atomic_store_explicit(&test->stop, 1, memory_order_release);
   return NULL;
 }
@@ -100,6 +122,9 @@ static void *cpu_bound(void *argument)
   if (test->lock_scheduler) sched_lock();
   atomic_store_explicit(&test->active, 1, memory_order_release);
   sem_post(&test->go);
+#ifdef CONFIG_ARCH_CHIP_ESP32S3
+  set_boolean_register(BOOLEAN_REGISTER_PATTERN);
+#endif
   /* No sleeps, yields, clock calls, or syscalls in the workload. Only a target
    * timer interrupt can wake and schedule the higher-priority sleeper while
    * this single-core FIFO task is running. The finite cap is a fail-safe,
@@ -110,6 +135,9 @@ static void *cpu_bound(void *argument)
       if (atomic_load_explicit(&test->stop, memory_order_acquire)) break;
       atomic_store_explicit(&test->work, i, memory_order_relaxed);
     }
+#ifdef CONFIG_ARCH_CHIP_ESP32S3
+  test->boolean_register = read_boolean_register();
+#endif
   atomic_store_explicit(&test->active, 0, memory_order_release);
   if (test->lock_scheduler) sched_unlock();
   return NULL;
@@ -155,6 +183,14 @@ static int preemption_trial(int lock_scheduler, unsigned int *work)
     }
   if (pthread_join(low, NULL) != 0 || pthread_join(high, NULL) != 0) abort();
   *work = atomic_load_explicit(&test.work, memory_order_relaxed);
+#ifdef CONFIG_ARCH_CHIP_ESP32S3
+  if (test.boolean_register != BOOLEAN_REGISTER_PATTERN)
+    {
+      printf("RC_TARGET_PREEMPT boolean register changed to 0x%04lx\n",
+             (unsigned long)test.boolean_register);
+      goto cleanup;
+    }
+#endif
   if (lock_scheduler)
     result = (test.error == 1 && test.wakes == 0 && *work == 10000) ? 0 : -1;
   else

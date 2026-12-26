@@ -1,0 +1,184 @@
+--- a/arch/xtensa/src/common/espressif/esp_wlan_netdev.c
++++ b/arch/xtensa/src/common/espressif/esp_wlan_netdev.c
+@@ -38,6 +38,13 @@
+ #include "esp_wifi_api.h"
+ #include "esp_wifi_utils.h"
+ #include "esp_wlan_netdev.h"
++
++#ifdef CONFIG_ESPRESSIF_WIFI_ASSOCIATION_WAIT
++/* Selected only for an exclusive station on the pinned ESP32-S3 SDK. */
++#  include <nuttx/clock.h>
++#  include <nuttx/semaphore.h>
++#  define ESP_WLAN_HAS_STA_WAIT
++#endif
+ 
+ /****************************************************************************
+  * Pre-processor Definitions
+@@ -163,6 +170,31 @@
+ 
+ /* Station interface control structure */
+ 
++#ifdef ESP_WLAN_HAS_STA_WAIT
++/* The pinned ESP32-S3 radio archive sets this state when authentication
++ * finishes and clears it synchronously when the station leaves. A queued
++ * event is only a hint to observe that state.
++ */
++
++bool ieee80211_sta_is_connected(void);
++static sem_t g_sta_association = SEM_INITIALIZER(0);
++static bool g_sta_connect_waiting;
++static bool g_sta_wait_retired;
++
++static void esp_wlan_sta_wake(void)
++{
++  int pending;
++
++  /* The station netdev lock serializes retirement and the single wake. */
++
++  if (g_sta_connect_waiting &&
++      nxsem_get_value(&g_sta_association, &pending) == OK && pending <= 0)
++    {
++      nxsem_post(&g_sta_association);
++    }
++}
++#endif
++
+ #ifdef ESP_WLAN_HAS_STA
+ static struct esp_wlan_priv_s g_wlan_sta =
+ {
+@@ -280,6 +312,18 @@
+       wlerr("ERROR: Failed to stop Wi-Fi station\n");
+     }
+ 
++#ifdef ESP_WLAN_HAS_STA_WAIT
++  if (ret == OK)
++    {
++      FAR struct net_driver_s *netdev = &priv->dev.netdev;
++
++      netdev_lock(netdev);
++      g_sta_wait_retired = true;
++      esp_wlan_sta_wake();
++      netdev_unlock(netdev);
++    }
++#endif
++
+   return ret;
+ }
+ 
+@@ -429,14 +473,70 @@
+   struct esp_wlan_priv_s *priv = (struct esp_wlan_priv_s *)dev;
+ 
+ #ifdef ESP_WLAN_HAS_STA
++#ifndef ESP_WLAN_HAS_STA_WAIT
+   int ret;
+   useconds_t timeout = 1000 * 1000;  /* 1 second */
+   int timeout_count = CONNECT_TIMEOUT;
+   volatile bool connection_success = false;
+   volatile bool timeout_reached = false;
++#endif
+ 
+   if (priv->mode == IW_MODE_INFRA)
+     {
++#ifdef ESP_WLAN_HAS_STA_WAIT
++      FAR struct net_driver_s *netdev = &priv->dev.netdev;
++      struct timespec deadline;
++      struct timespec now;
++      int ret;
++
++      netdev_lock(netdev);
++      if (!IFF_IS_UP(netdev->d_flags) || g_sta_connect_waiting)
++        {
++          ret = !IFF_IS_UP(netdev->d_flags) ? -ENETDOWN : -EBUSY;
++          netdev_unlock(netdev);
++          return ret;
++        }
++
++      nxsem_trywait(&g_sta_association);
++      g_sta_wait_retired = false;
++      g_sta_connect_waiting = true;
++      netdev_unlock(netdev);
++
++      ret = esp_wifi_sta_connect(false);
++      clock_systime_timespec(&deadline);
++      deadline.tv_sec += CONNECT_TIMEOUT;
++
++      netdev_lock(netdev);
++      while (ret >= 0)
++        {
++          if (g_sta_wait_retired || !IFF_IS_UP(netdev->d_flags))
++            {
++              ret = -ENETDOWN;
++              break;
++            }
++
++          clock_systime_timespec(&now);
++          if (clock_timespec_compare(&now, &deadline) >= 0)
++            {
++              ret = -ETIMEDOUT;
++              break;
++            }
++
++          if (IFF_IS_RUNNING(netdev->d_flags) && ieee80211_sta_is_connected())
++            {
++              break;
++            }
++
++          netdev_unlock(netdev);
++          ret = nxsem_clockwait_uninterruptible(&g_sta_association,
++                                               CLOCK_MONOTONIC, &deadline);
++          netdev_lock(netdev);
++        }
++
++      g_sta_connect_waiting = false;
++      netdev_unlock(netdev);
++      return ret;
++#else
+       ret = esp_wifi_sta_connect(false);
+       if (ret < 0)
+         {
+@@ -469,6 +569,7 @@
+         }
+ 
+       return ret;
++#endif
+     }
+ #endif
+ 
+@@ -1306,7 +1407,20 @@
+ void esp_wlan_sta_connect_success_hook(void)
+ {
+   struct esp_wlan_priv_s *priv = &g_wlan_sta;
++#ifdef ESP_WLAN_HAS_STA_WAIT
++  FAR struct net_driver_s *netdev = &priv->dev.netdev;
++
++  netdev_lock(netdev);
++  if (IFF_IS_UP(netdev->d_flags) && ieee80211_sta_is_connected())
++    {
++      netdev_lower_carrier_on(&priv->dev);
++      esp_wlan_sta_wake();
++    }
++
++  netdev_unlock(netdev);
++#else
+   netdev_lower_carrier_on(&priv->dev);
++#endif
+ }
+ #endif
+ 
+--- a/arch/xtensa/src/common/espressif/Kconfig
++++ b/arch/xtensa/src/common/espressif/Kconfig
+@@ -2133,6 +2133,14 @@
+ 
+ endchoice # ESPRESSIF_WIFI_MODE
+ 
++config ESPRESSIF_WIFI_ASSOCIATION_WAIT
++	bool "Event-driven association for an exclusively owned ESP32-S3 station"
++	default n
++	depends on ARCH_CHIP_ESP32S3 && ESPRESSIF_WIFI_STATION
++	---help---
++		Enable only when one owner serializes association and station
++		lifetime. Uses the pinned ESP32-S3 radio association predicate.
++
+ menu "SoftAP Configuration"
+ 	depends on ESPRESSIF_WIFI_SOFTAP || ESPRESSIF_WIFI_STATION_SOFTAP
+ 

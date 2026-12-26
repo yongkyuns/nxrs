@@ -1,78 +1,34 @@
 #![allow(unsafe_code)]
 
-use super::{normalize_scan, read_scan_with_retry, station, Field, SCAN_READ_TIMEOUT};
-use crate::worker::Driver;
+use super::{
+    normalize_scan, read_scan_with_retry, reserve_scan_workspace, station, Field, SCAN_READ_TIMEOUT,
+};
+use crate::platform::worker::Driver;
 use crate::{AccessPoint, Capabilities, Credentials, Error, LinkState, Ssid};
-use std::boxed::Box;
-use std::ffi::{c_char, c_int, CString};
+use std::ffi::{c_int, CString};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::thread;
 use std::time::{Duration, Instant};
-use std::vec;
 
-const SCAN_BYTES: usize = 4096;
-
-unsafe extern "C" {
-    fn wifi_station_available() -> c_int;
-    fn wifi_quiescence_available() -> c_int;
-    fn wifi_interface_flags_get(
-        fd: c_int,
-        interface: *const c_char,
-        flags: *mut u32,
-        up_mask: *mut u32,
-    ) -> c_int;
-    fn wifi_interface_flags_set(fd: c_int, interface: *const c_char, flags: u32) -> c_int;
-    fn wifi_station_link(fd: c_int, interface: *const c_char, state: *mut u32) -> c_int;
-    fn wifi_station_infra(fd: c_int, interface: *const c_char) -> c_int;
-    fn wifi_station_wpa(fd: c_int, interface: *const c_char, secured: c_int) -> c_int;
-    fn wifi_station_cipher(fd: c_int, interface: *const c_char, secured: c_int) -> c_int;
-    fn wifi_station_key(
-        fd: c_int,
-        interface: *const c_char,
-        password: *const u8,
-        length: usize,
-    ) -> c_int;
-    fn wifi_station_ssid(
-        fd: c_int,
-        interface: *const c_char,
-        ssid: *const u8,
-        length: usize,
-    ) -> c_int;
-    fn wifi_station_disconnect(fd: c_int, interface: *const c_char) -> c_int;
-    fn wifi_station_address(interface: *const c_char, field: u32, value: u32) -> c_int;
-    fn wifi_station_mac(interface: *const c_char, mac: *mut u8) -> c_int;
-    fn wifi_dhcp_open(
-        interface: *const c_char,
-        mac: *const u8,
-        client: *mut *mut core::ffi::c_void,
-    ) -> c_int;
-    fn wifi_dhcp_request(client: *mut core::ffi::c_void, lease: *mut station::Lease) -> c_int;
-    fn wifi_dhcp_close(client: *mut core::ffi::c_void);
-    fn wifi_scan_check(fd: c_int, interface: *const c_char) -> c_int;
-    fn wifi_scan_start(fd: c_int, interface: *const c_char) -> c_int;
-    fn wifi_scan_read(
-        fd: c_int,
-        interface: *const c_char,
-        buffer: *mut u8,
-        capacity: usize,
-        length: *mut usize,
-    ) -> c_int;
-    fn wifi_scan_next(
-        buffer: *const u8,
-        length: usize,
-        offset: *mut usize,
-        field: *mut Field,
-    ) -> c_int;
-}
+#[path = "ffi/mod.rs"]
+mod ffi;
+use self::ffi::{
+    wifi_dhcp_close, wifi_dhcp_open, wifi_dhcp_request, wifi_initialize_network,
+    wifi_interface_flags_get, wifi_interface_flags_set, wifi_quiescence_available, wifi_scan_check,
+    wifi_scan_next, wifi_scan_read, wifi_scan_start, wifi_station_address, wifi_station_available,
+    wifi_station_cipher, wifi_station_disconnect, wifi_station_infra, wifi_station_interface_index,
+    wifi_station_key, wifi_station_link, wifi_station_mac, wifi_station_ssid, wifi_station_wpa,
+};
 
 pub(super) struct Native {
     socket: UdpSocket,
     interface: CString,
+    exclusive_station: bool,
     owns_address: bool,
     lease_until: Option<Instant>,
-    scan_buffer: Box<[u8]>,
+    scan_buffer: Vec<u8>,
 }
 
 fn open_interface() -> Result<(UdpSocket, CString), Error> {
@@ -140,9 +96,10 @@ impl Native {
         Ok(Self {
             socket,
             interface,
+            exclusive_station: env!("WIFI_EXCLUSIVE_STATION") == "true",
             owns_address: false,
             lease_until: None,
-            scan_buffer: vec![0; SCAN_BYTES].into_boxed_slice(),
+            scan_buffer: Vec::new(),
         })
     }
 
@@ -184,6 +141,10 @@ impl Native {
 }
 
 impl Driver for Native {
+    fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        // SAFETY: the owned interface name is a live NUL-terminated string.
+        core::num::NonZeroU32::new(unsafe { wifi_station_interface_index(self.interface.as_ptr()) })
+    }
     fn capabilities(&self) -> Capabilities {
         // SAFETY: no-argument build-configuration witness.
         let station = unsafe { wifi_station_available() } == 1;
@@ -224,14 +185,13 @@ impl Driver for Native {
                 status(unsafe { wifi_dhcp_request(client.0.as_ptr(), &mut lease) })?;
                 drop(client);
                 let seconds = station::install(&mut Control(self), lease)?;
-                self.lease_until = Some(
-                    started
-                        .checked_add(Duration::from_secs(u64::from(seconds)))
-                        .ok_or(Error::Protocol)?,
-                );
-                if self.link()? != LinkState::Addressed {
+                let until = started
+                    .checked_add(Duration::from_secs(u64::from(seconds)))
+                    .ok_or(Error::Protocol)?;
+                if !self.associated()? || Instant::now() >= until {
                     return Err(Error::Unavailable);
                 }
+                self.lease_until = Some(until);
                 Ok(())
             });
         if result.is_err() {
@@ -267,7 +227,15 @@ impl Driver for Native {
                     .lease_until
                     .is_some_and(|until| Instant::now() >= until))
         {
-            self.clear_address()?;
+            let cleared = self.clear_address();
+            if associated && self.exclusive_station {
+                // The product assigned the station to NXRS. Retire this join
+                // so the next Connect applies its own credentials before DHCP.
+                let disconnected = self.disassociate();
+                cleared.and(disconnected)?;
+                return Ok(LinkState::Disconnected);
+            }
+            cleared?;
         }
         Ok(if !associated {
             LinkState::Disconnected
@@ -277,7 +245,13 @@ impl Driver for Native {
             LinkState::Associated
         })
     }
+    fn prepare_scan(&mut self) -> Result<(), Error> {
+        // The first explicit scan reserves the worker's workspace before
+        // native I/O. Association and disconnect never need it.
+        reserve_scan_workspace(&mut self.scan_buffer)
+    }
     fn scan(&mut self, emit: &mut dyn FnMut(AccessPoint) -> bool) -> Result<bool, Error> {
+        let buffer = self.scan_buffer.as_mut_slice();
         // SAFETY: live borrowed std descriptor and NUL-terminated name. The C
         // helpers are synchronous, do not close fd, and retain no pointer.
         status(unsafe { wifi_scan_start(self.socket.as_raw_fd(), self.interface.as_ptr()) })?;
@@ -289,19 +263,19 @@ impl Driver for Native {
                     wifi_scan_read(
                         self.socket.as_raw_fd(),
                         self.interface.as_ptr(),
-                        self.scan_buffer.as_mut_ptr(),
-                        self.scan_buffer.len(),
+                        buffer.as_mut_ptr(),
+                        buffer.len(),
                         &mut length,
                     )
                 })?;
-                if length > self.scan_buffer.len() {
+                if length > buffer.len() {
                     return Err(Error::Protocol);
                 }
                 Ok(length)
             },
             SCAN_READ_TIMEOUT,
         )?;
-        let buffer = &self.scan_buffer[..length];
+        let buffer = &buffer[..length];
         normalize_scan(
             length,
             |offset| {
@@ -410,9 +384,6 @@ impl Drop for Dhcp {
 }
 
 pub(super) fn initialize_network() -> i32 {
-    unsafe extern "C" {
-        fn wifi_initialize_network() -> i32;
-    }
     // SAFETY: synchronous SDK setup; the caller serializes and retains failures.
     unsafe { wifi_initialize_network() }
 }

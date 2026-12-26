@@ -1,0 +1,100 @@
+Subject: [PATCH] Bluetooth: expose notification value capacity
+
+Return the same negotiated value limit used for nonblocking sends.
+This is an advisory scalar observation, with no allocation or queue access.
+
+diff --git a/wireless/bluetooth/bt_att.c b/wireless/bluetooth/bt_att.c
+index 11ba509..9a8aabf 100644
+--- a/wireless/bluetooth/bt_att.c
++++ b/wireless/bluetooth/bt_att.c
+@@ -1923,6 +1923,39 @@ FAR struct bt_buf_s *bt_att_create_pdu(FAR struct bt_conn_s *conn,
+   return buf;
+ }
+ 
++/* The maximum value carried by one notification. A connection reference
++ * keeps the native context valid; take scalar observations once because
++ * negotiated limits can change. The send path rechecks the same capacity.
++ */
++
++size_t bt_att_notify_capacity(FAR struct bt_conn_s *conn)
++{
++  FAR struct bt_att_s *att = conn->att;
++  const size_t att_head = sizeof(struct bt_att_hdr_s) +
++                          sizeof(struct bt_att_notify_s);
++  const size_t acl_head = sizeof(struct bt_l2cap_hdr_s) + att_head;
++  const size_t head = g_btdev.btdev->head_reserve +
++                      sizeof(struct bt_hci_acl_hdr_s) + acl_head;
++  size_t mtu;
++  size_t le_mtu;
++
++  if (!att || conn->state != BT_CONN_CONNECTED)
++    {
++      return 0;
++    }
++
++  mtu = att->mtu;
++  le_mtu = g_btdev.le_mtu;
++  if (mtu <= att_head || le_mtu <= acl_head ||
++      BLUETOOTH_MAX_FRAMELEN <= head || CONFIG_IOB_BUFSIZE <= head)
++    {
++      return 0;
++    }
++
++  return MIN(MIN(mtu - att_head, le_mtu - acl_head),
++             MIN(BLUETOOTH_MAX_FRAMELEN - head, CONFIG_IOB_BUFSIZE - head));
++}
++
+ /* Queue one complete ACL packet without waiting for TX space. The caller
+  * retains its value bytes until a positive return. Splitting ATT values is
+  * left to the caller, so a packet cannot be partially queued.
+@@ -1932,7 +1965,6 @@ int bt_att_try_notify(FAR struct bt_conn_s *conn, uint16_t handle,
+                       FAR const uint8_t *value, size_t len,
+                       CODE void (*ready)(uint16_t))
+ {
+-  FAR struct bt_att_s *att = conn->att;
+   FAR struct bt_l2cap_hdr_s *l2cap;
+   FAR struct bt_hci_acl_hdr_s *acl;
+   FAR struct bt_att_hdr_s *hdr;
+@@ -1942,25 +1974,22 @@ int bt_att_try_notify(FAR struct bt_conn_s *conn, uint16_t handle,
+   const size_t att_head = sizeof(*hdr) + sizeof(*nfy);
+   const size_t acl_head = sizeof(*l2cap) + att_head;
+   const size_t reserve = g_btdev.btdev->head_reserve;
+-  const size_t head = reserve + sizeof(*acl) + acl_head;
++  size_t capacity;
+   irqstate_t flags;
+   int ret;
+ 
+-  if (!att || conn->state != BT_CONN_CONNECTED)
++  if (!conn->att || conn->state != BT_CONN_CONNECTED)
+     {
+       return -ENOTCONN;
+     }
+ 
+-  if (att->mtu <= att_head || g_btdev.le_mtu <= acl_head ||
+-      BLUETOOTH_MAX_FRAMELEN <= head || CONFIG_IOB_BUFSIZE <= head)
++  capacity = bt_att_notify_capacity(conn);
++  if (capacity == 0)
+     {
+       return -EMSGSIZE;
+     }
+ 
+-  len = MIN(len, att->mtu - att_head);
+-  len = MIN(len, g_btdev.le_mtu - acl_head);
+-  len = MIN(len, BLUETOOTH_MAX_FRAMELEN - head);
+-  len = MIN(len, CONFIG_IOB_BUFSIZE - head);
++  len = MIN(len, capacity);
+   iob = iob_tryalloc(true);
+   if (!iob)
+     {
+diff --git a/wireless/bluetooth/bt_att.h b/wireless/bluetooth/bt_att.h
+index 273ecc4..fb8a149 100644
+--- a/wireless/bluetooth/bt_att.h
++++ b/wireless/bluetooth/bt_att.h
+@@ -438,6 +438,7 @@ struct bt_buf_s *bt_att_create_pdu(FAR struct bt_conn_s *conn, uint8_t op,
+ 
+ /* Send ATT PDU over a connection */
+ 
++size_t bt_att_notify_capacity(FAR struct bt_conn_s *conn);
+ int bt_att_try_notify(FAR struct bt_conn_s *conn, uint16_t handle,
+                       FAR const uint8_t *value, size_t len,
+                       CODE void (*ready)(uint16_t));

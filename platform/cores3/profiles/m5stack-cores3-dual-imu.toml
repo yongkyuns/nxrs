@@ -1,0 +1,279 @@
+# CoreS3 with M135, both CPUs, PSRAM, display and concurrent BLE/Wi-Fi.
+extends = "m5stack-cores3-gnss"
+cpus = 2
+hal = { wifi = "nuttx", display = "nuttx", touch = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx", battery = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx", console = "nuttx", syslog = "nuttx", time = "nuttx" }
+
+[console]
+device = "/dev/console"
+
+[build]
+size-optimized = true
+
+[scheduling]
+# Display updates run below BLE. Acquisition uses the default priority of 100.
+background = 98
+normal = 99
+
+[devices.onboard]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x69
+wake = { kind = "periodic" }
+
+[devices.fuel_gauge]
+compatible = "x-powers,axp2101-fuel-gauge"
+bus = "sensor_bus"
+address = 0x34
+
+[aliases]
+# The inherited imu device is the M135 BMI270, set to 0x68.
+imu = "onboard"
+imu_secondary = "imu"
+battery = "fuel_gauge"
+
+[display]
+device = "/dev/spi2"
+
+[wifi]
+interface = "wlan0"
+exclusive-station = true
+
+[touch]
+device = "/dev/input0"
+
+[watchdog]
+device = "/dev/watchdog0"
+mode = "runtime"
+
+[kconfig.values]
+# A fatal error is recorded in RTC SRAM before resetting the board.
+BOARDCTL_RESET = true
+BOARD_RESET_ON_ASSERT = 2
+BOARD_CRASHDUMP_CUSTOM = true
+BOARD_CRASHDUMP_EARLY = true
+ESP32S3_SPIRAM_MODE_QUAD = true
+ESP32S3_SPIRAM_USER_HEAP = true
+ESP32S3_FLASH_FREQ_80M = true
+ESP32S3_I2C_COMMAND_CHAIN = true
+ESP32S3_SPIRAM_SPEED_40M = true
+ESP32S3_M5_CORES3_LCD = true
+ESP32S3_SPI2 = true
+ESP32S3_SPI_SWCS = true
+SPI_EXCHANGE = true
+SPI_CMDDATA = true
+SPI_DRIVER = true
+ESP32S3_SPI_DMA = true
+INPUT = true
+INPUT_FT5X06 = true
+FT5X06_POLLMODE = true
+FT5X06_SINGLEPOINT = true
+ESP32S3_M5_CORES3_TOUCH = true
+ESP32S3_SPIFLASH = true
+ESP32S3_MTD = true
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true
+NET = true
+NET_SOCKOPTS = true
+NET_BLUETOOTH = true
+NETDEV_LATEINIT = true
+NETDEV_IOCTL = true
+DRIVERS_WIRELESS = true
+DRIVERS_BLUETOOTH = true
+WIRELESS = true
+WIRELESS_BLUETOOTH = true
+WIRELESS_BLUETOOTH_HOST = true
+ALLOW_BSD_COMPONENTS = true
+ESPRESSIF_BLE = true
+TIMER = true
+SCHED_LPWORK = true
+ESPRESSIF_WIFI = true
+ESPRESSIF_WIFI_STATION = true
+ESPRESSIF_WIFI_BT_COEXIST = true
+ESP_COEX_SW_COEXIST_ENABLE = true
+DRIVERS_IEEE80211 = true
+NETDEV_WIRELESS_IOCTL = true
+NETDEV_WIRELESS_HANDLER = true
+NET_IPv4 = true
+NET_UDP = true
+NET_TCP = true
+NETUTILS_DHCPC = true
+NETUTILS_NETINIT = true
+NET_BROADCAST = true
+NETDB_DNSCLIENT = true
+NETUTILS_NETLIB = true
+NET_ICMP = true
+NET_ICMP_SOCKET = true
+ESP32S3_RNG = true
+DEV_RANDOM = true
+WATCHDOG = true
+ESP32S3_MWDT0 = true
+BOARDCTL = true
+BOARDCTL_RESET_CAUSE = true
+CLOCK_TIMEKEEPING = true
+CLOCK_ADJTIME = true
+SYSLOG = true
+RAMLOG = true
+RAMLOG_SYSLOG = true
+RAMLOG_NONBLOCKING = true
+ESP32S3_SPIRAM_COMMON_HEAP = false
+NIMBLE = false
+PM = false
+ESPRESSIF_AUTO_SLEEP = false
+ESP32S3_SPI_UDCS = false
+ESPRESSIF_WIFI_ENABLE_WPA3_SAE = false
+ESPRESSIF_WIFI_ENABLE_WPA3_OWE_STA = false
+NSH_NETINIT = false
+NETINIT_DHCPC = false
+WIRELESS_WAPI = false
+ESP32S3_SPI3 = false
+SPI_HWFEATURES = false
+MMCSD_SPI = false
+ESP32S3_PARTITION_TABLE = false
+ESP32S3_SPIFLASH_AUTO_BRINGUP = false
+MTD_CONFIG_NONE = false
+WATCHDOG_AUTOMONITOR = false
+WATCHDOG_PANIC_NOTIFIER = false
+# Ordinary Rust and native diagnostics enter RAM only. USB remains an
+# explicit console/telemetry endpoint, never a producer's syslog sink.
+SYSLOG_CONSOLE = false
+SYSLOG_CHAR = false
+SYSLOG_STREAM = false
+SYSLOG_RPMSG = false
+SYSLOG_RTT = false
+SYSLOG_CDCACM = false
+SYSLOG_INTBUFFER = false
+SYSLOG_REGISTER = false
+SYSLOG_IOCTL = false
+SYSLOG_CRLF = false
+SYSLOG_CHARDEV = false
+CONSOLE_SYSLOG = false
+SERIAL_CONSOLE_TXBUFSIZE = 1024
+# Native header uses eight bytes; the 4096-byte payload keeps modulo
+# addressing correct when RAMLOG's uint32_t byte position wraps.
+RAMLOG_BUFSIZE = 4104
+SYSLOG_MAX_CHANNELS = 1
+SYSLOG_BUFSIZE = 64
+SYSLOG_DEVPATH = '"/dev/kmsg"'
+# NuttX uses separate heaps for internal SRAM and external PSRAM.
+MM_REGIONS = 1
+ESP32S3_SPIFLASH_OP_TASK_STACKSIZE = 1536
+UART1_RXBUFSIZE = 1024
+# Fit one full-width, eight-row RGB565 strip in a single DMA transfer.
+ESP32S3_SPI_DMA_BUFSIZE = 5120
+ESP32S3_SPI2_CSPIN = 3
+ESP32S3_SPI2_CLKPIN = 36
+ESP32S3_SPI2_MOSIPIN = 37
+ESP32S3_SPI2_MISOPIN = -1
+ESP32S3_STORAGE_MTD_OFFSET = "0xf00000"
+ESP32S3_STORAGE_MTD_SIZE = "0x4000"
+MTD_CONFIG_NAME_LEN = 32
+BOARD_INITTHREAD_STACKSIZE = 8192
+FT5X06_POLL_IDLE_MS = 40
+BLUETOOTH_TXCMD_STACKSIZE = 4096
+BLUETOOTH_TXCONN_STACKSIZE = 4096
+# LPWORK dispatches BLE callbacks. Keep it below sensor acquisition.
+SCHED_LPWORKPRIORITY = 99
+SCHED_LPWORKSTACKSIZE = 4096
+# Shared native packet buffers for one BLE central and one Wi-Fi station.
+IOB_NBUFFERS = 40
+IOB_BUFSIZE = 400
+IOB_NCHAINS = 32
+NET_TCP_PREALLOC_CONNS = 4
+NET_UDP_PREALLOC_CONNS = 4
+ESPRESSIF_WIFI_STATIC_RX_BUFFER_NUM = 4
+ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM = 8
+ESPRESSIF_WIFI_DYNAMIC_TX_BUFFER_NUM = 8
+ESPRESSIF_WIFI_RX_BA_WIN = 4
+ESPRESSIF_WIFI_TX_BA_WIN = 4
+NET_ETH_PKTSIZE = 1514
+NETINIT_IPADDR = "0x00000000"
+NETINIT_NETMASK = "0x00000000"
+NETINIT_DRIPADDR = "0x00000000"
+NETUTILS_DHCPC_RECV_TIMEOUT_MS = 1000
+NETUTILS_DHCPC_RETRIES = 3
+NETUTILS_DHCPC_BOOTP_FLAGS = "0x8000"
+BLUETOOTH_MAX_CONN = 1
+BLUETOOTH_MAXSCANDATA = 64
+BLUETOOTH_MAXSCANRESULT = 32
+PREALLOC_MQ_MSGS = 32
+
+# Clear inherited settings that do not apply to this product.
+DEBUG_ASSERTIONS = "default"
+DEBUG_FEATURES = "default"
+DEV_GPIO = "default"
+ESP32S3_SPIRAM_MODE_OCT = "default"
+ESPRESSIF_GPIO_IRQ = "default"
+
+[kconfig.require]
+BOARD_CRASHDUMP_EARLY = true
+BOARD_RESET_ON_ASSERT = 2
+BUILD_FLAT = true
+SYSLOG_BUFFER = true
+SYSLOG_CONSOLE = false
+SYSLOG_DEFAULT = false
+ESPRESSIF_SIMPLE_BOOT = true
+ESP32S3_FLASH_FREQ = 80
+MM_REGIONS = 1
+ESP32S3_I2C_COMMAND_CHAIN = true
+ESP32S3_SPIRAM_SPEED = 40
+ESPRESSIF_WIFI = true
+ESPRESSIF_WIFI_STATION = true
+ESPRESSIF_WIFI_BT_COEXIST = true
+ESPRESSIF_WIFI_ENABLE_WPA3_SAE = false
+ESPRESSIF_WIFI_ENABLE_WPA3_OWE_STA = false
+PTHREAD_MUTEX_TYPES = true
+ESP32S3_M5_CORES3_LCD = true
+SPI_DRIVER = true
+SPI_CMDDATA = true
+ESP32S3_SPI_DMA = true
+ESP32S3_SPI_DMA_BUFSIZE = 5120
+ESP32S3_SPI2_CSPIN = 3
+ESP32S3_SPI2_CLKPIN = 36
+ESP32S3_SPI2_MOSIPIN = 37
+ESP32S3_SPI2_MISOPIN = -1
+ESP32S3_MTD = true
+ESPRESSIF_BLE = true
+NET_BLUETOOTH = true
+WIRELESS_BLUETOOTH_HOST = true
+SCHED_LPWORKPRIORITY = 99
+WATCHDOG = true
+ESP32S3_MWDT0 = true
+BOARDCTL_RESET_CAUSE = true
+WATCHDOG_AUTOMONITOR = false
+WATCHDOG_PANIC_NOTIFIER = false
+ESP32S3_STORAGE_MTD_OFFSET = "0xf00000"
+ESP32S3_STORAGE_MTD_SIZE = "0x4000"
+NIMBLE = false
+PM = false
+ESPRESSIF_AUTO_SLEEP = false
+MMCSD_SPI = false
+ESP32S3_PARTITION_TABLE = false
+ESP32S3_SPIFLASH_AUTO_BRINGUP = false
+RTC_HIRES = false
+SYSLOG_CHAR = false
+SYSLOG_STREAM = false
+SYSLOG_RPMSG = false
+SYSLOG_RTT = false
+SYSLOG_CDCACM = false
+SYSLOG_INTBUFFER = false
+SYSLOG_REGISTER = false
+SYSLOG_IOCTL = false
+SYSLOG_CRLF = false
+SYSLOG_CHARDEV = false
+CONSOLE_SYSLOG = false
+
+# Clear inherited settings that do not apply to this product.
+ARCH_BOARD_COMMON = "default"
+DEV_GPIO = "default"
+DEV_GPIO_NPOLLWAITERS = "default"
+ESP32S3_FLASH_16M = "default"
+ESP32S3_SPIRAM_SIZE = "default"
+NSH_PIPELINE = "default"
+SMP = "default"
+
+[resources.gnss_pps]
+binding = "gpio10"
+
+[devices.navigation]
+pps = "gnss_pps"
+navigation-period-ms = 500

@@ -1,0 +1,19 @@
+# Production time-control/service qualification, not a physical RTC claim.
+extends = "mps2-an521-mock"
+
+[hal]
+time = "nuttx"
+
+# Profile inheritance replaces this table. Preserve the runtime proxy's full
+# admission, including DEBUG_SCHED off so it does not seed a clock-wrap stress.
+[kconfig.values]
+CLOCK_TIMEKEEPING = true
+CLOCK_ADJTIME = true
+RTC = false
+RTC_HIRES = false
+USEC_PER_TICK = 100
+
+[kconfig.require]
+USEC_PER_TICK = 100
+RTC = false
+RTC_HIRES = false

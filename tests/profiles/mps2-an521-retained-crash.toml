@@ -1,0 +1,26 @@
+# Cortex-M33 SIL for the compact record and native exception handler.
+extends = "mps2-an521-mock"
+requires-qemu = false
+hal = { imu = "none", gnss = "none" }
+
+[build]
+size-optimized = true
+
+[kconfig.values]
+BOARDCTL = true
+BOARDCTL_RESET = true
+BOARD_RESET_ON_ASSERT = 2
+BOARD_CRASHDUMP_CUSTOM = true
+BOARD_CRASHDUMP_EARLY = true
+STACKCHECK_MARGIN = 256
+ARMV8M_STACKCHECK_HARDWARE = false
+ARMV8M_STACKCHECK_NONE = true
+SYSLOG_CONSOLE = false
+SYSLOG_DEFAULT = true
+RAMLOG_SYSLOG = false
+
+[kconfig.require]
+BOARD_CRASHDUMP_EARLY = true
+BOARD_RESET_ON_ASSERT = 2
+STACKCHECK_MARGIN = 256
+SMP = false

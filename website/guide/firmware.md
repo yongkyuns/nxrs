@@ -1,14 +1,12 @@
 # Building for NuttX
 
-Continue with the `hello` source project from [Your first application](first-application.md). This chapter builds that same Cargo package for **ESP32-S3 under NuttX**, boots it in QEMU, and checks an edit/rebuild cycle. No board or precompiled firmware download is needed.
+Build the `hello` package from [Your first application](first-application.md) and run it at the NuttX shell prompt. Then change the greeting, rebuild, and check that QEMU boots the new image.
 
-The supported `cargo nxrs build` command derives driver features from the platform profile; you do not need to select chip features manually.
+The walkthrough uses Ubuntu 24.04 on x86-64 and emulates an ESP32-S3 in QEMU. It needs no physical board. If you finished the host tutorial on another computer, bring the source, manifest, and lockfile to Ubuntu. Place `my-firmware` beside the NXRS checkout so the commands can find `../my-firmware/Cargo.toml`.
 
 ## Prepare Ubuntu
 
-Use **Ubuntu 24.04 on Linux x86-64** for this walkthrough. The repository's pinned compiler/emulator installer checks the host architecture. Host-only development can still use macOS or Windows; this target setup is a separate Linux environment.
-
-Run the commands below from the NXRS repository root in Bash. Install the native build tools and libraries:
+Run the Ubuntu setup and build commands from the NXRS checkout in Bash. The pinned ESP32-S3 compiler and emulator need the following native tools and libraries.
 
 <!-- tutorial:packages -->
 ```sh
@@ -35,7 +33,7 @@ The build frontend discovers this local tool bundle. Do not source its `environm
 
 <!-- tutorial:build -->
 ```sh
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --profile esp32s3-qemu-mock
+cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock
 ```
 
 This compiles the `hello` binary, Rust standard-library integration, and NuttX. The profile supplies the board and operating-system configuration; it does not add hardware dependencies to this standard-library-only application.
@@ -43,7 +41,7 @@ This compiles the `hello` binary, Rust standard-library integration, and NuttX. 
 The output directory is:
 
 ```text
-target/build/hello/esp32s3-qemu-mock/
+target/build/hello-esp32s3_qemu_mock/
 ```
 
 Its `nuttx/nuttx` file is the target ELF. `nuttx/nuttx.merged.bin` is the flash image QEMU will boot. These are local build outputs, not files to copy into your application directory.
@@ -57,11 +55,11 @@ The directory also records the resolved profile, effective NuttX configuration, 
 (
   source target/qemu-tools/environment.sh
   qemu-system-xtensa -nographic -machine esp32s3 -nic none -no-reboot -snapshot \
-    -drive file=target/build/hello/esp32s3-qemu-mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
+    -drive file=target/build/hello-esp32s3_qemu_mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
 )
 ```
 
-Wait for the `nsh>` prompt. Enter the following commands at that prompt, not in the host terminal:
+Wait for the NuttShell (NSH) prompt inside QEMU. Enter the commands shown after `nsh>`.
 
 ```text
 nsh> uname
@@ -101,9 +99,9 @@ Exit the previous emulator before rebuilding and boot a new process afterward. R
 
 ## What this walkthrough establishes
 
-You have compiled application source for a target, linked it with the selected Rust standard library and NuttX, and executed it through the NuttX shell. The edit/rebuild step confirms which source and image you are running.
+The run checks that the toolchain builds the image and NuttX can start the selected application. The new greeting confirms that QEMU loaded the rebuilt image.
 
-This QEMU profile disables networking and uses qualification bindings. It does not exercise physical pins, radios, storage media, or board timing. When moving to a device, select its supported profile and follow its bootloader, flashing, and peripheral checks. [Profiles and overlays](profiles.md) explains that transition without changing the application entry model.
+This profile uses test bindings and disables networking. To move to a board, choose its [profile and bindings](profiles.md#inspect-a-profile-before-changing-it), follow its boot and flashing procedure, and [test the peripherals on that board](testing.md#build-and-run-firmware).
 
 ## Add ordinary Rust concurrency
 

@@ -1,0 +1,21 @@
+# NuttX RP2350 board-common endpoints. The Pico 2 W radio uses its dedicated pins.
+pin-namespace = "rp23xx-gpio"
+
+[resources.i2c0]
+kind = "i2c"
+device = "/dev/i2c0"
+pin-settings = ["RP23XX_I2C0_SDA_GPIO", "RP23XX_I2C0_SCL_GPIO"]
+[resources.i2c0.kconfig]
+RP23XX_I2C = "y"
+RP23XX_I2C0 = "y"
+RP23XX_I2C_DRIVER = "y"
+BOARD_LATE_INITIALIZE = "y"
+
+[resources.uart0]
+kind = "uart"
+device = "/dev/ttyS0"
+pin-settings = ["RP23XX_UART0_TX_GPIO", "RP23XX_UART0_RX_GPIO"]
+values = { baud = "RP23XX_UART0_BAUD" }
+[resources.uart0.kconfig]
+RP23XX_UART0 = "y"
+SERIAL_TERMIOS = "y"

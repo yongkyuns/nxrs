@@ -202,7 +202,8 @@ import NxrsMonitorNative
         applyViewingPlan(); updateDisplayAwake()
     }
     func updateDisplayAwake() {
-        UIApplication.shared.isIdleTimerDisabled = foreground && settings.preferences.keepScreenAwake && sessions.values.contains(where: \.live)
+        UIApplication.shared.isIdleTimerDisabled = foreground && settings.preferences.keepScreenAwake
+            && sessions.values.contains(where: \.live)
     }
     func takeSnapshot() { selectedSession?.takeSnapshot() }
     func toggleRecording() { selectedSession?.toggleRecording() }

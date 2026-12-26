@@ -7,7 +7,7 @@ use crate::{
         ESP32S3_KERNEL_OFFSET, ESP32S3_KERNEL_SIZE, ESP32S3_USERSPACE},
     output,
     profile::Profile,
-    read, reuse, run, sdk, source, write_json, Result,
+    read, reuse, run, sdk, simple_boot, source, write_json, Result,
 };
 use serde_json::{json, Value};
 use std::{
@@ -16,6 +16,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+mod inspection_cache;
 fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
     value[key]
         .as_str()
@@ -205,6 +206,7 @@ struct Tools {
     rustc: PathBuf,
     prefix: String,
     esp: bool,
+    sim: bool,
     path: std::ffi::OsString,
 }
 fn bin_directories(root: &Path, depth: usize, tool: &str, paths: &mut Vec<PathBuf>) -> Result<()> {
@@ -236,8 +238,15 @@ fn bin_directories(root: &Path, depth: usize, tool: &str, paths: &mut Vec<PathBu
 impl Tools {
     fn select(root: &Path, target: &str, profile: &Profile, firmware: bool) -> Result<Self> {
         let esp = target == "xtensa-esp32s3-nuttx";
-        if !esp && target != "thumbv8m.main-nuttx-eabi" {
+        let sim = target == "aarch64-nuttx-sim-darwin";
+        if !esp && !sim && !matches!(target, "thumbv8m.main-nuttx-eabi" | "thumbv8m.main-nuttx-eabihf") {
             return Err("unsupported NuttX std target".into());
+        }
+        if sim
+            && (profile.data["board"] != "sim:nsh"
+                || !cfg!(all(target_os = "macos", target_arch = "aarch64")))
+        {
+            return Err("this native NuttX sim target requires sim:nsh on Apple Silicon".into());
         }
         let qemu = match profile.data.get("requires-qemu") {
             None => true,
@@ -247,15 +256,15 @@ impl Tools {
         let explicit_esp = esp && env::var("NXRS_ESP32S3_NATIVE_TOOLS").as_deref() == Ok("1");
         let explicit_arm = env::consts::OS == "macos"
             && !esp
-            && !qemu
+            && (!qemu || profile.data["machine"] == "ARM")
             && env::var("NXRS_NUTTX_NATIVE_TOOLS").as_deref() == Ok("1");
-        if !(native || explicit_esp || explicit_arm) {
+        if !(native || explicit_esp || explicit_arm || sim) {
             return Err("NuttX requires Linux x86_64 or an explicit supported native-board tool environment".into());
         }
         let sdk = if esp {
-            "esp-1.90.0.0"
+            "esp-1.100.0.0"
         } else {
-            "nightly-2025-09-15"
+            "nightly-2026-11-26"
         };
         let bundle = env::var_os("NXRS_QEMU_TOOLS_DIR")
             .map(PathBuf::from)
@@ -271,7 +280,7 @@ impl Tools {
             output(Command::new("rustup").args([
                 "which",
                 "--toolchain",
-                if esp { "1.90.0" } else { sdk },
+                if esp { "1.100.0" } else { sdk },
                 "cargo",
             ]))?
             .trim(),
@@ -290,12 +299,21 @@ impl Tools {
                 "missing pinned source Rust compiler; set RUSTC or prepare the tool bundle".into(),
             );
         }
-        let prefix = string(&profile.data, "crossdev")?.to_owned();
+        let prefix = if sim && profile.data["crossdev"] == "" {
+            String::new()
+        } else {
+            string(&profile.data, "crossdev")?.into()
+        };
+        if sim && !prefix.is_empty() {
+            return Err("native NuttX sim requires an empty crossdev prefix".into());
+        }
         for tool in ["git", "make", "rustup"] {
             find_program(tool)?;
         }
-        let required: &[_] = if firmware {
-            &["gcc", "ld", "objcopy", "readelf", "nm", "size"]
+        let required: &[_] = if sim {
+            &["cc", "ar", "ld", "nm", "xcrun"]
+        } else if firmware {
+            &["gcc", "ld", "objcopy", "objdump", "readelf", "nm", "size"]
         } else {
             &["gcc", "ld", "ar"]
         };
@@ -314,6 +332,7 @@ impl Tools {
             rustc,
             prefix,
             esp,
+            sim,
             path,
         })
     }
@@ -324,14 +343,178 @@ impl Tools {
             .env("RUSTC_BOOTSTRAP", "1")
             .env(
                 "RUSTUP_TOOLCHAIN",
-                if self.esp { "1.90.0" } else { self.sdk },
+                if self.esp { "1.100.0" } else { self.sdk },
             );
         c
     }
     fn program(&self, name: &str) -> Result<PathBuf> {
         crate::find_program_on_path(name, &self.path)
     }
+
+    fn compiler(&self) -> String {
+        if self.sim {
+            "cc".into()
+        } else {
+            format!("{}gcc", self.prefix)
+        }
+    }
+
+    fn symbols(&self, path: &Path) -> Result<String> {
+        let symbols = output(self.command(&format!("{}nm", self.prefix)).arg(path))?;
+        if !self.sim {
+            return Ok(symbols);
+        }
+        Ok(symbols
+            .lines()
+            .map(|line| {
+                let (prefix, name) = line.rsplit_once(' ').unwrap_or(("", line));
+                format!("{prefix} {}\n", name.strip_prefix('_').unwrap_or(name))
+            })
+            .collect())
+    }
 }
+
+fn build_flag(settings: &Value, key: &str, default: bool) -> Result<bool> {
+    match settings.get(key) {
+        None => Ok(default),
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| format!("build.{key} must be boolean")),
+    }
+}
+
+fn size_policy(settings: &Value, target: &str, options: &Options) -> Result<(bool, bool)> {
+    let size = build_flag(settings, "size-optimized", options.size)?;
+    let supports_compact = size && target == "xtensa-esp32s3-nuttx";
+    let compact = build_flag(
+        settings,
+        "compact-inlining",
+        supports_compact || options.compact_inlining,
+    )?;
+    if compact && !supports_compact {
+        return Err("compact inlining requires a size-optimized ESP32-S3 NuttX build".into());
+    }
+    Ok((size, compact))
+}
+
+fn panic_policy(settings: &Value, options: &Options) -> Result<(bool, bool)> {
+    let trace = build_flag(settings, "trace-only-backtrace", true)?;
+    // Existing trace-only selections keep reporting panic messages unless
+    // they explicitly requested immediate abort.
+    let trace_requested = options.trace || settings.get("trace-only-backtrace").is_some();
+    let immediate = build_flag(
+        settings,
+        "panic-immediate-abort",
+        options.immediate || (trace && !trace_requested),
+    )?;
+    if immediate && !trace {
+        return Err("immediate abort requires trace-only backtrace".into());
+    }
+    Ok(if options.panic_diagnostics {
+        (false, false)
+    } else {
+        (trace, immediate)
+    })
+}
+
+/// The same effective policy is consumed by builds and all inspection paths.
+struct BuildPolicy {
+    size: bool,
+    compact_inlining: bool,
+    trace: bool,
+    immediate: bool,
+    abi: String,
+    math: crate::math::Policy,
+}
+
+impl BuildPolicy {
+    fn resolve(profile: &Profile, options: &Options) -> Result<Self> {
+        options.validate_for_backend("nuttx")?;
+        let settings = profile.data.get("build").unwrap_or(&Value::Null);
+        crate::profile::validate_build_settings(settings)?;
+        let target = profile.data["target"].as_str().unwrap_or("");
+        let (size, compact_inlining) = size_policy(settings, target, options)?;
+        let (trace, immediate) = panic_policy(settings, options)?;
+        let abi = settings.get("abi-profile").and_then(Value::as_str)
+            .or(options.abi.as_deref()).unwrap_or("active");
+        if !["active", "minimal"].contains(&abi)
+            || (profile.data.pointer("/build/protected-runtime") == Some(&json!(true)) && abi != "active")
+        {
+            return Err("invalid ABI profile".into());
+        }
+        let math = crate::math::Policy::resolve(profile)?;
+        Ok(Self { size, compact_inlining, trace, immediate, abi: abi.into(), math })
+    }
+
+    fn add_to_report(&self, profile: &Profile, app: Option<&App>, options: &Options, report: &mut Value) -> Result<()> {
+        let origin = |key: &str, cli: Option<&str>, default: &str| {
+            if profile.data["build"].get(key).is_some() {
+                json!({"kind":"profile", "field":format!("build.{key}"),
+                    "source":profile.source_of(&format!("build.{key}"))})
+            } else if let Some(argument) = cli {
+                json!({"kind":"command line", "argument":argument})
+            } else {
+                json!({"kind":"default", "rule":default})
+            }
+        };
+        let panic_origin = |key, cli, default| if options.panic_diagnostics {
+            json!({"kind":"command line", "argument":"--panic-diagnostics"})
+        } else { origin(key, cli, default) };
+        report["build-policy"] = json!({
+            "size-optimized":{"value":self.size, "origin":origin("size-optimized", options.size.then_some("--size-optimized"), "disabled unless selected")},
+            "compact-inlining":{"value":self.compact_inlining, "origin":origin("compact-inlining", options.compact_inlining.then_some("--compact-inlining"), "enabled for size-optimized ESP32-S3")},
+            "trace-only-backtrace":{"value":self.trace, "origin":panic_origin("trace-only-backtrace", options.trace.then_some("--trace-only-backtrace"), "trace-only standard library")},
+            "panic-immediate-abort":{"value":self.immediate, "origin":panic_origin("panic-immediate-abort", options.immediate.then_some("--panic-immediate-abort"), "enabled unless trace-only reporting is explicitly selected or trace-only is disabled")},
+            "panic-reporting":!self.immediate,
+            "abi-profile":{"value":self.abi, "origin":origin("abi-profile", options.abi.as_ref().map(|_| "--abi-profile"), "active target ABI")},
+        });
+        report["resource-budgets"] = resource_budgets(profile, app)?;
+        report["math"] = self.math.report();
+        Ok(())
+    }
+}
+
+/// Add the build's selected policy and configured budgets to an existing report.
+pub fn add_configuration_report(profile: &Profile, app: Option<&App>, options: &Options, report: &mut Value) -> Result<()> {
+    BuildPolicy::resolve(profile, options)?.add_to_report(profile, app, options, report)
+}
+
+/// Configured budgets only: this does not inventory source-owned workers or
+/// establish runtime use, headroom, or the set of linked capability instances.
+fn resource_budgets(profile: &Profile, app: Option<&App>) -> Result<Value> {
+    let mut budgets = profile.resource_budgets()?;
+    if let Some(app) = app {
+        budgets["registered-command"] = json!({"manifest":app.manifest,"command":app.command,
+            "stack-bytes":app.stack,"priority":app.priority,
+            "selection":"registered command metadata, including command-line overrides"});
+        let init = boot::init_config(profile, &app.command, app.priority.into(), app.stack.into())?;
+        if !init.is_empty() {
+            let number = |symbol: &str| -> Result<u64> {
+                init.get(symbol)
+                    .ok_or_else(|| format!("missing generated {symbol}"))?
+                    .parse::<u64>()
+                    .map_err(|error| error.to_string())
+            };
+            let origin = |field: &str| {
+                if profile.data["init"].get(field).is_some() {
+                    let field = format!("init.{field}");
+                    json!({"kind":"profile", "source":profile.source_of(&field), "field":field})
+                } else {
+                    json!({"kind":"registered command", "field":field})
+                }
+            };
+            let entrypoint: String = serde_json::from_str(
+                init.get("INIT_ENTRYPOINT").ok_or("missing generated INIT_ENTRYPOINT")?,
+            ).map_err(|error| error.to_string())?;
+            budgets["startup-entry"] = json!({"entrypoint":entrypoint,
+                "stack-bytes":number("INIT_STACKSIZE")?,"priority":number("INIT_PRIORITY")?,
+                "origins":{"stack-bytes":origin("stack-bytes"),"priority":origin("priority")},
+                "selection":"generated NuttX init entry"});
+        }
+    }
+    Ok(budgets)
+}
+
 fn stage_sources(root: &Path, out: &Path) -> Result<()> {
     let nuttx = out.join("nuttx");
     let apps = out.join("apps");
@@ -361,36 +544,309 @@ fn stage_application(root: &Path, out: &Path) -> Result<PathBuf> {
     Ok(entry)
 }
 
-pub struct Inspection(Option<(crate::TempDir, String, String)>);
+fn board_configuration(profile: &Profile) -> Result<String> {
+    match profile.native_board() {
+        Some(board) => Ok(format!("../board/configs/{}", board.configuration)),
+        None if profile.data.get("board-dir").is_some() => {
+            Err("custom board requires resolved source inputs".into())
+        }
+        None => Ok(string(&profile.data, "board")?.into()),
+    }
+}
+
+fn stage_board(profile: &Profile, out: &Path, reused: bool) -> Result<Vec<PathBuf>> {
+    let Some(board) = profile.native_board() else {
+        return Ok(vec![]);
+    };
+    board.verify()?;
+    let destination = out.join("board");
+    if reused {
+        let metadata = fs::symlink_metadata(&destination).map_err(|error| error.to_string())?;
+        if !metadata.is_dir() || metadata.is_symlink() {
+            return Err("custom board must be an owned build directory".into());
+        }
+    } else {
+        fs::create_dir(&destination).map_err(|error| error.to_string())?;
+    }
+    let owned_directory = destination
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let mut inputs = Vec::new();
+    for (relative, expected) in &board.files {
+        let source = board.directory.join(relative);
+        let target = destination.join(relative);
+        if !reused {
+            fs::create_dir_all(target.parent().ok_or("board file parent")?)
+                .map_err(|error| error.to_string())?;
+            fs::copy(&source, &target).map_err(|error| error.to_string())?;
+        }
+        if fs::symlink_metadata(&target)
+            .map_err(|error| error.to_string())?
+            .is_symlink()
+            || !target
+                .canonicalize()
+                .map_err(|error| error.to_string())?
+                .starts_with(&owned_directory)
+            || hash(&target)? != *expected
+        {
+            return Err(format!("staged board source differs: {}", target.display()));
+        }
+        inputs.push(target);
+    }
+    board.verify()?;
+    let record = out.join("board-source.json");
+    write_json(
+        &record,
+        &json!({"schema":1,"source":board.directory,
+        "board":board.name,"configuration":board.configuration,"files":board.files}),
+    )?;
+    inputs.push(record);
+    Ok(inputs)
+}
+
+fn target_spec(out: &Path, tools: &Tools, rustc: &Path, app: &App, p: &Profile, config: &str) -> Result<PathBuf> {
+    let target = string(&p.data, "target")?;
+    let mut target_arg = PathBuf::from(target);
+    if tools.esp {
+        let bare = output(
+            tools
+                .command(rustc.to_str().ok_or("compiler path UTF-8")?)
+                .args([
+                    "-Z",
+                    "unstable-options",
+                    "--print",
+                    "target-spec-json",
+                    "--target",
+                    "xtensa-esp32s3-none-elf",
+                ]),
+        )?;
+        reuse::write_if_changed(&out.join("xtensa-bare-target.json"), bare.as_bytes())?;
+        let mut spec: Value = serde_json::from_str(&bare).map_err(|e| e.to_string())?;
+        if spec["arch"] != "xtensa"
+            || spec["cpu"] != "esp32s3"
+            || !(spec["target-pointer-width"] == "32" || spec["target-pointer-width"] == 32)
+            || spec["max-atomic-width"] != 32
+        {
+            return Err("unqualified Xtensa target specification".into());
+        }
+        for (key, value) in [
+            ("os", json!("nuttx")),
+            ("target-family", json!(["unix"])),
+            ("executables", json!(true)),
+            ("has-thread-local", json!(false)),
+            ("linker-flavor", json!("ld")),
+            ("linker", json!("xtensa-esp32s3-elf-ld")),
+            ("relocation-model", json!("static")),
+            (
+                "metadata",
+                json!({"description":format!("Nxrs deployment {}-{}",app.bin,p.name()),"std":true}),
+            ),
+        ] {
+            spec[key] = value;
+        }
+        // ESP32-S3 hardware CAS cannot address external PSRAM. Use the same
+        // NuttX libc atomics for Rust and C whenever that configuration is active.
+        if config
+            .lines()
+            .any(|line| line == "CONFIG_LIBC_ATOMIC_IRQ=y")
+            && config.lines().any(|line| line == "CONFIG_SMP=y")
+            && config.lines().any(|line| line == "CONFIG_ESP32S3_SPIRAM=y")
+        {
+            let features = spec["features"].as_str().unwrap_or_default();
+            spec["features"] = json!([features, "-s32c1i,-forced-atomics"]
+                .into_iter()
+                .filter(|feature| !feature.is_empty())
+                .collect::<Vec<_>>()
+                .join(","));
+        }
+        for key in ["pre-link-args", "late-link-args", "post-link-args"] {
+            spec.as_object_mut().unwrap().remove(key);
+        }
+        target_arg = out.join(format!("{target}.json"));
+        reuse::write_if_changed(
+            &target_arg,
+            serde_json::to_string_pretty(&spec)
+                .map_err(|e| e.to_string())?
+                .as_bytes(),
+        )?;
+    } else if tools.sim {
+        let mut spec: Value =
+            serde_json::from_str(include_str!("../nuttx/aarch64-nuttx-sim-darwin.json"))
+                .map_err(|e| e.to_string())?;
+        // LLVM emits Mach-O while Rust continues to select the NuttX standard library.
+        spec["entry-name"] = json!(format!("{}_main", app.command));
+        target_arg = out.join(format!("{target}.json"));
+        reuse::write_if_changed(
+            &target_arg,
+            serde_json::to_string_pretty(&spec).map_err(|e| e.to_string())?.as_bytes(),
+        )?;
+    }
+    Ok(target_arg)
+}
+
+fn cargo_command(
+    root: &Path,
+    app: &App,
+    p: &Profile,
+    out: &Path,
+    options: &Options,
+    tools: &Tools,
+    target_arg: &Path,
+) -> Result<Command> {
+    let BuildPolicy { size, compact_inlining, trace, immediate, .. } = BuildPolicy::resolve(p, options)?;
+    let linker = out.join("nxrs-nuttx-link");
+    // Encoded flags preserve paths containing spaces without a shell/linker shim.
+    let mut flags = vec![
+        "-C".to_owned(),
+        if immediate { "panic=immediate-abort" } else { "panic=abort" }.into(),
+        "-C".into(),
+        format!("linker={}", linker.display()),
+    ];
+    if compact_inlining {
+        flags.push("-Cllvm-args=-inline-threshold=0".into());
+    }
+    if immediate || tools.esp || tools.sim {
+        flags.push("-Zunstable-options".into());
+    }
+    if env::var("NXRS_NUTTX_DIAGNOSTIC_UNWIND").as_deref() == Ok("1") {
+        flags.extend(["-C".into(), "force-unwind-tables=yes".into()]);
+    }
+    let mut cargo = tools.command(tools.cargo.to_str().ok_or("cargo path UTF-8")?);
+    cargo
+        .current_dir(root)
+        .args(["build", "--locked", "--release", "--manifest-path"])
+        .arg(dunce::simplified(&app.manifest))
+        .args(["-p", &app.package, "--bin", &app.bin, "--target"])
+        .arg(target_arg)
+        .args([
+            "-Zbuild-std=std,panic_abort",
+            "--message-format=json-render-diagnostics",
+        ])
+        .env("RUSTC", &tools.rustc)
+        .env("CARGO_BUILD_RUSTC", &tools.rustc)
+        .env(
+            "CARGO_PROFILE_RELEASE_LTO",
+            if size { "fat" } else { "false" },
+        )
+        .env("CARGO_PROFILE_RELEASE_DEBUG", if size && p.diagnostics()?.is_none() { "0" } else { "1" })
+        .env("CARGO_PROFILE_RELEASE_STRIP", "none")
+        .env_remove("RUSTFLAGS")
+        .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"));
+    if tools.esp || tools.sim {
+        cargo.arg("-Zjson-target-spec");
+    }
+    options.configure_cargo(&mut cargo, &[]);
+    if trace {
+        // std's panic hook is gated by `backtrace`. Trace-only selects raw
+        // addresses in the formatter, but does not enable the hook itself.
+        cargo.arg(if immediate {
+            "-Zbuild-std-features=backtrace-trace-only,optimize_for_size"
+        } else {
+            "-Zbuild-std-features=backtrace-trace-only,optimize_for_size,backtrace"
+        });
+    }
+    if let Some(config) = env::var_os("NXRS_CARGO_CONFIG") {
+        cargo.arg("--config").arg(config);
+    }
+    Ok(cargo)
+}
+
+struct InspectionInputs {
+    model: Option<nuttx_config::LiveModel>,
+    directory: inspection_cache::Directory,
+    board_identity: Value,
+    seed: String,
+    tools: nuttx_config::ConfigTools,
+}
+
+#[derive(Default)]
+pub struct Inspection {
+    inputs: Option<InspectionInputs>,
+    live: bool,
+    components: bool,
+}
 
 impl Inspection {
     pub fn new() -> Self {
-        Self(None)
+        Self::default()
+    }
+
+    pub fn editor() -> Self {
+        Self { live: true, ..Self::default() }
+    }
+
+    pub fn include_components(&mut self, include: bool) {
+        self.components = include;
     }
 
     pub fn inspect(&mut self, root: &Path, app: &App, p: &Profile, options: &Options) -> Result<Value> {
+        let policy = BuildPolicy::resolve(p, options)?;
         let deployment = deployment::validate(root, &app.manifest, p, "nuttx")?;
         let protected = deployment["nuttx-build-mode"] == "protected";
         let board = string(&p.data, "board")?;
+        let board_configuration = board_configuration(p)?;
         let mut configuration = Configuration::assemble(p, app, protected, options)?;
-        let command = |name: &str| {
-            let mut command = Command::new(name);
-            command.env("LC_ALL", "C");
-            command
-        };
-        if self.0.as_ref().is_none_or(|(_, previous, _)| previous != board) {
-            let parent = env::temp_dir().canonicalize().map_err(|e| e.to_string())?;
-            let temp = crate::TempDir::new(&parent)?;
-            stage_sources(root, &temp.0)?;
-            stage_application(root, &temp.0)?;
-            if let Some(layout) = iram_layout_source(root, p)? {
-                stage_iram_layout(&layout, &temp.0.join("nuttx"))?;
-            }
-            let seed = nuttx_config::seed(&temp.0.join("nuttx"), board, command)?;
-            self.0 = Some((temp, board.to_owned(), seed));
+        let iram = iram_layout_source(root, p)?;
+        // Make selects its Kconfig includes and source links from these inputs.
+        let make_settings = configuration
+            .values
+            .iter()
+            .filter(|(name, _)| {
+                ["ARCH", "APPS_", "HOST_", "WINDOWS_", "BUILD_"]
+                    .iter()
+                    .any(|prefix| name.starts_with(prefix))
+            })
+            .collect::<BTreeMap<_, _>>();
+        let board_identity = json!({"board":board, "make":make_settings,
+            "iram":iram.as_deref().map(hash).transpose()?,
+            "custom":p.native_board().map(|board| (&board.directory, &board.files))});
+        if self
+            .inputs
+            .as_ref()
+            .is_none_or(|inputs| inputs.board_identity != board_identity)
+        {
+            self.inputs = None;
+            let tools =
+                nuttx_config::ConfigTools::prepare(root, &env::var_os("PATH").unwrap_or_default())?;
+            let identity = self.live
+                .then(|| inspection_cache::inputs(root, &board_identity, iram.as_deref()))
+                .transpose()?;
+            let (mut directory, cached_seed) =
+                inspection_cache::Directory::open(root, identity.as_ref())?;
+            let seed = if let Some(seed) = cached_seed {
+                seed
+            } else {
+                let out = &directory.path;
+                stage_sources(root, out)?;
+                stage_board(p, out, false)?;
+                stage_application(root, out)?;
+                if let Some(layout) = &iram {
+                    stage_iram_layout(layout, &out.join("nuttx"))?;
+                }
+                let seed = nuttx_config::seed(&out.join("nuttx"), &board_configuration, |name| {
+                    tools.command(inspection_command(name))
+                })?;
+                if let Some(expected) = &identity {
+                    let now = inspection_cache::inputs(root, &board_identity, iram.as_deref())?;
+                    if now != *expected {
+                        return Err(
+                            "native source inputs changed during preparation; reopen the editor".into()
+                        );
+                    }
+                    directory.complete(expected, &seed)?;
+                }
+                seed
+            };
+            self.inputs = Some(InspectionInputs {
+                model: None,
+                directory,
+                board_identity,
+                seed,
+                tools,
+            });
         }
-        let (temp, _, seed) = self.0.as_ref().ok_or("missing native inspection inputs")?;
-        let out = &temp.0;
+        let inputs = self.inputs.as_mut().ok_or("missing native inspection inputs")?;
+        let out = &inputs.directory.path;
         if let Some(radio) = p.data.get("radio-firmware") {
             let radio = radio.as_str().ok_or("radio-firmware must be a string")?;
             if !radio.is_empty() {
@@ -399,19 +855,86 @@ impl Inspection {
             }
         }
         let nuttx = out.join("nuttx");
-        let mut report = nuttx_config::resolve(root, &nuttx, out, seed, &configuration, true, command)?;
+        let command = |name: &str| inputs.tools.command(inspection_command(name));
+        let mut report = if self.live {
+            // A failed worker does not remain attached to the next preview.
+            let update = if let Some(mut model) = inputs.model.take() {
+                model
+                    .resolve(&nuttx, &inputs.seed, &configuration)
+                    .map(|report| (model, report))
+            } else {
+                nuttx_config::LiveModel::start(
+                    root, &nuttx, &inputs.seed, &configuration, command("make"),
+                )
+            };
+            let (model, report) = match update {
+                Ok(result) => result,
+                Err(error) => {
+                    // Reopening a failed editor prepares a fresh generation.
+                    inputs.directory.invalidate();
+                    return Err(error);
+                }
+            };
+            inputs.model = Some(model);
+            report
+        } else {
+            nuttx_config::resolve(root, &nuttx, out, &inputs.seed, &configuration, true, command)?
+        };
         let config = read(&nuttx.join(".config"))?;
         if let Err(error) = configuration.validate(p, &config) {
             report["problems"].as_array_mut().ok_or("missing configuration diagnostics")?.push(json!(error));
         }
         configuration.add_provenance(p, &mut report)?;
-        report["stage"] = json!("native olddefconfig");
+        report["stage"] = json!(if self.live {
+            "live Kconfig preview"
+        } else {
+            "native olddefconfig"
+        });
         report["board"] = json!(board);
         report["profile"] = json!(p.name());
         report["application"] = json!(app.bin);
         report["config"] = json!(config);
+        report["resolved-profile"] = p.json()?;
+        report["cargo"] = options.cargo_report(p)?;
+        report["dependency_resolution"] = deployment["dependency_resolution"].clone();
+        if self.components {
+            match Tools::select(root, string(&p.data, "target")?, p, false) {
+                Ok(tools) => {
+                    let selection = (|| {
+                        let temp = crate::TempDir::new(&env::temp_dir())?;
+                        let target = target_spec(&temp.0, &tools, &tools.rustc, app, p, &config)?;
+                        let effective = options.for_profile(p)?;
+                        let mut command = cargo_command(root, app, p, &temp.0, &effective, &tools, &target)?;
+                        let selection = crate::cargo_graph::resolve(&mut command, p)?;
+                        policy.math.validate_packages(&selection.packages)?;
+                        Ok::<_, String>(selection.json())
+                    })();
+                    match selection {
+                        Ok(selection) => report["dependency_resolution"] = selection,
+                        Err(error) => {
+                            report["dependency_resolution"] = json!({"status":"failed","reason":error});
+                            report["problems"].as_array_mut().ok_or("missing configuration diagnostics")?.push(json!(error));
+                        }
+                    }
+                }
+                Err(reason) => report["dependency_resolution"] = json!({"status":"pending","reason":reason}),
+            }
+        }
+        policy.add_to_report(p, Some(app), options, &mut report)?;
+        // These are the effective native settings, with the same source and
+        // ownership as `config explain`; no Rust source parsing is involved.
+        report["resource-budgets"]["native"] = json!(report["symbols"].as_object()
+            .into_iter().flatten().filter(|(name, _)|
+                name.ends_with("STACKSIZE") || name.ends_with("STACK_DEFAULT") || name.as_str() == "ARCH_INTERRUPTSTACK")
+            .collect::<BTreeMap<_, _>>());
         Ok(report)
     }
+}
+
+fn inspection_command(name: &str) -> Command {
+    let mut command = Command::new(name);
+    command.env("LC_ALL", "C");
+    command
 }
 
 pub fn inspect_config(root: &Path, app: &App, p: &Profile, options: &Options) -> Result<Value> {
@@ -462,50 +985,19 @@ fn build_or_prepare(
     preview: Option<&str>,
 ) -> Result<()> {
     let firmware = preview.is_none();
-    options.validate_for_backend("nuttx")?;
+    let policy = BuildPolicy::resolve(p, options)?;
     let requested = options.kconfig()?;
     let mut deployment = deployment::validate(root, &app.manifest, p, "nuttx")?;
+    deployment["cargo"] = options.cargo_report(p)?;
+    let options = &options.for_profile(p)?;
     let protected = deployment["nuttx-build-mode"] == "protected";
     let target = string(&p.data, "target")?;
     let board = string(&p.data, "board")?;
     let machine = string(&p.data, "machine")?;
     let image = string(&p.data, "image")?;
-    let settings = p.data.get("build").unwrap_or(&Value::Null);
-    if !settings.is_null()
-        && !settings.as_object().is_some_and(|o| {
-            o.keys().all(|s| {
-                [
-                    "abi-profile",
-                    "size-optimized",
-                    "trace-only-backtrace",
-                    "panic-immediate-abort",
-                    "protected-runtime",
-                ]
-                .contains(&s.as_str())
-            })
-        })
-    {
-        return Err("invalid platform build settings".into());
-    }
-    let flag = |key: &str, default| match settings.get(key) {
-        None => Ok(default),
-        Some(v) => v
-            .as_bool()
-            .ok_or_else(|| format!("build.{key} must be boolean")),
-    };
-    let size = flag("size-optimized", options.size)?;
-    let trace = flag("trace-only-backtrace", options.trace)?;
-    let immediate = flag("panic-immediate-abort", options.immediate)?;
-    if immediate && !trace {
-        return Err("immediate abort requires trace-only backtrace".into());
-    }
-    let abi = match settings.get("abi-profile") {
-        Some(value) => value.as_str().ok_or("build.abi-profile must be a string")?,
-        None => options.abi.as_deref().unwrap_or("active"),
-    };
-    if !["active", "minimal"].contains(&abi) || (protected && abi != "active") {
-        return Err("invalid ABI profile".into());
-    }
+    let BuildPolicy { size, compact_inlining, trace, immediate, ref abi, ref math } = policy;
+    let abi = abi.as_str();
+    policy.add_to_report(p, Some(app), options, &mut deployment)?;
     let signed = p.data.get("mcuboot").is_some();
     let signing = if signed && firmware {
         Some(boot::Signing::environment()?)
@@ -513,6 +1005,7 @@ fn build_or_prepare(
         None
     };
     let mut configuration = Configuration::assemble(p, app, protected, options)?;
+    deployment["mutex_policy"] = configuration.mutex_policy.evidence();
     let jobs = env::var("NXRS_NUTTX_BUILD_JOBS")
         .unwrap_or("4".into())
         .parse::<usize>()
@@ -543,9 +1036,9 @@ fn build_or_prepare(
         .write(true)
         .open(out.join(".nxrs-build.json"))
         .map_err(|error| error.to_string())?;
-    output_lock.try_lock().map_err(|error| {
-        format!("NuttX build output {}: {error}", out.display())
-    })?;
+    output_lock
+        .try_lock()
+        .map_err(|error| format!("NuttX build output {}: {error}", out.display()))?;
     for input in std::iter::once(&app.manifest)
         .chain(p.source_paths())
         .chain(sources.iter())
@@ -591,14 +1084,15 @@ fn build_or_prepare(
         "profile":p.data,"profile_input_fingerprint":p.input_fingerprint(),
         "configuration":configuration.values,"application":app.manifest,
         "kconfig_overrides":requested,
+        "mutex_policy":configuration.mutex_policy.evidence(),
         "iram_layout":iram_layout.as_ref().map(|source| hash(source)).transpose()?,
         "entry":[app.command.clone(),app.priority.to_string(),app.stack.to_string()],
         "features":options.features,"no_default_features":options.no_default_features,
-        "size":size,"trace":trace,"immediate":immediate,"abi":abi,
+        "size":size,"compact_inlining":compact_inlining,"trace":trace,"immediate":immediate,"abi":abi,
         "nuttx":source::revision(root,"nuttx")?,"apps":source::revision(root,"nuttx-apps")?,
         "build_inputs":reuse::snapshot(root,&["upstream","tools/build/nuttx"])?,
         "sdk":sdk_input,"sdk_inputs":reuse::sdk_snapshot(sdk_input)?,
-        "compiler":hash(&tools.rustc)?,"native_compiler":hash(&tools.program(&format!("{}gcc",tools.prefix))?)?,
+        "compiler":hash(&tools.rustc)?,"native_compiler":hash(&tools.program(&tools.compiler())?)?,
         "controller":hash(&env::current_exe().map_err(|e|e.to_string())?)?,"helpers":helper_inputs,
         "hal_cache":env::var_os("NXRS_ESP_HAL_3RDPARTY_CACHE"),
         "hal_revision":env::var_os("NXRS_ESP_HAL_3RDPARTY_REVISION"),
@@ -606,6 +1100,9 @@ fn build_or_prepare(
         "native_environment":native_environment_identity(radio, |name| env::var_os(name))
     });
     let mut cache_directories = vec!["nuttx", "apps", ".nxrs-link-cache"];
+    if p.native_board().is_some() {
+        cache_directories.push("board");
+    }
     if shared_sysroot.is_none() {
         cache_directories.push("toolchain");
     }
@@ -626,6 +1123,7 @@ fn build_or_prepare(
     if !reused {
         stage_sources(root, &out)?;
     }
+    let board_inputs = stage_board(p, &out, reused)?;
     let iram_inputs = match iram_layout {
         Some(source) => stage_iram_layout(&source, &nuttx)?,
         None => vec![],
@@ -633,10 +1131,10 @@ fn build_or_prepare(
     let entry = stage_application(root, &out)?;
     let radio_inputs = configure_radio(root, &out, radio, &mut configuration)?;
     if !reused {
-        let seed = nuttx_config::seed(&nuttx, board, |name| tools.command(name))?;
-        let report = nuttx_config::resolve(root, &nuttx, &out, &seed, &configuration, false, |name| {
-            tools.command(name)
-        })?;
+        let config_tools = nuttx_config::ConfigTools::prepare(root, &tools.path)?;
+        let command = |name: &str| config_tools.command(tools.command(name));
+        let seed = nuttx_config::seed(&nuttx, &board_configuration(p)?, command)?;
+        let report = nuttx_config::resolve(root, &nuttx, &out, &seed, &configuration, false, command)?;
         nuttx_config::check_report(&report)?;
     }
     let config = read(&nuttx.join(".config"))?;
@@ -683,6 +1181,7 @@ fn build_or_prepare(
     } else {
         sdk::prepare(root, &original_sysroot, &out, tools.sdk)?
     };
+    sdk::validate_application(&sysroot, &out.join("std-patch.json"), &app.manifest, tools.sdk)?;
     sources.extend(sdk::native_sources(&sysroot, &out.join("std-patch.json"))?);
     let (sources, objects) = stage_helpers(&sources, &entry)?;
     let rustc = sysroot.join("bin/rustc");
@@ -746,20 +1245,23 @@ fn build_or_prepare(
         )?;
     }
     if !reused && tools.esp {
-        let hal = isolated_hal(&nuttx, &nuttx.join("arch/xtensa/src/chip/esp-hal-3rdparty"))?;
-        let rev = output(source::git(&hal).args(["rev-parse", "HEAD"]))?;
-        source::apply_series(
-            root,
-            &hal,
-            "esp-hal-3rdparty",
-            rev.trim(),
-            &out.join("esp-hal-patches.json"),
-            true,
-        )?;
+        patch_esp_hal(root, &nuttx, &out.join("esp-hal-patches.json"))?;
     }
     let (native_config, finalized) = native_context(&tools, &nuttx, &entry, &out, target, &make_args)?;
     configuration.validate(p, &finalized.config)?;
-    configuration.validate_context(&config, &finalized.config)?;
+    configuration.validate_context(&nuttx, &config, &finalized.config)?;
+    let enabled = |flag| finalized.config.lines().any(|line| line == flag);
+    let merged = enabled("CONFIG_ESP32S3_MERGE_BINS=y");
+    let compact_simple_boot = target == "xtensa-esp32s3-nuttx"
+        && !signed
+        && !protected
+        && enabled("CONFIG_ESPRESSIF_SIMPLE_BOOT=y")
+        && enabled("CONFIG_BUILD_FLAT=y")
+        && !enabled("CONFIG_ESPRESSIF_SECURE_FLASH_ENC_ENABLED=y")
+        && !enabled("CONFIG_ESP32S3_SPIRAM_FETCH_INSTRUCTIONS=y")
+        && !enabled("CONFIG_ESP32S3_SPIRAM_RODATA=y")
+        && (!merged || enabled("CONFIG_ESP32S3_QEMU_IMAGE=y"))
+        && (image == "nuttx.bin" || (merged && image == "nuttx.merged.bin"));
     if let Some(preview) = preview {
         nuttx_config::verify_preview(preview, &finalized.config)?;
     }
@@ -767,81 +1269,19 @@ fn build_or_prepare(
         required(
             &read(&nuttx.join("include/nuttx/config.h"))?,
             &[format!("#define CONFIG_NUTTX_USERSPACE {ESP32S3_USERSPACE:#x}")],
-            "",
         )?;
     }
     reuse::write_if_changed(&out.join("resolved.config"), finalized.config.as_bytes())?;
     write_json(&out.join("kconfig-requests.json"), &configuration.evidence(&finalized))?;
-    let mut target_arg = PathBuf::from(target);
-    if tools.esp {
-        let bare = output(
-            tools
-                .command(rustc.to_str().ok_or("compiler path UTF-8")?)
-                .args([
-                    "-Z",
-                    "unstable-options",
-                    "--print",
-                    "target-spec-json",
-                    "--target",
-                    "xtensa-esp32s3-none-elf",
-                ]),
-        )?;
-        reuse::write_if_changed(&out.join("xtensa-bare-target.json"), bare.as_bytes())?;
-        let mut spec: Value = serde_json::from_str(&bare).map_err(|e| e.to_string())?;
-        if spec["arch"] != "xtensa"
-            || spec["cpu"] != "esp32s3"
-            || !(spec["target-pointer-width"] == "32" || spec["target-pointer-width"] == 32)
-            || spec["max-atomic-width"] != 32
-        {
-            return Err("unqualified Xtensa target specification".into());
-        }
-        for (key, value) in [
-            ("os", json!("nuttx")),
-            ("target-family", json!(["unix"])),
-            ("executables", json!(true)),
-            ("has-thread-local", json!(false)),
-            ("linker-flavor", json!("ld")),
-            ("linker", json!("xtensa-esp32s3-elf-ld")),
-            ("relocation-model", json!("static")),
-            (
-                "metadata",
-                json!({"description":format!("Nxrs deployment {}-{}",app.bin,p.name()),"std":true}),
-            ),
-        ] {
-            spec[key] = value;
-        }
-        // ESP32-S3 hardware CAS cannot address external PSRAM. Use the same
-        // NuttX libc atomics for Rust and C whenever that configuration is active.
-        if finalized.config
-            .lines()
-            .any(|line| line == "CONFIG_LIBC_ATOMIC_IRQ=y")
-            && finalized.config.lines().any(|line| line == "CONFIG_SMP=y")
-            && finalized.config.lines().any(|line| line == "CONFIG_ESP32S3_SPIRAM=y")
-        {
-            let features = spec["features"].as_str().unwrap_or_default();
-            spec["features"] = json!([features, "-s32c1i,-forced-atomics"]
-                .into_iter()
-                .filter(|feature| !feature.is_empty())
-                .collect::<Vec<_>>()
-                .join(","));
-        }
-        for key in ["pre-link-args", "late-link-args", "post-link-args"] {
-            spec.as_object_mut().unwrap().remove(key);
-        }
-        target_arg = out.join(format!("{target}.json"));
-        reuse::write_if_changed(
-            &target_arg,
-            serde_json::to_string_pretty(&spec)
-                .map_err(|e| e.to_string())?
-                .as_bytes(),
-        )?;
+    let target_arg = target_spec(&out, &tools, &rustc, app, p, &finalized.config)?;
+    if tools.esp && firmware {
         let downloads = env::var_os("NXRS_QEMU_TOOLS_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| root.join("target/qemu-tools"))
             .join("downloads.sha256");
-        if firmware {
-            fs::copy(downloads, out.join("downloads.sha256")).map_err(|e| e.to_string())?;
-        }
+        fs::copy(&downloads, out.join("downloads.sha256")).map_err(|error| {
+            format!("cannot copy verified toolchain download manifest {}: {error}", downloads.display())
+        })?;
     }
     let linker = out.join("nxrs-nuttx-link");
     reuse::copy_if_changed(&env::current_exe().map_err(|e| e.to_string())?, &linker)?;
@@ -851,47 +1291,24 @@ fn build_or_prepare(
         fs::set_permissions(&linker, fs::Permissions::from_mode(0o755))
             .map_err(|e| e.to_string())?;
     }
-    // Encoded flags preserve paths containing spaces without a shell/linker shim.
-    let mut flags = vec![
-        "-C".to_owned(),
-        "panic=abort".into(),
-        "-C".into(),
-        format!("linker={}", linker.display()),
-    ];
-    if env::var("NXRS_NUTTX_DIAGNOSTIC_UNWIND").as_deref() == Ok("1") {
-        flags.extend(["-C".into(), "force-unwind-tables=yes".into()]);
-    }
-    let mut cargo = tools.command(tools.cargo.to_str().ok_or("cargo path UTF-8")?);
-    cargo
-        .current_dir(root)
-        .args(["build", "--locked", "--release", "--manifest-path"])
-        .arg(dunce::simplified(&app.manifest))
-        .args(["-p", &app.package, "--bin", &app.bin, "--target"])
-        .arg(&target_arg)
-        .args([
-            "-Zbuild-std=std,panic_abort",
-            "--message-format=json-render-diagnostics",
-        ])
-        .env("NUTTX_STD_SYSROOT", &sysroot)
-        .env("RUSTC", &rustc)
+    let mut cargo = cargo_command(root, app, p, &out, options, &tools, &target_arg)?;
+    cargo.env("RUSTC", &rustc)
         .env("CARGO_BUILD_RUSTC", &rustc)
+        .env("NUTTX_STD_SYSROOT", &sysroot)
         .env("CARGO_TARGET_DIR", &target_dir)
         .env("NXRS_NUTTX_INCLUDE", nuttx.join("include"))
         .env("NXRS_NUTTX_NATIVE_CONFIG", &native_config)
         .env("NXRS_APP_COMMAND", &app.command)
         .env("NXRS_APP_PRIORITY", app.priority.to_string())
         .env("NXRS_APP_STACKSIZE", app.stack.to_string())
-        .env("NUTTX_STD_LINK_LOG", out.join("rust-link.json"))
-        .env(
-            "CARGO_PROFILE_RELEASE_LTO",
-            if size { "fat" } else { "false" },
-        )
-        .env("CARGO_PROFILE_RELEASE_DEBUG", if size { "0" } else { "1" })
-        .env("CARGO_PROFILE_RELEASE_STRIP", "none")
-        .env_remove("RUSTFLAGS")
-        .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"));
+        .env("NUTTX_STD_LINK_LOG", out.join("rust-link.json"));
+    // The NuttX standard library already uses this verified private libc
+    // source. A Cargo path override also gives normal application dependencies
+    // those exact NuttX ABI fixes while retaining the checked-in lockfile.
+    cargo
+        .arg("--config")
+        .arg(sdk::libc_override_config(&sysroot)?);
     build::configure_profile(&mut cargo, &out, root, p, target, "nuttx")?;
-    options.configure_cargo(&mut cargo, &[]);
     if tools.esp {
         cargo.env(
             "NUTTX_STD_GNU_LINKER",
@@ -900,20 +1317,13 @@ fn build_or_prepare(
     } else {
         cargo.env_remove("NUTTX_STD_GNU_LINKER");
     }
-    if trace {
-        cargo.arg(format!(
-            "-Zbuild-std-features=backtrace-trace-only,optimize_for_size{}",
-            if immediate {
-                ",panic_immediate_abort"
-            } else {
-                ""
-            }
-        ));
-    }
-    if let Some(config) = env::var_os("NXRS_CARGO_CONFIG") {
-        cargo.arg("--config").arg(config);
+    if tools.sim {
+        cargo.env("NUTTX_STD_MACHO_LINK", "1");
+    } else {
+        cargo.env_remove("NUTTX_STD_MACHO_LINK");
     }
     let selection = crate::cargo_graph::resolve(&mut cargo, p)?;
+    math.validate_packages(&selection.packages)?;
     deployment["configuration"] = json!(
         build::configure_preparation(&mut cargo, &out, p, &selection, target, "nuttx")?
     );
@@ -937,6 +1347,8 @@ fn build_or_prepare(
     deployment["dependency_resolution"] = selection.json();
     deployment["model_features"] = json!(selection.model_features);
     deployment["driver_features"] = json!(selection.driver_features);
+    deployment["capability_features"] = json!(selection.capability_features);
+    deployment["diagnostic_features"] = json!(selection.diagnostic_features);
     let editor_sdk: BTreeMap<_, _> = ["NXRS_PICO_SDK", "NXRS_TLS_ARCHIVE"]
         .into_iter()
         .filter_map(|name| env::var_os(name).map(|path| (name, PathBuf::from(path))))
@@ -945,7 +1357,9 @@ fn build_or_prepare(
         "cargo": tools.cargo,
         "features": options.features.iter()
             .chain(&selection.driver_features)
+            .chain(&selection.capability_features)
             .chain(&selection.model_features)
+            .chain(&selection.diagnostic_features)
             .collect::<Vec<_>>(),
         "no_default_features": options.no_default_features,
         "sdk": editor_sdk,
@@ -965,24 +1379,36 @@ fn build_or_prepare(
     build::cargo_messages(&mut cargo, &out.join("cargo-messages.jsonl"))?;
     restore_link_evidence(&out, &elf)?;
     build::std_source(&out.join("cargo-messages.jsonl"), &sysroot, &rustc, &out)?;
-    let header = output(
-        tools
-            .command(&format!("{}readelf", tools.prefix))
-            .args(["-h"])
-            .arg(&elf),
-    )?;
-    if !header.contains("REL (Relocatable file)")
-        || !header.lines().any(|s| {
-            s.trim()
-                .strip_prefix("Machine:")
-                .is_some_and(|s| s.trim() == machine)
-        })
-    {
-        return Err("Rust input ELF machine/type mismatch".into());
-    }
-    fs::write(out.join("rust-elf-header.txt"), header).map_err(|e| e.to_string())?;
-    let symbols = output(tools.command(&format!("{}nm", tools.prefix)).arg(&elf))?;
-    require_symbols(&symbols, &[("main", "T")])?;
+    let header = if tools.sim {
+        let header = output(tools.command("xcrun")
+            .args(["llvm-objdump", "--macho", "--private-header"]).arg(&elf))?;
+        if !header.lines().any(|line| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            fields.first() == Some(&"MH_MAGIC_64") && fields.get(1) == Some(&machine)
+                && fields.get(4) == Some(&"OBJECT")
+        }) {
+            return Err("Rust input Mach-O machine/type mismatch".into());
+        }
+        header
+    } else {
+        let header = output(tools.command(&format!("{}readelf", tools.prefix)).arg("-h").arg(&elf))?;
+        if !header.contains("REL (Relocatable file)") || !header.lines().any(|s| {
+            s.trim().strip_prefix("Machine:").is_some_and(|s| s.trim() == machine)
+        }) {
+            return Err("Rust input ELF machine/type mismatch".into());
+        }
+        header
+    };
+    let header_name = if tools.sim {
+        "rust-macho-header.txt"
+    } else {
+        "rust-elf-header.txt"
+    };
+    fs::write(out.join(header_name), header).map_err(|e| e.to_string())?;
+    let symbols = tools.symbols(&elf)?;
+    let entry_symbol = format!("{}_main", app.command);
+    let rust_entry = if tools.sim { entry_symbol.as_str() } else { "main" };
+    require_symbols(&symbols, &[(rust_entry, "T")])?;
     // An active ABI makes these APIs available; it does not require an app to
     // use them. Check only retained strong imports after the native link.
     let runtime_symbols = if abi == "active" {
@@ -990,7 +1416,7 @@ fn build_or_prepare(
     } else {
         Vec::new()
     };
-    fs::write(out.join("rust-symbols.txt"), symbols).map_err(|e| e.to_string())?;
+    fs::write(out.join("rust-symbols.txt"), &symbols).map_err(|e| e.to_string())?;
     // Qualification is an independent test program, not build configuration policy.
     run(tools
         .command("python3")
@@ -1007,19 +1433,57 @@ fn build_or_prepare(
         .env("RUSTC", &rustc)
         .env("NUTTX_STD_SYSROOT", &sysroot)
         .env("CARGO_TARGET_DIR", &target_dir);
-    if tools.esp {
+    if tools.esp || tools.sim {
         check.arg("--target-spec").arg(&target_arg);
     }
-    run(tools
-        .command("make")
-        .arg("-C")
-        .arg(&nuttx)
-        .arg(format!("-j{jobs}"))
-        .args(&make_args))?;
+    let make = || {
+        let mut command = tools.command("make");
+        command
+            .arg("-C")
+            .arg(&nuttx)
+            .arg(format!("-j{jobs}"))
+            .args(&make_args)
+            .env_remove("NXRS_SIMPLE_BOOT_IROM_OFFSET");
+        command
+    };
+    run(&mut make())?;
+    let flash_irom_offset = if compact_simple_boot {
+        simple_boot::compact(&nuttx, merged, |offset| {
+            let mut command = make();
+            if offset != 0 {
+                command.arg(format!("NXRS_SIMPLE_BOOT_IROM_OFFSET={offset}"));
+            }
+            let log = command
+                .output()
+                .map_err(|error| format!("{command:?}: {error}"))?;
+            let stderr = String::from_utf8_lossy(&log.stderr);
+            if !log.status.success() {
+                return Err(format!("{command:?}: {stderr}"));
+            }
+            print!("{}", String::from_utf8_lossy(&log.stdout));
+            eprint!("{stderr}");
+            Ok(())
+        })?
+    } else {
+        0
+    };
     let linked = finalized.verify(&nuttx)?;
     configuration.validate(p, &linked.config)?;
     check.arg("--require-finalized-context");
     run(&mut check)?;
+    let mut check_math = tools.command("python3");
+    check_math.current_dir(root).arg("tools/build/nuttx/check-math.py")
+        .arg("--out").arg(&out).arg("--target").arg(target)
+        .env("RUSTC", &rustc);
+    if tools.esp || tools.sim {
+        check_math.arg("--target-spec").arg(&target_arg);
+    }
+    run(&mut check_math)?;
+    if tools.sim {
+        let kernel = tools.symbols(&nuttx.join("arch/sim/src/nuttx.rel"))?;
+        let math_report = crate::read_json(&out.join("math-report.json"))?;
+        verify_sim_imports(&symbols, &kernel, &math_report)?;
+    }
     if let Some(signing) = signing {
         signing.sign(
             p,
@@ -1028,12 +1492,7 @@ fn build_or_prepare(
             false,
         )?;
     }
-    let symbols = output(
-        tools
-            .command(&format!("{}nm", tools.prefix))
-            .arg(nuttx.join("nuttx")),
-    )?;
-    let entry_symbol = format!("{}_main", app.command);
+    let symbols = tools.symbols(&nuttx.join("nuttx"))?;
     require_symbols(&symbols, &[("nx_start", "TtWw")])?;
     let user_symbols = if protected {
         if symbols
@@ -1063,14 +1522,22 @@ fn build_or_prepare(
         ("size", vec!["-A"], "image-size.txt"),
         ("readelf", vec!["-h", "-l", "-A"], "image-layout.txt"),
     ] {
+        let mut command = if tools.sim {
+            let mut command = tools.command("xcrun");
+            if tool == "size" {
+                command.args(["size", "-m"]);
+            } else {
+                command.args(["llvm-objdump", "--macho", "--private-headers"]);
+            }
+            command
+        } else {
+            let mut command = tools.command(&format!("{}{tool}", tools.prefix));
+            command.args(args);
+            command
+        };
         fs::write(
             out.join(file),
-            output(
-                tools
-                    .command(&format!("{}{tool}", tools.prefix))
-                    .args(args)
-                    .arg(nuttx.join("nuttx")),
-            )?,
+            output(command.arg(nuttx.join("nuttx")))?,
         )
         .map_err(|e| e.to_string())?;
     }
@@ -1116,11 +1583,19 @@ fn build_or_prepare(
             deployment["nuttx-build-mode"].as_str().unwrap()
         ),
         format!("size_optimized={}", size as u8),
+        format!("compact_inlining={}", compact_inlining as u8),
         format!("trace_only_backtrace={}", trace as u8),
         format!("panic_immediate_abort={}", immediate as u8),
         format!("target={target}"),
         format!("board={board}"),
+        format!("mutex_policy={}", configuration.mutex_policy.name()),
     ];
+    if compact_simple_boot {
+        provenance.push(format!("simple_boot_irom_page_offset={flash_irom_offset:#x}"));
+    }
+    if let Some(reason) = &options.qualification_mutex_reason {
+        provenance.push(format!("qualification_mutex_reason={reason}"));
+    }
     provenance.extend(options.enable.iter().map(|s| format!("kconfig_enable={s}")));
     provenance.extend(
         options
@@ -1148,9 +1623,7 @@ fn build_or_prepare(
     );
     provenance.push(
         output(
-            tools
-                .command(&format!("{}gcc", tools.prefix))
-                .arg("--version"),
+            tools.command(&tools.compiler()).arg("--version"),
         )?
         .lines()
         .next()
@@ -1183,11 +1656,16 @@ fn build_or_prepare(
         native_config,
         nuttx.join("include/nuttx/config.h"),
         out.join("provider-selection.json"),
+        out.join("math-report.json"),
     ];
+    if compact_simple_boot && merged && image.ends_with("nuttx.merged.bin") {
+        inputs.push(nuttx.join("nuttx.bin"));
+    }
     if protected {
         inputs.extend(protected_images(&out, &nuttx, &finalized.config)?);
     }
     inputs.extend(p.source_paths().cloned());
+    inputs.extend(board_inputs);
     inputs.extend(iram_inputs);
     inputs.extend(radio_inputs);
     inputs.extend(sources);
@@ -1197,7 +1675,7 @@ fn build_or_prepare(
             inputs.push(path);
         }
     }
-    if tools.esp {
+    if tools.esp || tools.sim {
         inputs.push(target_arg);
     }
     let mut hashes = String::new();
@@ -1222,6 +1700,14 @@ fn build_or_prepare(
     }
     Ok(())
 }
+/// Apply the registered HAL series after NuttX has prepared its native context.
+/// Both product and legacy qualification builds must patch an owned checkout.
+pub fn patch_esp_hal(root: &Path, nuttx: &Path, record: &Path) -> Result<()> {
+    let hal = isolated_hal(nuttx, &nuttx.join("arch/xtensa/src/chip/esp-hal-3rdparty"))?;
+    let revision = output(source::git(&hal).args(["rev-parse", "HEAD"]))?;
+    source::apply_series(root, &hal, "esp-hal-3rdparty", revision.trim(), record, true)
+}
+
 pub fn isolated_hal(nuttx: &Path, hal: &Path) -> Result<PathBuf> {
     let root = nuttx.canonicalize().map_err(|e| e.to_string())?;
     let hal = hal.canonicalize().map_err(|e| e.to_string())?;
@@ -1261,9 +1747,9 @@ fn prepare_native_resources(
         if !prepared_resource::selected(directory, profile, features)? {
             continue;
         }
-        let archive = prepared_resource::prepare(directory, target, context, out, compiler_path)?;
+        let (archive, sources) = prepared_resource::prepare(directory, target, context, out, compiler_path)?;
         directories.insert(directory.canonicalize().map_err(|error| error.to_string())?);
-        prepared.push(json!({"package": package, "sha256": hash(&archive)?, "archive": archive}));
+        prepared.push(json!({"package": package, "sha256": hash(&archive)?, "archive": archive, "sources": sources}));
     }
     if !directories.is_empty() {
         let path = out.join(prepared_resource::PACKAGE_LIST);
@@ -1287,12 +1773,28 @@ fn native_context(
     target: &str,
     make_args: &[String],
 ) -> Result<(PathBuf, Finalized)> {
+    capture_native_context(&tools.path, nuttx, entry, out, target, make_args)
+}
+
+pub(crate) fn qualification_native_context(out: &Path, entry: &Path, target: &str, make_args: &[String]) -> Result<PathBuf> {
+    let path = env::var_os("PATH").unwrap_or_default();
+    capture_native_context(&path, &out.join("nuttx"), entry, out, target, make_args).map(|(file, _)| file)
+}
+
+fn capture_native_context(
+    path: &std::ffi::OsStr, nuttx: &Path, entry: &Path, out: &Path,
+    target: &str, make_args: &[String],
+) -> Result<(PathBuf, Finalized)> {
     let temporary = crate::TempDir::new(out)?;
-    output(tools
-        .command("make")
+    let exporter = temporary.0.join("native-context.mk");
+    fs::write(&exporter, include_str!("../nuttx/native-context.mk")).map_err(|error| error.to_string())?;
+    output(Command::new("make")
+        .env("PATH", path).env("LC_ALL", "C")
         .arg("--no-print-directory")
         .arg("-C")
         .arg(entry)
+        .arg("-f").arg(entry.join("Makefile"))
+        .arg("-f").arg(&exporter)
         .arg("nxrs-native-context")
         .args(make_args)
         .arg(format!("TOPDIR={}", nuttx.display()))
@@ -1305,8 +1807,7 @@ fn native_context(
         let program = command
             .first_mut()
             .ok_or("empty native tool command from Make")?;
-        *program = tools
-            .program(program)?
+        *program = crate::find_program_on_path(program, path)?
             .to_str()
             .ok_or("native tool path UTF-8")?
             .to_owned();
@@ -1391,6 +1892,7 @@ fn clear_success_evidence(out: &Path) -> Result<()> {
             "nuttx-apps-patches.json",
             "mcuboot-patches.json",
             "esp-hal-patches.json",
+            "board-source.json",
             "native-context.json",
             "resolved-profile.json",
             "xtensa-bare-target.json",
@@ -1414,6 +1916,7 @@ fn clear_success_evidence(out: &Path) -> Result<()> {
         "std-source.json",
         "resolved.config",
         "rust-elf-header.txt",
+        "rust-macho-header.txt",
         "rust-symbols.txt",
         "symbols.txt",
         "image-size.txt",
@@ -1477,10 +1980,41 @@ fn runtime_symbol_requirements(symbols: &str) -> Vec<(&'static str, &'static str
         .collect()
 }
 
+fn verify_sim_imports(application: &str, kernel: &str, math_report: &Value) -> Result<()> {
+    // The completed artifact check establishes these exact libSystem imports.
+    // Normalize one Mach-O prefix, as Tools::symbols does for the app and kernel.
+    let math = math_report.pointer("/provider/symbols")
+        .and_then(Value::as_object).ok_or("SIM math report has no verified provider symbols")?;
+    let mut platform_math = Vec::new();
+    for (symbol, provider) in math {
+        if provider != "libSystem" {
+            return Err(format!("SIM math report has an unverified provider for {symbol}"));
+        }
+        platform_math.push(symbol.strip_prefix('_').ok_or("invalid Mach-O math symbol")?);
+    }
+    // The SIM host half supplies the architecture's IRQ entry points. The
+    // compiler and configured toolchain supply memory, math and unwind helpers.
+    // LLVM can lower a repeated non-byte pattern to Darwin's memset_pattern16.
+    const HOST_HELPERS: &[&str] = &[
+        "up_irq_save", "up_irq_restore", "bzero", "memset_pattern16",
+        "_Unwind_Backtrace", "_Unwind_GetIP",
+    ];
+    for line in application.lines() {
+        let mut words = line.split_whitespace();
+        if let (Some("U"), Some(name)) = (words.next(), words.next()) {
+            if !HOST_HELPERS.contains(&name) && !platform_math.contains(&name)
+                && !has_symbol(kernel, name, "TtWwDdBbSsRr") {
+                return Err(format!("SIM app import {name} did not resolve inside NuttX"));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn require_symbols(symbols: &str, required: &[(&str, &str)]) -> Result<()> {
     for (name, kinds) in required {
         if !has_symbol(symbols, name, kinds) {
-            return Err(format!("ELF missing required symbol {name}"));
+            return Err(format!("target object missing required symbol {name}"));
         }
     }
     Ok(())
@@ -1514,6 +2048,26 @@ pub fn copy_hal_cache(cache: &Path, destination: &Path, revision: &str) -> Resul
             .nth(1)
             .ok_or("invalid submodule status")?;
         let module = destination.join(path);
+        // A source cache may initialize only the SDK components this target
+        // uses. An absent checkout has no Git metadata or build outputs to clean.
+        if line.starts_with('-') {
+            match module.symlink_metadata() {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Ok(metadata)
+                    if metadata.is_dir()
+                        && fs::read_dir(&module)
+                            .map_err(|e| e.to_string())?
+                            .next()
+                            .is_none() => {}
+                _ => {
+                    return Err("uninitialized Espressif HAL cache submodule contains files".into())
+                }
+            };
+            continue;
+        }
+        if !line.starts_with(' ') {
+            return Err("Espressif HAL cache submodule differs from its pinned revision".into());
+        }
         let metadata = PathBuf::from(
             output(source::git(&module).args(["rev-parse", "--absolute-git-dir"]))?.trim(),
         );
@@ -1539,12 +2093,118 @@ pub fn copy_hal_cache(cache: &Path, destination: &Path, revision: &str) -> Resul
 mod tests {
     use super::*;
     use crate::nuttx_config::{configure, line, validate_overrides};
+
+    #[test]
+    fn compact_inlining_defaults_to_size_optimized_esp32s3_builds() {
+        let target = "xtensa-esp32s3-nuttx";
+        let arm = "thumbv8m.main-nuttx-eabi";
+        let defaults = Options::default();
+        assert_eq!(
+            size_policy(&Value::Null, target, &defaults).unwrap(),
+            (false, false)
+        );
+        let optimized = json!({"size-optimized": true});
+        assert_eq!(
+            size_policy(&optimized, target, &defaults).unwrap(),
+            (true, true)
+        );
+        assert_eq!(
+            size_policy(&optimized, arm, &defaults).unwrap(),
+            (true, false)
+        );
+        let compact = json!({"size-optimized": true, "compact-inlining": true});
+        assert!(size_policy(&compact, arm, &defaults).is_err());
+        assert!(size_policy(&json!({"compact-inlining": true}), target, &defaults).is_err());
+        assert!(size_policy(&json!({"compact-inlining": "true"}), target, &defaults).is_err());
+
+        let cli_size = Options {
+            size: true,
+            ..Options::default()
+        };
+        assert_eq!(
+            size_policy(&Value::Null, target, &cli_size).unwrap(),
+            (true, true)
+        );
+        let cli = Options {
+            size: true,
+            compact_inlining: true,
+            ..Options::default()
+        };
+        assert!(size_policy(&Value::Null, arm, &cli).is_err());
+        let standard = json!({"size-optimized": true, "compact-inlining": false});
+        assert_eq!(
+            size_policy(&standard, target, &defaults).unwrap(),
+            (true, false)
+        );
+        assert_eq!(size_policy(&standard, target, &cli).unwrap(), (true, false));
+    }
+
+    #[test]
+    fn panic_policy_defaults_to_lean_and_honors_diagnostic_overrides() {
+        let defaults = Options::default();
+        assert_eq!(panic_policy(&Value::Null, &defaults).unwrap(), (true, true));
+        let trace = Options {
+            trace: true,
+            ..Options::default()
+        };
+        assert_eq!(panic_policy(&Value::Null, &trace).unwrap(), (true, false));
+        let abort = Options {
+            trace: true,
+            immediate: true,
+            ..Options::default()
+        };
+        assert_eq!(panic_policy(&Value::Null, &abort).unwrap(), (true, true));
+        assert_eq!(
+            panic_policy(&json!({"trace-only-backtrace": true}), &defaults).unwrap(),
+            (true, false)
+        );
+        assert_eq!(
+            panic_policy(&json!({"panic-immediate-abort": false}), &defaults).unwrap(),
+            (true, false)
+        );
+        let diagnostics = Options {
+            panic_diagnostics: true,
+            ..Options::default()
+        };
+        assert_eq!(
+            panic_policy(&json!({"panic-immediate-abort": true}), &diagnostics).unwrap(),
+            (false, false)
+        );
+        assert!(panic_policy(
+            &json!({"trace-only-backtrace": false, "panic-immediate-abort": true}),
+            &defaults,
+        )
+        .is_err());
+    }
+
     #[test]
     fn minimal_application_does_not_require_runtime_calls() {
         let symbols = "00000000 T main\n         U puts\n";
         assert!(runtime_symbol_requirements(symbols).is_empty());
         assert!(require_symbols(symbols, &[("main", "T")]).is_ok());
         assert!(require_symbols("         U puts\n", &[("main", "T")]).is_err());
+    }
+
+    #[test]
+    fn sim_requires_application_posix_imports_inside_the_kernel() {
+        let app = "         U memset_pattern16\n         U read\n         U pthread_create\n         U up_irq_save\n";
+        let kernel = "00000000 t read\n00000001 t pthread_create\n         U up_irq_save\n";
+        let math = json!({"provider":{"symbols":{}}});
+        assert!(verify_sim_imports(app, kernel, &math).is_ok());
+        assert!(verify_sim_imports(app, "         U read\n00000001 t pthread_create\n", &math)
+            .unwrap_err().contains("import read"));
+    }
+
+    #[test]
+    fn sim_admits_only_math_imports_verified_in_the_final_image() {
+        let math = json!({"provider":{"symbols":{"_log":"libSystem","_hypotf":"libSystem"}}});
+        assert!(verify_sim_imports("         U log\n         U hypotf\n", "", &math).is_ok());
+        for name in ["cos", "read", "pthread_create"] {
+            let error = verify_sim_imports(&format!("         U {name}\n"), "", &math).unwrap_err();
+            assert!(error.contains(&format!("import {name}")));
+        }
+        assert!(verify_sim_imports("         U log\n", "", &json!({})).is_err());
+        assert!(verify_sim_imports("         U log\n", "", &json!({"provider":{"symbols":{"_log":"replacement"}}})).is_err());
     }
 
     #[test]
@@ -1645,6 +2305,85 @@ mod tests {
         assert!(iram_layout_source(&temp.0, &profile).is_err());
         assert_eq!(read(&staged).unwrap(), read(&source).unwrap());
     }
+
+    #[test]
+    fn custom_boards_are_private_per_output_and_detect_source_changes() {
+        let temp = crate::TempDir::new(&env::temp_dir()).unwrap();
+        let root = &temp.0;
+        let platform = root.join("platform/example");
+        let source = platform.join("board");
+        for directory in ["include", "configs/nsh", "scripts"] {
+            fs::create_dir_all(source.join(directory)).unwrap();
+        }
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::write(
+            platform.join("profile.toml"),
+            "name='example'\nboard='example:nsh'\nboard-dir='board'\n",
+        )
+        .unwrap();
+        for (name, contents) in [
+            ("Kconfig", "# board\n"),
+            ("include/board.h", "#define BOARD 1\n"),
+            ("scripts/Make.defs", "# make\n"),
+            ("configs/nsh/defconfig", "CONFIG_ARCH_BOARD_CUSTOM=y\n"),
+        ] {
+            fs::write(source.join(name), contents).unwrap();
+        }
+        let profile = Profile::resolve(root, "example").unwrap();
+        assert_eq!(
+            board_configuration(&profile).unwrap(),
+            "../board/configs/nsh"
+        );
+        let outputs = root.join("outputs");
+        fs::create_dir(&outputs).unwrap();
+        let alias = root.join("path-alias");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outputs, &alias).unwrap();
+        #[cfg(not(unix))]
+        fs::create_dir(&alias).unwrap();
+        for name in ["first", "second"] {
+            // Exercise canonical containment even when the caller uses another
+            // spelling, as with macOS /var or Windows canonical path prefixes.
+            let out = alias.join("..").join("outputs").join(name);
+            fs::create_dir(&out).unwrap();
+            let files = stage_board(&profile, &out, false).unwrap();
+            assert_eq!(files.len(), 5);
+            assert!(files.iter().all(|path| path.starts_with(&out)));
+            assert!(stage_board(&profile, &out, true).is_ok());
+        }
+        #[cfg(unix)]
+        {
+            let linked = outputs.join("linked");
+            fs::create_dir(&linked).unwrap();
+            std::os::unix::fs::symlink(outputs.join("second/board"), linked.join("board"))
+                .unwrap();
+            assert!(stage_board(&profile, &linked, true).is_err());
+
+            let header = outputs.join("second/board/include/board.h");
+            let same_bytes = outputs.join("second/board/include/same-bytes.h");
+            fs::rename(&header, &same_bytes).unwrap();
+            std::os::unix::fs::symlink(&same_bytes, &header).unwrap();
+            assert!(stage_board(&profile, &outputs.join("second"), true).is_err());
+            fs::remove_file(&header).unwrap();
+            fs::rename(&same_bytes, &header).unwrap();
+        }
+        fs::write(
+            outputs.join("first/board/include/board.h"),
+            "changed private copy\n",
+        )
+        .unwrap();
+        assert!(stage_board(&profile, &outputs.join("first"), true).is_err());
+        assert_eq!(
+            read(&source.join("include/board.h")).unwrap(),
+            "#define BOARD 1\n"
+        );
+        assert_eq!(
+            read(&outputs.join("second/board/include/board.h")).unwrap(),
+            "#define BOARD 1\n"
+        );
+        fs::write(source.join("include/board.h"), "changed source\n").unwrap();
+        assert!(stage_board(&profile, &outputs.join("second"), true).is_err());
+    }
     #[cfg(unix)]
     #[test]
     fn copied_hal_cache_cannot_clean_the_original_worktree() {
@@ -1681,6 +2420,51 @@ mod tests {
         assert!(error.contains("escapes build checkout"));
         assert!(cache.join("keep").exists());
     }
+    #[cfg(unix)]
+    #[test]
+    fn copied_hal_cache_accepts_uninitialized_optional_submodules() {
+        let temp = crate::TempDir::new(&env::temp_dir()).unwrap();
+        let cache = temp.0.join("cache");
+        fs::create_dir(&cache).unwrap();
+        run(source::git(&cache).args(["init", "--quiet"])).unwrap();
+        fs::write(
+            cache.join(".gitmodules"),
+            "[submodule \"optional\"]\n\tpath = optional\n\turl = ../optional\n",
+        )
+        .unwrap();
+        run(source::git(&cache).args(["add", ".gitmodules"])).unwrap();
+        run(source::git(&cache).args([
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000,1111111111111111111111111111111111111111,optional",
+        ]))
+        .unwrap();
+        run(source::git(&cache).args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "-m",
+            "fixture",
+        ]))
+        .unwrap();
+        fs::create_dir(cache.join("optional")).unwrap();
+        fs::write(cache.join("cache_utils.o"), "single-core object").unwrap();
+        let revision = output(source::git(&cache).args(["rev-parse", "HEAD"])).unwrap();
+        let clean = temp.0.join("clean");
+        copy_hal_cache(&cache, &clean, revision.trim()).unwrap();
+        assert!(!clean.join("cache_utils.o").exists());
+        assert!(cache.join("cache_utils.o").exists());
+        fs::write(cache.join("optional/cache_utils.o"), "stale object").unwrap();
+        let error = copy_hal_cache(&cache, &temp.0.join("stale"), revision.trim()).unwrap_err();
+        assert!(error.contains("uninitialized Espressif HAL cache submodule"));
+        assert!(cache.join("optional/cache_utils.o").exists());
+    }
     #[test]
     fn literal_config_and_resolution() {
         let temp = crate::TempDir::new(&env::temp_dir()).unwrap();
@@ -1698,9 +2482,9 @@ mod tests {
         let config = read(&p).unwrap();
         assert!(config.contains(&format!("CONFIG_INIT_ARGS={}\n", values["INIT_ARGS"])));
         assert!(config.contains("CONFIG_KEEP=y"));
-        required(&config, &["CONFIG_FOO=y".into()], "^CONFIG_UNSAFE=y$").unwrap();
-        assert!(required(&config, &[], "^CONFIG_FOO=y$").is_err());
-        assert!(required(&config, &["CONFIG_MISSING=y".into()], "").is_err());
+        required(&config, &["CONFIG_FOO=y".into(), "# CONFIG_UNSAFE is not set".into()]).unwrap();
+        assert!(required(&config, &["# CONFIG_FOO is not set".into()]).is_err());
+        assert!(required(&config, &["CONFIG_MISSING=y".into()]).is_err());
     }
 
     #[test]
@@ -1721,7 +2505,8 @@ mod tests {
         configure(&path, &values).unwrap();
         let config = read(&path).unwrap();
         let requirements: Vec<_> = values.iter().map(|(key, value)| line(key, value)).collect();
-        required(&config, &requirements, "").unwrap();
+        required(&config, &requirements).unwrap();
+        required(&config, &["CONFIG_OFFSET=0x020000".into(), "CONFIG_PORT=02222".into()]).unwrap();
         assert!(config.contains("CONFIG_KEEP=y\n"));
         assert!(config.contains("# CONFIG_NET is not set\n"));
         assert!(!config.contains("CONFIG_PORT=22\n"));
@@ -1729,7 +2514,7 @@ mod tests {
             config.replace("CONFIG_PORT=2222\n", "CONFIG_PORT=22\n"),
             config.replace("CONFIG_OFFSET=0x20000\n", ""),
         ] {
-            assert!(required(&changed, &requirements, "").is_err());
+            assert!(required(&changed, &requirements).is_err());
         }
     }
 
@@ -1746,6 +2531,8 @@ mod tests {
         let profile = Profile::from_data(
             json!({
                 "init": {},
+                "target": "xtensa-esp32s3-nuttx",
+                "math": {"library":"toolchain", "f32":"hardware", "f64":"software", "software-reason":"Explicit test arithmetic selection."},
                 "resolved-nuttx-resources": {"kconfig": {"ESP32S3_I2C0_SDAPIN": "8"}}
             }),
             vec![],
@@ -1984,9 +2771,13 @@ mod rebuild_tests {
             rustc: PathBuf::new(),
             prefix: String::new(),
             esp: false,
+            sim: false,
             path: env::var_os("PATH").unwrap(),
         };
         let (path, finalized) = native_context(&tools, &nuttx, &entry, out, "fixture-nuttx", &[]).unwrap();
+        let legacy = crate::inspect::query(json!({"action":"native-context", "root":out,
+            "data":{}, "out":out, "app":entry, "target":"fixture-nuttx", "make_args":[]})).unwrap();
+        assert_eq!(legacy, json!(path));
         assert_eq!(finalized.config, "CONFIG_DEVICE=y\n");
         let data = crate::read_json(&path).unwrap();
         assert_eq!(data["target"], "fixture-nuttx");

@@ -24,7 +24,7 @@ PASS = re.compile(
     r"^EVENT_DEMO PASS observed=(\d+) phases=\(true, true\) "
     r"imu=\{produced:(\d+),dropped:(\d+),errors:(\d+)\} "
     r"gnss=\{produced:(\d+),dropped:(\d+),errors:(\d+)\} "
-    r"fusion=\{inputs:(\d+),outputs:(\d+),dropped:(\d+)\}$"
+    r"fusion=\{inputs:(\d+),outputs:(\d+),continuity_resets:(\d+)\}$"
 )
 
 
@@ -45,11 +45,11 @@ def validate(text: str) -> None:
     matches = [match for match in matches if match]
     assert len(matches) == 1, text
     values = [int(value) for value in matches[0].groups()]
-    observed, imu, imu_drop, imu_error, gnss, gnss_drop, gnss_error, inputs, outputs, output_drop = values
+    observed, imu, imu_drop, imu_error, gnss, gnss_drop, gnss_error, inputs, outputs, continuity_resets = values
     assert observed >= 2
     assert imu > 0 and gnss > 0 and inputs >= imu + gnss - imu_drop - gnss_drop
     assert outputs >= observed
-    assert (imu_error, gnss_error, output_drop) == (0, 0, 0)
+    assert (imu_error, gnss_error, continuity_resets) == (0, 0, 0)
 
 
 def qmp_quit(path: Path) -> None:

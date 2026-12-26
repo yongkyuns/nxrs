@@ -1,23 +1,31 @@
 # NXRS examples
 
-Use the small examples to learn a particular API or pattern. Larger applications show how several components fit together and are optional reading.
+Start with a small program if you want to learn one API. Pick a complete integration if you want to see how a real application is composed. The table shows what each example teaches and whether you can run it without a board.
 
 ## Choose an example by task
 
-| I want to learn… | Example | Runs without a board? |
+| I want to… | Example | Runs without a board? |
 | --- | --- | --- |
-| The application/source/build workflow | `basic-firmware` greeting | Yes, as host Rust and in the firmware tutorial |
-| A bounded worker and joined shutdown | `basic-firmware` worker | Yes, using the same tutorial workspace |
-| Command admission, completion and output ownership | `controller` tutorial | Yes, with the explicit LED mock on the host and in QEMU |
-| Rust collections, ownership, channels, and deadlines | `std-demo` recipes | Yes |
-| Overload, owner progress, and repeated lifetimes | `ao-stress` | Yes; host measurements describe the host |
-| Existing replay, recording, and UDP implementations | Feature-selected package examples and tests | Yes, subject to their file/network prerequisites |
+| Build and run a Rust application | [Basic firmware](#basic-firmware) | Yes, as host Rust and in the firmware tutorial |
+| Send messages to a worker and stop it cleanly | [Basic firmware worker](#basic-firmware) | Yes, using the same tutorial workspace |
+| Switch an output and confirm each command | [Controller application](#controller-application) | Yes, with the explicit LED mock on the host and in QEMU |
+| Control PWM and observe output notifications | [Pulse controller](pulse-controller.md) | Yes, with mock pulses. WROOM and Pico 2 W use GPIO readback |
+| Switch a light from Home Assistant | [Simulated Matter light](../examples/matter-led/README.md) | Yes, with the same LED mock and a Matter controller |
+| Try an ESP32-S3 touchscreen and BLE pairing | [Motion Tracker in the browser](motion-tracker.md) | Yes, with two NuttX cores and modeled peripherals |
+| Preview Home Cam and compare JPEG quality | [Home Cam in the browser](home-cam.md) | Yes, using recorded raw frames and NuttX TCP loopback |
+| Use Rust collections, channels, and deadlines | [Standard-library recipes](#standard-library-recipes) | Yes |
+| Test overload and repeated shutdown | [Stress example](#exercise-overload-and-shutdown) | Yes; host measurements describe the host |
+| Try replay, recording, or UDP output | [Software capability tests](#test-a-reusable-software-capability) | Yes, subject to their file/network prerequisites |
 | Open a maintenance shell and run a Rust command over SSH | [Dropbear and NSH](io.md#optional-remote-shell) | The ESP32-S3 terminal example needs a board |
-| Several services connected by an application | `event-demo` | Yes with its documented mock or simulation setup |
-| Named physical instances sharing a bus | `dual-imu-demo` | Build inspection is local; acquisition needs the configured devices |
-| A larger connected camera application | `home-cam` | Parts run on the host; full capture and delivery need the relevant hardware/services |
+| Connect several services in one application | [Event-driven demo](../../docs/event-driven-demo.md) | Yes with its documented mock or simulation setup |
+| Use two devices on a shared bus | [CoreS3 second-sensor example](#add-a-second-sensor-on-cores3) | Build inspection is local; acquisition needs the configured devices |
+| Use the same sensor over I²C and SPI | [Switch an IMU from I²C to SPI](sensor-bus.md#try-recorded-playback) | Yes, interactive recorded playback or DevKit QEMU |
+| Replace a sensor through an overlay | [Change the IMU model](sensor-bus.md#change-the-imu-model) | Yes, both sensor models and buses in QEMU and the browser |
+| Use real sensors with Motion Tracker | [CoreS3 and M135 setup](../../docs/m5stack-cores3.md) | CoreS3 K128 with M135. Pairing a phone and supplying satellite assistance are optional. |
+| Replay recorded navigation and verify stack headroom | [Motion Tracker Cortex-M33 qualification](../../tests/nuttx-std/tracker-sim/README.md#cortex-m33-stack-and-navigation-regression) | Yes, with the emulated IMU/GNSS input and ARM QEMU target |
+| Follow a working camera pipeline | [IoT camera](#iot-camera) | Parts run on the host; full capture and delivery need the relevant hardware/services |
 
-Commands below run from the NXRS root. Finish [Getting started](getting-started.md) first. Use [Build workflow](build-system.md) to distinguish a host run, a firmware build, and a command entered in NSH.
+Complete the [host setup](getting-started.md) and run the commands below from the NXRS root.
 
 ## Basic firmware
 
@@ -30,13 +38,11 @@ cargo run --locked --manifest-path website/examples/basic-firmware/Cargo.toml --
 
 `hello` prints a greeting. `worker` sends typed commands to a bounded inbox and joins the worker after shutdown. It uses no hardware-specific service or driver.
 
-Expected final output is `Hello from NXRS` for `hello` and `Processed total: 6` for `worker`. The checked-in package is useful for running the examples directly; the tutorial teaches you to create your own source package with the same behavior.
+The greeting prints `Hello from NXRS`. The worker finishes with `Processed total: 6`.
 
 ## Controller application
 
-[Build a controller](controller.md) takes the next step from a counter worker to an application that accepts `on`, `off` and `status` commands through a bounded inbox. A completion ticket reports the handled result. `stop` closes the sole sender, drains accepted commands, requests the output off and joins the owner.
-
-The [controller package](../examples/controller/) uses the existing LED capability and an explicit mock binding for its host and QEMU exercises. Its reported state tracks command results; it does not measure a physical LED. The tutorial includes the complete entry point, source-checked library excerpts, target commands and failure tests.
+[Build a controller](controller.md) adds `on`, `off`, and `status` commands to a bounded worker. Run it on your computer or in QEMU with the mock LED, then follow the [Matter light example](../examples/matter-led/README.md) to control the same output from Home Assistant.
 
 ## Standard-library recipes
 
@@ -66,10 +72,10 @@ The implementations are in [collections.rs](../../app/std-demo/src/collections.r
 After completing the target setup in [Building for NuttX](firmware.md), build this repository application with:
 
 ```sh
-cargo nxrs build --app std-demo --profile esp32s3-qemu-mock
+cargo nxrs build std_demo-esp32s3_qemu_mock
 ```
 
-Use the tutorial's QEMU invocation with the image path changed to `target/build/std-demo/esp32s3-qemu-mock/nuttx/nuttx.merged.bin`. At `nsh>`, run `std_demo --case channels`. The Cargo application name uses a hyphen; its registered NSH command uses an underscore.
+Use the tutorial's QEMU invocation with the image path changed to `target/build/std_demo-esp32s3_qemu_mock/nuttx/nuttx.merged.bin`. At `nsh>`, run `std_demo --case channels`. The Cargo application name uses a hyphen; its registered NSH command uses an underscore.
 
 Use [Standard-library APIs](standard-library.md) to choose APIs for your own code and the [recipe reference](../../docs/std-demo-and-ao-stress.md#the-curated-recipes) for details.
 
@@ -88,15 +94,15 @@ The stress workload deliberately counts full-queue drops. A passing run verifies
 
 ## Test a reusable software capability
 
-These package tests exercise existing implementations without selecting a hardware profile:
+Run these commands from the NXRS checkout. The camera and storage tests enable software features. The UDP fixture exercises standard-library sockets over host loopback.
 
 ```sh
 cargo test --locked -p nxrs-camera --features replay
-cargo test --locked -p nxrs-storage --features recording
-cargo test --locked -p nxrs-transport --features udp
+cargo test --locked -p nxrs-media-recording --features recording
+cargo run --locked -p nxrs-std-udp -- pass
 ```
 
-Follow the owning [camera](../../hal/camera/README.md), [storage](../../hal/storage/README.md), and [transport](../../hal/transport/README.md) guides for runnable examples and file or network inputs. Enable the feature on the dependency that owns the functionality. The package references explain queue admission, record commit, cancellation, and cleanup contracts that matter when combining these components.
+For file input and output, use the [camera replay](../../hal/camera/README.md) and [recording](../../service/media-recording/README.md) guides. They explain setup, what success means, and how to stop cleanly. The [UDP fixture](../../tests/nuttx-std/udp/README.md) includes the separate NuttX socket test.
 
 ## IoT application structure
 
@@ -108,7 +114,20 @@ A connected logger or controller commonly needs device access, processing, persi
 
 ## IoT camera
 
+Start with [Home Cam in the browser](home-cam.md) to run its capture and stream pipeline without a board.
+
 The existing [home-cam application](../../app/home-cam/) combines capture, detection, streaming, and gateway/client integration. Its [delivery reference](../../docs/camera-detection-delivery.md) describes the end-to-end protocol and ownership. Model-specific [evaluation results](../../docs/camera-detection-qualification.md) include streaming, accuracy, memory, and recovery tests.
+
+The [processor-in-the-loop test](../../tests/nuttx-std/camera-pil/README.md)
+feeds a repeatable raw recording into the ordinary camera codec and application
+runtime on CoreS3 or Pico 2 W. The physical board runs the codec, Wi-Fi and TLS
+delivery. The CoreS3 test also runs PICO detection. This measures the pipeline
+with controlled frame inputs. Qualify actual sensor capture and DMA for the
+selected board and camera separately.
+
+For a Matter integration, follow the [camera integration guide](../../gateway/matter/integration.md)
+for architecture diagrams and steps for Home Assistant, a custom Matter
+controller, or a client using the Nxrs gateway API.
 
 Read this material when working on a camera application. It is not required for learning the build system, service model, or hardware interfaces.
 
@@ -123,7 +142,7 @@ Read `main.rs` to see component construction and shutdown, then follow the linke
 ## Add a second sensor on CoreS3
 
 The [CoreS3 profile](../../platform/cores3/profile.toml) configures a CoreS3
-with the M135 GNSS module. The [CoreS3 NuttX patch](../../upstream/nuttx/patches/0104-esp32s3-m5-cores3-raw-resources.patch)
+with the M135 GNSS module. The [CoreS3 NuttX board](../../platform/cores3/board/Kconfig)
 adds the board and its `nsh` defconfig. Its `board_late_initialize()` calls
 NuttX's shared `board_i2c_init()`. The [resource mapping](../../platform/nuttx/resources/esp32s3-m5-cores3.toml)
 enables I²C0 master mode and the I²C character driver, so that initializer
@@ -159,14 +178,14 @@ imu_secondary = "backup_imu"
 ```
 
 The first alias keeps the existing sensor primary. The second makes the new
-device available as `composition::imu::secondary()`. With periodic wake, the
+device available as `device::imu::secondary()`. With periodic wake, the
 HAL wakes at the configured delivery interval and drains available FIFO samples.
 The two devices share the bus and have separate acquisition sessions.
 
 ```sh
 cargo nxrs profile --platform cores3 --overlay second-bmi270.toml
-cargo nxrs build --app dual-imu-demo --platform cores3 --overlay second-bmi270.toml --dry-run
-cargo nxrs build --app dual-imu-demo --platform cores3 --overlay second-bmi270.toml --out target/cores3-dual-imu
+cargo nxrs build dual_imu_demo-m5stack_cores3_gnss --overlay second-bmi270.toml --dry-run
+cargo nxrs build dual_imu_demo-m5stack_cores3_gnss --overlay second-bmi270.toml --out target/cores3-dual-imu
 ```
 
 The resolved profile should list both addresses on `/dev/i2c0`. On a CoreS3
@@ -181,14 +200,31 @@ esptool.py -c esp32s3 -p PORT write_flash -fs detect -fm dio -ff 40m 0x0000 targ
 Reset the board and open NSH over USB serial. With the M135 fitted,
 use `ls /dev` to check for `i2c0`, then run `dual_imu_demo`. It reports
 `DUAL_IMU PASS` after sampling both devices and checking that one keeps
-producing output while the other sensor's service is paused. See the
+producing output while the other sensor's stream is paused. See the
 [demo source](../../app/dual-imu-demo/src/main.rs).
 
-An app with an optional IMU can use `composition::imu::primary_imu()` on a
+An app with an optional IMU can use `device::imu()` on a
 profile without an IMU binding. Keep the `imu` Cargo feature enabled and
-handle `io::ErrorKind::Unsupported` from `ImuService::start_on()`.
+handle `imu::DeviceError::Unsupported` from
+`imu::stream::start()`.
 The dual-IMU demo declares IMU as required, so the build rejects an unbound
 profile. See [Required and optional devices](profiles.md#required-and-optional-devices).
+
+## Microduck controller
+
+The [Microduck app](../../app/microduck/README.md) runs the published walking
+policy with deterministic sensor and joint inputs. It reports controller timing,
+missed 20 ms deadlines, and CoreS3 heap/stack/CPU observations. The same numerical
+controller runs on the host and in a standalone CoreS3 image; no robot or motor
+connection is required for the compute measurement.
+
+```sh
+cargo run --locked --release -p nxrs-microduck -- --steps 1500
+cargo nxrs build microduck-cores3
+```
+
+Host results describe host execution. Board timing and a complete robot's sensor
+and actuator workload require their own measurements.
 
 ## Tests and benchmarks
 

@@ -175,6 +175,12 @@ static void bt_conn_set_state(struct bt_conn_s *conn, int state)
   connection_state = state;
 }
 
+static int bt_conn_start_tx(struct bt_conn_s *conn)
+{
+  bt_conn_set_state(conn, BT_CONN_CONNECTED);
+  return OK;
+}
+
 static void bt_conn_release(struct bt_conn_s *conn) { (void)conn; }
 static void copy_id_addr(struct bt_conn_s *conn, const bt_addr_le_t *addr)
 { (void)conn; (void)addr; }

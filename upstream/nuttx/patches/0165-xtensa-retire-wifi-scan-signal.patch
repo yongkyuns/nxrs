@@ -1,0 +1,117 @@
+From: nxrs contributors
+Subject: [PATCH] xtensa: retire unused Wi-Fi scan completion signals
+
+Publish scan completion and its signal together. When a scan completes
+before the caller reads it, consume the unused semaphore permit while
+accepting the results. The next scan must wait for its own completion.
+
+--- a/arch/xtensa/src/common/espressif/esp_wifi_utils.c
++++ b/arch/xtensa/src/common/espressif/esp_wifi_utils.c
+@@ -364,34 +364,36 @@
+   static bool scan_block = false;
+   struct wifi_scan_result *priv = &g_scan_priv;
+ 
+-  if (g_scan_priv.scan_status == ESP_SCAN_RUN)
+-    {
+-      irqstate_t irqstate = enter_critical_section();
+-      if (!scan_block)
+-        {
+-          scan_block = true;
+-          leave_critical_section(irqstate);
+-          nxsem_tickwait(&priv->scan_signal, SEC2TICK(SCAN_TIME_SEC));
+-          scan_block = false;
+-        }
+-      else
+-        {
+-          leave_critical_section(irqstate);
+-          ret = -EINVAL;
+-          goto exit_failed;
+-        }
+-    }
+-  else if (g_scan_priv.scan_status == ESP_SCAN_DISABLED)
+-    {
++  irqstate_t irqstate;
++
++  if (iwr == NULL)
++    {
++      return -EINVAL;
++    }
++
++  irqstate = enter_critical_section();
++  if (priv->scan_status == ESP_SCAN_RUN && !scan_block)
++    {
++      scan_block = true;
++      leave_critical_section(irqstate);
++      nxsem_tickwait(&priv->scan_signal, SEC2TICK(SCAN_TIME_SEC));
++      irqstate = enter_critical_section();
++      scan_block = false;
++    }
++
++  if (scan_block || priv->scan_status != ESP_SCAN_DONE)
++    {
++      leave_critical_section(irqstate);
+       ret = -EINVAL;
+       goto exit_failed;
+     }
+ 
+-  if ((iwr == NULL) || (g_scan_priv.scan_status != ESP_SCAN_DONE))
+-    {
+-      ret = -EINVAL;
+-      goto exit_failed;
+-    }
++  /* A scan can finish before the reader waits. Consume any unused signal
++   * so the next scan waits for its own completion.
++   */
++
++  nxsem_trywait(&priv->scan_signal);
++  leave_critical_section(irqstate);
+ 
+   if (priv->scan_result == NULL)
+     {
+@@ -445,6 +447,15 @@
+     }
+ 
+   return ret;
++}
++
++static void esp_wifi_scan_complete(struct wifi_scan_result *priv)
++{
++  irqstate_t flags = enter_critical_section();
++
++  priv->scan_status = ESP_SCAN_DONE;
++  nxsem_post(&priv->scan_signal);
++  leave_critical_section(flags);
+ }
+ 
+ /****************************************************************************
+@@ -477,18 +488,16 @@
+   esp_wifi_scan_get_ap_num(&bss_total);
+   if (bss_total == 0)
+     {
+-      priv->scan_status = ESP_SCAN_DONE;
+       wlinfo("INFO: None AP is scanned\n");
+-      nxsem_post(&priv->scan_signal);
++      esp_wifi_scan_complete(priv);
+       return;
+     }
+ 
+   ap_list_buffer = kmm_calloc(bss_total, sizeof(wifi_ap_record_t));
+   if (ap_list_buffer == NULL)
+     {
+-      priv->scan_status = ESP_SCAN_DONE;
+       wlerr("ERROR: Failed to calloc buffer to print scan results");
+-      nxsem_post(&priv->scan_signal);
++      esp_wifi_scan_complete(priv);
+       return;
+     }
+ 
+@@ -667,8 +676,7 @@
+       ap_list_buffer = NULL;
+     }
+ 
+-  priv->scan_status = ESP_SCAN_DONE;
+-  nxsem_post(&priv->scan_signal);
++  esp_wifi_scan_complete(priv);
+ }
+ #endif /* CONFIG_ESPRESSIF_WIFI */
+ 

@@ -1,5 +1,7 @@
 use super::*;
-use crate::nuttx_tests::{normalize_scan, read_scan_with_retry, Field, Lease, SCAN_READ_TIMEOUT};
+use crate::platform::test_support::nuttx_tests::{
+    normalize_scan, read_scan_with_retry, Field, Lease, SCAN_READ_TIMEOUT,
+};
 use std::vec;
 use std::vec::Vec;
 
@@ -55,6 +57,7 @@ struct Fake {
     fields: Vec<Field>,
     gate: Option<Receiver<()>>,
     entered: Option<SyncSender<()>>,
+    scan_preparation_error: Option<Error>,
     error: Option<Error>,
     no_progress: bool,
     station: bool,
@@ -70,6 +73,7 @@ impl Fake {
             fields,
             gate: None,
             entered: None,
+            scan_preparation_error: None,
             error: None,
             no_progress: false,
             station: false,
@@ -129,6 +133,9 @@ impl Driver for Fake {
     fn link(&mut self) -> Result<LinkState, Error> {
         Ok(self.link)
     }
+    fn prepare_scan(&mut self) -> Result<(), Error> {
+        self.scan_preparation_error.take().map_or(Ok(()), Err)
+    }
     fn scan(&mut self, emit: &mut dyn FnMut(AccessPoint) -> bool) -> Result<bool, Error> {
         self.wait_native();
         if let Some(error) = self.error {
@@ -152,7 +159,7 @@ impl Driver for Fake {
         }
         if self
             .close_failures
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_sub(1)
             })
             .is_ok()
@@ -403,6 +410,99 @@ fn stop_during_native_wait_is_nonblocking_and_waits_for_quiescence_before_join()
 }
 
 #[test]
+fn terminal_notification_releases_lock_but_retains_sink_and_lease_until_finish() {
+    struct Retained(Arc<AtomicBool>);
+    impl Drop for Retained {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
+    for rejected in [None, Some(DeliveryError::Full), Some(DeliveryError::Closed)] {
+        let sink_released = Arc::new(AtomicBool::new(false));
+        let lease_released = Arc::new(AtomicBool::new(false));
+        let sink_lifetime = Retained(sink_released.clone());
+        let (tx, rx) = mpsc::sync_channel(4);
+        let mut deliver = sink(tx);
+        let (entered, notification_in_flight) = mpsc::sync_channel(1);
+        let (release, gate) = mpsc::sync_channel(1);
+        let (closed, native_closed) = mpsc::sync_channel(1);
+        let mut native = Fake::new(vec![]);
+        native.close_calls = Some(closed);
+        let mut device = Worker::start(
+            native,
+            move |event| {
+                let _keep_alive = &sink_lifetime;
+                if event.kind != EventKind::Status(ProviderStatus::Stopped) {
+                    return deliver(event);
+                }
+                let result = match rejected {
+                    Some(error) => Err(Rejected {
+                        value: event,
+                        error,
+                    }),
+                    None => deliver(event),
+                };
+                // The owner may run as soon as admission wakes it, before this
+                // last callback returns. Hold that boundary deterministically.
+                entered.send(()).unwrap();
+                gate.recv_timeout(WAIT).unwrap();
+                result
+            },
+            Retained(lease_released.clone()),
+        )
+        .unwrap();
+        assert_eq!(
+            rx.recv_timeout(WAIT).unwrap().kind,
+            EventKind::Status(ProviderStatus::Ready)
+        );
+        device.request_stop().unwrap();
+        notification_in_flight.recv_timeout(WAIT).unwrap();
+        native_closed.recv_timeout(WAIT).unwrap();
+        if rejected.is_none() {
+            assert_eq!(
+                rx.recv_timeout(WAIT).unwrap().kind,
+                EventKind::Status(ProviderStatus::Stopped)
+            );
+        } else {
+            assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        }
+        // Reconciliation works even if the final event was rejected. The
+        // snapshot establishes native stop, not delivery callback retirement.
+        assert_eq!(device.status(), ProviderStatus::Stopped);
+        assert!(!sink_released.load(Ordering::Acquire));
+        assert!(!lease_released.load(Ordering::Acquire));
+        {
+            let pending = device
+                .shared
+                .pending
+                .try_lock()
+                .expect("external notification must not hold the provider mutex");
+            assert!(!pending.busy);
+            assert!(pending.request.is_none());
+        }
+
+        let (joining, join_started) = mpsc::sync_channel(1);
+        let (finished, joined) = mpsc::sync_channel(1);
+        let teardown = thread::spawn(move || {
+            joining.send(()).unwrap();
+            let result = device.finish();
+            assert!(sink_released.load(Ordering::Acquire));
+            assert!(lease_released.load(Ordering::Acquire));
+            finished.send(result).unwrap();
+        });
+        join_started.recv_timeout(WAIT).unwrap();
+        assert!(matches!(
+            joined.recv_timeout(Duration::from_millis(10)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        release.send(()).unwrap();
+        assert_eq!(joined.recv_timeout(WAIT).unwrap(), Ok(()));
+        teardown.join().unwrap();
+    }
+}
+
+#[test]
 fn a_full_event_queue_cannot_block_stop_or_overrun_the_buffer() {
     let (mut device, rx) = fixture(Fake::new(vec![field(1, 0, &[]); 4]), 1);
     submit(&mut device);
@@ -454,6 +554,52 @@ fn malformed_normalization_and_native_failures_require_explicit_stop() {
         assert!(device.shared.pending.lock().unwrap().busy);
         stop(&mut device);
     }
+}
+
+#[test]
+fn scan_preparation_failure_preserves_an_addressed_session() {
+    let (entered, scan_calls) = mpsc::sync_channel(1);
+    let mut fake = Fake::new(vec![]);
+    fake.link = LinkState::Addressed;
+    fake.entered = Some(entered);
+    fake.scan_preparation_error = Some(Error::Io);
+    let (mut device, rx) = fixture(fake, 4);
+    assert_eq!(
+        rx.recv_timeout(WAIT).unwrap().kind,
+        EventKind::LinkChanged(LinkState::Addressed)
+    );
+    let session = device.session();
+    let scan = |operation| Request {
+        id: RequestId {
+            session,
+            operation: OperationId::new(operation).unwrap(),
+        },
+        command: Command::Scan,
+    };
+
+    let failed = scan(1);
+    let operation = failed.id.operation;
+    admit(&mut device, failed);
+    assert_eq!(
+        rx.recv_timeout(WAIT).unwrap().kind,
+        EventKind::Completed {
+            operation,
+            result: Err(Error::Io),
+        }
+    );
+    assert_eq!(scan_calls.try_recv(), Err(mpsc::TryRecvError::Empty));
+    assert_eq!(device.status(), ProviderStatus::Ready);
+
+    admit(&mut device, scan(2));
+    assert!(matches!(
+        rx.recv_timeout(WAIT).unwrap().kind,
+        EventKind::Completed {
+            result: Ok(Completion::Scan { reported: 0, .. }),
+            ..
+        }
+    ));
+    scan_calls.try_recv().unwrap();
+    stop(&mut device);
 }
 
 #[test]

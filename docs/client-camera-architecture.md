@@ -144,9 +144,10 @@ build-cost measurements rather than the native client's throughput budget.
 
 The ingest watchdog measures encoded output with advancing frame counts and the
 SDK publisher with strictly advancing successful packet counts. Repeated counts,
-unknown progress fields and partial lines do not renew deadlines. The publisher's
-receipt clock supplies media timing only; decoded-image identity still comes from
-the access unit's SEI payload. The encoder never receives publication credentials;
+unknown progress fields and partial lines do not renew deadlines. Annotated
+publication carries unique picture timestamps derived from capture time. Video-only
+uses a packet-framed NUT video track with a matching annotation side channel and
+a monotonic RTP publication clock; A/V retains the common capture clock. Decoded-image identity comes from the access unit's SEI payload. The encoder never receives publication credentials;
 the [publisher helper](../gateway/publisher/README.md) owns authenticated remuxing.
 
 Record codec-input FPS, codec-output FPS, delivered FPS, actual rendered FPS and

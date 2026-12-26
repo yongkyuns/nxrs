@@ -30,8 +30,12 @@ struct Fake {
     fail_stop: bool,
     fail_reference: bool,
     irq_asserted: bool,
+    irq_wake: bool,
+    irq_silent: bool,
     periodic_wake: bool,
     repeat_periodic: bool,
+    fill_on_wait: bool,
+    ambiguous_lengths: u8,
     registrations: usize,
     unregisters: usize,
     transfers: usize,
@@ -45,6 +49,7 @@ impl Fake {
         regs[0] = 0x24;
         regs[0x03] = 0xc0;
         regs[0x21] = 1;
+        regs[0x1a] = 0x10;
         regs[0x0f] = 0x6c;
         Self {
             regs,
@@ -56,8 +61,12 @@ impl Fake {
             fail_stop: false,
             fail_reference: false,
             irq_asserted: true,
+            irq_wake: false,
+            irq_silent: false,
             periodic_wake: false,
             repeat_periodic: false,
+            fill_on_wait: false,
+            ambiguous_lengths: 0,
             registrations: 0,
             unregisters: 0,
             transfers: 0,
@@ -71,6 +80,9 @@ static FAKE: Mutex<Fake> = Mutex::new(Fake::new());
 
 pub(super) mod ffi {
     use super::*;
+    pub(crate) fn irq_timestamp(_: i32) -> io::Result<Option<(usize, u64)>> {
+        Ok(None)
+    }
     thread_local! { pub static FAIL_PIPE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
     pub(crate) fn pipe() -> io::Result<(File, File)> {
         if FAIL_PIPE.with(|fail| fail.replace(false)) {
@@ -114,8 +126,18 @@ pub(super) mod ffi {
             match reg {
                 0x03 => r.fill(0xc0),
                 0x21 => r.fill(if f.bad_init { 2 } else { 1 }),
-                0x1d => r.fill(f.regs[0x1d]),
-                0x24 => r.copy_from_slice(&(f.fifo.len() as u16).to_le_bytes()),
+                0x18 if r.len() == 14 => {
+                    r.copy_from_slice(&f.regs[0x18..0x26]);
+                    r[12..].copy_from_slice(&(f.fifo.len() as u16).to_le_bytes());
+                    if f.ambiguous_lengths != 0 {
+                        f.ambiguous_lengths -= 1;
+                        let ticks =
+                            u32::from_le_bytes([f.regs[0x18], f.regs[0x19], f.regs[0x1a], 0]);
+                        f.regs[0x18..=0x1a]
+                            .copy_from_slice(&ticks.wrapping_add(256).to_le_bytes()[..3]);
+                        f.fifo.extend_from_slice(&[0; 12]);
+                    }
+                }
                 0x25 => r.fill(0),
                 0x3a if address == 0x6a => {
                     r.copy_from_slice(&((f.fifo.len() / 7) as u16).to_le_bytes())
@@ -132,8 +154,33 @@ pub(super) mod ffi {
         Ok(())
     }
 
-    pub(crate) fn wait(_: i32, _: i32) -> io::Result<bool> {
-        Ok(false)
+    pub(crate) enum Readiness {
+        Device,
+        Cancelled,
+        Timeout,
+    }
+    pub(crate) fn poll(_: i32, _: Option<i32>, timeout: i32) -> io::Result<Readiness> {
+        let silent = {
+            let mut fake = FAKE.lock().unwrap();
+            if std::mem::take(&mut fake.irq_wake) {
+                fake.irq_asserted = true;
+                return Ok(Readiness::Device);
+            }
+            fake.irq_silent
+        };
+        if silent {
+            assert!(timeout >= 0);
+            std::thread::sleep(std::time::Duration::from_millis(timeout as u64));
+            let mut fake = FAKE.lock().unwrap();
+            if std::mem::take(&mut fake.fill_on_wait) {
+                // The timeout won the wake race, but an IRQ is now pending.
+                fake.irq_wake = true;
+                fake.fifo.extend_from_slice(&[0; 12]);
+            }
+            Ok(Readiness::Timeout)
+        } else {
+            Ok(Readiness::Cancelled)
+        }
     }
     pub(crate) fn tick(_: i32, timeout: i32) -> io::Result<bool> {
         let wake = {
@@ -142,6 +189,10 @@ pub(super) mod ffi {
         };
         if wake {
             std::thread::sleep(std::time::Duration::from_millis(timeout as u64));
+            let mut fake = FAKE.lock().unwrap();
+            if std::mem::take(&mut fake.fill_on_wait) {
+                fake.fifo.extend_from_slice(&[0; 12]);
+            }
         }
         Ok(wake)
     }
@@ -293,7 +344,7 @@ fn run<S: ImuDevice>(
     wake: &File,
     emit: &mut dyn FnMut(crate::Event) -> bool,
 ) -> Result<(), crate::DeviceError> {
-    device.run(stop, wake, emit)
+    device.run(stop, wake, emit, |_, _| true)
 }
 
 fn assert_state(expected: State) {
@@ -514,6 +565,10 @@ fn applied_config_matches_default_and_reports_a_negotiated_nondefault_rate() {
         accel_range_g: 4,
         gyro_range_dps: 2000,
         delivery_interval_us: 10_000,
+        counts_scale: Some([
+            (9.80665f32 * 4.0 / 32768.0).to_bits(),
+            (core::f32::consts::PI / 180.0 * 2000.0 / 32768.0).to_bits(),
+        ]),
     };
     let device = acquire_bmi270(binding(file.path(), None), defaults).unwrap();
     assert_eq!(device.applied_config(), expected_defaults);
@@ -591,14 +646,9 @@ fn join_device(device: device::Device<Bmi270Sensor>) {
     })
     .unwrap();
     let wake = cancel.reader.clone();
-    let mut worker = acquisition::Worker::start(
-        "imu-test",
-        16384,
-        cancel,
-        |_| Ok(()),
-        crate::Event::Failed,
-        move |stop, emit| run(device, stop, &wake, emit),
-    )
+    let mut worker = crate::session::start(16384, cancel, (|_| Ok(()), ()), move |stop, emit| {
+        run(device, stop, &wake, emit)
+    })
     .unwrap();
     crate::Session::join(&mut worker).unwrap();
     assert!(worker.is_finished());
@@ -630,6 +680,10 @@ fn hal_adds_stream_metadata_and_preserves_device_overflow() {
         reset();
         let device =
             acquire_bmi270(binding(file.path(), Some(file.path())), default_config()).unwrap();
+        if !overflow {
+            // All three sensor slots must fall after the host clock origin.
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
         {
             let mut fake = FAKE.lock().unwrap();
             fake.regs[0x1d] = u8::from(overflow);
@@ -658,15 +712,153 @@ fn hal_adds_stream_metadata_and_preserves_device_overflow() {
         } else {
             result.unwrap();
             assert_eq!(samples.len(), 3);
+            let newest = samples[2].timestamp_us;
             for (i, sample) in samples.iter().enumerate() {
                 assert_eq!(sample.sequence, i as u64 + 1);
-                assert_eq!(sample.timestamp_ms, samples[0].timestamp_ms);
+                assert!(sample.is_capture_time);
+                assert_eq!(sample.timestamp_us, newest - (2 - i as u64) * 10_000);
                 assert_eq!(sample.sample_interval_us, 10_000);
                 assert!((sample.accel_mps2[0] - 9.80665).abs() < 1e-5);
                 assert!((sample.gyro_rps[2] - 17.453293).abs() < 1e-5);
             }
         }
         assert_eq!(FAKE.lock().unwrap().ops, [Op::Stop, Op::Detach]);
+        assert_state(State::Available);
+    }
+}
+
+#[test]
+fn ambiguous_bmi_snapshots_retry_at_the_delivery_cadence_and_remain_cancellable() {
+    let _serial = SERIAL.lock().unwrap();
+    let file = DeviceFile::new();
+    for (edges, timer, expected) in [
+        (3, true, Ok(())),
+        (12, true, Err(DeviceError::Timeout)),
+        (3, false, Ok(())),
+    ] {
+        for irq in [None, Some(file.path())] {
+            // With no IRQ the first timer wait must be permitted before
+            // cancellation is injected at the deferred retry.
+            reset();
+            let device = acquire_bmi270(binding(file.path(), irq), default_config()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(35));
+            {
+                let mut fake = FAKE.lock().unwrap();
+                fake.fifo.extend_from_slice(&[0; 12]);
+                fake.ambiguous_lengths = edges;
+                // The GPIO starts low and provides one edge. Further drains
+                // must work while the acknowledged watermark remains high.
+                fake.irq_asserted = false;
+                fake.irq_wake = irq.is_some();
+                fake.periodic_wake = irq.is_none();
+                fake.repeat_periodic = timer;
+            }
+            let mut samples = Vec::new();
+            let result = run(
+                device,
+                &AtomicBool::new(false),
+                &File::open(file.path()).unwrap(),
+                &mut |event| {
+                    let crate::Event::Sample(sample) = event else {
+                        panic!("unexpected event")
+                    };
+                    samples.push(sample);
+                    samples.len() < 4
+                },
+            );
+            assert_eq!(result, expected);
+            let fake = FAKE.lock().unwrap();
+            if edges == 3 && timer {
+                assert_eq!(samples.len(), 4);
+                assert_eq!(
+                    samples.iter().map(|s| s.sequence).collect::<Vec<_>>(),
+                    [1, 2, 3, 4]
+                );
+                assert!(fake.fifo.is_empty());
+            } else {
+                assert!(samples.is_empty());
+                assert_eq!(fake.fifo.len(), (usize::from(edges) + 1) * 12);
+            }
+            assert!(!fake.irq_wake);
+            assert_eq!(fake.ambiguous_lengths, 0);
+            assert_eq!(
+                fake.ops,
+                if irq.is_some() {
+                    vec![Op::Stop, Op::Detach]
+                } else {
+                    vec![Op::Stop]
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn silent_irq_and_periodic_empty_fifo_timeout_and_release_resources() {
+    use std::time::{Duration, Instant};
+    let _serial = SERIAL.lock().unwrap();
+    let file = DeviceFile::new();
+    for (irq, asserted, expected) in [
+        (Some(file.path()), false, DeviceError::InterruptTimeout),
+        (Some(file.path()), true, DeviceError::SampleTimeout),
+        (None, false, DeviceError::SampleTimeout),
+    ] {
+        reset();
+        {
+            let mut fake = FAKE.lock().unwrap();
+            fake.irq_asserted = asserted;
+            fake.irq_silent = true;
+            fake.repeat_periodic = true;
+        }
+        let device = acquire_bmi270(binding(file.path(), irq), default_config()).unwrap();
+        let start = Instant::now();
+        assert_eq!(
+            run(
+                device,
+                &AtomicBool::new(false),
+                &File::open(file.path()).unwrap(),
+                &mut |_| panic!("silent device emitted a sample")
+            ),
+            Err(expected)
+        );
+        assert!(start.elapsed() >= Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
+        assert_state(State::Available);
+        assert_eq!(FAKE.lock().unwrap().registrations, 0);
+        // Cleanup releases the lease for an explicit recovery attempt.
+        drop(acquire_bmi270(binding(file.path(), irq), default_config()).unwrap());
+        assert_state(State::Available);
+    }
+}
+
+#[test]
+fn transient_empty_irq_and_notification_at_deadline_deliver() {
+    let _serial = SERIAL.lock().unwrap();
+    let file = DeviceFile::new();
+    for asserted in [true, false] {
+        reset();
+        let device =
+            acquire_bmi270(binding(file.path(), Some(file.path())), default_config()).unwrap();
+        {
+            let mut fake = FAKE.lock().unwrap();
+            fake.irq_asserted = asserted;
+            fake.irq_silent = !asserted;
+            fake.periodic_wake = asserted;
+            fake.fill_on_wait = true;
+        }
+        let mut delivered = false;
+        run(
+            device,
+            &AtomicBool::new(false),
+            &File::open(file.path()).unwrap(),
+            &mut |event| {
+                assert!(matches!(event, crate::Event::Sample(_)));
+                delivered = true;
+                false
+            },
+        )
+        .unwrap();
+        assert!(delivered);
         assert_state(State::Available);
     }
 }
@@ -758,7 +950,7 @@ mod diagnostics {
                 &File::open(file.path()).unwrap(),
                 &mut |_| true
             ),
-            Err(crate::DeviceError::Io), // The fake IRQ stays asserted after an empty drain.
+            Ok(()), // The fake cancels the deferred retry after an empty drain.
         );
         assert_eq!(
             Arc::strong_count(&events),
@@ -783,10 +975,12 @@ mod diagnostics {
             .position(|event| matches!(event, Timing::Drain { complete: true, .. }))
             .unwrap();
         assert!(wake > 0 && drain > wake + 1 && drain + 1 < events.len());
-        assert!(events
-            .iter()
-            .enumerate()
-            .all(|(i, event)| i == wake || i == drain || matches!(event, Timing::Ioctl { .. })));
+        assert!(
+            events
+                .iter()
+                .enumerate()
+                .all(|(i, event)| i == wake || i == drain || matches!(event, Timing::Ioctl { .. }))
+        );
     }
 
     #[test]

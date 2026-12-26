@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "qualification": {
+    "name": "nRF5340 DK application-core BSP windows",
+    "nuttx_revision": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+    "scope": "Pinned application-core linker geometry and chip capacity; no network-core, RF, sleep or physical boot evidence.",
+    "sources": [
+      "https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/nrf53/nrf5340-dk/scripts/flash_app.ld",
+      "https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/boards/arm/nrf53/nrf5340-dk/configs/nsh_cpuapp/defconfig"
+    ]
+  },
+  "warnings": [
+    "The BSP linker admits 1 MiB flash and 512 KiB application-core SRAM. This is a source-backed address map; allocator availability and security access are separate.",
+    "When CONFIG_RPTUN is enabled, the top 32 KiB of application-core SRAM is reserved for shared memory by the linker. It remains part of the physical SRAM map and is not additional RAM.",
+    "Network-core flash and SRAM belong to a separate image and are excluded from this application-core descriptor."
+  ],
+  "physical_resources": [
+    {
+      "id": "nrf5340-cpuapp-sram",
+      "name": "Application-core SRAM",
+      "size": 524288,
+      "banks": [
+        {
+          "name": "Application-core SRAM (linear coordinates)",
+          "offset": 0,
+          "size": 524288
+        }
+      ]
+    }
+  ],
+  "regions": [
+    {
+      "id": "nrf5340-cpuapp-flash",
+      "name": "Application-core program flash (linker window)",
+      "start": 0,
+      "size": 1048576,
+      "kind": "flash",
+      "domain": "cpu_virtual"
+    },
+    {
+      "id": "nrf5340-cpuapp-sram",
+      "name": "Application-core SRAM",
+      "start": 536870912,
+      "size": 524288,
+      "kind": "ram",
+      "domain": "cpu_virtual",
+      "physical": {
+        "id": "nrf5340-cpuapp-sram",
+        "offset": 0
+      }
+    },
+    {
+      "id": "load-nrf5340-cpuapp-flash",
+      "name": "Linked load: Application-core program flash",
+      "start": 0,
+      "size": 1048576,
+      "kind": "flash",
+      "domain": "linked_load"
+    },
+    {
+      "id": "load-nrf5340-cpuapp-sram",
+      "name": "Linked load: Application-core SRAM",
+      "start": 536870912,
+      "size": 524288,
+      "kind": "ram",
+      "domain": "linked_load",
+      "physical": {
+        "id": "nrf5340-cpuapp-sram",
+        "offset": 0
+      }
+    }
+  ]
+}

@@ -1,10 +1,19 @@
 # Your first application
 
-An NXRS application is a normal Rust package with a `main()` function. Create your own source project, run it on the host, and then build the same project for NuttX. NXRS supplies target integration and configuration; it does not supply a precompiled application.
+Before you add a board or a device driver, get the smallest piece of your firmware working in ordinary Cargo. Here you’ll create an independent package, run a greeting on your computer, and add the metadata NuttX uses to expose the program as a shell command.
 
-**Before you start:** finish the host setup in [Getting started](getting-started.md), keep the terminal in the NXRS root, and choose an unused `../my-firmware` directory. By the end of this chapter, your own Cargo package will print a greeting on the host and contain the metadata needed by the target builder.
+Complete the [host setup](getting-started.md) and run the commands on this page from the NXRS checkout. Cargo then uses the checkout’s pinned Rust toolchain for your new package.
 
-The complete Rust source for this first program is:
+## Create a source project
+
+Choose an unused sibling directory for the new package.
+
+<!-- tutorial:create -->
+```sh
+cargo new --bin --edition 2024 --name nxrs-basic-firmware --vcs none ../my-firmware
+```
+
+The command creates `Cargo.toml` and `src/main.rs`. Replace `../my-firmware/src/main.rs` with this program:
 
 <!-- tutorial:source -->
 ```rust
@@ -12,17 +21,6 @@ fn main() {
     println!("Hello from NXRS");
 }
 ```
-
-## Create a source project
-
-Run this from the NXRS repository root, using an unused sibling directory:
-
-<!-- tutorial:create -->
-```sh
-cargo new --bin --edition 2024 --name nxrs-basic-firmware --vcs none ../my-firmware
-```
-
-The command creates `Cargo.toml` and `src/main.rs`. Put the Rust source shown above in `../my-firmware/src/main.rs`.
 
 ## Add firmware metadata
 
@@ -50,7 +48,7 @@ stack-size = 65536
 
 `[package]`, `[workspace]`, and `[[bin]]` are Cargo settings. The package owns its workspace and lockfile. `hello` is the binary name; no NXRS runtime dependency is needed for this program.
 
-The firmware metadata selects the binary and NuttX shell command, with the entry task's priority and stack allocation. The tutorial requests a 64 KiB entry stack. This is an example allocation, not a minimum or a recommendation for every application. Host Cargo execution does not use these NuttX settings.
+The firmware builder reads the metadata below. The 64 KiB stack is the allocation for this tutorial’s entry task. Measure the stack your program needs separately.
 
 | Manifest value | Meaning in this example |
 | --- | --- |
@@ -82,9 +80,7 @@ Expected application output:
 Hello from NXRS
 ```
 
-Cargo compiles your source into a host executable before running it. There is no executable-copy step. No platform profile or MCU toolchain is needed yet.
-
-Keep running these commands from the NXRS checkout so its pinned Rust toolchain is selected. Commit your application's source, manifest, and lockfile to its own repository when ready.
+Cargo builds and runs the host executable with the checkout’s Rust toolchain. Keep the source, manifest, and lockfile together in your application’s repository.
 
 ## Understand the files you own
 
@@ -95,7 +91,7 @@ Keep running these commands from the NXRS checkout so its pinned Rust toolchain 
 | `Cargo.toml` | Dependencies, supported features, binary targets, and entry metadata |
 | `Cargo.lock` | The resolved dependency versions used for reproducible builds |
 
-The `[workspace]` table makes this package its own workspace. You do not need to add the application to the NXRS repository's workspace or copy target integration code into it. Use ordinary Cargo dependencies when you later add reusable NXRS components or other Rust libraries.
+The `[workspace]` table gives this package its own workspace and lockfile. Keep it in a separate directory from the NXRS checkout. Later, you can declare reusable NXRS components and other Rust libraries as ordinary Cargo dependencies.
 
 ## Build the same project for NuttX
 
@@ -104,7 +100,7 @@ The `[workspace]` table makes this package its own workspace. You do not need to
 The command will be:
 
 ```sh
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --profile esp32s3-qemu-mock
+cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock
 ```
 
 Run it after installing the tools in that chapter. `cargo nxrs` is an alias provided by the NXRS checkout. Its `--manifest-path` selects your external source package; `--profile` selects the target configuration. The build compiles the application, its Rust standard library, and NuttX into one target image.
@@ -113,6 +109,6 @@ The [build reference](../../docs/build-system.md#external-applications-and-packa
 
 ## Add a worker
 
-Once `hello` runs in QEMU, follow [Services and concurrency](services.md#run-the-worker-in-your-application). It provides the complete worker source to put in the same `src/main.rs`. Keep the manifest and target profile unchanged, then rebuild on the host and for NuttX.
+If your next task is concurrency, put the worker from [Services and concurrency](services.md#run-the-worker-in-your-application) into the same `src/main.rs` and run it on your computer. When your NuttX tools are ready, build the worker with the same manifest and profile.
 
-The checked-in [basic-firmware sources](../examples/basic-firmware/) are a reference for the documentation tests. You do not need to copy that directory or any of its build output to follow the tutorial.
+The [checked-in source](../examples/basic-firmware/) matches the code used in the tutorial tests.

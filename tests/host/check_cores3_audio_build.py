@@ -42,7 +42,7 @@ def verify(out, profile, nm_output):
         if stream.read(4) != b"\x7fELF":
             raise ValueError("nuttx is not an ELF file")
     config = configuration((nuttx / ".config").read_text())
-    required = {"ARCH_BOARD_ESP32S3_M5_CORES3": "y", "ESP32S3_FLASH_16M": "y",
+    required = {"ARCH_BOARD_CUSTOM": "y", "ARCH_BOARD_CUSTOM_NAME": '"esp32s3-m5-cores3"', "ESP32S3_FLASH_16M": "y",
                 "BUILD_FLAT": "y", "DEBUG_LINK_MAP": "y"}
     forbidden = {"ESP32S3_M5_CORES3_LCD", "ESPRESSIF_WIFI", "ESPRESSIF_BLE"}
     microphone = profile == "cores3-microphone"

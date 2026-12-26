@@ -6,7 +6,6 @@ use embedded_hal::{
 };
 
 pub trait Registers {
-    const WRITE_DELAY_NS: u32 = 0;
     fn read(&mut self, register: u8, bytes: &mut [u8]) -> Result<(), Error>;
     fn write(&mut self, register: u8, bytes: &[u8]) -> Result<(), Error>;
     fn initialize(&mut self) -> Result<(), Error> {
@@ -16,9 +15,6 @@ pub trait Registers {
         let mut data = [0];
         self.read(register, &mut data)?;
         Ok(data[0])
-    }
-    fn write_reg(&mut self, register: u8, value: u8) -> Result<(), Error> {
-        self.write(register, &[value])
     }
 }
 pub struct I2cBus<B> {
@@ -58,7 +54,6 @@ impl<S> SpiBus<S> {
     }
 }
 impl<S: SpiDevice> Registers for SpiBus<S> {
-    const WRITE_DELAY_NS: u32 = 2_000;
     fn read(&mut self, register: u8, bytes: &mut [u8]) -> Result<(), Error> {
         self.0
             .transaction(&mut [

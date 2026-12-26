@@ -76,6 +76,9 @@ class ContentTests(unittest.TestCase):
         for name in ('start-here', 'getting-started', 'first-application', 'overview',
                      'standard-library', 'services', 'hardware', 'io', 'profiles', 'firmware'):
             text = (ROOT / 'website/guide' / f'{name}.md').read_text()
+            if name == 'overview':
+                # These two worked paths use concrete devices to show the hardware boundary.
+                text = re.sub(r'(?ms)^### (?:UART|IMU)\n.*?(?=^#{1,3} |\Z)', '', text)
             self.assertNotRegex(text, r'(?i)\b(?:fusion|gnss|imu|robotics)\b', name)
             self.assertNotIn('nxrs-event-demo', text, name)
         for name in ('README.md', 'website/layout.html'):
@@ -88,8 +91,12 @@ class ContentTests(unittest.TestCase):
     def test_reference_groups_are_valid_and_unique(self):
         pages = [name for group in self.config['reference_groups'] for name in group['pages']]
         self.assertEqual(len(pages), len(set(pages)))
+        sources = self.config.get('reference_sources', {})
+        self.assertLessEqual(sources.keys(), set(pages))
         for name in pages:
-            self.assertTrue((ROOT / 'docs' / name).is_file(), name)
+            self.assertTrue(self.config['reference_descriptions'].get(name), name)
+        for name in self.config['reference_descriptions']:
+            self.assertTrue((ROOT / (name if name in sources else 'docs/' + name)).is_file(), name)
 
     def test_documented_std_cases_exist(self):
         source = (ROOT / 'app/std-demo/src/main.rs').read_text()
@@ -100,11 +107,22 @@ class ContentTests(unittest.TestCase):
             for case in re.findall(command, guide.read_text()):
                 self.assertIn(case, cases | {'all'}, (guide.name, case))
 
-    def test_site_has_no_embedded_application(self):
+    def test_firmware_demos_are_embedded_on_their_guides(self):
         layout = (ROOT / 'website/layout.html').read_text()
         script = (ROOT / 'website/static/site.js').read_text()
         self.assertIn("frame-src 'none'", layout)
+        self.assertIn("route in ('guide/motion-tracker/', 'guide/sensor-bus/', 'guide/home-cam/') %}frame-src 'self'", layout)
         self.assertNotIn('<iframe', layout.lower())
+        tracker = (ROOT / 'website/tracker-demo.html').read_text()
+        self.assertIn('data-src="{{ demo_url }}"', tracker)
+        self.assertNotRegex(tracker, r'\s+src=')
+        imu = (ROOT / 'website/imu-demo.html').read_text()
+        self.assertIn('src="{{ demo_url }}"', imu)
+        self.assertIn('loading="lazy"', imu)
+        self.assertNotIn('<details', imu)
+        camera = (ROOT / 'website/camera-demo.html').read_text()
+        self.assertIn('src="{{ demo_url }}"', camera)
+        self.assertIn('loading="lazy"', camera)
         self.assertNotRegex(script, r'createElement\([\'\"]iframe[\'\"]\)')
 
 

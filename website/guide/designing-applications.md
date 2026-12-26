@@ -1,6 +1,6 @@
 # Designing an application
 
-An NXRS application is the composition root: its ordinary `main()` creates resources, connects behavior and controls lifetime. This guide shows how to grow the [bounded worker](services.md) into a firmware design without giving every function a thread or exposing board wiring to reusable code.
+A controller needs to respond to commands even when a record takes time to write. If both jobs share one worker, the write can delay the output. If every operation gets its own thread, the design pays for extra stacks and communication. The [bounded worker](services.md) gives you a starting point for choosing which responsibilities need independent progress.
 
 The worked design is a generic controller that accepts commands, controls an output, records selected events and optionally reports status over a network. [Build a controller](controller.md) implements the command, output and shutdown portion as a complete application. Recording and network reporting remain design extensions in this chapter.
 

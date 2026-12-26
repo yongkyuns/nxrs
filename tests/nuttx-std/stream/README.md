@@ -6,7 +6,7 @@ below is a local-network prototype, not an authenticated home-monitoring product
 or a production-readiness claim.
 
 The signed application entry lives in [`app/home-cam`](../../../app/home-cam).
-Build through the generic `cargo nxrs build --app home-cam --platform wroom` frontend.
+Build through the generic `cargo nxrs build home_cam-freenove_wroom` frontend.
 This fixture always requires an explicit `--platform`; it owns timed runs,
 forced reconnects, metrics, model witnesses and trusted-USB TLS controls.
 
@@ -81,8 +81,8 @@ Keep one USB owner. See [OTA delivery](../../../docs/firmware-updates.md#ota-del
 for its RAM bound, prerequisites and receipt semantics.
 
 [`app/home-cam`](../../../app/home-cam) composes the camera service
-and caller-polled [`service/stream`](../../../service/stream) server.
-[`service/connectivity`](../../../service/connectivity) owns reconnect policy.
+and caller-polled [`service/media-stream`](../../../service/media-stream) server.
+The [Wi-Fi reconnector](../../../hal/wifi/src/reconnect.rs) owns retry and rejoin.
 These components contain no ESP pins, NuttX headers or platform feature flags.
 The fixture supplies HALs, runtime credentials and measurements. Camera and
 streaming services create no threads; Wi-Fi retains its provider worker.
@@ -247,9 +247,9 @@ Builds use at most two workers and patch isolated dependency copies, not the
 installed SDK or tracked checkouts.
 
 ```sh
-cargo test --locked -p nxrs-camera -p nxrs-camera-service \
-  -p nxrs-home-cam -p nxrs-stream-service -p nxrs-connectivity-service
-bash tests/nuttx-std/stream/build.sh --platform esp32s3-camera-stream
+cargo test --locked -p nxrs-camera \
+  -p nxrs-home-cam -p nxrs-media-stream-service -p nxrs-wifi
+bash tests/nuttx-std/stream/build.sh --target esp32s3_camera_stream
 ```
 
 This explicit unsigned HTTP fixture uses simple boot. Back up the verified ESP
@@ -359,7 +359,11 @@ stream runner's optional `--sample-ms 250..3000` supplies an explicit product
 budget; it becomes a trailing `sample-ms=N` console argument. The argument comes
 after `no-detection` when both are supplied. Ordinary builds without a detector
 keep their existing command. The common worker never inspects model or platform
-identity. The report distinguishes the requested override from the interval
+identity. For a matched live-latency control, append `ordered` to the
+`stream_test` arguments. The normal fixture requests the same latest-ready
+policy as Home Cam. `NXRS_CAMERA_FRESHNESS` reports cumulative completion-to-poll
+age, maximum age, and intentional supersedes. It measures queue delay before
+JPEG encoding, separately from receiver decode latency. The report distinguishes the requested override from the interval
 reported by the running firmware, including when the factory default is used.
 A lower analysis duty cycle protects camera throughput; video FPS and inference
 cadence must be reported separately.

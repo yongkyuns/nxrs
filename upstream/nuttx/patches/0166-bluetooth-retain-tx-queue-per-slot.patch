@@ -1,0 +1,129 @@
+Subject: [PATCH] Bluetooth: retain ACL transmit queues per slot
+
+Use the descriptor created for a native connection slot across links.
+Reset only link state when the slot is reused. Preserve the configured
+message capacity without acquiring another inode reference.
+
+--- a/wireless/bluetooth/bt_conn.c
++++ b/wireless/bluetooth/bt_conn.c
+@@ -43,6 +43,8 @@
+ #include <nuttx/config.h>
+ 
+ #include <stdbool.h>
++#include <stddef.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <fcntl.h>
+ #include <string.h>
+@@ -79,6 +81,10 @@
+  ****************************************************************************/
+ 
+ static struct bt_conn_s g_conns[CONFIG_BLUETOOTH_MAX_CONN];
++
++_Static_assert(offsetof(struct bt_conn_s, tx_queue) + sizeof(struct file) ==
++               sizeof(struct bt_conn_s), "TX queue must follow link state");
++
+ static struct bt_conn_handoff_s g_conn_handoff =
+ {
+   SEM_INITIALIZER(1),
+@@ -88,6 +94,33 @@
+ /****************************************************************************
+  * Private Functions
+  ****************************************************************************/
++
++static void bt_conn_reset_link(FAR struct bt_conn_s *conn)
++{
++  memset(conn, 0, offsetof(struct bt_conn_s, tx_queue));
++}
++
++static int bt_conn_open_tx_queue(FAR struct bt_conn_s *conn)
++{
++#if CONFIG_BLUETOOTH_MAX_CONN > 1
++  char name[sizeof(BT_CONN_TX) + 3 * sizeof(unsigned int)];
++#else
++  FAR const char *name = BT_CONN_TX;
++#endif
++
++  if (conn->tx_queue.f_inode != NULL)
++    {
++      return OK;
++    }
++
++#if CONFIG_BLUETOOTH_MAX_CONN > 1
++  snprintf(name, sizeof(name), BT_CONN_TX "%u",
++           (unsigned int)(conn - g_conns));
++#endif
++
++  return bt_queue_open(name, O_RDWR | O_CREAT | O_CLOEXEC,
++                       CONFIG_BLUETOOTH_TXCONN_NMSGS, &conn->tx_queue);
++}
+ 
+ static const char *state2str(enum bt_conn_state_e state)
+ {
+@@ -585,7 +618,7 @@
+       return NULL;
+     }
+ 
+-  memset(conn, 0, sizeof(*conn));
++  bt_conn_reset_link(conn);
+ 
+   bt_atomic_set(&conn->ref, 1);
+   conn->role = role;
+@@ -657,11 +690,6 @@
+         {
+           int ret;
+ 
+-          ret = bt_queue_open(BT_CONN_TX, O_RDWR | O_CREAT | O_CLOEXEC,
+-                              CONFIG_BLUETOOTH_TXCONN_NMSGS,
+-                              &conn->tx_queue);
+-          DEBUGASSERT(ret >= 0);
+-
+           /* Get exclusive access to the handoff structure.  The count will
+            * be zero when we complete this.
+            */
+@@ -669,6 +697,9 @@
+           ret = nxsem_wait_uninterruptible(&g_conn_handoff.sync_sem);
+           if (ret >= 0)
+             {
++              ret = bt_conn_open_tx_queue(conn);
++              DEBUGASSERT(ret >= 0);
++
+               /* Start the Tx connection kernel thread */
+ 
+               g_conn_handoff.conn = bt_conn_addref(conn);
+@@ -1230,5 +1261,10 @@
+ 
+ void bt_conn_initialize(void)
+ {
+-  memset(g_conns, 0, sizeof(g_conns));
+-}
++  int i;
++
++  for (i = 0; i < CONFIG_BLUETOOTH_MAX_CONN; i++)
++    {
++      bt_conn_reset_link(&g_conns[i]);
++    }
++}
+--- a/wireless/bluetooth/bt_conn.h
++++ b/wireless/bluetooth/bt_conn.h
+@@ -92,9 +92,6 @@
+   uint16_t rx_len;
+   FAR struct bt_buf_s *rx;
+ 
+-  /* Queue for outgoing ACL data */
+-
+-  struct file tx_queue;
+   uint16_t pending_pkts;        /* ACL credits committed to the controller */
+   bt_conn_tx_ready_t notify_tx_ready;
+ 
+@@ -114,6 +111,10 @@
+   /* Temporary data used by ioctl */
+ 
+   void *p_iostate;
++
++  /* Slot-owned ACL queue, retained when the link state is reset. */
++
++  struct file tx_queue;
+ };
+ 
+ /****************************************************************************

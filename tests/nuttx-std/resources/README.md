@@ -59,3 +59,84 @@ poll. `ppoll` remains forbidden because its signal ABI is unqualified. Raw
 `SIG_IGN` is still mismatched and contained by the std startup correction. The
 `fcntl` descriptor-sanitization fallback remains in use; this remains
 patched-SDK qualification.
+
+## Retained crash reporting on ESP32-S3
+
+The separate `retained-crash` command exercises actual fatal software resets
+on two guest CPUs. Its ordinary Rust entry requests an impossible but legal
+allocation, panics, calls `abort`, or corrupts the scheduler's configured
+256-byte stack margin. A legal fallible allocation must return an error and
+leave the kernel running. After every fatal reset the console must report the
+correct task, CPU and cause, and return to NuttShell. The last ordinary reboot
+must preserve the last record on each CPU as history, with no fresh crash.
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \
+  --target esp32s3_retained_crash --bin retained-crash \
+  --command retained_crash --stack-size 8192 \
+  --target-c-source tests/nuttx-std/resources/stack-margin-fault.c \
+  --out target/retained-crash
+python3 tests/nuttx-std/resources/retained-crash.py \
+  --image target/retained-crash/nuttx/nuttx.merged.bin \
+  --output target/retained-crash/console.log
+```
+
+Use the pinned ESP32-S3 QEMU tools. The runner uses single-threaded TCG with
+both guest cores enabled, preserving the guest reset and RTC memory. See the
+[retained crash reporting contract](../../../docs/nuttx-memory-qualification.md#retained-crash-reporting)
+for the reset behavior and physical qualification results.
+
+For a physical CoreS3, use the same build command with `--target
+cores3_retained_crash` and a separate `--out` directory. This profile enables
+MWDT0 and RAM syslog at `/dev/kmsg`, uses both cores, and packages `nuttx.bin`.
+Back up the flash sectors that the test will overwrite, then flash this image
+using the normal CoreS3 procedure. Run the physical suite with pyserial 3.5.
+
+```sh
+PYTHONPATH=tests python3 tests/nuttx-std/resources/retained-crash-device.py \
+  --port /dev/cu.usbmodem101 \
+  --output target/cores3-retained-crash/console
+```
+
+The suite deliberately reconnects once to test retained history. It also arms
+the actual watchdog for three seconds and leaves it unfed. Verify the target
+USB port before running. Restore and verify the original flash after testing.
+
+### Cortex-M33 compact record in SIL
+
+The MPS2-AN521 fixture uses one CPU and the shared four-word record. It uses
+reserved simulated RAM to exercise retention across QEMU resets, and runs the
+same native Cortex-M33 exception capture used by RP2350.
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \
+  --target mps2_an521_retained_crash --bin retained-crash \
+  --command retained_crash --stack-size 8192 \
+  --target-c-source tests/nuttx-std/resources/stack-margin-fault.c \
+  --target-c-source tests/nuttx-std/resources/compact-crash-storage.c \
+  --out target/mps2-retained-crash
+python3 tests/nuttx-std/resources/retained-crash.py \
+  --machine mps2-an521 --qemu qemu-system-arm \
+  --image target/mps2-retained-crash/nuttx/nuttx \
+  --output target/mps2-retained-crash/console.log
+```
+
+### Pico 2 W hardware
+
+Use the same physical build command with `--target pico2w_retained_crash`.
+The two-core profile enables POWMAN crash retention and the RP2350 watchdog.
+Back up and verify all flash using `picotool` in BOOTSEL, then program the
+qualification image at `0x10000000`. Use the actual Pico USB console port.
+
+```sh
+PYTHONPATH=tests python3 tests/nuttx-std/resources/retained-crash-device.py \
+  --board pico2w --port /dev/cu.usbmodem01 \
+  --output target/pico2w-retained-crash/console
+```
+
+The runner reconnects to USB CDC after reset and checks the same failure kinds,
+CPU, detail, PID and execution addresses. It expects the native forced reset
+reason for software failures and timer expiry for the watchdog. The Pico's
+compact record retains numeric context. Two complete physical runs verified
+both-core reboot recovery, POWMAN retention and watchdog expiry. Restore and
+verify the original flash after the test.

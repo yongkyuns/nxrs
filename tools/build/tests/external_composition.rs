@@ -160,11 +160,10 @@ impl<S> Device for Instance<S> {
     fn address(&self) -> u8 { self.address }
 }
 macro_rules! declare_device {
-    ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $binding:expr, $irq:expr, $stack:expr $(, $reference:tt)?) => {
+    ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $binding:expr, $irq:expr, $reference:tt) => {
         const _: fn() = || {
             let _: $resource = $open($binding, ());
             let _: Option<&str> = $irq;
-            let _: usize = $stack;
             let binding = $binding;
             let _: &str = binding.0.path;
             let _: u32 = binding.0.frequency;
@@ -294,7 +293,7 @@ fn build_and_run(
             .args(["build", "--manifest-path"])
             .arg(product.join("app/Cargo.toml"))
             .args([
-                "--profile",
+                "--target",
                 "mock",
                 "--features",
                 &features.join(","),
@@ -360,7 +359,7 @@ fn product_owned_packages_compile_and_inherited_reselection_invalidates_receipts
         frontend(&sdk, product)
             .args(["build", "--manifest-path"])
             .arg(product.join("app/Cargo.toml"))
-            .args(["--profile", "m5stack-cores3-gnss", "--overlay"])
+            .args(["--target", "m5stack_cores3_gnss", "--overlay"])
             .arg(product.join("sensor.toml"))
             .arg("--dry-run")
             .output()

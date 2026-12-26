@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod config_tui;
 mod editor;
+mod targets;
 
 use nxrs_build::{
     build::{self, App, Options},
@@ -30,32 +31,84 @@ fn workspace_root() -> Result<PathBuf> {
 }
 fn usage() -> &'static str {
     "usage:
-  cargo nxrs build --app <app> --platform <platform> [--profile <profile>] [--out <path>] [--dry-run]
-  cargo nxrs build --manifest-path <path> --profile <qualification-profile> [--bin <bin>]
-  cargo nxrs config [check | show | explain CONFIG_SYMBOL] [build selection flags]
-  cargo nxrs platforms
+  cargo nxrs build <app-target> [--out <path>] [--dry-run]
+  cargo nxrs build --app <app> --target <target> [options]
+  cargo nxrs build --manifest-path <path> --target <target> [--bin <bin>]
+  cargo nxrs config [check | show | explain CONFIG_SYMBOL | recover] [selection flags]
+  cargo nxrs targets [--all]
   cargo nxrs apps
   cargo nxrs profile --platform <profile> [--target-os <os>]
-  cargo nxrs editor <host | --build-dir path | status>
+  cargo nxrs editor <select [app-target] | select-profile | host | --build-dir path | status | check>
+  cargo nxrs editor prepare <profile> <manifest-path> <build-dir>
   cargo nxrs fetch <tls|detector>
 
-Run cargo nxrs platforms to list platform defaults.
+Run cargo nxrs targets to list ordinary targets or cargo nxrs targets --all for explicit configurations.
 Use --workspace-root <path> before a command to select an Nxrs checkout.
 Run cargo nxrs build --help for build options.
+Run cargo nxrs config --help to edit and check NuttX settings.
 NuttX signed profiles require the existing signing-key, verification-root, version and counter inputs."
+}
+fn config_usage() -> &'static str {
+    "usage:
+  cargo nxrs config [selection flags]
+  cargo nxrs config check [selection flags]
+  cargo nxrs config show [selection flags]
+  cargo nxrs config explain CONFIG_SYMBOL [selection flags]
+  cargo nxrs config recover
+
+Commands:
+  config                     Open the terminal editor; choose missing selections
+  check                      Check the effective native NuttX configuration
+  show                       Print resolved profile, Cargo components and native settings as JSON
+  explain CONFIG_SYMBOL      Explain one setting, its dependencies, and its owner
+  recover                    Finish an interrupted configuration-source publication
+
+Selection:
+  --app <app>                Select an application under app/
+  --manifest-path <path>     Select an external or qualification Cargo manifest
+  --bin <bin>                Select a binary target in that manifest
+  --target <target>         Resolve the application configuration for this target
+  --platform <platform>     Select an existing platform default
+  --profile <profile>       Select a specific product or qualification profile
+  --overlay <path>          Apply a TOML overlay; native .conf imports are supported
+  --out <path>              Choose the build directory to prepare on Save & sync
+  --features <features>     Add Cargo features to the profile requests; repeat as needed
+  --no-default-features     Disable the application's default Cargo features
+
+Examples:
+  cargo nxrs apps
+  cargo nxrs targets
+  cargo nxrs config event_demo-cores3
+  cargo nxrs config check event_demo-cores3
+  cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS event_demo-cores3
+
+Run from the Nxrs checkout, or pass --workspace-root <path> before config.
+In an app/ directory, config can infer the application. Scripts must provide
+any ambiguous application/target selections. Selection paths are relative to the root.
+
+Inspection needs the NuttX host tools and pinned kconfiglib==14.1.0. On macOS,
+NXRS uses python3 and caches missing Kconfig tools under target/nxrs-config.
+The first download needs network access. Save & sync needs the target compiler/SDK.
+It writes the owning profile or overlay and refreshes
+prepared build inputs. Firmware compilation is separate.
+Use the same selection with cargo nxrs build to build the saved configuration.
+See website/guide/profiles.md#configure-nuttx for editing and source ownership.
+Use cargo nxrs build --help for additional build and qualification options."
 }
 fn build_usage() -> &'static str {
     "usage:
-  cargo nxrs build --app <app> --platform <platform> [options]
-  cargo nxrs build --manifest-path <path> --profile <profile> [options]
+  cargo nxrs build <app-target> [options]
+  cargo nxrs build --app <app> --target <target> [options]
+  cargo nxrs build --manifest-path <path> --target <target> [options]
 
 Selection:
   --app <app>                 Select an application under app/
   --manifest-path <path>      Select a Cargo manifest; --app-manifest is an alias
   --bin <bin>                 Select a binary target
-  --platform <platform>       Select a platform family and its default profile
-  --profile <profile>         Select a product or qualification profile
-  --overlay <path>            Apply an ordered overlay; repeat as needed
+  --target <target>           Resolve the application configuration for this target
+  --platform <platform>       Select an existing platform default
+  --profile <profile>         Select an explicit configuration (compatibility)
+  --overlay <path>            Apply a TOML overlay; native .conf imports are supported
   --features <features>       Enable Cargo features, separated by commas or spaces;
                               repeat as needed; --feature is an alias
   --no-default-features       Disable the application's default Cargo features
@@ -72,9 +125,15 @@ NuttX qualification:
   --kconfig-enable <symbol>   Enable a Kconfig symbol; repeat as needed
   --kconfig-disable <symbol>  Disable a Kconfig symbol; repeat as needed
   --kconfig-set NAME=VALUE    Set a literal Kconfig value; repeat as needed
+  --qualification-mutex-policy <control>
+                              no-inherit or kernel-pi-disabled; qualification-only entry
+  --qualification-mutex-reason <reason>
+                              Required explanation retained with the control
   --abi-profile <profile>     Select active or minimal ABI checks
   --size-optimized            Enable size qualification settings
-  --trace-only-backtrace      Use trace-only backtraces
+  --compact-inlining          Request compact LLVM inlining (already on for size-optimized ESP32-S3)
+  --panic-diagnostics        Enable formatted panic reports and full backtraces
+  --trace-only-backtrace      Retain panic reporting with trace-only backtraces
   --panic-immediate-abort     Abort immediately; requires --trace-only-backtrace
   --app-package <package>     Check the selected package name
   --command <command>         Override the firmware command name
@@ -88,10 +147,15 @@ fn profile_usage() -> &'static str {
     "usage:
   cargo nxrs profile --platform <profile> [--manifest-path <product>] [--overlay <path>] [--target-os <os>]
   cargo nxrs profile --platform <profile> --capability <capability> --target-os <os>
+  cargo nxrs profile schema [--platform <profile>] [--overlay-schema] [--manifest-path <product>] [--overlay <path>]
+  cargo nxrs profile discover [--platform <profile>] [--overlay-schema] [--field <dotted-path>] [--manifest-path <product>] [--overlay <path>]
+  cargo nxrs profile generate [--check]
+
+Schema and discovery use the same declared fields, HAL manifests, driver catalogues and BSP resources as the build.
 
 Manifest paths are relative to the selected Nxrs workspace unless absolute."
 }
-fn applications(root: &Path) -> Result<()> {
+fn application_names(root: &Path) -> Result<Vec<String>> {
     let mut names = vec![];
     for entry in fs::read_dir(root.join("app")).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -109,12 +173,15 @@ fn applications(root: &Path) -> Result<()> {
         {
             App::load(&manifest, None)
                 .map_err(|e| format!("invalid application {}: {e}", manifest.display()))?;
-            names.push(entry.file_name());
+            names.push(entry.file_name().into_string().map_err(|_| "invalid application name")?);
         }
     }
     names.sort();
-    for name in names {
-        println!("{}", name.to_string_lossy());
+    Ok(names)
+}
+fn applications(root: &Path) -> Result<()> {
+    for name in application_names(root)? {
+        println!("{name}");
     }
     Ok(())
 }
@@ -135,9 +202,11 @@ fn config_command(root: &Path, args: &[String]) -> Result<ExitCode> {
         [action, flags @ ..] if action == "check" => (Operation::Check, flags),
         [action, flags @ ..] if action == "show" => (Operation::Show, flags),
         [action, symbol, flags @ ..] if action == "explain" => (Operation::Explain(symbol), flags),
-        [action] if action == "--help" || action == "-h" => {
-            println!("usage: cargo nxrs config [check | show | explain CONFIG_SYMBOL | recover] [build selection flags]");
-            return Ok(ExitCode::SUCCESS);
+        [action] if action == "explain" => {
+            return Err(format!(
+                "config explain requires a CONFIG_SYMBOL\n{}",
+                config_usage()
+            ));
         }
         [action] if action == "recover" => {
             nxrs_build_support::source_transaction::recover(root)?;
@@ -151,6 +220,15 @@ fn config_command(root: &Path, args: &[String]) -> Result<ExitCode> {
 fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Result<ExitCode> {
     let (mut app, mut manifest, mut platform, mut profile, mut out, mut bin) =
         (None, None, None, None, None, None);
+    let mut target = None;
+    let args = if let Some(identity) = args.first().filter(|arg| !arg.starts_with('-')) {
+        let (name, selected_target) = targets::split(identity)?;
+        app = Some(name.to_owned());
+        target = Some(selected_target.to_owned());
+        &args[1..]
+    } else {
+        args
+    };
     let mut options = Options::default();
     let mut overlays = Vec::new();
     let mut html = None;
@@ -167,11 +245,24 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             "--unmodified-browser-std" => web_fix = false,
             "--dry-run" => dry = true,
             "--size-optimized" => options.size = true,
+            "--compact-inlining" => options.compact_inlining = true,
             "--trace-only-backtrace" => options.trace = true,
             "--panic-immediate-abort" => options.immediate = true,
-            "--app" => app = Some(args.next().ok_or("missing --app")?.clone()),
+            "--panic-diagnostics" => options.panic_diagnostics = true,
+            "--app" => {
+                if app.is_some() {
+                    return Err("application already selected".into());
+                }
+                app = Some(args.next().ok_or("missing --app")?.clone());
+            }
             "--manifest-path" | "--app-manifest" => {
                 manifest = Some(PathBuf::from(args.next().ok_or("missing manifest path")?))
+            }
+            "--target" => {
+                if target.is_some() {
+                    return Err("target already selected".into());
+                }
+                target = Some(args.next().ok_or("missing --target")?.replace('-', "_"));
             }
             "--platform" => platform = Some(args.next().ok_or("missing --platform")?.clone()),
             "--profile" => profile = Some(args.next().ok_or("missing --profile")?.clone()),
@@ -204,6 +295,26 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             "--kconfig-set" => options
                 .set
                 .push(args.next().ok_or("missing Kconfig assignment")?.clone()),
+            "--qualification-mutex-policy" => {
+                if options.qualification_mutex_policy.is_some() {
+                    return Err("duplicate --qualification-mutex-policy".into());
+                }
+                options.qualification_mutex_policy = Some(
+                    args.next()
+                        .ok_or("missing mutex qualification control")?
+                        .parse()?,
+                );
+            }
+            "--qualification-mutex-reason" => {
+                if options.qualification_mutex_reason.is_some() {
+                    return Err("duplicate --qualification-mutex-reason".into());
+                }
+                options.qualification_mutex_reason = Some(
+                    args.next()
+                        .ok_or("missing mutex qualification reason")?
+                        .clone(),
+                );
+            }
             "--abi-profile" => {
                 options.abi = Some(args.next().ok_or("missing ABI profile")?.clone())
             }
@@ -231,36 +342,28 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
         }
     }
     options.validate()?;
-    if !matches!(operation, Operation::Build) {
-        if app.is_none() && manifest.is_none() {
-            let cwd = env::current_dir().map_err(|e| e.to_string())?;
-            if let Ok(app_path) = cwd.strip_prefix(root.join("app")) {
-                if let Some(entry) = app_path.components().next() {
-                    app = entry.as_os_str().to_str().map(str::to_owned);
-                }
-            }
-            if app.is_none() {
-                let mut choices = fs::read_dir(root.join("app")).map_err(|e| e.to_string())?
-                    .filter_map(|entry| entry.ok())
-                    .filter(|entry| entry.path().join("Cargo.toml").is_file())
-                    .filter_map(|entry| entry.file_name().into_string().ok())
-                    .collect::<Vec<_>>();
-                choices.sort();
-                app = Some(config_tui::select("application", &choices, matches!(operation, Operation::Config))?);
+    if target.is_some() && (platform.is_some() || profile.is_some()) {
+        return Err("choose an app-target or an explicit platform/profile".into());
+    }
+    if !matches!(operation, Operation::Build) && app.is_none() && manifest.is_none() {
+        let cwd = env::current_dir().map_err(|e| e.to_string())?;
+        if let Ok(app_path) = cwd.strip_prefix(root.join("app")) {
+            if let Some(entry) = app_path.components().next() {
+                app = entry.as_os_str().to_str().map(str::to_owned);
             }
         }
-        if platform.is_none() && profile.is_none() {
-            let choices = platform_defaults(root)?.into_keys()
-                .filter(|name| nxrs_build::profile::platform_default(root, name)
-                    .and_then(|profile| nxrs_build::profile::profile_path(root, &profile))
-                    .and_then(|path| nxrs_build::profile::manifest(&path))
-                    .is_ok_and(|data| data.get("board").is_some()))
-                .collect::<Vec<_>>();
-            platform = Some(config_tui::select("platform", &choices, matches!(operation, Operation::Config))?);
+        if app.is_none() {
+            let choices = application_names(root)?;
+            app = Some(config_tui::select(
+                "application",
+                "--app",
+                &choices,
+                matches!(operation, Operation::Config),
+            )?);
         }
     }
     let path = match (app, manifest) {
-        (Some(name), None) if build::name(&name) => root.join("app").join(name).join("Cargo.toml"),
+        (Some(name), None) => targets::app_path(root, &name)?,
         (None, Some(p)) => {
             if p.is_absolute() {
                 p
@@ -292,7 +395,29 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
         }
         app.stack = n;
     }
-    let profile = if let Some(platform) = platform {
+    if !matches!(operation, Operation::Build)
+        && target.is_none() && platform.is_none() && profile.is_none()
+    {
+        let mut choices = Vec::new();
+        for name in targets::names(root)? {
+            let profile = targets::resolve(root, &app, &name, &overlays)
+                .map_err(|error| format!("cannot inspect target {name}: {error}"))?;
+            if profile.data.get("board").is_some()
+                && nxrs_build::deployment::validate(root, &app.manifest, &profile, "nuttx").is_ok()
+            {
+                choices.push(name);
+            }
+        }
+        target = Some(config_tui::select(
+            "target",
+            "--target",
+            &choices,
+            matches!(operation, Operation::Config),
+        )?);
+    }
+    let profile = if let Some(target) = target.as_deref() {
+        targets::resolve(root, &app, target, &overlays)?
+    } else if let Some(platform) = platform {
         build::selection_for_manifest(
             root,
             &platform,
@@ -305,7 +430,7 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             root,
             profile
                 .as_deref()
-                .ok_or("choose a --platform or explicit qualification --profile")?,
+                .ok_or("choose an app-target, --target or explicit --profile")?,
             &overlays,
             Some(&app.manifest),
         )?
@@ -324,34 +449,68 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     if os != "emscripten" && (html.is_some() || !web_fix) {
         return Err("browser switches require a web profile".into());
     }
-    let evidence = nxrs_build::deployment::validate(root, &app.manifest, &profile, os)?;
+    let mut evidence = nxrs_build::deployment::validate(root, &app.manifest, &profile, os)?;
+    evidence["cargo"] = options.cargo_report(&profile)?;
+    if os == "nuttx" {
+        evidence["mutex_policy"] = nxrs_build::mutex_policy::evidence(&app, &options)?;
+        if dry {
+            nxrs_build::nuttx::add_configuration_report(&profile, Some(&app), &options, &mut evidence)?;
+        }
+    }
+    let identity = target.as_deref()
+        .map(|target| targets::identity(root, &app, target))
+        .transpose()?;
     let out = out.unwrap_or_else(|| {
-        root.join("target/build")
-            .join(&app.bin)
-            .join(profile.name())
+        let builds = root.join("target/build");
+        match identity.as_deref() {
+            Some(identity) => builds.join(identity),
+            None => builds.join(&app.bin).join(profile.name()),
+        }
     });
     if !matches!(operation, Operation::Build) {
         if os != "nuttx" || dry {
             return Err("config requires a NuttX profile and native resolution".into());
         }
         if matches!(operation, Operation::Config) {
-            let session = nxrs_build::config_edit::Session::new(root.to_path_buf(), app, profile, out, options)?;
-            config_tui::run(session, |session| editor::refresh(&session.root, &session.out))?;
+            let session = nxrs_build::config_edit::Session::new(
+                root.to_path_buf(),
+                app,
+                profile,
+                out,
+                options,
+            )?;
+            config_tui::run(session, |session| {
+                editor::refresh(&session.root, &session.out)
+            })?;
             return Ok(ExitCode::SUCCESS);
         }
-        let report = nxrs_build::nuttx::inspect_config(root, &app, &profile, &options)?;
+        let mut inspection = nxrs_build::nuttx::Inspection::new();
+        inspection.include_components(matches!(operation, Operation::Show)
+            || (matches!(operation, Operation::Check)
+                && (profile.data.get("cargo").is_some() || !options.features.is_empty() || options.no_default_features)));
+        let report = inspection.inspect(root, &app, &profile, &options)?;
         match operation {
             Operation::Check => {
                 nxrs_build::nuttx_config::check_report(&report)?;
-                println!("{}: {} passes native olddefconfig ({})", app.bin, profile.name(), report["backend"].as_str().unwrap_or("Kconfig"));
+                println!(
+                    "{}: {} passes native olddefconfig ({})",
+                    app.bin,
+                    profile.name(),
+                    report["backend"].as_str().unwrap_or("Kconfig")
+                );
             }
             Operation::Show => {
-                println!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
+                );
                 nxrs_build::nuttx_config::check_report(&report)?;
             }
             Operation::Explain(name) => {
                 let key = name.strip_prefix("CONFIG_").unwrap_or(name);
-                let symbol = report["symbols"].get(key).ok_or_else(|| format!("unknown Kconfig symbol {name}"))?;
+                let symbol = report["symbols"]
+                    .get(key)
+                    .ok_or_else(|| format!("unknown Kconfig symbol {name}"))?;
                 println!("{}", config_tui::describe(key, symbol));
                 nxrs_build::nuttx_config::check_report(&report)?;
             }
@@ -360,7 +519,11 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
         return Ok(ExitCode::SUCCESS);
     }
     if dry {
-        println!("{}",serde_json::to_string_pretty(&serde_json::json!({"deployment":evidence,"output":out,"backend":os,"bin":app.bin,"command":app.command,"kconfig_overrides":options.kconfig()?})).unwrap());
+        let mut report = serde_json::json!({"mutex_policy":evidence.get("mutex_policy"),"deployment":evidence,"output":out,"backend":os,"bin":app.bin,"command":app.command,"kconfig_overrides":options.kconfig()?});
+        if let Some(identity) = identity {
+            report["app_target"] = serde_json::json!(identity);
+        }
+        println!("{}", serde_json::to_string_pretty(&report).unwrap());
         return Ok(ExitCode::SUCCESS);
     }
     match os {
@@ -379,6 +542,9 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     Ok(ExitCode::SUCCESS)
 }
 fn profile_command(root: &Path, args: &[String]) -> Result<ExitCode> {
+    if args.first().is_some_and(|arg| matches!(arg.as_str(), "schema" | "discover" | "generate")) {
+        return profile_discovery(root, args);
+    }
     let mut name = None;
     let mut os = None;
     let mut capability = None;
@@ -411,11 +577,105 @@ fn profile_command(root: &Path, args: &[String]) -> Result<ExitCode> {
             println!("{line}");
         }
     } else {
+        let mut report = profile.json()?;
+        if profile.data.get("board").is_some() {
+            nxrs_build::nuttx::add_configuration_report(&profile, None, &Options::default(), &mut report)?;
+        }
         println!(
             "{}",
-            serde_json::to_string_pretty(&profile.json()?).map_err(|error| error.to_string())?
+            serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
         );
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn profile_discovery(root: &Path, args: &[String]) -> Result<ExitCode> {
+    use nxrs_build_support::schema;
+    if args[0] == "generate" {
+        let check = match &args[1..] {
+            [] => false,
+            [flag] if flag == "--check" => true,
+            _ => return Err("usage: cargo nxrs profile generate [--check]".into()),
+        };
+        let options = schema::discover(root, None, None)?;
+        let json = |overlay| -> Result<String> {
+            Ok(
+                serde_json::to_string_pretty(&schema::editor_schema(&options, overlay))
+                    .map_err(|e| e.to_string())?
+                    + "\n",
+            )
+        };
+        for (path, contents) in [
+            (
+                "tools/build-support/schema/profile.schema.json",
+                json(false)?,
+            ),
+            (
+                "tools/build-support/schema/overlay.schema.json",
+                json(true)?,
+            ),
+            ("docs/profile-settings.md", schema::reference(&options)),
+        ] {
+            let path = root.join(path);
+            if check {
+                if fs::read_to_string(&path).ok().as_deref() != Some(&contents) {
+                    return Err(format!(
+                        "{} is stale; run cargo nxrs profile generate",
+                        path.display()
+                    ));
+                }
+            } else {
+                fs::write(&path, contents).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut name = None;
+    let mut manifest = None;
+    let mut overlays = Vec::new();
+    let mut overlay_schema = false;
+    let mut field = None;
+    let mut args_iter = args[1..].iter();
+    while let Some(arg) = args_iter.next() {
+        match arg.as_str() {
+            "--platform" => name = Some(args_iter.next().ok_or("missing --platform value")?),
+            "--manifest-path" => {
+                manifest = Some(root.join(args_iter.next().ok_or("missing --manifest-path value")?))
+            }
+            "--overlay" => overlays.push(PathBuf::from(
+                args_iter.next().ok_or("missing --overlay value")?,
+            )),
+            "--overlay-schema" => overlay_schema = true,
+            "--field" if args[0] == "discover" => {
+                field = Some(args_iter.next().ok_or("missing --field value")?)
+            }
+            _ => return Err(format!("unknown profile {} option {arg}", args[0])),
+        }
+    }
+    if name.is_none() && !overlays.is_empty() {
+        return Err("--overlay requires --platform".into());
+    }
+    let profile = name
+        .map(|name| -> Result<Profile> {
+            let name = profile_or_default(root, name)?;
+            Profile::resolve_for_manifest(root, &name, &overlays, manifest.as_deref())
+        })
+        .transpose()?;
+    let mut options = schema::discover(root, profile.as_ref(), manifest.as_deref())?;
+    let authored = schema::editor_schema(&options, overlay_schema);
+    let value = if args[0] == "schema" {
+        authored
+    } else if let Some(field) = field {
+        schema::discover_field(&authored, &options, field)
+            .ok_or_else(|| format!("unknown profile field {field}"))?
+    } else {
+        options["schema"] = authored;
+        options
+    };
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?
+    );
     Ok(ExitCode::SUCCESS)
 }
 
@@ -454,6 +714,12 @@ fn run() -> Result<ExitCode> {
             Some(build_usage())
         }
         "profile" if raw[1..].iter().any(|s| s == "-h" || s == "--help") => Some(profile_usage()),
+        "config"
+            if raw[1..].iter().any(|s| s == "-h" || s == "--help")
+                || raw.get(1).is_some_and(|s| s == "help") =>
+        {
+            Some(config_usage())
+        }
         _ => None,
     };
     if let Some(help) = help {
@@ -467,6 +733,16 @@ fn run() -> Result<ExitCode> {
     match command {
         "platforms" | "--list-platforms" => {
             for name in platform_defaults(&root)?.keys() {
+                println!("{name}");
+            }
+        }
+        "targets" => {
+            let names = match &raw[1..] {
+                [] => targets::names(&root)?,
+                [all] if all == "--all" => targets::all_names(&root)?,
+                _ => return Err("usage: cargo nxrs targets [--all]".into()),
+            };
+            for name in names {
                 println!("{name}");
             }
         }
@@ -495,6 +771,7 @@ fn run() -> Result<ExitCode> {
         }
         "check"
         | "prepare-std"
+        | "patch-esp-hal"
         | "patch-source"
         | "stamp-version"
         | "sign"

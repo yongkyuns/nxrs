@@ -1,16 +1,16 @@
 # Services and concurrency
 
-A service is reusable application behavior with a defined interface and lifecycle. It may be a synchronous object or an active component with its own worker. NXRS uses ordinary Rust functions, threads, and synchronization rather than requiring an async executor.
+When an operation can wait for input, a file, or a device, putting it in the application's main loop can delay everything else. A worker lets that operation make progress independently, with a bounded inbox to define how much queued work it can accept. Synchronous operations can stay with their caller.
 
-This chapter extends [Your first application](first-application.md) into a complete bounded worker, then explains the additional decisions needed for a long-running firmware service. You need the host setup from that tutorial; target execution also needs [Building for NuttX](firmware.md).
+Start with one owner for the state and add a worker where independent progress matters. The example below follows one command from admission through handling and shows how to join the worker at shutdown.
 
-For existing service and messaging types, use the [Rust API reference](../api.md). Check each service's admission, completion, and shutdown contract before connecting it to an owner.
+Extend [your first application](first-application.md) with a worker and a bounded channel. To run it in QEMU, complete [Building for NuttX](firmware.md) first. Look up existing service and messaging contracts in the [Rust API reference](../api.md).
 
 ## Start with ownership
 
 Keep mutable state with the code that updates it. When a component needs independent execution, give it one event loop and send typed commands to that loop. The application constructs the components, connects them, and controls startup and shutdown.
 
-A device controller, background recorder, or connection manager can use this pattern. A parser or calculation that runs as part of another operation can remain an ordinary function.
+The camera and Wi-Fi HALs own their device lifecycle and can be polled from the app. A HAL can also own a worker for device readiness and blocking reads. Extract a service when reusable policy or a protocol has an independent contract. A parser or calculation can stay an ordinary function.
 
 | Requirement | Start with |
 | --- | --- |
@@ -104,11 +104,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 ```
 
-Keep your manifest unchanged. From the NXRS checkout, run the same host and firmware builds:
+Keep your manifest unchanged. From the NXRS checkout, run the program on your computer.
 
 ```sh
 cargo run --locked --manifest-path ../my-firmware/Cargo.toml --bin hello
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --profile esp32s3-qemu-mock
+```
+
+You should see `Processed total: 6`. To run the same worker on NuttX, complete the [target setup](firmware.md#prepare-ubuntu) and build it from the checkout.
+
+```sh
+cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock
 ```
 
 Start QEMU with the command in [Building for NuttX](firmware.md#boot-qemu). The binary and shell command remain `hello`, but now execute the worker:
@@ -148,7 +153,7 @@ Record errors and rejected work where the application can respond. Avoid an unbo
 | Terminal fault | Retained fault state plus notification | How can the owner read the fault if notification fails? |
 | Stop request | Admission independent of ordinary traffic | What wakes the owner when its data inbox is full or empty? |
 
-Cloning a sender gives another producer access to the same destination. It does not broadcast an event to several consumers. If you intentionally send a value to several destinations, decide what partial acceptance means before submitting it.
+Cloning a sender gives another producer access to the same destination. When sending to multiple destinations, handle admission separately for each one. If an estimator accepts a sample and a recorder is full, record the gap or retry just the recorder within its budget. Retrying both could make the estimator integrate the sample twice. See [examples of notification and retention contracts](../../docs/concurrency-event-communication.md#notification-and-retention).
 
 ## Expose a narrow service interface
 
@@ -192,7 +197,19 @@ Long-running I/O also needs a cancellation or timeout path. The application shou
 
 For the introductory worker, a `Stop` event is sufficient because the producer can wait and the worker keeps draining. For a long-running hardware owner, use a stop path whose admission cannot be exhausted by ordinary data. Keep terminal failures observable even if their notification could not be queued.
 
-During partial startup, remember which owners actually started and stop those owners if a later acquisition fails. During shutdown, attempt cleanup for every independent resource, retain the errors, and release a resource only after its producer has become quiescent. Joining a producer while it waits for the joining owner to drain its queue creates a deadlock; resolve that dependency first.
+During partial startup, remember which owners actually started and stop those owners if a later acquisition fails. During shutdown, attempt cleanup for every independent resource, retain the errors, and release a resource only after its producer has become quiescent.
+
+A consumer can receive Stop and still deadlock. If it joins a producer blocked on a full data queue, the producer needs that same consumer to free a slot before it can exit.
+
+<figure class="architecture-art architecture-art--compact">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-shutdown-wait-cycle-dark.svg">
+    <img src="../../docs/assets/nxrs-shutdown-wait-cycle.svg" alt="The consumer waits for the producer to exit. The producer waits for a free queue slot. Only the consumer can drain the queue, and it is waiting in join." width="800" height="380" loading="lazy">
+  </picture>
+  <figcaption>Each arrow points to a condition the preceding step depends on. <a href="../../docs/assets/nxrs-shutdown-wait-cycle.svg">Open the full-size diagram</a>.</figcaption>
+</figure>
+
+Give the producer an exit path before joining. It can reject a full-queue send and apply its loss policy, leave a cancellable wait, or finish sending while the consumer drains during shutdown. Test Stop with the destination already full and verify both bounded completion and the disposition of admitted work.
 
 The [application design guide](designing-applications.md) works through startup and shutdown as an application responsibility.
 
@@ -200,4 +217,4 @@ The [application design guide](designing-applications.md) works through startup 
 
 Test queue saturation, disconnects, partial startup, cancellation, and cleanup as well as normal processing. On fixed-priority targets, check the complete producer/consumer schedule: a nonblocking queue operation may still contend with other participants internally.
 
-[Testing and debugging](testing.md) covers test setup. [Performance and memory](performance.md) covers stack, queue, latency, and throughput measurements.
+Next, [build a controller](controller.md) that uses a worker to switch an output and report the result of each command. For your own tests, use [Testing and debugging](testing.md) and [Performance and memory](performance.md).

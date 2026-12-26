@@ -1,44 +1,59 @@
 # CoreS3 navigation and display
 
-The initial `m5stack-cores3-gnss` profile targets M5Stack CoreS3 K128 with
-Module GNSS M135 (NEO-M9N and BMI270). It is a development bring-up image;
-physical boot, module power and sensor performance are not yet qualified.
-It does not inherit the camera board’s flash layout or security deployment.
+Use this reference to wire the M135 navigation module to a CoreS3 K128 or to
+check which profile to build. The M135 supplies a u-blox NEO-M9N receiver and
+a second BMI270. The base `m5stack-cores3-gnss` profile brings up the module
+sensors. The [Motion Tracker build](../app/motion-tracker/README.md#cores3-and-m135-setup)
+uses `m5stack-cores3-tracker` for automatic application startup and inherits
+`m5stack-cores3-dual-imu` for both IMUs, the display, Bluetooth LE, and the Wi-Fi
+station. Build the inherited profile explicitly for interactive NuttShell tests.
+Check the board’s hardware revision and the tracker’s flash layout before
+loading firmware.
 
 ```sh
-cargo nxrs build --app event-demo --platform cores3
+cargo nxrs build event_demo-cores3
 ```
 
-The board registers raw buses. The profile binds the GNSS and IMU roles to their
-UART and I²C resources. The GNSS HAL owns the UART and calls the UBX driver. The IMU HAL owns I²C,
-BMI270 initialization and SI conversion. Navigation projects WGS84 fixes into
-local coordinates. Services and apps contain no board or OS selection.
-HAL-owned workers acquire data and publish bounded typed events to services.
+The board registers the buses and the profile binds devices to them. The GNSS
+and IMU HALs own acquisition and publish typed events. The UBX and BMI270
+drivers handle the chip protocols, and the BMI270 driver returns measurements
+in SI units. Navigation projects WGS84 fixes into local coordinates.
 
 | Resource | CoreS3 GPIO / setting |
 | --- | --- |
-| GNSS UART1 | TX17 → module RX; RX18 ← module TX; 38400 8N1 |
+| GNSS UART1 | TX17 → module RX; RX18 ← module TX; 921600 8N1, factory startup at 38400 |
 | Sensor I²C0 | SDA12, SCL11; 400 kHz; 50 ms driver timeout |
 | Module BMI270 | **0x68**; leave onboard CoreS3 BMI270 at 0x69 |
-| Memory | 16 MiB quad flash; 8 MiB octal PSRAM |
+| Memory | 16 MiB quad flash; 8 MiB PSRAM (qualified tracker profile uses quad mode at 40 MHz) |
+
+The dual-IMU tracker profile and its CatM and diagnostics variants run flash
+in dual-I/O mode at 80 MHz. The CoreS3 default cache sizes are 32 KiB
+instruction and 64 KiB data. The concurrent tracker qualification retained
+full-rate BLE export and both estimators through the recorded GNSS outage and
+three WPA2 reconnects using the larger caches. This reserved an additional
+16 KiB of internal heap capacity on the tested board.
 
 M-Bus silkscreen uses legacy ESP32 pin numbers, not CoreS3 GPIO numbers. Set
 M135’s GNSS UART routing to legacy TX17/RX16, corresponding to CoreS3 TX17/RX18.
-The GNSS HAL enables NAV-PVT in receiver RAM and restores its previous rate
-on release; the receiver UART1 must retain its default UBX input/output support.
+The M9N driver enables NAV-PVT and NAV-SAT in receiver RAM and restores their
+previous rates on release. At startup the GNSS owner checks the configured
+UART baud, falls back to the receiver's factory rate if needed, sets the new
+rate in RAM and verifies it at the new speed. UART1 needs UBX input and output
+enabled.
 Select the module IMU’s alternate **0x68** address to avoid the onboard sensor.
 The vendor documentation lists 0x69 while its sensor example uses 0x68; verify
-the module address switch before applying power. Leave PPS disconnected.
+the module address switch before applying power.
 The navigation profile preserves PMIC and charger defaults and leaves
 display, camera, audio and 5 V boost output disabled. Battery operation and module supply under load
 remain hardware qualification gates.
 
-The compatible cellular candidate is **Stamp CatM S003 (SIM7080G)** for M135’s
-reserved Stamp/COMX slot. Cellular is not enabled by this initial profile.
-Its UART/AT protocol and link lifecycle belong to a modem HAL; services must
-never send AT commands. Carrier/SIM compatibility, power, route ownership and
-bounded packet-link teardown must be qualified before claiming cellular data
-support. Magnetometer and barometer are also outside this initial slice.
+The [Stamp CatM profile](../app/motion-tracker/README.md#stamp-catm-cellular)
+adds the S003 SIM7080G on a separate UART. Rust negotiates PPP and NuttX
+provides an IPv4 interface through its TUN driver. The tracker reads link
+status through `cellular::Session`. Socket applications can use `std::net`.
+Carrier attachment, power under transmit load and concurrent BLE still need
+qualification on the physical stack. The magnetometer and barometer are
+outside this profile.
 
 References: [CoreS3](https://docs.m5stack.com/en/core/CoreS3),
 [Module GNSS](https://docs.m5stack.com/en/module/Module_GNSS),
@@ -47,7 +62,17 @@ References: [CoreS3](https://docs.m5stack.com/en/core/CoreS3),
 
 ### Acquisition wakes
 
-GNSS waits on UART readiness and emits normalized UBX fixes from its HAL worker.
+The dual-IMU tracker profile binds the M135 PPS signal to CoreS3 GPIO10 on
+M-Bus pin 2. Power off and set the M135's PPS bank to 1 OFF, 2 ON, 3 OFF.
+The GNSS worker pairs kernel-timestamped rising edges with `UBX-TIM-TP` and
+uses the NAV-PVT solution epoch to place each fix on the same boot monotonic
+clock as the IMUs. Missing or ambiguous pairs use UART reception time.
+Check `time_source` in the tracker's `--stream-usb` output. [M135 switch settings](https://docs.m5stack.com/en/guide/module_gnss/pins_change) ·
+[NEO-M9N time pulse](https://content.u-blox.com/sites/default/files/NEO-M9N_Integrationmanual_UBX-19014286.pdf#page=56)
+
+See the [GNSS capability guide](../hal/gnss/README.md) for the accuracy and
+satellite data attached to a fix.
+
 BMI270 IRQ and timer wakes use the same FIFO drain and typed-event path. At the
 configured 100 Hz ODR and one-frame watermark, timer wakes are requested every
 10 ms so fusion can predict per sample. The profile uses a 1 ms OS tick to limit
@@ -60,8 +85,25 @@ The [M135 v1.0 schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/561/S
 leaves INT1/INT2 unconnected to the M-Bus. The stock profile omits `imu.irq-device`
 and explicitly uses ODR-derived wakes. A wired board can supply a registered
 rising-edge GPIO node; failure to acquire that configured IRQ remains an error.
-Services contain neither timing nor device-wiring knowledge. Physical FIFO
-throughput, timing, power and memory qualification remain open.
+Keep timing and device wiring in the driver, HAL, and profile layers. Treat
+the sample rate as a configuration target and measure loss and timing with
+your intended workload.
+
+### Pair an iPhone and provide GNSS aiding
+
+Use the [Motion Tracker pairing steps](../app/motion-tracker/README.md#live-iphone-data-over-bluetooth)
+to see live sensor data. To supply public orbit data, configure the
+[Tracker relay](../tools/tracker-map/README.md#public-live-aiding) and enter its
+address in Nxrs Home before scanning the pairing code. The receiver can
+acquire a fix autonomously when the relay is unavailable.
+
+The [physical iPhone test](../tests/gnss-aiding-integration/RESULTS.md#public-live-aiding-through-an-iphone)
+checks receipt by the M9 during simultaneous IMU recording. Use the
+[cold-start comparison fixture](../tests/gnss-aiding-integration/ttff/README.md)
+to measure time to first fix in your own conditions.
+
+For the built-in microphones, use the separate
+[CoreS3 microphone qualification profile](cores3-microphone.md).
 
 ## Built-in display
 
@@ -71,15 +113,30 @@ initialization sequence. Select the display profile on an ILI9342C unit.
 The profile dedicates SPI2 to the LCD because GPIO35 serves as both LCD D/C
 and microSD MISO. Touch input is separate from display output.
 
-Apps depend on `nxrs-display` and use `display::open()`, `Display::size()`
-and `Display::draw()`. Draw takes a borrowed row-major RGB565 rectangle and
-completes synchronously. The ILI9342C Rust driver uses a 640-byte scanline
-buffer. The BSP owns the SPI pins, AW9523B reset and AXP2101 backlight.
+Apps enable the `display` feature on `nxrs-device` and depend on `nxrs-display`
+for the `Device` and `Display` traits. `device::display::primary_display().open()`
+acquires the same panel as `display::open()`. `Display::draw()` takes a borrowed
+row-major RGB565 rectangle and completes synchronously using a 640-byte scanline
+buffer. `Display::draw_strip()` reuses the caller's mutable buffer and writes
+one window. The BSP owns the SPI pins, AW9523B reset and AXP2101 backlight.
 NuttX owns SPI transaction locking and the `/dev/spi2` endpoint.
+
+The [motion tracker profile](../app/motion-tracker/README.md) also enables the
+FT6336 touchscreen on I²C0. The BSP registers it with NuttX's FT5x06 driver,
+which samples the shared bus only while the device is open. The touch HAL emits
+single-contact events in display coordinates. The tracker receives those
+events in its sensor inbox and owns gesture recognition, hit testing, plots
+and pairing controls.
+
+The motion tracker profile also binds the AXP2101 fuel gauge on I²C0. The
+app reads `battery::Device::status()` through `device::battery`. The
+AXP2101 driver implements the synchronous gauge contract over the existing
+Rust I²C adapter. Reads leave the PMIC configuration untouched and use the
+caller's task. Run `motion_tracker --battery` for a console snapshot.
 
 ~~~sh
 cargo nxrs build --manifest-path tests/nuttx-std/display/Cargo.toml \
-  --platform cores3 --profile m5stack-cores3-display \
+  --target m5stack_cores3_display \
   --out target/cores3-display
 ~~~
 
@@ -103,7 +160,7 @@ configuration at compile time.
 
 ~~~sh
 cargo nxrs build --manifest-path tests/nuttx-std/display/lvgl/Cargo.toml \
-  --platform cores3 --profile m5stack-cores3-display \
+  --target m5stack_cores3_display \
   --kconfig-enable GRAPHICS_LVGL --kconfig-enable LV_CONF_MINIMAL \
   --kconfig-enable LV_USE_LABEL --kconfig-set LV_MEM_SIZE_KILOBYTES=16 \
   --target-c-source tests/nuttx-std/display/lvgl/abi.c \

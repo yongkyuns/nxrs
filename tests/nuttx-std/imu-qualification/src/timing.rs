@@ -1,5 +1,5 @@
 //! Fixed-size, task-context timing summaries printed after acquisition joins.
-use composition::probe::Timing;
+use device::probe::Timing;
 use std::{
     sync::{
         atomic::{AtomicU32, Ordering},

@@ -1,5 +1,7 @@
 # PICO camera detection qualification
 
+> **Historical model qualification.** The measurements and viewer limitations below describe the initial PICO integration. Current frame-matched overlays and freshness behavior are in [detection delivery](camera-detection-delivery.md) and [client architecture](client-camera-architecture.md).
+
 The [performance follow-up](camera-pico-performance.md) records stage profiling,
 unchanged-model equivalence and the optimized memory/resize implementation.
 The image hashes, two-second budget and measurements below remain historical
@@ -194,7 +196,7 @@ and [gateway restoration](../tests/detection/results/2026-10-21-pico/ownership-g
 
 ```sh
 python3 upstream/esp-dl/prepare.py
-NXRS_PLATFORM=linux cargo test --locked -p nxrs-detector -p nxrs-detection-service \
+NXRS_PLATFORM=linux cargo test --locked -p nxrs-detector -p nxrs-person-detection-service \
   -p nxrs-home-cam --features nxrs-detector/pico-model,nxrs-detector/person-model
 NXRS_PLATFORM=linux cargo run --release --locked -p nxrs-detector --features pico-model \
   --example evaluate-pico -- /private/tmp/prepared/manifest.tsv /private/tmp/boxes.tsv \
@@ -204,11 +206,11 @@ python3 tests/detection/report.py --dataset /private/tmp/prepared/dataset.json \
 python3 tests/detection/report_boxes.py --dataset /private/tmp/prepared/dataset.json \
   --annotations /private/tmp/instances_val2017.json --boxes /private/tmp/boxes.tsv \
   --out /private/tmp/localization.json
-bash tests/nuttx-std/stream/build.sh --platform esp32s3-camera-stream --probe
+bash tests/nuttx-std/stream/build.sh --target esp32s3_camera_stream --probe
 python3 tests/detection/run_device.py --port /dev/cu.usbmodemCAMERA \
   --expected-serial CAMERA_SERIAL --dataset /private/tmp/prepared \
   --scores /private/tmp/native.tsv --report /private/tmp/native.json
-bash tests/nuttx-std/stream/build.sh --platform esp32s3-camera-stream
+bash tests/nuttx-std/stream/build.sh --target esp32s3_camera_stream
 ```
 
 Follow the verified-device, recovery-backup and private-credential procedures in

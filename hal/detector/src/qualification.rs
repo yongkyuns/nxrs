@@ -2,7 +2,7 @@
 //! `crate::open`; no clock, timing storage or native ABI is added to that API.
 use crate::model::pico::{Kernel, Pico, Stage};
 use crate::{Capabilities, Config, DetectionResult, Detector, DeviceError, Image};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Timings {
@@ -39,11 +39,11 @@ impl<K: Kernel> Detector for Measured<K> {
     fn detect(&mut self, image: Image<'_>) -> Result<DetectionResult, DeviceError> {
         let started = Instant::now();
         let mut previous = None;
-        let mut stages = [0; 4];
+        let mut stages = [Duration::ZERO; 4];
         let result = self.model.detect_observed(image, |stage| {
             let now = Instant::now();
             if let Some((index, begin)) = previous {
-                stages[index] = now.duration_since(begin).as_micros() as u64;
+                stages[index] += now.duration_since(begin);
             }
             previous = match stage {
                 Stage::Decode => Some((0, now)),
@@ -54,8 +54,9 @@ impl<K: Kernel> Detector for Measured<K> {
             };
         });
         if let Some((index, begin)) = previous {
-            stages[index] = begin.elapsed().as_micros() as u64;
+            stages[index] += begin.elapsed();
         }
+        let stages = stages.map(|duration| duration.as_micros() as u64);
         self.last = Timings {
             decode_us: stages[0],
             resize_us: stages[1],

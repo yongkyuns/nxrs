@@ -1,0 +1,147 @@
+From: nxrs contributors
+Subject: [PATCH] rp23xx: restore the working ROM XIP read mode after flash operations
+
+The ROM-only path currently downgrades every flash operation, including
+JEDEC ID probing, to 03h serial reads. Preserve a recognized command-
+prefixed boot mode and clock divisor with the documented ROM selector.
+Check the returned read format and command before returning to XIP, and
+retain the existing conservative fallback for unknown configurations.
+
+diff --git a/arch/arm/src/rp23xx/rp23xx_flash_mtd.c b/arch/arm/src/rp23xx/rp23xx_flash_mtd.c
+--- a/arch/arm/src/rp23xx/rp23xx_flash_mtd.c
++++ b/arch/arm/src/rp23xx/rp23xx_flash_mtd.c
+@@ -187,6 +187,12 @@
+   uint32_t pads[QSPI_PAD_COUNT];
+   uint32_t m1[QMI_M1_REG_COUNT];
+   uint32_t xip_ctrl;
++#ifdef CONFIG_RP23XX_FLASH_MTD_SAFE_XIP
++  uint32_t timing;
++  uint32_t rfmt;
++  uint32_t rcmd;
++  int8_t mode;
++#endif
+ };
+ 
+ typedef void (*connect_internal_flash_f)(void);
+@@ -196,6 +202,19 @@
+ typedef void (*flash_flush_cache_f)(void);
+ typedef void (*flash_enter_cmd_xip_f)(void);
+ typedef void (*xip_setup_f)(void);
++
++#ifdef CONFIG_RP23XX_FLASH_MTD_SAFE_XIP
++/* Values specified by the RP2350 ROM flash_select_xip_read_mode API. */
++
++enum rp23xx_rom_xip_mode_e
++{
++  ROM_XIP_UNKNOWN = -1,
++  ROM_XIP_03H_SERIAL = 0,
++  ROM_XIP_0BH_SERIAL,
++  ROM_XIP_BBH_DUAL,
++  ROM_XIP_EBH_QUAD
++};
++#endif
+ 
+ #ifdef CONFIG_SMP
+ /* Locks coordinating "pause" and "resume" with the handler that blocks a
+@@ -281,6 +300,9 @@
+   flash_range_program_f    flash_range_program;
+   flash_flush_cache_f      flash_flush_cache;
+   flash_enter_cmd_xip_f    flash_enter_cmd_xip;
++#ifdef CONFIG_RP23XX_FLASH_MTD_SAFE_XIP
++  void (*flash_select_xip_read_mode)(unsigned int, uint8_t);
++#endif
+ 
+   /* SRAM copy of the bootrom XIP setup function.  It restores the read
+    * mode and clock divisor found at boot.  NULL if there is none:
+@@ -473,6 +495,37 @@
+ 
+   state->xip_ctrl = getreg32(RP23XX_XIP_CTRL_BASE);
+ 
++#ifdef CONFIG_RP23XX_FLASH_MTD_SAFE_XIP
++  /* Only restore a command-prefixed mode supported by the ROM.  A custom
++   * or continuous-read setup falls back to the documented 03h mode.
++   */
++
++  state->rfmt = getreg32(RP23XX_QMI_M0_RFMT);
++  state->rcmd = getreg32(RP23XX_QMI_M0_RCMD);
++  state->timing = getreg32(RP23XX_QMI_M0_TIMING);
++  state->mode = ROM_XIP_UNKNOWN;
++  if ((state->rfmt & RP23XX_QMI_FMT_PREFIX_LEN) != 0)
++    {
++      switch (state->rcmd & RP23XX_QMI_CMD_PREFIX_MASK)
++        {
++          case 0x03:
++            state->mode = ROM_XIP_03H_SERIAL;
++            break;
++          case 0x0b:
++            state->mode = ROM_XIP_0BH_SERIAL;
++            break;
++          case 0xbb:
++            state->mode = ROM_XIP_BBH_DUAL;
++            break;
++          case 0xeb:
++            state->mode = ROM_XIP_EBH_QUAD;
++            break;
++          default:
++            break;
++        }
++    }
++#endif
++
+   __asm__ volatile ("" : : : "memory");
+ 
+   g_rom.connect_internal_flash();
+@@ -498,6 +551,25 @@
+     {
+       g_rom.xip_setup();
+     }
++#ifdef CONFIG_RP23XX_FLASH_MTD_SAFE_XIP
++  else if (g_rom.flash_select_xip_read_mode != NULL &&
++           state->mode != ROM_XIP_UNKNOWN)
++    {
++      g_rom.flash_select_xip_read_mode(
++        state->mode, state->timing & RP23XX_QMI_TIMING_CLKDIV_MASK);
++
++      /* Do not execute from flash with a format different from the one
++       * that was working before the operation.
++       */
++
++      if (getreg32(RP23XX_QMI_M0_TIMING) != state->timing ||
++          getreg32(RP23XX_QMI_M0_RFMT) != state->rfmt ||
++          getreg32(RP23XX_QMI_M0_RCMD) != state->rcmd)
++        {
++          g_rom.flash_enter_cmd_xip();
++        }
++    }
++#endif
+   else
+     {
+       g_rom.flash_enter_cmd_xip();
+@@ -1012,6 +1084,10 @@
+   g_rom.flash_flush_cache   = rom_func_lookup(ROM_FUNC_FLASH_FLUSH_CACHE);
+   g_rom.flash_enter_cmd_xip =
+     rom_func_lookup(ROM_FUNC_FLASH_ENTER_CMD_XIP);
++#ifdef CONFIG_RP23XX_FLASH_MTD_SAFE_XIP
++  g_rom.flash_select_xip_read_mode =
++    rom_func_lookup(ROM_FUNC_FLASH_SELECT_XIP_READ_MODE);
++#endif
+ 
+   if (g_rom.connect_internal_flash == NULL ||
+       g_rom.flash_exit_xip == NULL ||
+diff --git a/arch/arm/src/rp23xx/Kconfig b/arch/arm/src/rp23xx/Kconfig
+--- a/arch/arm/src/rp23xx/Kconfig
++++ b/arch/arm/src/rp23xx/Kconfig
+@@ -1272,9 +1272,10 @@
+ 		Pico SDK does.  It restores the read mode and clock divisor that
+ 		the bootrom found at boot.
+ 
+-		Enable this to always use the bootrom flash_enter_cmd_xip routine
+-		instead.  That gives a slow 03h serial read mode, but depends on
+-		nothing beyond the documented bootrom entry point.
++		Enable this to use documented bootrom entry points instead of
++		executing the copied setup function.  Preserve supported command-
++		prefixed read modes and clock divisors through the ROM selector;
++		fall back to slow 03h serial reads for unknown setups.
+ 
+ endif # RP23XX_FLASH_MTD
+ 

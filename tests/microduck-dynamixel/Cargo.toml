@@ -1,0 +1,28 @@
+[package]
+name = "nxrs-microduck-dynamixel"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "microduck-dxl"
+path = "src/main.rs"
+
+[package.metadata.nxrs]
+qualification-only = true
+
+[package.metadata.nxrs.firmware]
+bin = "microduck-dxl"
+command = "microduck_dxl"
+priority = 100
+stack-size = 8192
+
+[features]
+mujoco = ["dep:half", "dep:microduck", "dep:nxrs-feetech"]
+
+[target.'cfg(target_os = "nuttx")'.dependencies]
+acquisition = { package = "nxrs-acquisition", path = "../../shared/acquisition" }
+half = { version = "2.7.1", default-features = false, optional = true }
+microduck = { package = "nxrs-microduck", path = "../../app/microduck", optional = true }
+nxrs-dynamixel = { path = "../../driver/dynamixel" }
+nxrs-feetech = { path = "../../driver/feetech", optional = true }

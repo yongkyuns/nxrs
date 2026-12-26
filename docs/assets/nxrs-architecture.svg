@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="810" viewBox="0 0 1200 810" role="img" aria-labelledby="title description">
   <title id="title">NXRS architecture</title>
-  <desc id="description">Platform profiles configure the reusable Rust firmware group at build time. Within that group, applications connect to services, capability HALs and chip drivers. The firmware group has two separate paths: ordinary Rust APIs through a standard library compiled for NuttX, and device access through Rust peripheral wrappers. Both paths lead to NuttX, which provides the POSIX C environment, RTOS and BSP on the embedded MCU.</desc>
+  <desc id="description">Platform profiles configure the reusable Rust firmware group at build time. Within that group, applications connect to services, capability HALs and chip drivers. The firmware group has two separate paths: ordinary Rust APIs through a standard library compiled for NuttX, and device access through Rust peripheral wrappers. Rust std calls the C/POSIX interface through libc bindings. Both paths lead to NuttX, which provides the C library, POSIX APIs, RTOS and BSP on the embedded MCU.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -87,12 +87,13 @@
 
   <!-- Both Rust interfaces lead to the same operating-system foundation. -->
   <path id="edge-R-N" data-from="R" data-to="N" d="M340 490 V558" class="edge"/>
+  <text x="356" y="530" class="edge-label">C/POSIX bindings via libc</text>
   <path id="edge-W-N" data-from="W" data-to="N" d="M860 490 V558" class="edge"/>
   <g id="node-N">
       <rect x="280" y="560" width="640" height="88" rx="15" class="card" filter="url(#shadow)"/>
 
       <text x="600" y="595" text-anchor="middle" class="label" font-size="26">NuttX</text>
-      <text x="600" y="625" text-anchor="middle" class="subtitle">POSIX / C · RTOS · BSP</text>
+      <text x="600" y="625" text-anchor="middle" class="subtitle">C library · POSIX APIs · RTOS · BSP</text>
     </g>
   <path id="edge-N-M" data-from="N" data-to="M" d="M600 648 V708" class="edge"/>
   <g id="node-M">

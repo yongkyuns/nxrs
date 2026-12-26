@@ -23,6 +23,16 @@ BOARDS = tomllib.loads((HERE / 'boards.toml').read_text())
 BUILD_SCHEMA = 'mpsc-comparison-build-v4'
 IDENTITY_FIELDS = ('schema', 'board', 'runtime', 'backend', 'observer', 'source_sha256', 'board_contract', 'native_build_inputs', 'nonce')
 NATIVE_QUEUE_ROOTS = ('mp_queue_create', 'mp_queue_send', 'mp_queue_receive', 'mp_queue_destroy', 'mp_queue_waiting')
+MUTEX_CONTROL_REASON = 'Preserve the historical MPSC transport comparison with kernel priority inheritance disabled.'
+
+
+def validate_mutex_policy(document):
+    expected = dict(version=1, mode='kernel-pi-disabled', source='qualification-control',
+                    reason=MUTEX_CONTROL_REASON, default_pthread_mutex_protocol='none', priority_inheritance=False,
+                    holder_tracking='disabled', kconfig={'PRIORITY_INHERITANCE': 'n',
+                    'PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT': 'n', 'PTHREAD_MUTEX_DEFAULT_PRIO_NONE': 'y'})
+    if canonical(document.get('mutex_policy')) != canonical(expected):
+        raise ValueError('frontend mutex policy does not match the MPSC baseline control')
 
 
 def selected_backend(runtime, backend=None):
@@ -277,7 +287,7 @@ def validate_nuttx_control(std, native):
 def inventory():
     files = []
     for directory in (HERE, ROOT / 'tools/build', ROOT / 'tools/build-support',
-                      ROOT / 'upstream/rust-std', ROOT / 'upstream/nuttx',
+                      ROOT / 'upstream/rust-std', ROOT / 'upstream/libc', ROOT / 'upstream/nuttx',
                       ROOT / 'upstream/nuttx-apps', ROOT / 'upstream/esp-hal-3rdparty'):
         files.extend(p for p in directory.rglob('*') if p.is_file()
                      and not any(x in p.parts for x in ('target', '__pycache__', '.git'))
@@ -307,7 +317,7 @@ def load_image_tools():
 
 
 def pack_image(data):
-    """Add the ROM-prefix digest without moving any hidden flash mappings."""
+    """Add the ROM-prefix digest while preserving each mapped address and page offset."""
     tool = load_image_tools()
     tool.analyze(data, 'simple-boot')
     if data[23] != 0:
@@ -318,15 +328,21 @@ def pack_image(data):
         offset += 8 + size
     end = (offset + 16) // 16 * 16
     address, size = struct.unpack_from('<II', data, end)
-    if address != 0 or size < 36 or size % 4:
+    if address != 0 or size % 4:
         raise ValueError('missing digest padding')
+    # A compact image can have less than 36 bytes before its first mapped
+    # segment. One MMU page makes room while retaining all in-page offsets.
+    extra = 0x10000 if size < 36 else 0
+    tail = end + 8 + size
     result = bytearray(data)
+    result[tail:tail] = bytes(extra)
     result[23] = 1
     result[end:end + 32] = hashlib.sha256(result[:end]).digest()
-    struct.pack_into('<II', result, end + 32, 0, size - 32)
+    struct.pack_into('<II', result, end + 32, 0, size + extra - 32)
     result = bytes(result)
     tool.analyze(result, 'simple-boot')
-    if len(result) != len(data) or result[24:end] != data[24:end] or result[end + 40:] != data[end + 40:]:
+    if (len(result) != len(data) + extra or result[24:end] != data[24:end]
+            or result[tail + extra:] != data[tail:]):
         raise ValueError('packing changed application bytes or mappings')
     return result
 
@@ -386,6 +402,16 @@ def validate_config(text, board, runtime, observer='primary'):
             raise ValueError(f'{key}: expected {value}, got {c.get(key)}')
 
 
+def tool_path(tools, cross_prefix, inherited_path):
+    """Give the pinned Python venv priority over system Python in compiler dirs.
+
+    The NuttX Kconfig adapter must import kconfiglib from this venv, even if
+    arm-none-eabi-gcc lives in /usr/bin alongside a different python3.
+    """
+    return os.pathsep.join([str(Path(tools['python']).parent), str(Path(cross_prefix).parent),
+                            *tools.get('path', []), inherited_path])
+
+
 def build(args):
     board = BOARDS[args.board]
     backend = selected_backend(args.runtime, getattr(args, 'backend', None))
@@ -400,8 +426,7 @@ def build(args):
     if 'nuttx-tools' in tools:
         env['NXRS_QEMU_TOOLS_DIR'] = tools['nuttx-tools']
     prefix = tools['cross-prefix']
-    env['PATH'] = os.pathsep.join([str(Path(prefix).parent), str(Path(tools['python']).parent),
-                                  *tools.get('path', []), env['PATH']])
+    env['PATH'] = tool_path(tools, prefix, env['PATH'])
     env.update(RUSTC=tools['rustc'], RUSTC_BOOTSTRAP='1', MPSC_CLOCK_HZ=str(board['clock-hz']),
                MPSC_BACKEND=backend, MPSC_OBSERVER=observer,
                CARGO_PROFILE_RELEASE_OPT_LEVEL=board['opt-level'],
@@ -426,8 +451,9 @@ def build(args):
         if args.runtime == 'nuttx':
             firmware = out / 'firmware'
             command = ['cargo', 'nxrs', 'build', '--manifest-path', HERE / 'rust/Cargo.toml',
-                       '--platform', board['nuttx-platform'], '--profile', args.board + '-mpsc', '--out', firmware,
-                       '--abi-profile', 'active']
+                       '--target', args.board.replace('-', '_') + '_mpsc', '--out', firmware,
+                       '--abi-profile', 'active', '--qualification-mutex-policy', 'kernel-pi-disabled',
+                       '--qualification-mutex-reason', MUTEX_CONTROL_REASON]
             if observer == 'cpu':
                 for symbol in ('ARCH_PERF_EVENTS', 'PERF_OVERFLOW_CORRECTION', 'SCHED_CRITMONITOR'):
                     command += ['--kconfig-enable', symbol]
@@ -436,6 +462,7 @@ def build(args):
             if args.board == 'pico2w':
                 command += ['--target-c-source', board_dir / 'bootstrap.c']
             run(command, out / 'build.log', env)
+            validate_mutex_policy(json.loads((firmware / 'kconfig-requests.json').read_text()))
             selected = json.loads((firmware / 'std-source.json').read_text())
             if selected['selected_source_matches'] is not True:
                 raise ValueError('wrong std source selected')
@@ -446,7 +473,8 @@ def build(args):
                 placement.prepare(out, prefix, env, backend=backend)
             elf, config = firmware / 'nuttx/nuttx', firmware / 'resolved.config'
             image = firmware / 'nuttx/nuttx.bin'
-            evidence = [firmware / name for name in ('std-source.json', 'std-patch.json', 'nuttx-patches.json', 'abi-report.json', 'provenance.txt')]
+            evidence = [firmware / name for name in ('std-source.json', 'std-patch.json', 'nuttx-patches.json',
+                                                   'abi-report.json', 'kconfig-requests.json', 'provenance.txt')]
             if args.board == 'esp32s3':
                 # The normal frontend applies the matching NuttX loader patch.
                 loader = firmware / 'nuttx/arch/xtensa/src/common/espressif/esp_loader.c'
@@ -588,5 +616,10 @@ def receipt(root):
         record['irq_probe_direct_paths_in_sram'] = audit.get('direct_paths_in_sram') is True
         record['irq_probe_path_placement_qualified'] = False
     if record['runtime'] == 'nuttx':
+        if 'tools/build/src/mutex_policy.rs' in record['source_sha256']:
+            policy = 'firmware/kconfig-requests.json'
+            if policy not in record['artifacts_sha256']:
+                raise ValueError('unbound resource mutex policy')
+            validate_mutex_policy(json.loads((root / policy).read_text()))
         record['kernel_identity'] = read_kernel_identity(root, record)
     return record

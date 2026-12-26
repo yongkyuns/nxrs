@@ -1,80 +1,208 @@
-//! Minimal bounded event transport for active Nxrs entities.
-//!
-//! This is intentionally a thin ownership wrapper around
-//! `std::sync::mpsc::sync_channel`: many producers clone a `Sender<E>`,
-//! exactly one owner holds the `Inbox<E>`, and that owner has one blocking
-//! wait point.
+//! One positive-capacity FIFO with many producers and a single consumer.
+//! Storage is reserved at construction; no unbounded or rendezvous mode is
+//! compiled for the message type. Only the short queue transaction holds the
+//! mutex. Waiting for capacity or an event releases it.
 #![forbid(unsafe_code)]
 
-use std::sync::mpsc::{
-    sync_channel, Receiver, RecvTimeoutError, SendError, SyncSender, TryRecvError, TrySendError,
+use core::{cell::Cell, marker::PhantomData};
+use std::collections::VecDeque;
+use std::sync::{
+    mpsc::{RecvTimeoutError, SendError, TryRecvError, TrySendError},
+    Arc, Condvar, Mutex,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+struct State<E> {
+    queue: VecDeque<E>,
+    senders: usize,
+    receiver_open: bool,
+    receiver_waiting: bool,
+    waiting_senders: usize,
+}
+
+struct Shared<E> {
+    state: Mutex<State<E>>,
+    capacity: usize,
+    readable: Condvar,
+    writable: Condvar,
+}
 
 /// Create one bounded MPSC inbox and its first sender.
-///
-/// Capacity is explicit because an active service must have a finite event
-/// backlog. Clone the returned sender to connect additional producers to the
-/// same owner inbox.
 pub fn bounded<E>(capacity: usize) -> (Sender<E>, Inbox<E>) {
     assert!(capacity > 0, "event inbox capacity must be nonzero");
-    let (sender, receiver) = sync_channel(capacity);
-    (Sender { sender }, Inbox { receiver })
+    let shared = Arc::new(Shared {
+        state: Mutex::new(State {
+            queue: VecDeque::with_capacity(capacity),
+            senders: 1,
+            receiver_open: true,
+            receiver_waiting: false,
+            waiting_senders: 0,
+        }),
+        capacity,
+        readable: Condvar::new(),
+        writable: Condvar::new(),
+    });
+    // On pthread-backed std, the first use can initialize heap-backed native
+    // objects. Perform that setup before either endpoint can be published.
+    drop(shared.state.lock().unwrap());
+    shared.readable.notify_one();
+    shared.writable.notify_one();
+    (
+        Sender {
+            shared: shared.clone(),
+        },
+        Inbox {
+            shared,
+            single_consumer: PhantomData,
+        },
+    )
 }
 
 /// Producer endpoint for one active entity's private event type.
 pub struct Sender<E> {
-    sender: SyncSender<E>,
+    shared: Arc<Shared<E>>,
 }
 
 impl<E> Clone for Sender<E> {
     fn clone(&self) -> Self {
+        let mut state = self.shared.state.lock().unwrap();
+        state.senders += 1;
         Self {
-            sender: self.sender.clone(),
+            shared: self.shared.clone(),
+        }
+    }
+}
+
+impl<E> Drop for Sender<E> {
+    fn drop(&mut self) {
+        let wake = {
+            let mut state = self.shared.state.lock().unwrap();
+            state.senders -= 1;
+            state.senders == 0 && state.receiver_waiting
+        };
+        if wake {
+            self.shared.readable.notify_one();
         }
     }
 }
 
 impl<E> Sender<E> {
-    /// Reliable/blocking admission. Use only where waiting for capacity is
-    /// explicitly acceptable (for example top-level lifecycle/control code).
+    /// Reliable admission. The producer waits for space only here.
     pub fn send(&self, event: E) -> Result<(), SendError<E>> {
-        self.sender.send(event)
+        let mut state = self.shared.state.lock().unwrap();
+        while state.receiver_open && state.queue.len() == self.shared.capacity {
+            state.waiting_senders += 1;
+            state = self.shared.writable.wait(state).unwrap();
+            state.waiting_senders -= 1;
+        }
+        if !state.receiver_open {
+            return Err(SendError(event));
+        }
+        state.queue.push_back(event);
+        let wake = state.receiver_waiting;
+        drop(state);
+        if wake {
+            self.shared.readable.notify_one();
+        }
+        Ok(())
     }
 
-    /// Non-blocking admission for run-to-completion producers.
+    /// Admission never waits for queue capacity. The queue transaction uses the
+    /// target's ordinary mutex; no message handling or wake callback runs in it.
     pub fn try_send(&self, event: E) -> Result<(), TrySendError<E>> {
-        self.sender.try_send(event)
+        let mut state = self.shared.state.lock().unwrap();
+        if !state.receiver_open {
+            return Err(TrySendError::Disconnected(event));
+        }
+        if state.queue.len() == self.shared.capacity {
+            return Err(TrySendError::Full(event));
+        }
+        state.queue.push_back(event);
+        let wake = state.receiver_waiting;
+        drop(state);
+        if wake {
+            self.shared.readable.notify_one();
+        }
+        Ok(())
     }
 }
 
-/// Unique consumer endpoint owned by the active entity.
-///
-/// `Inbox` is intentionally not Clone: one execution owner serializes all
-/// mutations of the entity's private state.
+/// The unique consumer. Like std's single-consumer receiver, it is Send but
+/// deliberately not Sync.
 pub struct Inbox<E> {
-    receiver: Receiver<E>,
+    shared: Arc<Shared<E>>,
+    single_consumer: PhantomData<Cell<()>>,
 }
 
 impl<E> Inbox<E> {
-    /// Canonical active-entity wait point.
-    ///
-    /// `None` waits only for an event. `Some(timeout)` waits for either an
-    /// event or deadline expiry. Both modes use the same owner inbox and map
-    /// disconnect to `RecvTimeoutError::Disconnected`.
+    /// Wait on the same predicate for work and disconnection, optionally until
+    /// a deadline. Recompute the remaining duration after a spurious wake.
     pub fn wait(&self, timeout: Option<Duration>) -> Result<E, RecvTimeoutError> {
-        match timeout {
-            Some(timeout) => self.receiver.recv_timeout(timeout),
-            None => self
-                .receiver
-                .recv()
-                .map_err(|_| RecvTimeoutError::Disconnected),
+        let start = Instant::now();
+        let mut state = self.shared.state.lock().unwrap();
+        loop {
+            if let Some(event) = state.queue.pop_front() {
+                let wake = state.waiting_senders != 0;
+                drop(state);
+                if wake {
+                    self.shared.writable.notify_one();
+                }
+                return Ok(event);
+            }
+            if state.senders == 0 {
+                return Err(RecvTimeoutError::Disconnected);
+            }
+            state = match timeout {
+                Some(timeout) => {
+                    let remaining = timeout.saturating_sub(start.elapsed());
+                    if remaining.is_zero() {
+                        return Err(RecvTimeoutError::Timeout);
+                    }
+                    state.receiver_waiting = true;
+                    self.shared
+                        .readable
+                        .wait_timeout(state, remaining)
+                        .unwrap()
+                        .0
+                }
+                None => {
+                    state.receiver_waiting = true;
+                    self.shared.readable.wait(state).unwrap()
+                }
+            };
+            state.receiver_waiting = false;
         }
     }
 
-    /// Non-blocking receive for explicit drain/inspection paths.
+    /// Inspect the FIFO without waiting for another message.
     pub fn try_recv(&self) -> Result<E, TryRecvError> {
-        self.receiver.try_recv()
+        let mut state = self.shared.state.lock().unwrap();
+        if let Some(event) = state.queue.pop_front() {
+            let wake = state.waiting_senders != 0;
+            drop(state);
+            if wake {
+                self.shared.writable.notify_one();
+            }
+            Ok(event)
+        } else if state.senders == 0 {
+            Err(TryRecvError::Disconnected)
+        } else {
+            Err(TryRecvError::Empty)
+        }
+    }
+}
+
+impl<E> Drop for Inbox<E> {
+    fn drop(&mut self) {
+        let queue = {
+            let mut state = self.shared.state.lock().unwrap();
+            state.receiver_open = false;
+            core::mem::take(&mut state.queue)
+        };
+        self.shared.writable.notify_all();
+        // Owned messages can have arbitrary destructors; release the guard
+        // before dropping them.
+        drop(queue);
     }
 }
 
@@ -163,5 +291,34 @@ mod tests {
         let (sender, inbox) = bounded::<u8>(1);
         drop(sender);
         assert!(inbox.wait(None).is_err());
+    }
+
+    #[test]
+    fn drains_after_last_sender_and_returns_rejected_owned_messages() {
+        let (sender, inbox) = bounded(1);
+        sender.send(std::string::String::from("first")).unwrap();
+        assert_eq!(
+            sender.try_send(std::string::String::from("second")),
+            Err(TrySendError::Full(std::string::String::from("second")))
+        );
+        drop(sender);
+        assert_eq!(inbox.try_recv().unwrap(), "first");
+        assert_eq!(inbox.try_recv(), Err(TryRecvError::Disconnected));
+
+        let (sender, inbox) = bounded(1);
+        sender.send(1).unwrap();
+        let waiting = std::thread::spawn(move || sender.send(2));
+        drop(inbox);
+        assert_eq!(waiting.join().unwrap(), Err(SendError(2)));
+    }
+
+    #[test]
+    fn full_inbox_wakes_blocking_sender_after_receive() {
+        let (sender, inbox) = bounded(1);
+        sender.send(1).unwrap();
+        let waiting = std::thread::spawn(move || sender.send(2));
+        assert_eq!(inbox.wait(None), Ok(1));
+        assert_eq!(inbox.wait(None), Ok(2));
+        waiting.join().unwrap().unwrap();
     }
 }

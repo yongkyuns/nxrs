@@ -1,3 +1,89 @@
+# Plain language
+
+Use plain English in replies, documentation, issue and PR text, UI labels, and
+new names. Prefer familiar words that say what something does. Use "where each
+setting comes from" or "setting source" instead of "provenance", "resource
+breakdown" or "record" instead of "ledger", and "test" instead of "witness" when
+describing a test. Apply the same judgment to similar wording.
+
+Keep necessary technical terms precise and explain them when the reader needs
+help. Preserve exact existing filenames, commands, API names and machine-readable
+fields when referring to them; do not rename interfaces solely to simplify prose.
+
+# Embedded execution requirements
+
+NXRS runs on embedded devices. Reliable and predictable behavior, high
+performance, and low latency are non-negotiable. Implementation convenience
+must not weaken these requirements. Read
+[Embedded execution requirements](docs/architecture.md#embedded-execution-requirements)
+before designing or reviewing runtime changes.
+
+Qualify the affected call path through initialization, first use, normal work,
+overload, faults, recovery and teardown. Account for heap activity, stack,
+blocking and native dependencies. Keep fault construction and retention typed;
+do not add avoidable formatting or boxing allocations to failure handling.
+Ordinary logging is not a panic, OOM or ISR reporting mechanism. Record explicit
+budgets, failure behavior, evidence and remaining qualification in the owning
+document; keep host, target-build and physical measurements distinct.
+
+For device emulation tests, keep production execution on the target and replace
+the lowest device boundary needed for the test. Use a test profile, overlay or
+fixture and keep its transport out of application logic. Record which paths run
+and which devices are emulated. Follow [the firmware test pattern](docs/architecture.md#test-firmware-with-emulated-devices).
+
+For production telemetry logging, use the selected native RAM syslog path and
+the existing communications owner. Do not reintroduce a synchronous console
+sink or a second retained log queue. Keep byte-stream loss and framing explicit;
+see [Motion Tracker system logs](app/motion-tracker/README.md#system-logs-through-telemetry).
+
+Define explicit Rust worker stack reservations in the owning component, using
+`std::thread::Builder::stack_size` or the existing shared acquisition helper.
+Use common measured defaults for embedded workers
+across supported targets. Keep distinct requirements for models, native ABIs
+or genuinely different execution paths with the owning component. Avoid
+profile fields and generated factory arguments for ordinary worker stacks.
+The native application entry task can still use firmware entry metadata.
+Check peak stack usage with the existing resource qualification and retain
+the measured headroom for the affected paths.
+
+# Service ownership and footprint
+
+For service changes, read [Service boundaries and footprint](docs/architecture.md#service-boundaries-and-footprint)
+and use the `nxrs-service-boundaries` skill in `.agents/skills/`.
+Identify the existing owner and production callers before adding a crate. Keep
+reusable capability policy, lifecycle and state together behind a small typed API.
+Keep device-specific waits, retries and shutdown with the HAL. Extract a service
+for an independent, reusable contract. Apps construct and connect capabilities,
+coordinate startup and shutdown, and own product-specific workflows and policy.
+
+- Use the fewest threads that satisfy blocking, timing and isolation needs.
+  Prefer synchronous helpers and existing workers. Give each active owner one
+  logical wait point. Justify a new thread and its stack with an independent
+  progress requirement. Set priorities only as part of a target-qualified
+  scheduling policy. Fix contention and blocking at their source.
+- Connect producers directly to consumers through narrow, typed, bounded
+  event endpoints injected at composition time. Keep routine data, state changes
+  and requests off the app's event loop unless the app owns the interaction.
+  Define overload and retain terminal state even if notification fails.
+- Use shared memory sparingly when large payloads make event transfer costly.
+  Bound the storage, define write ownership and reader lifetime, and use a
+  qualified synchronization primitive. Publish before notifying. Keep rendering
+  and I/O outside shared locks and bound contention on time-sensitive paths.
+
+For new schema-based binary protocols, use capability-owned Protobuf schemas
+with bounded `micropb` firmware codecs and the `nxrs-protobuf-codegen` host tool.
+Generate firmware bindings into Cargo output; keep the schema and its bounds
+with the capability. Reuse generic telemetry for bounded stream delivery without
+requiring unrelated sensor or application protocols.
+Keep length limits, version negotiation and transport ownership explicit. See
+[Service boundaries and footprint](docs/architecture.md#service-boundaries-and-footprint).
+
+Keep fixture-only helpers under `tests/`, and keep service policy and runtime
+adapters out of the root `platform/` tree. Reuse the portable operation, inbox,
+and owner where their contracts match. Budget new workers, queues, retained
+buffers, allocations, dependencies, and linked bytes against the existing
+product path.
+
 # HAL architecture rules
 
 Read `docs/hal-platform-architecture.md` and `docs/nuttx-device-access.md` before
@@ -41,6 +127,11 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   and GNSS only through a distinct simulation profile. `mock` is an explicit
   test fixture. Rust `std` is an available
   environment, never a platform, provider choice, profile, or Cargo feature.
+  OS support lives in `os/`, using std and qualified libc operations before native
+  ABI bindings. Existing profile bindings admit clock control, scheduling and
+  RAM syslog independently. The logging service exposes system-log access. TLS
+  and SSH remain shared protocol libraries. Media recording uses ordinary Rust files in
+  `service/media-recording`, independent of a hardware binding.
   Shared Rust behavior belongs in ordinary modules outside `src/platform/`;
   OS-specific code stays under its actual OS directory. Do not copy std code
   into OS folders or reintroduce `std`/`native` pseudo-platforms.
@@ -49,13 +140,17 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   and `driver/gpio` support NuttX only and own their descriptors and embedded-hal
   implementations. GPIO owns registration/rollback and reports teardown failures
   through a task-context hook; the consuming HAL retains quarantine policy.
-  `hal/acquisition` is shared worker/readiness implementation support, with one
-  NuttX poll/pipe binding used by IMU and GNSS. It has no profile binding and
-  shares worker code, not an executor. `imu::Session` and `gnss::Session` describe
-  acquisition lifetimes; synchronous chip operations remain driver contracts.
+  `shared/acquisition` supplies task lifetimes, cancellation and one NuttX
+  poll/pipe binding for IMU, GNSS and audio. It has no profile binding. The
+  owning HAL defines event admission, overload, terminal delivery and cleanup.
+  Applications use the owning capability API. `imu::Session` and `gnss::Session`
+  describe acquisition lifetimes; synchronous chip operations remain driver
+  contracts.
+  `hal/settings` is settings storage for small persistent application records.
+  Applications own their record formats; build settings live in product profiles.
   Catalogues supply concrete resource configuration; sensor HALs own acquisition policy; chip drivers
   consume bus traits without depending on the concrete adapter. Do not add speculative OS
-  backends, host stubs or another logical profile alias. Host witnesses inject
+  backends, host stubs or another logical profile alias. Host tests inject
   test-only bus bindings. IMU and GNSS drivers own their `bindings.toml` declarations;
   the composition crate in `platform/` or a product-owned catalogue imports them
   through normal Cargo path dependencies, including workspace inheritance.
@@ -78,6 +173,13 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   constructed devices through the shared contract, without chip constructor traits.
   Do not restore per-field Rust schemas or model-enum mappings.
 
+- Keep the profile's authored fields in `tools/build-support/schema/fields.json`.
+  HAL manifests, driver binding declarations and BSP resource mappings supply
+  the available implementation and hardware choices. Regenerate the editor
+  schemas and website reference with `cargo nxrs profile generate` after changing
+  these inputs. The build resolver remains responsible for merged configuration,
+  resource claims and native Kconfig validation. Do not maintain separate lists
+  of settings for editor completion, discovery or documentation.
 - Product profiles are the single source for device/resource composition and
   supported pin selections. Reuse native NuttX Kconfig, board headers and
   initialization for MCU pins and electrical behavior. Resource `kconfig` tables
@@ -119,17 +221,25 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
 - Calls between Rust modules use typed Rust functions or private traits. Do not
   export a C HAL API, opaque context pointers, numeric status protocols or raw
   command/event layouts merely to connect Rust providers to Rust callers.
-  C exports needed only by SDK witnesses belong under `tests/`, enabled only
+  C exports needed only by SDK tests belong under `tests/`, enabled only
   for those tests. Actual SDK callbacks still use the required native ABI.
 - Keep private ABI glue beside its owning Rust provider in that provider's
-  `ffi/` directory. Do not create a parallel `hal/<capability>/ffi/<platform>`
+  `ffi/` directory, including the Rust foreign declarations. Shared SDK bindings
+  keep those declarations beside their shared native adapter. Do not create a
+  parallel `hal/<capability>/ffi/<platform>`
   tree or impose one C HAL API across platforms. Each provider consumes only
   the SDK/target operations it needs; shared behavior and contracts stay in Rust.
+- An OS provider uses APIs common to its supported targets. Keep hardware-specific
+  APIs, headers, and target-identity conditions out of shared implementations.
+  Use profiles and BSP composition for board peripherals, wiring, and bring-up.
+  Use reusable drivers for peripheral protocols. Scope any remaining private
+  HAL adapter to the hardware its ABI depends on, whether that is a peripheral,
+  chip, or board. Bind it at build or factory time below the portable HAL API.
 - Avoid redundant `nxrs_` prefixes on private functions, native ABI symbols,
   internal cfg names and files. Retain namespacing only where an external
   interface or global symbol collision makes it necessary.
 - App and service source, manifests and build scripts must contain no OS/board
-  cfg, native imports, device paths or platform inspection. Apps may use the portable `nxrs-composition` capability modules to select named devices.
+  cfg, native imports, device paths or platform inspection. Apps may use the portable `nxrs-device` capability modules to select named devices.
   Services receive normalized HAL references from callers. Other app/service platform dependencies remain forbidden. Only catalogue
   wiring and qualification may use `imu::construction`; apps/services cannot create
   a second instance for an endpoint. Catalogues contain no acquisition/runtime policy.
@@ -145,30 +255,38 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   internal `platform` value at their module boundary. It names the exact
   validated binding (`nuttx`, `linux`, `macos`, `windows`, `mock` or `simulation`),
   with no selector for unbound capabilities; do not collapse OS names to `hardware`.
-- Cargo manifests own component dependencies. Ordinary additive features may
-  select optional functionality, formats, algorithms and driver code at their
-  owning module boundary. Do not maintain a global feature-name allowlist.
-  Keep OS selection in target configuration and physical resource instances in
-  explicit configuration/ownership. Optional diagnostic instrumentation uses
-  the explicit `probe` feature. The detector product/model rules below still apply.
-- Group capability admission and acquisition selection in each HAL's
-  `src/platform/mod.rs`. Select modules as `selected`, using ordinary named
-  modules and conditional `as selected` exports where practical. Group each
-  declaration and alias in one `cfg_if` branch rather than repeating its condition.
-  Keep constructors and unavailable stubs in those implementations, and host source-injection
-  witnesses in separate test wiring. Prefer fixed named exports. The selector
-  must not contain implementation bodies or force its entire public namespace
+- Cargo manifests declare component dependencies. The product profile selects
+  hardware, providers and hardware-dependent build inputs. Use one app entry
+  path and use portable capability results to handle absent optional hardware.
+  Declare required capabilities and surface genuine initialization errors.
+  Keep Cargo features to a minimum. Reserve additive features for independent
+  software functionality, formats, algorithms, driver implementations and
+  diagnostics at the owning module boundary. Product-controlled implementation
+  features are derived from the profile. Do not add app features for selecting
+  hardware or product build dependencies. Do not maintain a global feature-name
+  allowlist. Keep optional instrumentation under `probe`. The detector
+  product/model rules below still apply.
+- Use one `cfg_if::cfg_if!` block for provider selection in each HAL or profile-selected shared native library's
+  `src/platform/mod.rs`. Declare named provider modules and alias the active
+  module as `selected`. Keep local providers, including mock and simulation,
+  under `src/platform/<binding>/mod.rs` and the unavailable fallback in
+  `src/platform/unbound.rs`.
+  BLE and Wi-Fi keep every `platform` condition in that selector, including the
+  admission of shared Rust support modules. `shared/radio-types` is dependency-free
+  and used directly only by BLE and Wi-Fi.
+  Keep constructors and unavailable stubs in those implementations. Keep host tests
+  that inject provider source in separate test wiring. Prefer fixed named exports.
+  The selector must not contain implementation bodies or force its entire public namespace
   into the crate root. A crate's public API should be explicit in `lib.rs`;
   private placeholder/backend types need not become public to support `open()`.
   Gate a coherent module once instead of repeating its condition on each type,
   implementation and constructor. All HAL selectors must name their exports;
   wildcard re-exports in selectors or crate roots are forbidden by the audit.
-  Storage recording and transport UDP are explicitly accessible as
-  `storage::recording` and `transport::udp` through the additive, nondefault
-  `recording` and `udp` Cargo features, regardless of hardware admission. Use
-  their explicit constructors; do not restore profile-dependent root factories
-  or OS whitelists. The distinct synchronous `create_record_file` acquisition
-  keeps one signature and an explicit unavailable result.
+  Use `std::net` directly for TCP and UDP. Keep packet adapters used only by
+  qualification in its fixtures. Storage recording is `media_recording::recording`
+  through the additive, nondefault `recording` Cargo feature, independent of
+  hardware admission. The synchronous `recording::record_file` operation takes an exclusively
+  created empty `std::fs::File`.
   Shared file replay is explicit functionality, not a platform backend:
   `nxrs-camera` exposes it through its additive `replay` Cargo feature, with no
   default and no hardware-profile requirement. Native qualification enables it
@@ -179,16 +297,26 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   directly, without model feature forwarding or compatibility facades.
   Qualification controls belong in fixtures and named experiment cases, not
   production platform APIs. Use one `probe` feature for optional diagnostics
-  and test witnesses. Select coherent tracing implementations at a module boundary;
-  keep cfg conditions out of acquisition logic and individual tracing fields/methods.
+  and the tests that need them. Select coherent tracing implementations at a
+  module boundary; keep cfg conditions out of acquisition logic and individual
+  tracing fields/methods.
   Ordinary tests and executables need no diagnostic feature.
-  Product profiles select a detector model and execution budget; build frontends
+  Product profiles select a detector model and sampling interval; the detector owns
+  its model-specific stack requirement. Build frontends
   derive its internal dependency features automatically when the product consumes
   detection. Do not add manual model switches, a second model-selection
   environment variable, or model features to app/service manifests. Explicit
   model features are for HAL qualification only. Model dependencies remain
   explicit in the detector HAL; benchmark choices use typed cases, never boolean
   cfg aliases or a feature for each measurement axis.
+- Deadline-sensitive paths on fixed-priority targets reserve workspace during
+  setup and reuse it through the owning component's normal API. Qualify shared
+  heap access across Rust and native calls. See
+  `docs/concurrency-event-communication.md`.
+- Never busy-wait for hardware timing intervals, work, resource availability
+  or another context to advance. Block on readiness or a deadline, or return a
+  typed nonblocking result to the owner. Qualify progress and retry bounds for
+  supported targets.
 - Hardware acquisition is event-driven. GNSS UART reads and IMU FIFO
   draining belong to HAL providers, never service polling timers. Services receive
   normalized typed messages through bounded channels. ISRs and interrupt-context callbacks only
@@ -228,8 +356,9 @@ acquisition independent of model execution: transfer bounded owned copies,
 discard excess work, and join workers before releasing their storage. Product
 wiring supplies execution budgets; shared inference and alert policy must not
 inspect platform identity. Expired/failed inference means unavailable, never
-clear. Keep model/weight provenance and independent engine, dataset and device
-measurements reproducible; video FPS and inference FPS are separate metrics.
+clear. Record the source, version and preparation of models and weights. Keep
+independent engine, dataset and device measurements reproducible; video FPS and
+inference FPS are separate metrics.
 On fixed-priority targets, nonblocking handoff must also avoid spinning behind
 a preempted lower-priority producer. Use bounded try-lock transfers or a
 qualified protocol; a channel method named `try_recv` alone is not that proof.
@@ -271,7 +400,27 @@ until callbacks, renderers, WHEP cleanup and capture finalization have joined.
 Full screen reuses its camera session; offscreen renderers release their surfaces.
 Do not trade exact decoded-image identity for timestamp or arrival-order guesses.
 Android MediaCodec input tokens and byte-buffer output require the independent
-alternating-pixel witness before changes; the SDK texture path is not qualified.
+alternating-pixel test before changes; the SDK texture path is not qualified.
 Run the shared core/native suites and `clients/tests/multicamera_reference.py` with
 the relevant native runner. Report actual rendered FPS separately from codec and
 source FPS, and label emulator/simulator results separately from physical devices.
+
+# Repository skills
+
+Use the matching repository skill for substantial work; load only the workflow
+needed for the task. These skills supplement this operating contract and the
+existing architecture documents.
+
+| Task | Skill |
+| --- | --- |
+| Design or review service ownership and firmware footprint | [nxrs-service-boundaries](.agents/skills/nxrs-service-boundaries/SKILL.md) |
+| Reproduce a bug or performance regression | [nxrs-debug](.agents/skills/nxrs-debug/SKILL.md) |
+| Review a change against its requirements and repository rules | [nxrs-change-review](.agents/skills/nxrs-change-review/SKILL.md) |
+| Compare interfaces or record a consequential design decision | [nxrs-design](.agents/skills/nxrs-design/SKILL.md) |
+| Improve the development workflow after an observed problem | [nxrs-retro](.agents/skills/nxrs-retro/SKILL.md) |
+| Write or audit READMEs, API docs, guides, diagrams, or the documentation website | [nxrs-documentation](.agents/skills/nxrs-documentation/SKILL.md) |
+
+Keep durable project facts in their existing source documents and link to them
+from skills. Choose routine implementation details within the authorized scope;
+ask when an unresolved requirement or consequential tradeoff needs the user's
+decision. See [skill attribution](.agents/skills/ATTRIBUTION.md) for upstream sources.

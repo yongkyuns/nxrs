@@ -1,0 +1,46 @@
+# Optimized software-clock consumer; no physical RTC or product-size claim.
+extends = "mps2-an521-mock"
+
+[hal]
+time = "nuttx"
+
+[kconfig.values]
+DEBUG_FULLOPT = true
+CLOCK_TIMEKEEPING = true
+CLOCK_ADJTIME = true
+DEBUG_NOOPT = false
+DEBUG_SYMBOLS = false
+DEBUG_FEATURES = false
+DEBUG_ASSERTIONS = false
+SCHED_BACKTRACE = false
+UNWINDER_ARM = false
+STACK_COLORATION = false
+RTC = false
+RTC_HIRES = false
+USEC_PER_TICK = 100
+
+# Clear inherited settings that do not apply to this product.
+FS_PROCFS = "default"
+FS_PROCFS_EXCLUDE_MEMINFO = "default"
+FS_PROCFS_EXCLUDE_PROCESS = "default"
+MM_BACKTRACE = "default"
+MM_BACKTRACE_DEFAULT = "default"
+PTHREAD_STACK_DEFAULT = "default"
+
+[kconfig.require]
+DEBUG_NOOPT = false
+DEBUG_SYMBOLS = false
+USEC_PER_TICK = 100
+RTC = false
+RTC_HIRES = false
+
+# Clear inherited settings that do not apply to this product.
+ARCH_ARM = "default"
+ARCH_CHIP_MPS2_AN521 = "default"
+DISABLE_PTHREAD = "default"
+FS_PROCFS_EXCLUDE_MEMINFO = "default"
+FS_PROCFS_EXCLUDE_PROCESS = "default"
+NET = "default"
+RAM_SIZE = "default"
+SMP = "default"
+UNWINDER_FRAME_POINTER = "default"

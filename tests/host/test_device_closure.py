@@ -42,8 +42,8 @@ Section Headers:
   [ 1] .text PROGBITS 42000000 000100 000100 00 AX 0 0 4
   [ 2] .data PROGBITS 3fc90000 000200 000400 00 WA 0 0 4
 Symbol table '.symtab' contains 7 entries:
-  1: 3fc90000 {size} OBJECT LOCAL DEFAULT 2 composition::imu_factory::PRIMARY_DEVICE
-  2: 3fc90200 48 OBJECT LOCAL DEFAULT 2 composition::gnss_factory::PRIMARY_DEVICE
+  1: 3fc90000 {size} OBJECT LOCAL DEFAULT 2 device::imu_factory::PRIMARY_DEVICE
+  2: 3fc90200 48 OBJECT LOCAL DEFAULT 2 device::gnss_factory::PRIMARY_DEVICE
   3: 42000000 16 FUNC GLOBAL DEFAULT 1 i2c_resource_transfer
   4: 42000010 16 FUNC GLOBAL DEFAULT 1 main
   5: 42000020 16 FUNC GLOBAL DEFAULT 1 event_demo_main
@@ -65,7 +65,8 @@ class DeviceClosureFixture(unittest.TestCase):
         self.outputs = {case: self.root / "builds" / case for case in ("bmi270", "lsm6dso")}
         self.elf_output = {}
         self.sources = ["Cargo.toml", "app/event-demo/Cargo.toml", "platform/Cargo.toml",
-                        "platform/cores3/profile.toml", "platform/nuttx/resources/esp32s3-m5-cores3.toml"]
+                        "platform/cores3/profile.toml", *CHECK.BOARD_SOURCES,
+                        "platform/nuttx/resources/esp32s3-m5-cores3.toml"]
         self.sources += [f"driver/{driver}/{name}" for driver in ("bmi270", "lsm6dso", "ubx")
                          for name in ("Cargo.toml", "bindings.toml")]
         for name in self.sources + ["tests/host/fixtures/lsm6dso-overlay.toml"]:
@@ -77,8 +78,9 @@ class DeviceClosureFixture(unittest.TestCase):
         archive.write_bytes(b"test compiler archive")
         installer = self.root / "tools/install-qemu-tools.sh"
         installer.parent.mkdir()
-        installer.write_text("fetch_unpack gcc \\\n  https://fixture.invalid/gcc.tar.xz \\\n  "
-                             + CHECK.digest(archive) + "\n")
+        installer.write_text("case host in\nLinux:x86_64)\n  gcc_digest="
+                             + CHECK.digest(archive) + "\n;;\nDarwin:arm64)\n  gcc_digest="
+                             + "f" * 64 + "\n;;\nesac\n")
         for suffix in ("ld", "nm", "readelf"):
             tool = self.root / ("target/qemu-tools/gcc/bin/xtensa-esp32s3-elf-" + suffix)
             tool.parent.mkdir(parents=True, exist_ok=True)
@@ -129,14 +131,13 @@ class DeviceClosureFixture(unittest.TestCase):
         imu = {"compatible": "bosch,bmi270" if bmi else "st,lsm6dso",
                "bus": "sensor_bus" if bmi else "alternate_i2c", "address": 104 if bmi else 106,
                "wake": {"kind": "periodic"}}
-        resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 38400},
+        resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 921600},
                      "sensor_bus": {"kind": "i2c", "device": "/dev/i2c0", "frequency": 400000}}
         if not bmi:
             resources["alternate_i2c"] = {"kind": "i2c", "device": "/dev/i2c1", "frequency": 100000}
         graph = {"version": 1, "mode": "hardware", "devices": {
             "imu": imu, "navigation": {"compatible": "u-blox,neo-m9n", "bus": "receiver_uart"}},
             "resources": resources, "aliases": {"imu": "imu", "gnss": "navigation"},
-            "stack_bytes": 16384, "gnss_stack_bytes": 16384,
             "imu_implementation": "Bmi270" if bmi else "Lsm6dso", "gnss_implementation": "NeoM9n"}
         if matrix:
             graph["devices"]["secondary"] = {
@@ -147,7 +148,7 @@ class DeviceClosureFixture(unittest.TestCase):
         data = {"board": "esp32s3-m5-cores3:nsh", "target": TARGET, "build": {"size-optimized": True},
                 "resolved-nuttx-resources": {"fixture_bus": imu["bus"]}}
         semantic = CHECK.json_digest({"graph": graph, "target": TARGET,
-                                      "nuttx-resources": data["resolved-nuttx-resources"]})
+                                      "nuttx-resources": data["resolved-nuttx-resources"], "playback": None})
         overlay = [] if bmi else ["tests/host/fixtures/lsm6dso-overlay.toml"]
         if matrix:
             overlay = ["tests/nuttx-std/device-composition/overlays/two-bmi270.toml"]
@@ -161,7 +162,7 @@ class DeviceClosureFixture(unittest.TestCase):
                    "product_manifest": manifest, "data": data, "graph": graph, "semantic_digest": semantic,
                    "raw_fingerprint": sha(case.encode()), "dependencies": dependencies}
         write_json(out / "resolved-profile.json", receipt)
-        sources = {app_package: app_path, "nxrs-composition": "platform", "nxrs-acquisition": "hal/acquisition"}
+        sources = {app_package: app_path, "nxrs-device": "platform", "nxrs-acquisition": "shared/acquisition"}
         if "imu" in caps:
             sources.update({"nxrs-imu": "hal/imu", "nxrs-i2c": "driver/i2c", "nxrs-gpio": "driver/gpio"})
         if "gnss" in caps:
@@ -173,30 +174,30 @@ class DeviceClosureFixture(unittest.TestCase):
         app["target"].update(name=app_bin, kind=["bin"], crate_types=["bin"])
         executable = str(old / "cargo" / TARGET / "release" / app_bin)
         app.update(executable=executable, filenames=[executable])
-        composition = next(a for a in artifacts if "nxrs-composition@" in a["package_id"])
-        composition["target"]["name"] = "composition"
+        composition = next(a for a in artifacts if "nxrs-device@" in a["package_id"])
+        composition["target"]["name"] = "device"
         features = drivers | ({"i2c"} if "imu" in caps else set()) | ({"ubx"} if "gnss" in caps else set())
         composition["features"] = sorted(features | caps)
         artifacts.append(self.artifact(case, "nxrs-build-support", RECORDED / "tools/build-support", "host"))
-        artifacts.append(self.artifact(case, "nxrs-composition", RECORDED / "platform", "host", "custom-build"))
+        artifacts.append(self.artifact(case, "nxrs-device", RECORDED / "platform", "host", "custom-build"))
         std_root = old / "toolchain/lib/rustlib/src/rust/library/std"
         std = self.artifact(case, "std", std_root)
         std["package_id"] = std_root.as_uri().replace("file:", "path+file:", 1) + "#0.0.0"
         std["target"].update(name="std", kind=["rlib"], crate_types=["rlib"])
         artifacts.append(std)
-        copied = old / "cargo" / TARGET / "release/build/nxrs-composition-f1/out"
+        copied = old / "cargo" / TARGET / "release/build/nxrs-device-f1/out"
         self.write_records(case, [*artifacts,
             {"reason": "build-script-executed", "package_id": composition["package_id"], "out_dir": str(copied)},
             {"reason": "build-finished", "success": True}])
         declarations = {
             "imu": ('declare_device!(PRIMARY_DEVICE, "imu", ::r#bmi270::Bmi270<resources::Bus, resources::Delay>, '
                     'resources::I2cResource, resources::open_i2c, (resource::Config { path: "/dev/i2c0", '
-                    'frequency: 400000 }, 104), None, 16384, true);') if bmi else (
+                    'frequency: 400000 }, 104), None, true);') if bmi else (
                     'declare_device!(PRIMARY_DEVICE, "imu", ::r#lsm6dso::Lsm6dso<resources::Bus>, '
                     'resources::I2cResource, resources::open_i2c, (resource::Config { path: "/dev/i2c1", '
-                    'frequency: 100000 }, 106), None, 16384, true);'),
+                    'frequency: 100000 }, 106), None, true);'),
             "gnss": 'declare_device!(PRIMARY_DEVICE, "navigation", ::r#ubx::NeoM9n<Serial>, '
-                    '"/dev/ttyS1", 38400, 16384, false);'}
+                    '"/dev/ttyS1", 921600, false);'}
         accessors = {"imu": {"imu": "PRIMARY_DEVICE", "primary_imu": "PRIMARY_DEVICE"},
                      "gnss": {"navigation": "PRIMARY_DEVICE", "primary_gnss": "PRIMARY_DEVICE"}}
         if matrix:
@@ -212,6 +213,8 @@ class DeviceClosureFixture(unittest.TestCase):
         for cap in sorted(caps):
             identity = sha((case + cap).encode())
             text = "// Generated canonical device instances.\n" + declarations[cap] + "\npub mod devices {\n"
+            if cap == "imu" and not matrix:
+                text += "pub use super::unavailable_secondary as secondary;\n"
             text += "".join(f"pub fn r#{name}() -> &'static impl super::Device {{ &super::{symbol} }}\n"
                             for name, symbol in sorted(accessors[cap].items())) + "}\n"
             self.put(case, f"configuration/{identity}/{cap}_config.rs", text)
@@ -226,30 +229,33 @@ class DeviceClosureFixture(unittest.TestCase):
         for name in sorted(native_packages):
             path = self.put(case, "native-resources/" + name + ".a", "archive " + name + case)
             native.append({"package": packages[name], "archive": str(old / path.relative_to(out)), "sha256": CHECK.digest(path)})
-        catalog = {"package": "nxrs-composition", "manifest": self.source_hash("platform/Cargo.toml"),
+        catalog = {"package": "nxrs-device", "manifest": self.source_hash("platform/Cargo.toml"),
                    "dependencies": [self.source_hash(f"driver/{driver}/Cargo.toml") for driver in ("bmi270", "lsm6dso", "ubx")]}
         binding_inputs = {cap: {**catalog, "bindings": [self.source_hash(f"driver/{driver}/bindings.toml") for driver in drivers]}
                           for cap, drivers in (("imu", ("bmi270", "lsm6dso")), ("gnss", ("ubx",)))}
-        features = ["nxrs-composition/" + f for f in sorted(features)]
+        features = ["nxrs-device/" + f for f in sorted(features)]
         selection = {"app_manifest": manifest, "app_package": app_package, "platform": "m5stack-cores3-gnss",
                      "target_os": "nuttx", "nuttx-build-mode": "flat", "configuration": str(old / handoff_name),
                      "providers": [{"capability": c, "implementation": "nuttx", "package": "nxrs-" + c} for c in ("gnss", "imu")],
-                     "profiles": [self.source_hash(n) for n in ("platform/cores3/profile.toml", "platform/nuttx/resources/esp32s3-m5-cores3.toml", *overlay)],
+                     "profiles": [self.source_hash(n) for n in ("platform/cores3/profile.toml", *CHECK.BOARD_SOURCES,
+                                                               *overlay, "platform/nuttx/resources/esp32s3-m5-cores3.toml")],
                      "driver_features": features, "model_features": [], "native-resources": native,
                      "dependency_resolution": {"status": "resolved", "packages": sorted(packages.values()),
                                                "driver_features": features, "model_features": []},
                      "resolved-composition": {"graph": graph, "semantic-digest": semantic,
                                               "input-fingerprint": receipt["raw_fingerprint"], "binding-inputs": binding_inputs}}
         write_json(out / "provider-selection.json", selection)
-        self.put(case, "resolved.config", "CONFIG_ARCH_BOARD_ESP32S3_M5_CORES3=y\n")
-        write_json(out / (TARGET + ".json"), {"arch": "xtensa", "os": "nuttx", "target-pointer-width": "32"})
+        self.put(case, "resolved.config", "CONFIG_ARCH_BOARD_CUSTOM=y\n"
+                 'CONFIG_ARCH_BOARD_CUSTOM_NAME="esp32s3-m5-cores3"\n')
+        width = "32" if case == "lsm6dso" else 32
+        write_json(out / (TARGET + ".json"), {"arch": "xtensa", "os": "nuttx", "target-pointer-width": width})
         provenance = {"nxrs": REVISION, "nxrs_dirty": "no", "nuttx": "b" * 40, "apps": "c" * 40,
                       "app_package": app_package, "app_bin": app_bin, "platform": "m5stack-cores3-gnss",
                       "target": TARGET, "board": "esp32s3-m5-cores3:nsh", "nuttx_build_mode": "flat",
                       "size_optimized": "1", "app_command": app_bin.replace("-", "_")}
-        compiler = ["rustc 1.90.0-nightly (fixture)", "commit-hash: " + "d" * 40, "commit-date: 2025-09-16",
-                    "host: x86_64-unknown-linux-gnu", "release: 1.90.0-nightly", "LLVM version: 20.1.1",
-                    "xtensa-esp-elf-gcc (crosstool-NG esp-14.2.0_20241119) 14.2.0"]
+        compiler = ["rustc 1.100.0-nightly (fixture)", "commit-hash: " + "d" * 40, "commit-date: 2025-09-16",
+                    "host: x86_64-unknown-linux-gnu", "release: 1.100.0-nightly", "LLVM version: 20.1.1",
+                    "xtensa-esp-elf-gcc (crosstool-NG esp-16.2.0_20261109) 16.2.0"]
         self.put(case, "provenance.txt", "\n".join([*(k + "=" + v for k, v in provenance.items()), *compiler]) + "\n")
         rust = self.put(case, "rust-input.elf", b"\x7fELF Rust fixture " + case.encode())
         final = self.put(case, "nuttx/nuttx", b"\x7fELF final fixture " + case.encode())
@@ -262,17 +268,20 @@ class DeviceClosureFixture(unittest.TestCase):
                 text = self.elf_output[str(path)].replace("event_demo_main", app_bin.replace("-", "_") + "_main")
                 if "imu" in caps:
                     size = 144 if case == "two-bmi270" else 168
-                    text = text.replace("3fc90200 48 OBJECT LOCAL DEFAULT 2 composition::gnss_factory::PRIMARY_DEVICE",
-                                        f"3fc90200 {size} OBJECT LOCAL DEFAULT 2 composition::imu_factory::DEVICE_1")
+                    text = text.replace("3fc90200 48 OBJECT LOCAL DEFAULT 2 device::gnss_factory::PRIMARY_DEVICE",
+                                        f"3fc90200 {size} OBJECT LOCAL DEFAULT 2 device::imu_factory::DEVICE_1")
                 else:
-                    text = text.replace("  1: 3fc90000 144 OBJECT LOCAL DEFAULT 2 composition::imu_factory::PRIMARY_DEVICE\n", "")
+                    text = text.replace("  1: 3fc90000 144 OBJECT LOCAL DEFAULT 2 device::imu_factory::PRIMARY_DEVICE\n", "")
                     text = text.replace("i2c_resource_transfer", "gnss_serial_configure")
                     text += " 7: 42000040 16 FUNC GLOBAL DEFAULT 1 gnss_serial_restore\n"
                 self.elf_output[str(path)] = text
         write_json(out / "link-reuse.json", {"reused": False, "artifact_sha256": CHECK.digest(rust)})
         write_json(out / "rust-symbol-pruning.json", {"after_sha256": CHECK.digest(rust), "removed_local_undefined": []})
+        release = old / "cargo" / TARGET / "release"
+        link_output = (release / "deps/event_demo-a1" if case == "lsm6dso" else
+                       release / "build" / app_package / "0123456789abcdef/out" / app_bin.replace("-", "_"))
         write_json(out / "rust-link.json", {"linker": str(RECORDED / "target/qemu-tools/gcc/bin/xtensa-esp32s3-elf-ld"),
-                   "effective": ["input.o", "-o", str(old / "cargo" / TARGET / "release/deps/event_demo-a1"), "-r", "--gc-sections"]})
+                   "effective": ["input.o", "-o", str(link_output), "-r", "--gc-sections"]})
         write_json(out / "std-source.json", {"std_source": str(std_root / "src/lib.rs"), "expected_source": str(std_root / "src/lib.rs"),
                                              "selected_source_matches": True, "rustc": str(old / "toolchain/bin/rustc")})
         self.put(case, "downloads.sha256", CHECK.digest(self.root / "target/qemu-tools/gcc.tar.xz")
@@ -316,6 +325,12 @@ class DeviceClosureFixture(unittest.TestCase):
 
 
 class DeviceClosureTests(DeviceClosureFixture):
+    def test_expected_board_sources_match_the_checkout(self):
+        board = ROOT / "platform/cores3/board"
+        files = tuple(sorted(path.relative_to(ROOT).as_posix()
+                             for path in board.rglob("*") if path.is_file()))
+        self.assertEqual(CHECK.BOARD_SOURCES, files)
+
     def test_complete_relocated_pair_counts_static_storage_without_driver_method_names(self):
         report = self.check()
         self.assertEqual(report["static_object_bytes_delta_lsm6dso_minus_bmi270"], 24)
@@ -414,12 +429,20 @@ class DeviceClosureTests(DeviceClosureFixture):
         receipt["graph"]["devices"]["imu"]["compatible"] = "st,lsm6dso"
         selection["resolved-composition"]["graph"] = receipt["graph"]
         semantic = CHECK.json_digest({"graph": receipt["graph"], "target": TARGET,
-                                      "nuttx-resources": receipt["data"]["resolved-nuttx-resources"]})
+                                      "nuttx-resources": receipt["data"]["resolved-nuttx-resources"], "playback": None})
         receipt["semantic_digest"] = selection["resolved-composition"]["semantic-digest"] = semantic
         write_json(out / "resolved-profile.json", receipt)
         write_json(out / "provider-selection.json", selection)
         self.refresh_hash("bmi270", "provider-selection.json")
         with self.assertRaisesRegex(ValueError, "wrong bmi270 device model"):
+            self.check()
+
+    def test_playback_cannot_satisfy_physical_device_evidence(self):
+        path = self.outputs["bmi270"] / "resolved-profile.json"
+        receipt = read_json(path)
+        receipt["data"]["playback"] = {"dataset": "unexpected.bin"}
+        write_json(path, receipt)
+        with self.assertRaisesRegex(ValueError, "device closure requires physical devices"):
             self.check()
 
     def test_swapped_provider_receipt_or_cargo_case_is_rejected(self):
@@ -453,6 +476,28 @@ class DeviceClosureTests(DeviceClosureFixture):
                     self.check()
             path.write_bytes(before)
 
+    def test_board_sources_are_required_and_content_bound(self):
+        selection_path = self.outputs["bmi270"] / "provider-selection.json"
+        original = selection_path.read_bytes()
+        for name in CHECK.BOARD_SOURCES:
+            with self.subTest(name=name, mutation="omitted"):
+                selection = json.loads(original)
+                selection["profiles"] = [row for row in selection["profiles"]
+                                          if row["path"] != str(RECORDED / name)]
+                write_json(selection_path, selection)
+                self.refresh_hash("bmi270", "provider-selection.json")
+                with self.assertRaisesRegex(ValueError, "wrong profile source order"):
+                    self.check()
+            selection_path.write_bytes(original)
+            self.refresh_hash("bmi270", "provider-selection.json")
+            path = self.root / name
+            before = path.read_bytes()
+            with self.subTest(name=name, mutation="changed"):
+                path.write_bytes(before + b"changed board source\n")
+                with self.assertRaisesRegex(ValueError, "stale or mismatched"):
+                    self.check()
+            path.write_bytes(before)
+
     def test_stale_provenance_and_wrong_expected_checkout_are_rejected(self):
         path = self.outputs["bmi270"] / "provenance.txt"
         path.write_text(path.read_text().replace(REVISION, "f" * 40))
@@ -477,16 +522,24 @@ class DeviceClosureTests(DeviceClosureFixture):
         with self.assertRaisesRegex(ValueError, "stale configuration handoff"):
             self.check()
         handoff.write_bytes(before)
-        copied = out / "cargo" / TARGET / "release/build/nxrs-composition-f1/out/imu_config.rs"
+        copied = out / "cargo" / TARGET / "release/build/nxrs-device-f1/out/imu_config.rs"
         copied.write_text(copied.read_text().replace("::r#bmi270", "::r#lsm6dso"))
         with self.assertRaisesRegex(ValueError, "stale or mismatched"):
+            self.check()
+
+    def test_cargo_link_output_cannot_belong_to_a_different_package(self):
+        path = self.outputs["bmi270"] / "rust-link.json"
+        link = read_json(path)
+        link["effective"][2] = link["effective"][2].replace("/build/nxrs-event-demo/", "/build/nxrs-imu/")
+        write_json(path, link)
+        with self.assertRaisesRegex(ValueError, "Rust link invocation belongs to another target output"):
             self.check()
 
     def test_wrong_target_machine_and_missing_static_object_are_rejected(self):
         path = str(self.outputs["bmi270"] / "nuttx/nuttx")
         before = self.elf_output[path]
         for text in (before.replace("Tensilica Xtensa Processor", "Advanced Micro Devices X86-64"),
-                     before.replace("composition::imu_factory::PRIMARY_DEVICE", "unrelated_static")):
+                     before.replace("device::imu_factory::PRIMARY_DEVICE", "unrelated_static")):
             with self.subTest(text=text):
                 self.elf_output[path] = text
                 with self.assertRaises(ValueError):
@@ -497,7 +550,7 @@ class DeviceClosureTests(DeviceClosureFixture):
         before = self.elf_output[path]
         for text in (before.replace("144 OBJECT", "144 FUNC"), before.replace("144 OBJECT", "0 OBJECT"),
                      before.replace("::imu_factory::PRIMARY_DEVICE", "::imu_factory::PRIMARY_DEVICE::{{closure}}"),
-                     before + " 7: 3fc90300 144 OBJECT LOCAL DEFAULT 2 composition::imu_factory::DEVICE_0\n"):
+                     before + " 7: 3fc90300 144 OBJECT LOCAL DEFAULT 2 device::imu_factory::DEVICE_0\n"):
             with self.subTest(text=text):
                 self.elf_output[path] = text
                 with self.assertRaisesRegex(ValueError, "static data|linked primary device objects"):
@@ -598,7 +651,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
         same, mixed, gnss = (report["cases"][name] for name in ("two-bmi270", "mixed-imu", "gnss-only"))
         self.assertNotIn("nxrs-lsm6dso", same["cargo_packages"]["target"])
         self.assertIn("nxrs-lsm6dso", mixed["cargo_packages"]["target"])
-        self.assertEqual(gnss["driver_features"], ["nxrs-composition/ubx"])
+        self.assertEqual(gnss["driver_features"], ["nxrs-device/ubx"])
         self.assertEqual(mixed["semantic_digest"], gnss["semantic_digest"])
 
     def test_second_selected_driver_must_be_a_target_library(self):
@@ -640,7 +693,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
         original = read_json(path)
         selection = read_json(path)
         for value in (selection, selection["dependency_resolution"]):
-            value["driver_features"].append("nxrs-composition/i2c")
+            value["driver_features"].append("nxrs-device/i2c")
         self.rewrite_selection(case, selection)
         with self.assertRaisesRegex(ValueError, "derived driver/resource features"):
             self.check()
@@ -675,7 +728,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
                 "r#primary_alias() -> &'static impl super::Device { &super::PRIMARY_DEVICE }",
                 "r#primary_alias() -> &'static impl super::Device { &super::DEVICE_1 }")
             self.put(case, name, text)
-            self.put(case, "cargo/" + TARGET + "/release/build/nxrs-composition-f1/out/imu_config.rs", text)
+            self.put(case, "cargo/" + TARGET + "/release/build/nxrs-device-f1/out/imu_config.rs", text)
             prepared["output"]["sha256"] = sha(text.encode())
         self.rewrite_handoff(case, redirect)
         with self.assertRaisesRegex(ValueError, "canonical aliases"):
@@ -685,7 +738,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
         path = str(self.outputs["mixed-imu"] / "nuttx/nuttx")
         before = self.elf_output[path]
         for text in (before.replace("::imu_factory::DEVICE_1", "::unrelated::DEVICE_1"),
-                     before + " 8: 3fc90300 48 OBJECT LOCAL DEFAULT 2 composition::gnss_factory::PRIMARY_DEVICE\n"):
+                     before + " 8: 3fc90300 48 OBJECT LOCAL DEFAULT 2 device::gnss_factory::PRIMARY_DEVICE\n"):
             self.elf_output[path] = text
             with self.assertRaisesRegex(ValueError, "linked primary device objects"):
                 self.check()
@@ -806,15 +859,15 @@ class RealElfParserTests(unittest.TestCase):
             root = Path(directory)
             assembly = root / "fixture.s"
             assembly.write_text('''.data
-.globl "composition::imu_factory::PRIMARY_DEVICE"
-.type "composition::imu_factory::PRIMARY_DEVICE", @object
-.size "composition::imu_factory::PRIMARY_DEVICE", 144
-"composition::imu_factory::PRIMARY_DEVICE":
+.globl "device::imu_factory::PRIMARY_DEVICE"
+.type "device::imu_factory::PRIMARY_DEVICE", @object
+.size "device::imu_factory::PRIMARY_DEVICE", 144
+"device::imu_factory::PRIMARY_DEVICE":
 .zero 144
-.globl "composition::gnss_factory::PRIMARY_DEVICE"
-.type "composition::gnss_factory::PRIMARY_DEVICE", @object
-.size "composition::gnss_factory::PRIMARY_DEVICE", 48
-"composition::gnss_factory::PRIMARY_DEVICE":
+.globl "device::gnss_factory::PRIMARY_DEVICE"
+.type "device::gnss_factory::PRIMARY_DEVICE", @object
+.size "device::gnss_factory::PRIMARY_DEVICE", 48
+"device::gnss_factory::PRIMARY_DEVICE":
 .zero 48
 .text
 .globl i2c_resource_transfer

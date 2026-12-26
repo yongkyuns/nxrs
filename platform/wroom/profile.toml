@@ -1,7 +1,7 @@
 # Reversible unencrypted trial-startup qualification; no physical provisioning.
 name = "esp32s3-camera-stream-startup"
 extends = "esp32s3-camera-stream-mcuboot"
-hal = { watchdog = "nuttx", config = "nuttx" }
+hal = { watchdog = "nuttx", settings = "nuttx" }
 boot-watchdog-ms = 180000
 # A distinct cohort excludes legacy candidates that cancel the startup deadline.
 image-class = "a098ebd6-f35f-4e43-babc-96f2d5ebc72e"
@@ -15,8 +15,30 @@ stack-bytes = 32768
 [build]
 abi-profile = "minimal"
 size-optimized = true
-trace-only-backtrace = true
-panic-immediate-abort = true
 
 [watchdog]
 device = "/dev/watchdog2"
+
+# Existing development boards have no qualified protected credential store.
+[settings]
+write-quiescence = "radio"
+credential-custody = "development-unprotected"
+
+[wifi]
+interface = "wlan0"
+exclusive-station = true
+
+[kconfig.values]
+BOARDCTL = true
+# A fatal error is recorded in RTC SRAM before resetting the board.
+BOARDCTL_RESET = true
+BOARD_RESET_ON_ASSERT = 2
+BOARD_CRASHDUMP_CUSTOM = true
+BOARD_CRASHDUMP_EARLY = true
+# Clear inherited settings that do not apply to this product.
+OTHER_SERIAL_CONSOLE = "default"
+UART0_SERIAL_CONSOLE = "default"
+
+[kconfig.require]
+BOARD_CRASHDUMP_EARLY = true
+BOARD_RESET_ON_ASSERT = 2

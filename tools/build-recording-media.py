@@ -11,7 +11,7 @@ import subprocess
 HERE = Path(__file__).resolve().parents[1]/'upstream/mediamtx'
 
 
-def build(output, go):
+def build(output, go, qualify=False):
     pin = json.loads((HERE/'source.json').read_text())
     output = output.resolve()
     output.mkdir(mode=0o700)  # Never reuse a partial source/build directory.
@@ -38,17 +38,23 @@ def build(output, go):
         for path in [destination, *destination.rglob('*')]:
             path.chmod(0o755 if path.is_dir() else 0o644)
 
-    patch = HERE/'recorder-drain.patch'
-    run('git', 'apply', '--check', str(patch))
-    run('git', 'apply', str(patch))
+    patches = [str(HERE/name) for name in ('recorder-drain.patch', 'recording-permit.patch')]
+    run('git', 'apply', '--check', *patches)
+    run('git', 'apply', *patches)
     media = output/'mediamtx'
     with (media/'go.mod').open('a') as stream:
         stream.write('\nreplace github.com/bluenviron/gortsplib/v5 => ../gortsplib\n')
     run(go, 'generate', './internal/servers/hls', cwd=media)  # Upstream verifies its asset hash.
-    (media/'internal/core/VERSION').write_text(pin['modules']['mediamtx']['version']+'-nxrs-recording1')
+    (media/'internal/core/VERSION').write_text(pin['modules']['mediamtx']['version']+'-nxrs-recording3')
     binary = output/'nxrs-mediamtx-recording'
     run(go, 'build', '-trimpath', '-mod=readonly', '-o', str(binary), '.', cwd=media)
     run(go, 'mod', 'verify', cwd=media)
+    if qualify:
+        run(go, 'test', '-count=1', './pkg/ringbuffer', cwd=output/'gortsplib')
+        run(go, 'test', '-count=1', './internal/stream', './internal/recorder', './internal/api', cwd=media)
+        run(go, 'test', '-count=1', '-run',
+            'TestRecordingPermit|TestPathRecord$|TestPathRecordAlwaysAvailable', './internal/core', cwd=media)
+        print('PASS: native queue drain, recording permit revisions/expiry/cancellation, stream, recorder and API tests')
     print('Recording MediaMTX SHA256:', hashlib.sha256(binary.read_bytes()).hexdigest())
 
 
@@ -56,5 +62,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--go', default='go')
+    parser.add_argument('--qualify', action='store_true', help='run native recording and patch regression tests')
     args = parser.parse_args()
-    build(args.output, args.go)
+    build(args.output, args.go, args.qualify)

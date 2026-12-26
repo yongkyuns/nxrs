@@ -1,178 +1,127 @@
 //! Fixed product lifecycle; qualification controls stay in the stream fixture.
 #![forbid(unsafe_code)]
-use crate::commissioning;
+use crate::{commissioning, failure::Failure};
 use camera::{Camera, JpegQuality};
-use connectivity_service::Reconnector;
+use connectivity::Session as _;
 use home_cam::{update::Update, LiveCamera, StreamOutput, TlsOptions};
 
 use std::{
     net::TcpListener,
-    sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError},
     time::{Duration, Instant},
 };
-use wifi::{Command, DeliveryError, Event, LinkState, ProviderStatus, Rejected};
 
-const BYTES: usize = 320 * 240 * 2;
+const IMAGE: camera::StreamBudget = camera::STREAM_BUDGET;
+const BYTES: usize = IMAGE.jpeg_bytes;
 const HEALTH_AGE_MS: u64 = 5000;
-const RENEW_AFTER: Duration = Duration::from_secs(45 * 60);
-const DELIVERY_TIMEOUT: Duration = Duration::from_secs(30);
-const RECOVERY_REARM_FRAMES: u64 = 32;
+const CAPTURE_TIMEOUT_MS: u64 = 5_000;
+const RECOVERY_RESET_FRAMES: u64 = 32;
+const MAX_RETRY_DELAY: u64 = 30;
 
-struct Sink {
-    events: SyncSender<Event>,
-    owner: std::thread::Thread,
-}
-impl Sink {
-    fn try_emit(&mut self, event: Event) -> Result<(), Rejected<Event, DeliveryError>> {
-        let result = self.events.try_send(event).map_err(|e| match e {
-            TrySendError::Full(value) => Rejected {
-                value,
-                error: DeliveryError::Full,
-            },
-            TrySendError::Disconnected(value) => Rejected {
-                value,
-                error: DeliveryError::Closed,
-            },
-        });
-        self.owner.unpark();
-        result
-    }
-}
 fn now(origin: Instant) -> u64 {
     origin.elapsed().as_millis() as u64
 }
-fn network_poll<W: wifi::Wifi, F: FnMut() -> Result<Command, wifi::Error>>(
-    network: &mut Reconnector<W, F>,
-    events: &Receiver<Event>,
-    elapsed: u64,
-) -> Result<(), String> {
-    for _ in 0..16 {
-        match events.try_recv() {
-            Ok(event) => network
-                .on_event(event, elapsed)
-                .map_err(|e| format!("Wi-Fi event {e:?}"))?,
-            Err(std::sync::mpsc::TryRecvError::Empty) => break,
-            Err(_) => return Err("Wi-Fi event channel closed".into()),
-        }
-    }
-    network
-        .poll(elapsed)
-        .map_err(|e| format!("Wi-Fi poll {e:?}"))
-}
-fn wait_addressed<W: wifi::Wifi, F: FnMut() -> Result<Command, wifi::Error>>(
-    network: &mut Reconnector<W, F>,
-    events: &Receiver<Event>,
-    origin: Instant,
-) -> Result<(), String> {
-    let until = Instant::now() + Duration::from_secs(90);
-    while Instant::now() < until {
-        network_poll(network, events, now(origin))?;
-        if network.link() == LinkState::Addressed {
-            return Ok(());
-        }
-        std::thread::park_timeout(Duration::from_millis(5));
-    }
-    Err("Wi-Fi did not reach addressed state".into())
-}
-fn retire_network<W: wifi::Wifi, F: FnMut() -> Result<Command, wifi::Error>>(
-    network: &mut Reconnector<W, F>,
-    events: &Receiver<Event>,
-    origin: Instant,
-) -> Result<(), String> {
-    let stop = network
-        .request_disconnect_and_stop(now(origin))
-        .map_err(|e| format!("Wi-Fi stop {e:?}"));
-    let until = Instant::now() + Duration::from_secs(35);
-    while network.status() != ProviderStatus::Stopped && Instant::now() < until {
-        let _ = network_poll(network, events, now(origin));
-        std::thread::park_timeout(Duration::from_millis(5));
-    }
-    let joined = network.finish().map_err(|e| format!("Wi-Fi join {e:?}"));
-    stop.and(joined)
+
+/// The TLS worker already retires its connections on an offline epoch. Report
+/// one offline turn when the station recovered between two observations, so
+/// a new interface lifetime cannot inherit pending media or control access.
+fn media_online(previous: &mut connectivity::LinkState, current: connectivity::LinkState) -> bool {
+    let replaced = previous.ready() && *previous != current;
+    *previous = current;
+    current.ready() && !replaced
 }
 
 enum Outcome {
     SaveWifi,
-    Renew,
+    Retry,
     Update,
     Healthy(home_cam::startup::Health),
 }
 
+fn camera_failure(stage: &'static str, error: camera::DeviceError) -> Result<Outcome, Failure> {
+    // A read can fail while recycling a native capture buffer. Restart only
+    // through run_live's joined retirement. Acquisition-time Busy can mean
+    // an existing or quarantined owner and remains a terminal error.
+    if matches!(
+        (stage, error),
+        (_, camera::DeviceError::Io | camera::DeviceError::Timeout)
+            | ("read", camera::DeviceError::Busy)
+    ) {
+        eprintln!("CAMERA_RETRY stage={stage} error={error:?}");
+        Ok(Outcome::Retry)
+    } else {
+        Err(Failure::Camera(stage, error))
+    }
+}
+
 fn run_live<D: Camera, O: StreamOutput>(
     mut live: LiveCamera<D, BYTES, Vec<u8>, O>,
-    mut poll_network: impl FnMut(u64) -> Result<(bool, Option<u64>), String>,
-    origin: Instant,
+    mut poll_network: impl FnMut(u64) -> Result<(bool, Option<u64>), Failure>,
+    now_ms: impl Fn() -> u64,
     update: Option<&Update>,
     trial: bool,
     budget: Option<detector::ExecutionBudget>,
-    can_recover: &mut bool,
-) -> Result<Outcome, String> {
-    let operation: Result<bool, String> = (|| {
+    retry_delay: &mut u64,
+) -> Result<Outcome, Failure> {
+    let operation: Result<bool, Failure> = (|| {
         if let Some(budget) = budget {
-            let worker = detection_service::Worker::spawn(
-                detection_service::WorkerOptions {
-                    frame_capacity: BYTES,
+            let detection = person_detection::Session::start(
+                person_detection::WorkerOptions {
+                    frame_capacity: IMAGE.raw_bytes().max(BYTES),
                     sample_interval_ms: budget.sample_interval_ms,
                     stack_bytes: budget.stack_bytes,
                 },
+                person_detection::Policy::default(),
                 || {
-                    execution::configure_current(execution::Priority::Normal)
-                        .map_err(|_| detection_service::Error::Worker)?;
+                    // Schedule the model alongside media delivery at normal priority.
+                    os::execution::configure_current(os::execution::Priority::Normal)
+                        .map_err(|_| person_detection::Error::Worker)?;
                     detector::open(detector::Config::default()).map_err(Into::into)
                 },
             )
-            .map_err(|e| format!("detector startup {e:?}"))?;
-            live.attach_detection(
-                home_cam::SecurityDetection::new(worker, detection_service::Policy::default())
-                    .map_err(|e| format!("detection policy {e:?}"))?,
-            )
-            .map_err(|e| format!("detection attachment {e:?}"))?;
+            .map_err(|e| Failure::Detection("detector startup", e))?;
+            live.attach_detection(detection)
+                .map_err(|e| Failure::Product("detection attachment", e))?;
         }
-        live.start(320, 240)
-            .map_err(|e| format!("capture start {e:?}"))?;
-        let started = Instant::now();
-        let (mut delivered, mut captured) = (0, 0);
-        let (mut last_delivery, mut last_capture) = (Instant::now(), Instant::now());
+        match live.start(IMAGE.width, IMAGE.height) {
+            Ok(_) => {}
+            Err(home_cam::Error::Camera(camera::capture::Error::Device(error))) => {
+                camera_failure("start", error)?;
+                return Ok(false);
+            }
+            Err(error) => return Err(Failure::Product("capture start", error)),
+        }
+        let mut captured = 0;
+        let mut last_capture = now_ms();
         loop {
             if update.is_some_and(home_cam::update::Update::ready) {
                 return Ok(false);
             }
-            if (started.elapsed() >= RENEW_AFTER || last_delivery.elapsed() >= DELIVERY_TIMEOUT)
-                && update.is_none_or(home_cam::update::Update::retire_if_idle)
-            {
-                return Ok(false);
-            }
-            let elapsed = now(origin);
+            let elapsed = now_ms();
             let (online, network_deadline) = poll_network(elapsed)?;
             match live.poll(elapsed, online) {
                 Ok(_) => {}
-                Err(home_cam::Error::Camera(camera_service::Error::Device(
-                    error @ (camera::DeviceError::Io | camera::DeviceError::Timeout),
-                ))) if *can_recover => {
-                    *can_recover = false;
-                    eprintln!("CAMERA_READ_RETRY error={error:?}");
+                Err(home_cam::Error::Camera(camera::capture::Error::Device(error))) => {
+                    camera_failure("read", error)?;
                     return Ok(false);
                 }
-                Err(error) => return Err(format!("stream {error:?}")),
+                Err(error) => return Err(Failure::Product("stream", error)),
             }
             if trial && online && home_cam::startup::healthy(&live, elapsed, HEALTH_AGE_MS) {
                 // Consuming retirement below joins before handing health to confirmation.
                 return Ok(true);
             }
             let stats = live.stats();
-            if stats.stream.frames_completed > delivered {
-                delivered = stats.stream.frames_completed;
-                last_delivery = Instant::now();
-            }
-            if stats.captured > captured {
+            let advanced = stats.captured > captured;
+            if advanced {
                 captured = stats.captured;
-                last_capture = Instant::now();
-                if !*can_recover && captured >= RECOVERY_REARM_FRAMES {
-                    *can_recover = true;
+                last_capture = now_ms();
+                if captured == RECOVERY_RESET_FRAMES {
+                    *retry_delay = 0;
                 }
             }
-            if last_capture.elapsed() > Duration::from_secs(5) {
-                return Err("camera stalled".into());
+            if now_ms().saturating_sub(last_capture) > CAPTURE_TIMEOUT_MS {
+                camera_failure("capture", camera::DeviceError::Timeout)?;
+                return Ok(false);
             }
             let wake = network_deadline
                 .into_iter()
@@ -180,212 +129,298 @@ fn run_live<D: Camera, O: StreamOutput>(
                 .min()
                 .unwrap_or(elapsed + 5)
                 .min(elapsed + 5);
-            std::thread::park_timeout(Duration::from_millis(
-                wake.saturating_sub(now(origin)).max(1),
-            ));
+            let remaining = wake.saturating_sub(now_ms());
+            // A completed frame can leave another DMA buffer ready. Poll it
+            // immediately; a pending capture advertises its next retry.
+            if !advanced || remaining != 0 {
+                std::thread::park_timeout(Duration::from_millis(remaining.max(1)));
+            }
         }
     })();
     if matches!(operation, Ok(true)) {
-        return home_cam::startup::retire_healthy(live, now(origin), HEALTH_AGE_MS)
+        return home_cam::startup::retire_healthy(live, now_ms(), HEALTH_AGE_MS)
             .map(Outcome::Healthy)
-            .map_err(|e| format!("startup retirement {e:?}"));
+            .map_err(|e| Failure::Startup("startup retirement", e));
     }
-    let stopped = live.stop().map_err(|e| format!("camera retirement {e:?}"));
-    operation?;
+    let stopped = live
+        .stop()
+        .map_err(|e| Failure::Product("camera retirement", e));
     stopped?;
+    operation?;
     Ok(if update.is_some_and(home_cam::update::Update::ready) {
         Outcome::Update
     } else {
-        Outcome::Renew
+        Outcome::Retry
     })
 }
 
 fn run_camera_sessions(
     update: &mut Option<Update>,
-    mut run_session: impl FnMut(Option<&Update>, &mut bool) -> Result<Outcome, String>,
-) -> Result<Outcome, String> {
-    let mut can_recover = true;
+    mut run_session: impl FnMut(Option<&Update>, &mut u64, Duration) -> Result<Outcome, Failure>,
+) -> Result<Outcome, Failure> {
+    let mut retry_delay = 0;
+    let mut pause = Duration::ZERO;
     loop {
-        match run_session(update.as_ref(), &mut can_recover)? {
-            Outcome::Renew => {
-                *update = update
-                    .take()
-                    .map(Update::renew)
-                    .transpose()
-                    .map_err(|e| format!("update renewal {e:?}"))?;
+        match run_session(update.as_ref(), &mut retry_delay, pause)? {
+            Outcome::Retry => {
+                pause = Duration::from_secs(retry_delay);
+                retry_delay = (retry_delay * 2).clamp(1, MAX_RETRY_DELAY);
             }
             outcome => return Ok(outcome),
         }
+        *update = update
+            .take()
+            .map(Update::renew)
+            .transpose()
+            .map_err(|e| Failure::Product("update renewal", e))?;
     }
 }
 
-pub(crate) fn run() -> Result<(), String> {
+/// Run the application with the selected camera acquisition factory.
+pub fn run<C: Camera>(
+    mut open_camera: impl FnMut() -> Result<C, camera::DeviceError>,
+) -> Result<(), Failure> {
     // Adoption precedes storage, first-time input and network initialization.
-    let watchdog = watchdog::adopt().map_err(|e| format!("watchdog adopt {e:?}"))?;
-    let boot = boot::open().map_err(|e| format!("boot open {e:?}"))?;
-    let mut trial =
-        home_cam::startup::Trial::begin(boot, watchdog).map_err(|e| format!("startup {e:?}"))?;
+    let (mut trial, updates_available) = match watchdog::adopt() {
+        Ok(watchdog) => {
+            let boot = boot::open().map_err(|e| Failure::Boot("boot open", e))?;
+            let trial = home_cam::startup::Trial::begin(boot, watchdog)
+                .map_err(|e| Failure::Startup("startup", e))?;
+            (trial, true)
+        }
+        Err(watchdog::DeviceError::Unsupported) => match boot::open() {
+            Err(boot::DeviceError::Unsupported) => (None, false),
+            Err(e) => return Err(Failure::Boot("boot open", e)),
+            Ok(_) => {
+                return Err(Failure::Watchdog(
+                    "watchdog adopt",
+                    watchdog::DeviceError::Unsupported,
+                ));
+            }
+        },
+        Err(e) => return Err(Failure::Watchdog("watchdog adopt", e)),
+    };
     let budget = detector::execution_budget();
-    let mut store = Some(config::open().map_err(|e| format!("config open {e:?}"))?);
-    let mut settings = commissioning::load(store.as_mut().ok_or("missing store")?, console::open)?;
+    let mut store = Some(
+        settings::open_credentials().map_err(|e| Failure::Settings("credential store open", e))?,
+    );
+    let mut settings = commissioning::load(
+        store.as_mut().ok_or(Failure::State("missing store"))?,
+        console::open,
+    )?;
     if !settings.save_wifi {
         drop(store.take());
     }
     let origin = Instant::now();
     let mut listener = None;
-    let mut retry_delay = 1;
     loop {
-        let mut update = if trial.is_none() {
+        let mut update = if updates_available && trial.is_none() {
             Some(
                 home_cam::update::Update::new(update_capacity()?, Duration::from_secs(120))
-                    .map_err(|e| format!("update setup {e:?}"))?,
+                    .map_err(|e| Failure::Product("update setup", e))?,
             )
         } else {
             None
         };
-        let (sender, events) = sync_channel(8);
-        let controller = wifi::open({
-            let mut sink = Sink {
-                events: sender,
-                owner: std::thread::current(),
-            };
-            move |event| sink.try_emit(event)
-        })
-        .map_err(|e| format!("Wi-Fi open {e:?}"))?;
-        let mut network = Reconnector::new(controller, || settings.wifi.command());
-        let mut retry_network = false;
-        let operation: Result<Outcome, String> = (|| {
-            wait_addressed(&mut network, &events, origin)?;
+        let owner = std::thread::current();
+        let mut network = settings
+            .wifi
+            .open_station(move || owner.unpark())
+            .map_err(|error| Failure::Connectivity("Wi-Fi open", error))?;
+        let mut maintenance = None;
+        let operation: Result<Outcome, Failure> = (|| {
+            network
+                .wait_ready(Duration::from_secs(90), std::thread::park_timeout)
+                .map_err(|e| Failure::Connectivity("Wi-Fi readiness", e))?;
             if settings.save_wifi {
                 return Ok(Outcome::SaveWifi);
             }
-            if listener.is_none() {
-                listener =
-                    Some(TcpListener::bind("0.0.0.0:8443").map_err(|e| format!("listener {e:?}"))?);
+            if trial.is_none() {
+                match ssh::start() {
+                    Ok(session) => maintenance = session,
+                    Err(error) => eprintln!("SSH unavailable: {error}"),
+                }
             }
-            run_camera_sessions(&mut update, |update, can_recover| {
-                let mut camera = camera::open().map_err(|e| format!("camera open {e:?}"))?;
-                camera
-                    .set_jpeg_quality(JpegQuality::new(81).map_err(|e| format!("quality {e:?}"))?)
-                    .map_err(|e| format!("quality setup {e:?}"))?;
+            if listener.is_none() {
+                listener = Some(
+                    TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, 8443))
+                        .map_err(|e| Failure::Io("listener", e))?,
+                );
+            }
+            run_camera_sessions(&mut update, |update, retry_delay, pause| {
+                let until = Instant::now() + pause;
+                loop {
+                    network
+                        .poll(Instant::now())
+                        .map_err(|e| Failure::Connectivity("Wi-Fi", e))?;
+                    let remaining = until.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() && network.state().ready() {
+                        break;
+                    }
+                    std::thread::park_timeout(if remaining.is_zero() {
+                        Duration::from_millis(50)
+                    } else {
+                        remaining.min(Duration::from_millis(50))
+                    });
+                }
+                let mut camera = match open_camera() {
+                    Ok(camera) => camera,
+                    Err(error) => return camera_failure("open", error),
+                };
+                let quality = JpegQuality::new(81).map_err(|e| Failure::Camera("quality", e))?;
+                if let Err(error) = camera.set_jpeg_quality(quality) {
+                    return camera_failure("quality", error);
+                }
+                match camera.set_frame_selection(camera::FrameSelection::LatestReady) {
+                    Ok(()) | Err(camera::DeviceError::Unsupported) => {}
+                    Err(error) => return camera_failure("frame selection", error),
+                }
                 let commission = settings.commission.clone();
                 let composed = LiveCamera::<_, BYTES, _>::new_tls(
                     camera,
                     listener
                         .as_ref()
-                        .ok_or("missing listener")?
+                        .ok_or(Failure::State("missing listener"))?
                         .try_clone()
-                        .map_err(|e| format!("listener clone {e:?}"))?,
+                        .map_err(|e| Failure::Io("listener clone", e))?,
                     std::array::from_fn(|_| vec![0; BYTES]),
-                    stream_service::Options::default(),
-                    TlsOptions {
-                        stack_bytes: 64 * 1024,
-                        poll_interval: Duration::from_millis(2),
-                    },
+                    media_stream::Options::default(),
+                    TlsOptions::default(),
                     move || {
-                        execution::configure_current(execution::Priority::Background)
+                        os::execution::configure_current(os::execution::Priority::Normal)
                             .map_err(|_| home_cam::Error::Worker)?;
                         home_cam::bootstrap::initialize(commission)
                     },
                 );
                 let mut live = match composed {
                     Ok(live) => live,
-                    Err(error) => {
-                        retry_network = matches!(
-                            error,
-                            home_cam::Error::Tls(
-                                tls::Error::Io | tls::Error::Time | tls::Error::Authentication
-                            )
-                        );
-                        return Err(format!("TLS composition {error:?}"));
+                    Err(home_cam::Error::Tls(
+                        error @ (tls::Error::Io | tls::Error::Time | tls::Error::Authentication),
+                    )) => {
+                        eprintln!("CAMERA_RETRY stage=tls error={error:?}");
+                        return Ok(Outcome::Retry);
                     }
+                    Err(error) => return Err(Failure::Product("TLS composition", error)),
                 };
                 if let Some(update) = update {
                     live.enable_updates(update.clone())
-                        .map_err(|e| format!("update receiver {e:?}"))?;
+                        .map_err(|e| Failure::Product("update receiver", e))?;
                 }
+                if audio::AVAILABLE {
+                    live.enable_microphone(origin)
+                        .map_err(|e| Failure::Product("microphone authorization", e))?;
+                }
+                let mut previous_link = network.state();
                 run_live(
                     live,
-                    |elapsed| {
-                        network_poll(&mut network, &events, elapsed)?;
+                    |_| {
+                        network
+                            .poll(Instant::now())
+                            .map_err(|e| Failure::Connectivity("Wi-Fi", e))?;
                         Ok((
-                            network.link() == LinkState::Addressed,
-                            network.next_deadline_ms(),
+                            media_online(&mut previous_link, network.state()),
+                            network
+                                .next_service()
+                                .map(|at| at.saturating_duration_since(origin).as_millis() as u64),
                         ))
                     },
-                    origin,
+                    || now(origin),
                     update,
                     trial.is_some(),
                     budget,
-                    can_recover,
+                    retry_delay,
                 )
             })
         })();
-        let retired = retire_network(&mut network, &events, origin);
-        if retry_network && retired.is_ok() {
-            std::thread::sleep(Duration::from_secs(retry_delay));
-            retry_delay = (retry_delay * 2).min(30);
-            continue;
+        // Reap the maintenance task before releasing Wi-Fi or modifying flash.
+        if let Some(mut session) = maintenance {
+            if let Err(error) = session.stop() {
+                if !session.is_retired() {
+                    // Native SSH may still own sockets or a maintenance shell.
+                    // Quarantine the radio owner as well, until device reset.
+                    std::mem::forget(network);
+                    return Err(Failure::Io("SSH stop", error));
+                }
+                eprintln!("SSH exited: {error}");
+            }
         }
+        let retired = network
+            .stop()
+            .map_err(|e| Failure::Connectivity("Wi-Fi stop", e));
         let outcome = operation?;
         retired?;
-        retry_delay = 1;
         match outcome {
             Outcome::SaveWifi => {
+                use settings::Store;
                 use wifi::QuiescenceControl;
-                let mut quiet =
-                    wifi::open_for_quiescence().map_err(|e| format!("config maintenance {e:?}"))?;
-                quiet.quiesce().map_err(|e| format!("config quiet {e:?}"))?;
-                let saved = settings
-                    .wifi
-                    .save(store.as_mut().ok_or("missing profile store")?)
-                    .map_err(|e| format!("config save {e:?}"));
-                let resumed = quiet.resume().map_err(|e| format!("config resume {e:?}"));
-                saved?;
-                resumed?;
-                drop(quiet);
+                let profile_store = store
+                    .as_mut()
+                    .ok_or(Failure::State("missing profile store"))?;
+                if profile_store.requires_radio_quiescence() {
+                    let mut quiet = wifi::open_for_quiescence()
+                        .map_err(|e| Failure::Wifi("config maintenance", e))?;
+                    quiet
+                        .quiesce()
+                        .map_err(|e| Failure::Wifi("config quiet", e))?;
+                    let saved = settings
+                        .wifi
+                        .save(profile_store)
+                        .map_err(|e| Failure::NetworkProfile("config save", e));
+                    let resumed = quiet
+                        .resume()
+                        .map_err(|e| Failure::Wifi("config resume", e));
+                    saved?;
+                    resumed?;
+                } else {
+                    settings
+                        .wifi
+                        .save(profile_store)
+                        .map_err(|e| Failure::NetworkProfile("config save", e))?;
+                }
                 drop(store.take());
                 settings.save_wifi = false;
             }
             Outcome::Healthy(health) => {
                 use boot::Control;
-                let startup = trial.take().ok_or("missing trial owner")?;
+                let startup = trial.take().ok_or(Failure::State("missing trial owner"))?;
                 let mut quiet = wifi::open_for_quiescence()
-                    .map_err(|e| format!("confirmation maintenance {e:?}"))?;
+                    .map_err(|e| Failure::Wifi("confirmation maintenance", e))?;
                 startup
                     .complete(health, &mut quiet, || now(origin))
-                    .map_err(|e| format!("trial confirmation {e:?}"))?;
+                    .map_err(|e| Failure::Startup("trial confirmation", e))?;
                 drop(quiet);
-                let mut boot = boot::open().map_err(|e| format!("confirmed boot {e:?}"))?;
+                let mut boot = boot::open().map_err(|e| Failure::Boot("confirmed boot", e))?;
                 match boot
                     .reboot_confirmed()
-                    .map_err(|e| format!("confirmed reboot {e:?}"))? {}
+                    .map_err(|e| Failure::Boot("confirmed reboot", e))? {}
             }
             Outcome::Update => {
                 use boot::Control;
-                let mut boot = boot::open().map_err(|e| format!("update boot {e:?}"))?;
-                let mut quiet =
-                    wifi::open_for_quiescence().map_err(|e| format!("update maintenance {e:?}"))?;
+                let mut boot = boot::open().map_err(|e| Failure::Boot("update boot", e))?;
+                let mut quiet = wifi::open_for_quiescence()
+                    .map_err(|e| Failure::Wifi("update maintenance", e))?;
                 update
                     .take()
-                    .ok_or("missing update")?
+                    .ok_or(Failure::State("missing update"))?
                     .stage(&mut boot, &mut quiet)
-                    .map_err(|e| format!("update stage {e:?}"))?;
+                    .map_err(|e| Failure::Startup("update stage", e))?;
                 drop(quiet);
-                match boot.reboot().map_err(|e| format!("update reboot {e:?}"))? {}
+                match boot
+                    .reboot()
+                    .map_err(|e| Failure::Boot("update reboot", e))? {}
             }
-            Outcome::Renew => return Err("unretired renewal".into()),
+            Outcome::Retry => return Err(Failure::State("unhandled camera retry")),
         }
     }
 }
 
-fn update_capacity() -> Result<u32, String> {
+fn update_capacity() -> Result<u32, Failure> {
     use boot::Control;
-    let mut boot = boot::open().map_err(|e| format!("update capacity open {e:?}"))?;
+    let mut boot = boot::open().map_err(|e| Failure::Boot("update capacity open", e))?;
     // Bound reception RAM independently of the selected storage geometry.
     boot.update_capacity()
         .map(|bytes| bytes.min(2 * 1024 * 1024))
-        .map_err(|e| format!("update capacity {e:?}"))
+        .map_err(|e| Failure::Boot("update capacity", e))
 }
 
 #[cfg(test)]
@@ -394,9 +429,24 @@ mod tests {
     use camera::{Capture, DeviceError, Format};
     use std::cell::Cell;
 
+    #[test]
+    fn a_replaced_ready_route_inserts_one_offline_media_epoch() {
+        let first = connectivity::open(connectivity::Config::System, || {}).unwrap();
+        let mut second = connectivity::open(connectivity::Config::System, || {}).unwrap();
+        let mut previous = first.state();
+        assert!(media_online(&mut previous, first.state()));
+        assert!(!media_online(&mut previous, second.state()));
+        assert!(media_online(&mut previous, second.state()));
+        second.stop().unwrap();
+        assert!(!media_online(&mut previous, second.state()));
+        let third = connectivity::open(connectivity::Config::System, || {}).unwrap();
+        assert!(media_online(&mut previous, third.state()));
+    }
+
     struct FailingRead<'a> {
         retired: &'a Cell<u32>,
         stop: Result<(), DeviceError>,
+        error: DeviceError,
         frames: u64,
         format: Option<Format>,
     }
@@ -412,7 +462,7 @@ mod tests {
             now: u64,
             bytes: &mut [u8],
         ) -> Result<Option<Capture>, DeviceError> {
-            self.frames = self.frames.checked_sub(1).ok_or(DeviceError::Io)?;
+            self.frames = self.frames.checked_sub(1).ok_or(self.error)?;
             bytes[..4].copy_from_slice(&[0xff, 0xd8, 0xff, 0xd9]);
             Ok(Some(Capture {
                 format: self.format.unwrap(),
@@ -429,54 +479,132 @@ mod tests {
     }
 
     #[test]
-    fn read_error_recovery_requires_clean_retirement_and_rearms_after_capture() {
-        for (stop, recovery_frames, expected_sessions, expected_error) in [
-            (Ok(()), 0, 2, "stream Camera(Device(Io))"),
-            (
-                Ok(()),
-                RECOVERY_REARM_FRAMES,
-                3,
-                "stream Camera(Device(Io))",
-            ),
-            (
-                Err(DeviceError::Io),
-                0,
-                1,
-                "camera retirement Camera(Device(Io))",
-            ),
+    fn viewer_can_attach_to_the_same_camera_after_thirty_seconds_idle() {
+        use std::io::{Read, Write};
+        use std::net::TcpStream;
+
+        let retired = Cell::new(0);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let live = LiveCamera::new(
+            FailingRead {
+                retired: &retired,
+                stop: Ok(()),
+                error: DeviceError::Io,
+                frames: 100,
+                format: None,
+            },
+            listener,
+            vec![0; BYTES],
+            vec![0; BYTES],
+            vec![0; BYTES],
+            media_stream::Options::default(),
+        )
+        .unwrap();
+        let clock = Cell::new(0);
+        let mut viewer = None;
+        let mut response = Vec::new();
+        let update = Update::new(1024, Duration::from_secs(120)).unwrap();
+        let result = run_live(
+            live,
+            |elapsed| {
+                assert_eq!(retired.get(), 0);
+                if elapsed == 31_000 {
+                    let mut stream = TcpStream::connect(address).unwrap();
+                    stream
+                        .write_all(b"GET /stream HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                        .unwrap();
+                    stream.set_nonblocking(true).unwrap();
+                    viewer = Some(stream);
+                }
+                if let Some(stream) = &mut viewer {
+                    let mut bytes = [0; 1024];
+                    match stream.read(&mut bytes) {
+                        Ok(n) => response.extend_from_slice(&bytes[..n]),
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                        Err(error) => panic!("viewer read: {error}"),
+                    }
+                    if response
+                        .windows(4)
+                        .any(|bytes| bytes == [0xff, 0xd8, 0xff, 0xd9])
+                    {
+                        return Err(Failure::State("frame received"));
+                    }
+                }
+                clock.set(elapsed + if elapsed < 31_000 { 1_000 } else { 5 });
+                Ok((true, None))
+            },
+            || clock.get(),
+            Some(&update),
+            false,
+            None,
+            &mut 0,
+        );
+        assert!(matches!(result, Err(Failure::State("frame received"))));
+        assert!(response.starts_with(b"HTTP/1.1 200 OK\r\n"));
+        assert_eq!(retired.get(), 1);
+    }
+
+    #[test]
+    fn repeated_read_errors_back_off_until_capture_recovers() {
+        for (error, stop) in [
+            (DeviceError::Io, Ok(())),
+            (DeviceError::Io, Err(DeviceError::Io)),
+            (DeviceError::Busy, Ok(())),
+            (DeviceError::Busy, Err(DeviceError::Io)),
         ] {
             let retired = Cell::new(0);
-            let mut sessions = 0;
+            let mut pauses = Vec::new();
             let mut update = Some(Update::new(1024, Duration::from_secs(1)).unwrap());
-            let result = run_camera_sessions(&mut update, |update, can_recover| {
-                assert_eq!(retired.get(), sessions);
-                sessions += 1;
+            let result = run_camera_sessions(&mut update, |update, retry_delay, pause| {
+                assert_eq!(retired.get() as usize, pauses.len());
+                pauses.push(pause.as_secs());
+                if pauses.len() == 10 {
+                    return Ok(Outcome::Update);
+                }
                 let live = LiveCamera::new(
                     FailingRead {
                         retired: &retired,
                         stop,
-                        frames: if sessions == 2 { recovery_frames } else { 0 },
+                        error,
+                        frames: if pauses.len() == 8 {
+                            RECOVERY_RESET_FRAMES
+                        } else {
+                            0
+                        },
                         format: None,
                     },
                     TcpListener::bind("127.0.0.1:0").unwrap(),
                     vec![0; BYTES],
                     vec![0; BYTES],
                     vec![0; BYTES],
-                    stream_service::Options::default(),
+                    media_stream::Options::default(),
                 )
                 .unwrap();
+                let origin = Instant::now();
                 run_live(
                     live,
                     |_| Ok((false, None)),
-                    Instant::now(),
+                    || now(origin),
                     update,
                     false,
                     None,
-                    can_recover,
+                    retry_delay,
                 )
             });
-            assert_eq!(result.err().as_deref(), Some(expected_error));
-            assert_eq!(sessions, expected_sessions);
+            if stop.is_ok() {
+                assert!(matches!(result, Ok(Outcome::Update)));
+                assert_eq!(pauses, [0, 0, 1, 2, 4, 8, 16, 30, 0, 1]);
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(Failure::Product(
+                        "camera retirement",
+                        home_cam::Error::Camera(camera::capture::Error::Device(DeviceError::Io))
+                    ))
+                ));
+                assert_eq!(pauses, [0]);
+            }
         }
     }
 }

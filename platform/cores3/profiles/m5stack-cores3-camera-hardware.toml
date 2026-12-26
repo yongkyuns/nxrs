@@ -1,0 +1,89 @@
+# CoreS3 GC0308 raw camera with software baseline JPEG, two CPUs and PSRAM.
+extends = "esp32s3-camera-stream"
+board = "esp32s3-m5-cores3:nsh"
+board-dir = "../board"
+hal = { tls = "nuttx" }
+iram-layout = "platform/nuttx/linker/esp32s3-camera-media.ld"
+
+[camera]
+device = "/dev/video0"
+jpeg-encoding = "software-vector"
+dma-buffer-memory = "user"
+# One held image, one completed image and one active DMA buffer.
+dma-buffer-count = 3
+
+[tls]
+record-bytes = 8192
+
+[scheduling]
+background = 80
+normal = 100
+
+[detector]
+# The raw camera and TLS path let numerical work progress on CPU 0.
+model = "pico"
+sample-ms = 1000
+compute-core = 0
+
+[kconfig.values]
+BOARDCTL = true
+# A fatal error is recorded in RTC SRAM before resetting the board.
+BOARDCTL_RESET = true
+BOARD_RESET_ON_ASSERT = 2
+BOARD_CRASHDUMP_CUSTOM = true
+BOARD_CRASHDUMP_EARLY = true
+ESP32S3_SPIRAM_MODE_QUAD = true
+ESP32S3_SPIRAM_SPEED_120M = true
+ESP32S3_CAM_VSYNC_FRAME_HIGH = true
+VIDEO_GC0308 = true
+ESP32S3_M5_CORES3_CAMERA = true
+ESP32S3_I2C_COMMAND_CHAIN = true
+I2C_DRIVER = true
+ARCH_LEDS = false
+ESP32S3_SPIRAM_SPEED_80M = false
+ESP32S3_CAM_XCLK_FREQUENCY = 20000000
+ESP32S3_CAM_DMA_BUFSIZE = 153600
+ESP32S3_I2C0_SDAPIN = 12
+ESP32S3_I2C0_SCLPIN = 11
+ESP32S3_CAM_XCLK_PIN = -1
+ESP32S3_CAM_PCLK_PIN = 45
+ESP32S3_CAM_VSYNC_PIN = 46
+ESP32S3_CAM_HREF_PIN = 38
+ESP32S3_CAM_D0_PIN = 39
+ESP32S3_CAM_D1_PIN = 40
+ESP32S3_CAM_D2_PIN = 41
+ESP32S3_CAM_D3_PIN = 42
+ESP32S3_CAM_D4_PIN = 15
+ESP32S3_CAM_D5_PIN = 16
+ESP32S3_CAM_D6_PIN = 48
+ESP32S3_CAM_D7_PIN = 47
+
+# Clear inherited settings that do not apply to this product.
+ARCH_CHIP_ESP32S3WROOM2N16R8V = "default"
+ESP32S3_DEVKIT_FREENOVE_CAMERA = "default"
+ESP32S3_SPIRAM_MODE_OCT = "default"
+ESP32S3_USBSERIAL = "default"
+VIDEO_OV3660 = "default"
+
+[kconfig.require]
+BOARD_CRASHDUMP_EARLY = true
+BOARD_RESET_ON_ASSERT = 2
+ESP32S3_SPIRAM_MODE_QUAD = true
+ESP32S3_CAM_VSYNC_FRAME_HIGH = true
+VIDEO_GC0308 = true
+ESP32S3_M5_CORES3_CAMERA = true
+ESP32S3_CAM_XCLK_FREQUENCY = 20000000
+ESP32S3_CAM_DMA_BUFSIZE = 153600
+ESP32S3_SPIRAM_SPEED_120M = true
+ESP32S3_SPIRAM_SPEED = 120
+BUILD_FLAT = true
+ESP32S3_CAM_XCLK_PIN = -1
+ESP32S3_SPIRAM_SIZE = 8388608
+ESP32S3_FLASH_16M = true
+
+# Clear inherited settings that do not apply to this product.
+ARCH_LEDS = "default"
+DEBUG_SYMBOLS = "default"
+ESP32S3_DEVKIT_FREENOVE_CAMERA = "default"
+ESP32S3_SPIRAM_SPEED_80M = "default"
+VIDEO_OV3660 = "default"

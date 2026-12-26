@@ -5,7 +5,7 @@
 mod api;
 pub use api::{
     Bounds, Capabilities, Config, Detection, DetectionResult, Detections, Detector, DeviceError,
-    Image, Score,
+    Image, ImageFormat, Score,
 };
 // Model compilation does not require a bound acquisition factory.
 cfg_if::cfg_if! {

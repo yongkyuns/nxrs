@@ -70,6 +70,14 @@ int macos_wifi_state(void *context, uint32_t *powered, uint32_t *mode,
     return 0;
   }
 }
+uint32_t macos_wifi_interface_index(void *context)
+{
+  @autoreleasepool {
+    const char *name = ((__bridge CWInterface *)context).interfaceName.UTF8String;
+    return name != NULL ? if_nametoindex(name) : 0;
+  }
+}
+
 int macos_wifi_addresses(void *context, void *arg,
                               void (*emit)(void *, uint32_t, uint32_t, const uint8_t *))
 {

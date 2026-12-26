@@ -1,10 +1,10 @@
 # Networking and storage
 
-Many firmware applications combine device control with communication and persistent data. Use standard Rust APIs for ordinary file and IP operations, then add an explicit ownership or delivery boundary where the workload needs one.
+A logger needs to keep sampling when a file write or socket call is slow. Choose the file or socket API first, then decide which part of the application may wait and how much data it may buffer. The examples below let you try both I/O paths on your computer.
 
-This chapter assumes you can run the [first application](first-application.md). The exercises below run on the host from the NXRS checkout. Target use additionally needs the selected profile's network and filesystem resources.
+Run the host commands from the NXRS checkout. On NuttX, select a profile with the required drivers and OS facilities, then configure the interface or mount the filesystem before starting application I/O.
 
-The [Rust API reference](../api.md) includes `transport::udp`, `storage::recording`, and the related capability and service contracts. Use it to look up exact methods while working through these examples.
+See the [Rust API reference](../api.md) for `media_recording::recording` and the related service contracts.
 
 ## Networking
 
@@ -14,23 +14,16 @@ A connection-handling component can own its socket, receive commands through a b
 
 Protocol choice remains with the application. A destination can receive dedicated commands or records. Broadcast and remote acknowledgement are separate protocol choices, not consequences of using Rust channels or sockets.
 
-### Try the packet-output example
+### Run the UDP qualification
 
-The [transport crate](../../hal/transport/README.md) provides a small `PacketSink` contract and optional UDP implementation. Run its host tests:
-
-```sh
-cargo test --locked -p nxrs-transport --features udp
-```
-
-The tests check actual loopback packet bytes as well as invalid inputs and independent socket ownership. No profile is required: `udp` explicitly enables shared Rust socket functionality.
-
-To send the example’s two datagrams to a receiver you are running on your own host:
+The loopback fixture uses `std::net::UdpSocket` directly. It checks datagram
+contents, timeout and nonblocking behavior, and release of the bound port.
 
 ```sh
-cargo run --locked -p nxrs-transport --features udp --example native_send -- 127.0.0.1:9000
+cargo run --locked -p nxrs-std-udp -- pass
 ```
 
-A successful send only means the local socket accepted the datagram. The example does not prove a receiver exists or that it processed the packet. Use the loopback tests for a self-contained receive check, or inspect the bytes at your receiver.
+The command succeeds when it prints `NXRS_UDP_REPORT` and exits with status 0. The report records the loopback checks. Run the [target qualification](../../tests/nuttx-std/udp/README.md) to exercise sockets inside NuttX.
 
 ### Decide what success means
 
@@ -40,8 +33,6 @@ A successful send only means the local socket accepted the datagram. The example
 | UDP packet submitted | Local socket acceptance | Sequence IDs, acknowledgements and retry/deduplication policy |
 | Bytes written to a TCP stream | Acceptance by the stream's write operation | Message framing and application-level response |
 | Peer reports an operation complete | The meaning defined by your protocol | Durable-state or exactly-once guarantees, if required and implemented |
-
-The [UDP API](../../hal/transport/src/udp.rs) accepts numeric addresses and reports backpressure. Its explicit constructor does not silently substitute a mock transport when a network is unavailable.
 
 ### Optional remote shell
 
@@ -115,7 +106,7 @@ selects the board and Wi-Fi HAL. NuttX Kconfig enables the native maintenance
 service. The Wi-Fi HAL owns radio
 access, and Dropbear owns the listener, authentication, and NSH terminal. The
 Rust command uses ordinary `std::io` and `std::thread`. It has no SSH dependency
-or portable SSH HAL API. The lab fixture starts and joins the native server and
+or portable SSH API. The lab fixture starts and joins the native server and
 keeps Wi-Fi available until shutdown completes.
 
 See the [Dropbear integration reference](../../docs/dropbear-ssh.md) for the
@@ -127,21 +118,21 @@ Use `std::fs` and `std::io` when the selected target supplies the required files
 
 Keep record formats separate from the filesystem implementation. Decide when data is buffered, flushed, rotated, or discarded, and report write failures to the owner. A recorder worker can isolate slower storage operations from other processing while keeping a fixed buffer budget.
 
-The existing [storage HAL](../../hal/storage/README.md) has a frame-record contract; it is not a general replacement for Rust file APIs. It exposes two distinct operations:
+The [media recording service](../../service/media-recording/README.md) has a frame-record contract; it is not a general replacement for Rust file APIs. It exposes two distinct operations:
 
 | Operation | Selection | Completion and cleanup |
 | --- | --- | --- |
 | Queued directory recording | `recording` Cargo feature and `recording::FileRecorder::create_new` | Append admits work; successful `flush()` is a commit barrier; `finish()` drains and joins |
-| Synchronous append/rollback record file | `create_record_file` with a configured NuttX storage binding | Appends and rollback use the owned file directly; unavailable acquisition reports `Unsupported` |
+| Synchronous append/rollback record file | `recording::record_file` with an exclusively created file | Appends and rollback use the owned file directly |
 
-The queued `FileRecorder` requires an existing parent directory on a trusted local filesystem with hard-link support. Its commit barrier covers publication of accepted records; remote filesystem failure semantics and directory durability after power loss are outside this adapter's contract. Check those requirements before choosing it for a board's storage medium. The [constructor contract](../../hal/storage/src/recording/writer.rs) states these limits.
+The queued `FileRecorder` requires an existing parent directory on a trusted local filesystem with hard-link support. Its commit barrier covers publication of accepted records; remote filesystem failure semantics and directory durability after power loss are outside this adapter's contract. Check those requirements before choosing it for a board's storage medium. The [constructor contract](../../service/media-recording/src/recording/writer.rs) states these limits.
 
-Choose the contract intentionally. Do not treat queue admission as a committed file or dropping a recorder as a successful flush. The [storage documentation](../../hal/storage/README.md) records the exact rollback, sticky-error and buffer ownership behavior.
+Choose the contract intentionally. Do not treat queue admission as a committed file or dropping a recorder as a successful flush. The [storage documentation](../../service/media-recording/README.md) records the exact rollback, sticky-error and buffer ownership behavior.
 
 ### Try the storage tests
 
 ```sh
-cargo test --locked -p nxrs-storage --features recording
+cargo test --locked -p nxrs-media-recording --features recording
 ```
 
 These host tests check actual committed records, queue limits, flush barriers, writer failures and explicit joining. They exercise the software path without requiring a hardware profile. Physical flash behavior and power-loss recovery need separate device tests.

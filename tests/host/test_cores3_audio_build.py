@@ -20,7 +20,7 @@ class AudioBuildEvidenceTests(unittest.TestCase):
         # Synthetic artifacts exercise the evidence validator, not a compiler.
         for name, data in (("nuttx", b"\x7fELFfixture"), ("nuttx.bin", b"image"), ("nuttx.map", b"map")):
             (self.native / name).write_bytes(data)
-        self.base = {"ARCH_BOARD_ESP32S3_M5_CORES3": "y", "ESP32S3_FLASH_16M": "y",
+        self.base = {"ARCH_BOARD_CUSTOM": "y", "ARCH_BOARD_CUSTOM_NAME": '"esp32s3-m5-cores3"', "ESP32S3_FLASH_16M": "y",
                      "BUILD_FLAT": "y", "DEBUG_LINK_MAP": "y"}
         self.mic = dict(self.base, **CHECK.PINS)
         self.mic.update({key: "y" for key in (

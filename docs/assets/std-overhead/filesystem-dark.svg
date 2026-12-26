@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="284" viewBox="0 0 640 284" role="img" aria-label="Added linked bytes">
+<rect width="640" height="284" rx="12" fill="#111a23"/>
+<g font-family="system-ui, sans-serif">
+<text x="22.0" y="26" text-anchor="start" font-size="18" fill="#f0f5fa">Added linked bytes</text>
+<rect x="447.0" y="15" width="15.0" height="13" rx="3" fill="#65aaf2"/>
+<text x="468.0" y="27" text-anchor="start" font-size="17" fill="#f0f5fa">C/POSIX</text>
+<rect x="550.0" y="15" width="15.0" height="13" rx="3" fill="#ffae74"/>
+<text x="571.0" y="27" text-anchor="start" font-size="17" fill="#f0f5fa">Rust</text>
+<path d="M22.0 40V254" stroke="#354757"/>
+<text x="22.0" y="276" text-anchor="start" font-size="15" fill="#b1bfcb">0</text>
+<path d="M147.2 40V254" stroke="#354757"/>
+<text x="147.2" y="276" text-anchor="middle" font-size="15" fill="#b1bfcb">2,000</text>
+<path d="M272.5 40V254" stroke="#354757"/>
+<text x="272.5" y="276" text-anchor="middle" font-size="15" fill="#b1bfcb">4,000</text>
+<path d="M397.7 40V254" stroke="#354757"/>
+<text x="397.7" y="276" text-anchor="middle" font-size="15" fill="#b1bfcb">6,000</text>
+<path d="M522.9 40V254" stroke="#354757"/>
+<text x="522.9" y="276" text-anchor="middle" font-size="15" fill="#b1bfcb">8,000</text>
+<text x="26.0" y="59" text-anchor="start" font-size="18" fill="#f0f5fa">Fixed read</text>
+<rect x="22.0" y="66" width="12.8" height="13" rx="3" fill="#65aaf2"/>
+<text x="41.8" y="78" text-anchor="start" font-size="16" fill="#f0f5fa">204</text>
+<rect x="22.0" y="83" width="53.1" height="13" rx="3" fill="#ffae74"/>
+<text x="82.1" y="95" text-anchor="start" font-size="16" fill="#f0f5fa">848</text>
+<text x="26.0" y="127" text-anchor="start" font-size="18" fill="#f0f5fa">Whole-file read</text>
+<rect x="22.0" y="134" width="37.1" height="13" rx="3" fill="#65aaf2"/>
+<text x="66.1" y="146" text-anchor="start" font-size="16" fill="#f0f5fa">592</text>
+<rect x="22.0" y="151" width="108.7" height="13" rx="3" fill="#ffae74"/>
+<text x="137.7" y="163" text-anchor="start" font-size="16" fill="#f0f5fa">1,736</text>
+<text x="26.0" y="195" text-anchor="start" font-size="18" fill="#f0f5fa">Staged replacement</text>
+<rect x="22.0" y="202" width="33.3" height="13" rx="3" fill="#65aaf2"/>
+<text x="62.3" y="214" text-anchor="start" font-size="16" fill="#f0f5fa">532</text>
+<rect x="22.0" y="219" width="505.9" height="13" rx="3" fill="#ffae74"/>
+<text x="534.9" y="231" text-anchor="start" font-size="16" fill="#f0f5fa">8,080</text>
+</g>
+</svg>

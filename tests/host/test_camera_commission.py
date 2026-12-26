@@ -40,6 +40,11 @@ class CommissionTests(unittest.TestCase):
                 provisioned.assert_called_once_with(console, packet.read_bytes(), (b's', b'password'))
         self.assertTrue(console.closed)
 
+    def test_open_network_has_explicit_wire_marker(self):
+        console = Console(b'NXRS_WIFI_CREDENTIALS_READY\n')
+        provision(console, b'NXC1' + bytes(96), (b's', b''))
+        self.assertEqual(console.output, b'\x01\xffs')
+
     def test_exact_acknowledgements_gate_chunks_and_final_completion(self):
         packet = b'NXC1'+bytes(96)
         lines = b'boot\nNXRS_BOOTSTRAP_PROVISION_READY max=269\n'+b''.join(

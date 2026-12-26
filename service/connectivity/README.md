@@ -1,0 +1,205 @@
+# Connectivity
+
+A tracker may have Wi-Fi, cellular and a paired phone available at the same
+time. Summary uploads can tolerate metered cellular data, while large map
+transfers usually cannot. Connectivity provides a shared way to request an
+admitted IP route and manage an authenticated BLE session. The product supplies
+the permission, endpoint, data budget and protocol.
+
+For pinned IP connections, `Endpoint::parse` validates an IPv4 address and
+SHA-256 certificate pin. The application supplies the parsed endpoint and
+retains its dial and route policy.
+
+## IP session
+
+`connectivity::open(config, wake)` returns a caller-owned `Session`. Choose
+`System` for ordinary OS networking, `Wifi` for a managed station, `Cellular`
+for managed PPP, `WifiCellular` for both managed bearers, or `Offline` for
+no IP route. Fixed-route constructors `open_wifi` and `open_cellular` retain
+only their own adapter. Opening both requires both configured HALs and successful
+initial admission. If opening the second link fails, stop the first through
+its HAL before returning the error. Once open, the two links progress and stop
+independently, including when one reports a terminal failure.
+
+Supply a bounded task-context wake callback for the existing owner.
+Call `poll` on wake or at `next_service()`. Obtain one retained `routes()`
+snapshot each turn and ask it to admit each operation:
+
+```rust
+use connectivity::RoutePolicy;
+
+let routes = link.routes();
+let summary = routes.admit(RoutePolicy::AnyConfigured);
+let map = routes.admit(RoutePolicy::WifiOrSystem);
+```
+
+The policies explicitly permit the configured bearer. `WifiOnly` permits
+only managed Wi-Fi. `WifiOrSystem` also permits OS-managed networking.
+`AnyConfigured` additionally permits cellular. Wi-Fi and system routing
+have unknown actual data costs. The product treats cellular as metered.
+When both managed links are eligible Wi-Fi wins, and cellular is selected
+during loss of the Wi-Fi route only for operations that permit it. There is
+no implicit fallback to the OS route or phone relay.
+
+Each admission has its own session identity, link generation, interface index
+and reported address. Compare it with the freshly selected admission before
+progressing pending and active connections. A change or loss retires that
+operation's socket and authentication context. An addressed link does not
+prove server reachability. TCP connection, peer authentication and application
+permission remain separate.
+
+Pass the admitted route's `interface_index()` to
+`tls::TcpDial::start_on`. Only explicitly selected System admits ordinary
+OS routing. A managed route needs an interface index and native binding support.
+The dial fails before connecting if native binding is unsupported.
+NuttX profiles that admit managed TCP routing enable `CONFIG_NET_BINDTODEVICE`.
+The Wi-Fi provider reports its interface index and observed link losses.
+Cellular additionally reports its IPv4 address and changes its generation on
+address replacement. Wi-Fi address changes without an observed link transition
+and underlying System route replacements are remaining provider limitations.
+
+`WifiAuth::Open` explicitly requests an open network. `WifiAuth::Wpa2Personal`
+requires a valid passphrase. Admission uses the Wi-Fi HAL's typed credentials,
+and the provider rejects unsupported modes. Empty or malformed protected
+credentials fail before the radio opens. The product controls provisioning and
+custody. Current Home Cam settings provide versioned records and checked
+readback with the radio stopped. They do not establish protected key storage.
+Motion Tracker reads a passphrase file during configuration and
+passes its credential to the association owner.
+
+The cellular HAL's 12-second stop deadline covers the SIM7080 guard times
+and command deadlines (10.2 seconds total, plus scheduling margin). It closes
+the existing cancellation pipe and waits for the PPP worker. On timeout the
+route is unavailable and the UART, TUN resources and exclusive modem admission
+remain owned by that worker. Retry stop to observe retirement. Drop cancels
+without joining; successful late cleanup permits a new session. An unverified
+return to command mode, a failed native UART/TUN close or worker failure
+quarantines the modem until reset.
+The host lifecycle test injects a stuck native operation, verifies cancellation,
+retained admission, late completion and permanent failure. The existing PPP
+QEMU fixture exercises the actual modem protocol and TLS recovery. A matched
+Motion Tracker QEMU upload build linked 944,679 bytes of flash (+312 bytes)
+and 94,452 bytes of static RAM (zero increase). The existing cellular worker
+retains its 15 KiB stack reservation.
+
+The Wi-Fi HAL handles disassociation, rejoin and recovery, and the cellular
+HAL handles PPP negotiation and redial. There is no additional service thread.
+Wi-Fi's managed station adapter in the HAL retains at most eight compact
+station events and drains at most sixteen per turn. It excludes scan payloads
+and preserves operation completions and ordered link transitions, including a
+loss and recovery between two calls to `poll`. The connectivity service maps
+the station state to the common route interface. Cellular uses its existing
+task-context notifications, with an
+optional coalesced ingress hint. System and offline routes allocate no
+session heap, queue or worker.
+
+## BLE
+
+`ble::relay::Relay` supplies one bounded, caller-polled byte tunnel over an
+admitted authenticated connection. Product code approves the destination and
+multiplexes message tags with its own protocol; the relay preserves partial
+writes and retires old streams on connection loss. It owns no worker or route
+selection. Navigation telemetry uses this tunnel for phone-assisted requests.
+
+Supply a legacy byte-stream service, optional notification service, a TLS
+identity and an expiry deadline. `ble::listen` accepts a wake endpoint,
+including a parked thread without an additional allocation.
+`ble::Pairing::poll(now)` advances the listener and handshake, retires a peer
+on a transport failure or a stalled 30-second handshake, and releases both
+connection and listener on pairing lease expiry. Only an authenticated peer
+can access the application byte stream. A timed-out handshake releases its
+slot while the pairing lease remains valid. `authenticated_peer()` is a
+running-program connection identity admitted only after TLS authentication.
+It changes on reconnection, even when the pairing secret is unchanged, and
+is absent after expiry before another poll. Callers compare this identity
+with the one that admitted their pending operations before accepting a reply.
+The temporary pairing secret authorizes the scoped connection. Product
+protocols determine which operations that connection can perform.
+The telemetry service supplies its UUIDs and protocol-specific framing, capture
+and flow control.
+
+A product with an admitted credential store can call `Pairing::with_key` to
+open a new lease with a commissioned key. Resumed leases conceal the code
+until an explicit local reveal request. This preserves the same handshake
+deadline, connection teardown, and lease expiry as ephemeral pairing.
+Credential generation, storage, rotation and subsequent listener admission
+remain product policy.
+
+## Build selection
+
+Applications declare the connectivity service dependency. The Wi-Fi and
+cellular adapters are optional dependencies selected automatically by
+`cargo nxrs build` from profile bindings. The default IP interface supports
+system and offline networking without either HAL. Authenticated BLE pairing
+is an independent software operation requested by its protocol consumer, which can omit the IP interface entirely.
+`ble::AVAILABLE` reports whether the selected providers implement peripheral
+operation and TLS pairing so a product can avoid reserving export buffers on unsupported
+platforms. Host library tests may enable individual adapters with ordinary
+Cargo features.
+
+Motion Tracker and Home Cam compose these sessions using their existing
+runtime owners. Network credentials and product endpoints remain part of
+their own configuration. No new worker, queue, or heap-backed route registry
+is required for selection. Opening a dual session admits the existing two
+HAL owners, including their native resources and stacks.
+
+## Qualification
+
+The route controls cover deterministic preference, denied cellular fallback
+for maps, recovery to Wi-Fi, interface identity reuse across sessions, and
+independent advancement and retirement after a bearer fault. Host credential
+and pairing controls refuse malformed protected credentials, retire incomplete
+authentication at its deadline, and preserve the listener for a later peer.
+Native macOS tests use the TLS SDK to check pairing expiry and peer retirement.
+
+The [Motion Tracker coexistence fixture](../../tests/nuttx-std/tracker-sim/README.md)
+runs the actual NuttX firmware, PPP stack, TLS and BLE peripheral path in
+ESP32-S3 QEMU with simulated devices and a local collector. The startup
+control checks two live IP interfaces by observing an ordinary TCP SYN on
+the first interface and an explicitly bound SYN on the second. Both test
+interfaces retire before the tracker starts.
+
+On the route admission build, the wall-clock export test delivered 9,355 samples
+from each IMU at 100 Hz and 187 GNSS fixes at 2 Hz across about 94 seconds
+of source time. There were zero sequence gaps despite three PPP outages and
+deliberate BLE controller-credit stalls. The collector authenticated again
+after every outage. Three checked joined restart and recovery cycles returned
+both heaps to their warm allocation and largest-free-block measurements.
+The communications worker retained at least 4,600 of 19,224 stack bytes
+(23.9%); the stack guard detected an intentional overwrite.
+
+The map test transferred 14,666 bytes over the paired phone path while PPP
+was online, including recovery from a deliberately dropped write. The display
+crossed a tile boundary and export continued at 100 Hz per IMU and 2 Hz for
+GNSS without gaps. The PPP collector received no map traffic.
+
+The QEMU image used 856,555 B of linked flash, 911,252 B of packaged image
+and 143,244 B of static RAM, within the existing qualification gates. The
+extra TUN slot is specific to the startup control. The physical CoreS3
+profile uses its normal Wi-Fi interface and PPP connection.
+
+A matched release build of Motion Tracker on `m5stack-cores3-stamp-catm`
+compares main at `75248859` with the route admission and pairing changes.
+The firmware uses the same pinned compiler, SDK, profile and byte-identical
+effective Kconfig.
+
+| Measure | Main | With route admission | Change |
+| --- | ---: | ---: | ---: |
+| Linked flash | 1,402,997 B | 1,407,769 B | +4,772 B |
+| Packaged image | 1,431,876 B | 1,431,932 B | +56 B |
+| Static RAM | 213,524 B | 213,524 B | 0 B |
+
+Both builds passed target ABI and symbol checks. The CoreS3 measurements
+establish linked resource cost. Simultaneous physical Wi-Fi/PPP/BLE throughput,
+dynamic heap, worker stack headroom and transition latency remain to be
+qualified under #657/#425.
+
+The authenticated-peer lifetime change adds 284 B linked flash in the same
+CoreS3 Stamp CatM product, with unchanged packaged image (1,431,932 B) and
+static RAM (213,556 B), compared with the credential-custody build at
+`ef7ec745` with byte-identical Kconfig. It adds no worker or heap allocation
+to peer admission. The tracker regressions reject a phone map response when
+the admitted peer changes, disconnects, or reaches its deadline. Retiring
+the BLE relay discards its buffered bytes before further inner TLS progress.
+Native TLS and host regressions passed; physical behavior and the updated
+whole-firmware QEMU test remain separate qualification.

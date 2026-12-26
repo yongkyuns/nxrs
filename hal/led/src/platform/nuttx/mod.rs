@@ -4,22 +4,20 @@
 #[cfg(not(any(target_os = "nuttx", all(test, unix))))]
 compile_error!("NuttX LED provider requires NuttX; host admission is unit-test-only");
 
-use crate::{DeviceError, Led, LedSet};
+use crate::{ownership::Lease, DeviceError, Led, LedSet};
 use std::ffi::c_int;
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
 
-unsafe extern "C" {
-    // 0 = success; otherwise the positive errno captured by the C helper.
-    // The helpers never close/retain fd and never retain output pointers.
-    fn userled_supported(fd: c_int, supported: *mut u32) -> c_int;
-    fn userled_set(fd: c_int, index: u8, on: c_int) -> c_int;
-}
+mod ffi;
+use self::ffi::{userled_set, userled_supported};
 
 pub struct UserLeds {
     file: File,
     supported: LedSet,
+    // File destruction precedes release of the configured endpoint.
+    _lease: Lease,
 }
 
 impl UserLeds {
@@ -31,6 +29,7 @@ impl UserLeds {
     }
 
     fn open_path(path: &str) -> Result<Self, DeviceError> {
+        let lease = Lease::acquire()?;
         // Do not create or truncate device nodes. Failed configuration drops
         // this same File, without adopting its descriptor into a second owner.
         let file = OpenOptions::new()
@@ -44,6 +43,7 @@ impl UserLeds {
         Ok(Self {
             file,
             supported: LedSet::from_bits(supported),
+            _lease: lease,
         })
     }
 }

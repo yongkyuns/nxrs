@@ -1,0 +1,61 @@
+# ESP32-S3 DevKit QEMU IMU qualification
+
+The `esp32s3-devkit-imu-qemu` qualification profile runs one Rust acquisition
+program with the production IMU HAL and either the BMI270 or LSM6DSO chip driver.
+The test registers an emulated I²C or SPI controller through the native NuttX
+upper half. BMI270 supplies FIFO data, its sensor clock and a synthetic INT1
+interrupt. LSM6DSO supplies tagged FIFO words and uses the HAL's periodic wake.
+
+Prepare the [QEMU host tools](../../../docs/nuttx-qemu.md#prepare-the-host-tools)
+for Linux, Apple Silicon macOS or Windows through WSL2. In a dedicated Bash
+shell at the repository root, build and run the default combination.
+
+```sh
+source target/qemu-tools/environment.sh
+fixture=tests/nuttx-std/imu-qemu
+cargo nxrs build --manifest-path "$fixture/Cargo.toml" \
+  --target esp32s3_devkit_imu_qemu \
+  --target-c-source "$fixture/imu_bus.c" \
+  --target-c-source "$fixture/bmi270_lower.c" \
+  --out target/imu-qemu
+python3 "$fixture/run.py" target/imu-qemu --sensor bmi270 --bus i2c
+```
+
+For each additional combination, select the matching mock source and overlay.
+Use a separate output directory or reuse the build directory sequentially.
+The runner's `--sensor` and `--bus` arguments identify the expected selection.
+
+| Sensor | Bus | Mock source | Overlay |
+| --- | --- | --- | --- |
+| BMI270 | I²C | `bmi270_lower.c` | Default profile |
+| BMI270 | SPI | `bmi270_lower.c` | `spi.overlay.toml` |
+| LSM6DSO | I²C | `lsm6dso_lower.c` | `lsm6dso.overlay.toml` |
+| LSM6DSO | SPI | `lsm6dso_lower.c` | `lsm6dso-spi.overlay.toml` |
+
+The fixture checks six samples for sequence, SI units and nominal cadence at
+100 Hz (BMI270) or 104 Hz (LSM6DSO). BMI270 also checks 10 ms capture timestamp
+spacing. LSM6DSO currently reports reception timestamps. The fixture joins the
+worker and checks sensor shutdown and resource cleanup. It checks the short
+steady-state timeout after a valid burst, injects FIFO overflow and checks that
+both the event and repeated joins report it. It then leaves the
+FIFO empty and the interrupt low, checks `InterruptTimeout` for BMI270 or
+`SampleTimeout` for LSM6DSO, and verifies recovery with six more samples. The I²C model checks address, native open and
+close. The SPI model checks transaction lock, chip select and wire framing.
+A further test delivers three bursts separated by 120 and 180 ms delays.
+The interrupt model temporarily asserts an empty FIFO's IRQ and then holds
+it high permanently. The short gap must recover, while a persistent empty
+FIFO must produce `SampleTimeout`. After the fault, reopen, verify another burst and cancel the
+session. Each runner verifies the selected driver and bus, pass reports and
+shell status.
+
+Every open must complete within one second of guest time. The test prints
+`IMU_OPEN_MS` on initial startup and recovery. This catches scheduler-tick
+rounding of the BMI270's microsecond register waits without modeling electrical
+bus transfer time.
+
+The [sensor-bus tutorial](../../../website/guide/sensor-bus.md) gives complete
+commands for all four native QEMU builds and for running the same firmware
+images with the browser ESP-EMU WebAssembly emulator. The existing ESP32-S3
+QEMU workflow retains each combination's build record, console, and flash image
+for reuse in the browser. Physical GPIO signaling, controller transfers, and
+interrupt latency use the [separate hardware qualification](../imu-qualification/README.md).

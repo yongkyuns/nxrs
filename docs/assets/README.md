@@ -29,18 +29,30 @@ parses correctly can still contain overlapping text or ambiguous connections.
 
 | Figure | What it explains |
 | --- | --- |
+| [Queue capacity and deadline](nxrs-queue-deadline.svg) | The payload capacity needed for a bounded pause and the separate response-time budget |
+| [Shutdown wait cycle](nxrs-shutdown-wait-cycle.svg) | The dependency between join, a blocked send and the only queue consumer |
+| [Latency boundaries](nxrs-latency-boundaries.svg) | Acquisition, queue delivery and useful output; elapsed time versus CPU time |
+| [Message comparison](nxrs-message-comparison.svg) | Same-board stream p99, generated from the recorded physical results |
+| [Device emulation levels](nxrs-emulation-levels.svg) | CPU instruction, NuttX SIM and capability HAL execution boundaries |
+| [Shared emulation models](nxrs-emulation-model-reuse.svg) | Reusing native device and browser peer models across runtime bridges |
 | [Architecture overview](nxrs-architecture.svg) | Profiles, reusable firmware and the parallel std/peripheral routes to NuttX |
+| [Six call paths into NuttX](nxrs-stack-paths.svg) | Networking, UART, storage, IMU, LED, and threads across the Rust and native boundaries |
 | [Application interfaces](nxrs-interface-boundaries.svg) | Public capability contracts, private providers and ordinary Rust APIs |
 | [Build workflow](nxrs-build-workflow.svg) | Source inputs, selected dependencies, compilation and checked output |
 | [Profile composition](nxrs-profile-composition.svg) | Resources, physical devices, canonical instances and aliases |
+| [Motion Tracker profile and resource ownership](nxrs-motion-tracker-product.svg) | The dashboard and BLE example from generated configuration to the sensor and radio resources |
+| [Home Cam profile and resource ownership](nxrs-home-cam-product.svg) | Shared camera pipeline, browser fixture and physical resource bindings |
+| [Motion Tracker software communication](nxrs-motion-tracker-software.svg) | Typed acquisition events, latest observations, bounded fusion input, ordered export and app control |
+| [Home Cam software communication](nxrs-home-cam-software.svg) | Capture, independent stream and inference workers, network state and metadata |
+| [IMU profile and resource ownership](nxrs-imu-profile-ownership.svg) | The same IMU application with profile-selected chip, bus and wake resources |
 | [Owner event loop](nxrs-owner-event-loop.svg) | Bounded input, one wait, private state and synchronous handling |
 | [Owner lifecycle](nxrs-owner-lifecycle.svg) | Startup, cancellation, joined cleanup and retained failure ownership |
 | [Controller commands and shutdown](nxrs-controller-command.svg) | Bounded admission, completion tickets, and closing, draining and joining one command owner |
 | [Acquisition boundary](nxrs-acquisition-boundary.svg) | Device acquisition and typed task-context admission |
 | [Independent inbox capacities](nxrs-priority-inboxes.svg) | Stop, important and ordinary queues feeding one selection point |
 | [NuttX device access](nxrs-device-access.svg) | Qualified std operations and private native controls reaching VFS drivers |
-| [Navigation data flow](nxrs-navigation-dataflow.svg) | Acquisition workers, sensor services, fusion and command inputs |
-| [Navigation event communication](nxrs-event-communication.svg) | The demo's sixteen-slot fusion inbox and owner loop |
+| [Navigation data flow](nxrs-navigation-dataflow.svg) | Acquisition workers, fusion and command inputs |
+| [Navigation event communication](nxrs-event-communication.svg) | The 64-slot fusion inbox, shared estimator worker and freshness deadlines |
 | [Service qualification dependencies](nxrs-service-dependencies.svg) | Camera test composition and navigation capability dependencies |
 | [Active-object stress](nxrs-ao-stress.svg) | Configurable producers, worker inboxes and collector overload boundaries |
 | [Camera pipeline](nxrs-camera-pipeline.svg) | Independent streaming and one-frame inference ownership |
@@ -48,3 +60,5 @@ parses correctly can still contain overlapping text or ambiguous connections.
 The measurement-specific artwork in [rtos-comparison](rtos-comparison/README.md)
 has its own recorded source data and renderer. A presentation change must not
 alter the historical results or imply additional hardware qualification.
+
+The message-comparison chart reads the current WROOM stream rows from `tests/rtos-characterization/wroom-review-2026-11-17.json` and plots the maximum of three per-run p99 values. Keep the workload, units and board scope in its caption. New results require a separately qualified campaign; regenerating artwork is not a measurement.

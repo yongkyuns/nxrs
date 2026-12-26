@@ -91,7 +91,7 @@ class ExternalConsumerTests(unittest.TestCase):
         self.assertFalse((self.directory / "deps/tools/build").exists())
         self.assertFalse(any((self.directory / "deps/platform").glob("*/profile.toml")))
         self.assertFalse((self.directory / "deps/driver/acquisition").exists())
-        self.assertTrue((self.directory / "deps/hal/acquisition/Cargo.toml").is_file())
+        self.assertTrue((self.directory / "deps/shared/acquisition/Cargo.toml").is_file())
         self.assertFalse((self.directory / "deps/platform/hal-build.rs").exists())
         native = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform)
         for profile in dict.fromkeys((None, "mock", native)):
@@ -114,6 +114,79 @@ class ExternalConsumerTests(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                 self.assertIn("external consumer:", run.stdout)
         self.assertEqual((self.directory / "Cargo.lock").read_bytes(), self.lock)
+
+    def test_telemetry_consumer_without_transport_runtime(self):
+        fixture = FIXTURE.with_name("telemetry-consumer")
+        directory = self.directory / "telemetry-consumer"
+        shutil.copytree(fixture, directory)
+        manifest = tomllib.loads((fixture / "Cargo.toml").read_text())
+        pending = [ROOT / dependency["path"].removeprefix("deps/")
+                   for dependency in dependencies(manifest)
+                   if isinstance(dependency, dict) and "path" in dependency]
+        copy_dependency_closure(directory, pending)
+        environment = {**self.environment,
+                       "CARGO_TARGET_DIR": str(self.directory / "telemetry-target")}
+
+        def command(*arguments):
+            result = subprocess.run(["cargo", *arguments], cwd=directory,
+                                    env=environment, capture_output=True, text=True,
+                                    timeout=180)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result
+
+        # A fresh Cargo cache might lack metadata for an unused optional
+        # dependency. Resolve and fetch it only in that case; the actual
+        # detached compilation still runs with a fixed lockfile and offline.
+        initial = subprocess.run(["cargo", "generate-lockfile", "--offline"],
+                                 cwd=directory, env=environment,
+                                 capture_output=True, text=True, timeout=180)
+        if initial.returncode:
+            self.assertIn("no matching package named", initial.stderr)
+            command("generate-lockfile")
+            version = subprocess.check_output(["rustc", "-vV"], env=environment, text=True)
+            host = next(line.split(": ", 1)[1] for line in version.splitlines()
+                        if line.startswith("host: "))
+            command("fetch", "--locked", "--target", host)
+        lock = (directory / "Cargo.lock").read_bytes()
+        for capability, other in (("imu", "gnss"), ("gnss", "imu")):
+            tree = command("tree", "--offline", "--locked", "-e", "normal",
+                           "-p", f"nxrs-{capability}").stdout
+            for excluded in (f"nxrs-{other}", "nxrs-navigation-services",
+                             "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
+                self.assertNotIn(excluded, tree)
+        generic = command("tree", "--offline", "--locked", "-e", "normal",
+                          "-p", "nxrs-telemetry-service", "--no-default-features").stdout
+        self.assertEqual(len(generic.strip().splitlines()), 1, generic)
+        built = command("build", "--offline", "--locked", "--message-format=json")
+        records = [json.loads(line) for line in built.stdout.splitlines() if line]
+        compiled = {item["target"]["name"] for item in records
+                    if item.get("reason") == "compiler-artifact"}
+        self.assertIn("telemetry", compiled)
+        self.assertIn("navigation", compiled)
+        self.assertIn("imu", compiled)
+        self.assertIn("gnss", compiled)
+        self.assertTrue(compiled.isdisjoint({"ble", "cellular", "wifi", "connectivity", "tls",
+                                            "execution", "linux_gio", "nxrs_motion_tracker", "sensor_fusion", "stack_algebra"}),
+                        f"unexpected runtime dependencies: {sorted(compiled)}")
+        binary = next(item["executable"] for item in records
+                      if item.get("reason") == "compiler-artifact"
+                      and item["target"]["name"] == "telemetry-consumer"
+                      and item.get("executable"))
+        run = subprocess.run([binary], cwd=directory, env=environment,
+                             capture_output=True, text=True, timeout=15)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("one IMU and a caller-owned collector stream", run.stdout)
+        self.assertEqual((directory / "Cargo.lock").read_bytes(), lock)
+
+        # Removing the source schemas must fail even with previously generated
+        # bindings still present in Cargo's output directory.
+        for schema in (directory / "proto").glob("*.proto"):
+            schema.unlink()
+        stale = subprocess.run(["cargo", "build", "--offline", "--locked"],
+                               cwd=directory, env=environment, capture_output=True,
+                               text=True, timeout=180)
+        self.assertNotEqual(stale.returncode, 0, stale.stdout + stale.stderr)
+        self.assertIn("no Protobuf schema files in proto directory", stale.stderr)
 
     def test_isolated_hal_packages_do_not_require_sibling_sensor_catalogs(self):
         for capability in ("imu", "gnss", "camera"):
@@ -159,7 +232,7 @@ class ExternalConsumerTests(unittest.TestCase):
                                     if item.get("reason") == "compiler-artifact"}
                         self.assertIn(capability, compiled)
                         if capability == "imu":
-                            self.assertTrue(compiled.isdisjoint({"composition", "nxrs_bmi270",
+                            self.assertTrue(compiled.isdisjoint({"device", "nxrs_bmi270",
                                                                "nxrs_lsm6dso", "i2c", "spi"}))
                         for other in {"imu", "gnss", "camera"} - {capability}:
                             self.assertNotIn(other, compiled)
@@ -177,7 +250,7 @@ class ExternalConsumerTests(unittest.TestCase):
         frontend = compiler_output / "debug" / ("nxrs-build" + suffix)
         output = self.directory / "product"
         result = subprocess.run(
-            [str(frontend), "--workspace-root", str(ROOT), "build", "--profile", "mock",
+            [str(frontend), "--workspace-root", str(ROOT), "build", "--target", "mock",
              "--manifest-path", str(self.directory / "Cargo.toml"), "--out", str(output)],
             cwd=self.directory, env=self.environment, capture_output=True, text=True, timeout=180,
         )
@@ -187,6 +260,32 @@ class ExternalConsumerTests(unittest.TestCase):
         run = subprocess.run([str(binary), str(self.directory / "receipt-output"), "--sensors"],
                              env=self.environment, capture_output=True, text=True, timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+        # Recheck ordinary source edits even when prepared inputs and compiled
+        # artifacts already exist. Renaming or grouping a HAL import must not
+        # let an application create a separate physical-device owner.
+        source = self.directory / "src/main.rs"
+        manifest = self.directory / "Cargo.toml"
+        original_source = source.read_text()
+        try:
+            for imported in (
+                "use motion::construction::Instance;",
+                "use position::{construction as factory};",
+                "use motion::*; use construction::Instance;",
+            ):
+                with self.subTest(imported=imported):
+                    source.write_text(imported + "\n" + original_source)
+                    rejected = subprocess.run(
+                        [str(frontend), "--workspace-root", str(ROOT), "build", "--target", "mock",
+                         "--manifest-path", str(manifest), "--out", str(output)],
+                        cwd=self.directory, env=self.environment, capture_output=True, text=True, timeout=180,
+                    )
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn(f"{source}:1", rejected.stderr)
+                    self.assertIn("uses the construction API", rejected.stderr)
+                    self.assertIn("named device accessors", rejected.stderr)
+        finally:
+            source.write_text(original_source)
 
         # Cargo must fail before acquisition if given the right profile for the wrong target.
         data = json.loads(receipt.read_text())

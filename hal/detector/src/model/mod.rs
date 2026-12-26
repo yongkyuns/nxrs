@@ -15,5 +15,5 @@ pub fn open(
     if config.require_localization {
         return Err(crate::DeviceError::Unsupported);
     }
-    Ok(person::MobileNet::default())
+    person::MobileNet::new()
 }

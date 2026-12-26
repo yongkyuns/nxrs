@@ -20,6 +20,13 @@ SPEC.loader.exec_module(BOOT)
 
 
 class BootWiringTests(unittest.TestCase):
+    def test_camera_pil_preserves_product_camera_and_runtime_configuration(self):
+        product = resolve("m5stack-cores3-camera")
+        pil = resolve("cores3-camera-pil")
+        self.assertEqual(pil["camera"], product["camera"])
+        for field in ("detector", "scheduling", "mcuboot", "init", "kconfig", "hal"):
+            self.assertEqual(pil[field], product[field], field)
+
     def test_direct_startup_requires_coherent_boot_and_bounded_native_args(self):
         configure = runpy.run_path(str(ROOT / "tools/build/nuttx/init.py"))["application_config"]
         profile = resolve("esp32s3-camera-stream-startup")
@@ -43,7 +50,7 @@ class BootWiringTests(unittest.TestCase):
         for changed in ({"scratch-offset": 0, "scratch-size": 0x1000},
                         {"scratch-offset": 0xfc0000},
                         {"scratch-offset": 0x10000, "scratch-size": 0x10000}):
-            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "config partition"):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "settings partition"):
                 BOOT.application_config({**profile, "mcuboot": {**profile["mcuboot"], **changed}})
         self.assertFalse(BOOT.protected(profile))
         self.assertNotEqual(profile["image-class"], resolve("esp32s3-camera-stream-mcuboot")["image-class"])
@@ -272,26 +279,18 @@ int main(void) {
     @unittest.skipUnless(os.environ.get("NXRS_MCUBOOT_SOURCE"), "set pinned SDK source for image-class regression")
     def test_native_image_class_matches_only_the_configured_product(self):
         sdk = Path(os.environ["NXRS_MCUBOOT_SOURCE"])
-        relative = "boot/espressif/port/esp_mcuboot.c"
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            path = directory / relative
-            path.parent.mkdir(parents=True)
-            path.write_bytes((sdk / relative).read_bytes())
-            if "fih_ret boot_uuid_cid_match(" not in path.read_text():
-                subprocess.run(["patch", "--batch", "-p1", "-i", str(ROOT / "upstream/mcuboot/patches/0006-espressif-image-class.patch")],
-                               cwd=directory, check=True, capture_output=True)
-            source = path.read_text().split("fih_ret boot_uuid_cid_match(", 1)[1]
-            (directory / "class.inc").write_text("fih_ret boot_uuid_cid_match(" + source[:source.index("\n}\n") + 3])
             config = directory / "mcuboot_config/mcuboot_config.h"
             config.parent.mkdir()
             expected = UUID(resolve("esp32s3-camera-stream-mcuboot")["image-class"]).bytes
-            config.write_text("#define CONFIG_ESP_IMAGE_CLASS_ID " +
+            config.write_text("#define MCUBOOT_UUID_CID 1\n#define CONFIG_ESP_IMAGE_CLASS_ID " +
                               ",".join(f"0x{byte:02x}" for byte in expected) + "\n")
             executable = directory / "class"
             subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-I", str(directory),
                             "-I", str(sdk / "boot/bootutil/include"),
                             str(ROOT / "tests/host/mcuboot_image_class.c"),
+                            str(ROOT / "tools/build/src/ffi/mcuboot_image_class.c"),
                             str(sdk / "boot/bootutil/src/fault_injection_hardening.c"),
                             "-o", str(executable)], check=True)
             subprocess.run([str(executable)], check=True, timeout=5)
@@ -629,7 +628,7 @@ class RomSigningTests(unittest.TestCase):
             (metadata_dir / 'METADATA').write_text('Name: imgtool\nVersion: 0.0.0\n')
             from unittest.mock import patch
             with patch.dict(os.environ, {'PYTHONPATH': str(fake_sdk)}):
-                with self.assertRaisesRegex(ValueError, 'factory API requires imgtool 2.2.0'):
+                with self.assertRaisesRegex(ValueError, 'factory API requires imgtool 2.4.0'):
                     factory.prepare(profile, directory, image, root, app_root, flash_key,
                                     directory / 'mismatched-factory')
             self.assertFalse((directory / 'mismatched-factory').exists())

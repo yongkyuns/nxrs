@@ -1,0 +1,62 @@
+# USB processor-in-the-loop additions to the single CoreS3 Microduck profile.
+# BLE and shared memory/clock settings remain in the base; PIL admits TLS.
+hal = { console = "nuttx", tls = "nuttx" }
+
+[console]
+device = "/dev/console"
+
+[kconfig.values]
+ESP32S3_RNG = true
+DEV_RANDOM = true
+ESP32S3_USBSERIAL_BATCH_TX = true
+SERIAL_TERMIOS = true
+SYSLOG = true
+RAMLOG = true
+RAMLOG_SYSLOG = true
+RAMLOG_NONBLOCKING = true
+SYSLOG_BUFFER = true
+TTY_FORCE_PANIC = false
+TTY_LAUNCH = false
+# Keep diagnostics off the binary USB stream while the foreground app runs.
+SYSLOG_CONSOLE = false
+SYSLOG_DEFAULT = false
+SYSLOG_CHAR = false
+SYSLOG_STREAM = false
+SYSLOG_RPMSG = false
+SYSLOG_RTT = false
+SYSLOG_CDCACM = false
+SYSLOG_INTBUFFER = false
+SYSLOG_REGISTER = false
+SYSLOG_IOCTL = false
+SYSLOG_CRLF = false
+SYSLOG_CHARDEV = false
+CONSOLE_SYSLOG = false
+# One stop-and-wait input frame is at most 208 bytes; the rings reserve one.
+ESP32S3_USBSERIAL_RXBUFSIZE = 256
+SERIAL_CONSOLE_TXBUFSIZE = 256
+RAMLOG_BUFSIZE = 1032
+SYSLOG_MAX_CHANNELS = 1
+SYSLOG_BUFSIZE = 64
+SYSLOG_DEVPATH = '"/dev/kmsg"'
+
+[kconfig.require]
+ESP32S3_RNG = true
+DEV_RANDOM = true
+SERIAL_TERMIOS = true
+ESP32S3_USBSERIAL_RXBUFSIZE = 256
+ESP32S3_USBSERIAL_BATCH_TX = true
+SYSLOG_CONSOLE = false
+SYSLOG_DEFAULT = false
+SYSLOG_CHAR = false
+SYSLOG_STREAM = false
+SYSLOG_RPMSG = false
+SYSLOG_RTT = false
+SYSLOG_CDCACM = false
+SYSLOG_INTBUFFER = false
+SYSLOG_REGISTER = false
+SYSLOG_IOCTL = false
+SYSLOG_CRLF = false
+SYSLOG_CHARDEV = false
+CONSOLE_SYSLOG = false
+TTY_FORCE_PANIC = false
+TTY_LAUNCH = false

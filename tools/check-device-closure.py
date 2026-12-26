@@ -26,6 +26,11 @@ BIN = "event-demo"
 BASE = "platform/cores3/profile.toml"
 OVERLAY = "tests/host/fixtures/lsm6dso-overlay.toml"
 BSP = "platform/nuttx/resources/esp32s3-m5-cores3.toml"
+BOARD_SOURCES = tuple("platform/cores3/board/" + name for name in (
+    "Kconfig", "configs/nsh/defconfig", "include/board.h", "include/board_memorymap.h",
+    "scripts/Make.defs", "src/Make.defs", "src/cores3_i2c.h", "src/esp32s3_boot.c",
+    "src/esp32s3_camera.c", "src/esp32s3_lcd_bus.c",
+))
 MATRIX_ROOT = "tests/nuttx-std/device-composition"
 TWO_IMUS = MATRIX_ROOT + "/overlays/two-bmi270.toml"
 MIXED_IMUS = MATRIX_ROOT + "/overlays/mixed-imu.toml"
@@ -44,7 +49,7 @@ MATRIX_CASES = {
 }
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 OBJECT = re.compile(
-    r"composition::(imu|gnss)_factory::(PRIMARY_DEVICE|DEVICE_[0-9]+)"
+    r"device::(imu|gnss)_factory::(PRIMARY_DEVICE|DEVICE_[0-9]+)"
     r"(?:::h[0-9a-f]{16})?(?:\.llvm\.[0-9A-Fa-f]+)?\Z")
 
 
@@ -64,7 +69,7 @@ def expected_case(case):
     app = {"package": APP, "bin": BIN, "manifest": "app/event-demo/Cargo.toml", "command": "event_demo"}
     capabilities = {"gnss", "imu"}
     aliases = {"gnss": "navigation", "imu": "imu"}
-    resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 38400},
+    resources = {"receiver_uart": {"kind": "uart", "device": "/dev/ttyS1", "baud": 921600},
                  "sensor_bus": {"kind": "i2c", "device": "/dev/i2c0", "frequency": 400000}}
     if case in CASES:
         imus = [("imu", "PRIMARY_DEVICE", case, CASES[case])]
@@ -92,22 +97,23 @@ def expected_case(case):
             f'declare_device!({instance}, "{identifier}", ::r#{driver}::{model["implementation"]}'
             f'<resources::Bus{delay}>, resources::I2cResource, resources::open_i2c, '
             f'(resource::Config {{ path: "{model["path"]}", frequency: {model["frequency"]} }}, '
-            f'{model["address"]}), None, 16384, true);')
+            f'{model["address"]}), None, true);')
     declarations["gnss"] = ['declare_device!(PRIMARY_DEVICE, "navigation", ::r#ubx::NeoM9n<Serial>, '
-                            '"/dev/ttyS1", 38400, 16384, false);']
+                            '"/dev/ttyS1", 921600, false);']
     accessors = {"imu": {"imu": "PRIMARY_DEVICE", "primary_imu": "PRIMARY_DEVICE"},
                  "gnss": {"navigation": "PRIMARY_DEVICE", "primary_gnss": "PRIMARY_DEVICE"}}
     if case in MATRIX_CASES:
         accessors["imu"] |= {"primary_alias": "PRIMARY_DEVICE", "secondary": "DEVICE_1"}
         accessors["gnss"]["primary_alias"] = "PRIMARY_DEVICE"
+    imu_fallback = "pub use super::unavailable_secondary as secondary;\n" if case in CASES else ""
     generated = {cap: "// Generated canonical device instances.\n" + "\n".join(declarations[cap])
-                 + "\npub mod devices {\n" + "".join(
+                 + "\npub mod devices {\n" + (imu_fallback if cap == "imu" else "") + "".join(
                      f"pub fn r#{name}() -> &'static impl super::Device {{ &super::{instance} }}\n"
                      for name, instance in sorted(accessors[cap].items())) + "}\n"
                  for cap in capabilities}
     drivers = {driver for _, _, driver, _ in imus} if "imu" in capabilities else set()
     features = drivers | ({"i2c"} if "imu" in capabilities else set()) | ({"ubx"} if "gnss" in capabilities else set())
-    required = {app["package"], "nxrs-composition", "nxrs-acquisition"} | {"nxrs-" + cap for cap in capabilities}
+    required = {app["package"], "nxrs-device", "nxrs-acquisition"} | {"nxrs-" + cap for cap in capabilities}
     required |= {"nxrs-" + driver for driver in drivers}
     required |= {"nxrs-i2c", "nxrs-gpio"} if "imu" in capabilities else set()
     if "gnss" in capabilities:
@@ -167,10 +173,18 @@ def package_name(artifact):
     prefix, separator, fragment = identity.rpartition("#")
     require(separator and fragment, f"invalid Cargo package identity: {identity}")
     if "@" in fragment:
-        return fragment.rsplit("@", 1)[0]
-    # Cargo omits a redundant name for e.g. the private std source package.
-    require(prefix.startswith("path+file://"), f"unnamed non-path Cargo package: {identity}")
-    return Path(unquote(urlsplit(prefix[5:]).path)).name
+        name = fragment.rsplit("@", 1)[0]
+    else:
+        # Cargo omits a redundant name when the package matches the source
+        # directory or Git repository name (for example, std or stack-algebra).
+        require(re.fullmatch(r"[0-9]+\..+", fragment), "invalid Cargo package version")
+        if prefix.startswith("path+file://"):
+            name = Path(unquote(urlsplit(prefix.removeprefix("path+")).path)).name
+        else:
+            require(prefix.startswith("git+https://"), "unsupported Cargo package identity")
+            name = Path(unquote(urlsplit(prefix.removeprefix("git+")).path)).name.removesuffix(".git")
+    require(re.fullmatch(r"[A-Za-z0-9_-]+", name) is not None, "invalid Cargo package name")
+    return name
 
 
 def normal_packages(selection):
@@ -207,6 +221,16 @@ def artifact_scopes(records, names, recorded_out, out):
                                    out / "cargo", TARGET)
     except AssertionError as error:
         raise ValueError(f"invalid host/target Cargo evidence: {error}") from error
+
+
+def cargo_target_output(path, release, package):
+    """Recognize legacy deps and Cargo 1.100's package-owned intermediate output."""
+    if ".." in path.parts or not path.is_relative_to(release):
+        return False
+    parts = path.relative_to(release).parts
+    return (len(parts) == 2 and parts[0] == "deps"
+            or len(parts) == 5 and parts[:2] == ("build", package)
+            and re.fullmatch(r"[0-9a-f]{16}", parts[2]) is not None and parts[3] == "out")
 
 
 class Evidence:
@@ -294,9 +318,11 @@ def validate_selection(evidence, case, revision):
     composition = s["resolved-composition"]
     graph = r["graph"]
     require(composition["graph"] == graph, "provider/receipt composition mismatch")
+    require(r["data"].get("playback") is None, "device closure requires physical devices")
     require(composition["semantic-digest"] == r["semantic_digest"] == json_digest({
         "graph": graph, "target": r["data"].get("target"),
-        "nuttx-resources": r["data"].get("resolved-nuttx-resources")}), "semantic digest mismatch")
+        "nuttx-resources": r["data"].get("resolved-nuttx-resources"),
+        "playback": None}), "semantic digest mismatch")
     require(composition["input-fingerprint"] == r["raw_fingerprint"]
             and SHA.fullmatch(r["raw_fingerprint"]), "input fingerprint mismatch")
     require(graph["version"] == 1 and graph["mode"] == "hardware", "wrong composition mode")
@@ -304,8 +330,8 @@ def validate_selection(evidence, case, revision):
         f"wrong {case} device model, bus or endpoint")
     require(graph["aliases"] == expected["aliases"], "wrong primary aliases")
     require(graph["resources"] == expected["resources"], "unexpected declared resource graph")
-    require(graph["stack_bytes"] == graph["gnss_stack_bytes"] == 16384,
-            "unexpected acquisition stack configuration")
+    require("stack_bytes" not in graph and "gnss_stack_bytes" not in graph,
+            "worker stack budgets belong to capability code")
     # Receipts preserve CLI spelling; the resolver interprets relative overlays
     # against the workspace and records canonical paths separately in profiles.
     # Apply that interpretation after relocating the recorded workspace, without
@@ -323,22 +349,23 @@ def validate_selection(evidence, case, revision):
     overlays = [str(e.workspace / name) for name in expected["overlays"]]
     expected_overlays = [(e.root / name).resolve() for name in expected["overlays"]]
     require(cli_overlays == expected_overlays, "wrong overlay receipt")
-    profiles = {str(e.workspace / name) for name in (BASE, BSP)} | set(overlays)
-    require({p["path"] for p in s["profiles"]} == profiles, "wrong profile source set")
+    profiles = [str(e.workspace / name) for name in (BASE, *BOARD_SOURCES)]
+    profiles += [*overlays, str(e.workspace / BSP)]
+    require([p["path"] for p in s["profiles"]] == profiles, "wrong profile source order")
     dependencies = {}
     for item in r["dependencies"]:
         require(item["path"] not in dependencies, "duplicate receipt dependency")
         require(e.success.get(item["path"]) == item["sha256"], "receipt/success input hash mismatch")
         e.verified(item["path"], item["sha256"])
         dependencies[item["path"]] = item["sha256"]
-    require(profiles | {manifest, str(e.workspace / "Cargo.toml")} <= dependencies.keys(),
+    require(set(profiles) | {manifest, str(e.workspace / "Cargo.toml")} <= dependencies.keys(),
             "receipt omits required profile/product inputs")
     for item in s["profiles"]:
         require(dependencies.get(item["path"]) == item["sha256"], "profile source hash mismatch")
     require(set(composition["binding-inputs"]) == {"imu", "gnss"}, "wrong declared capability catalogues")
     for cap in ("imu", "gnss"):
         catalog = composition["binding-inputs"][cap]
-        require(catalog["package"] == "nxrs-composition"
+        require(catalog["package"] == "nxrs-device"
                 and catalog["manifest"]["path"] == str(e.workspace / "platform/Cargo.toml"),
                 "unexpected composition catalogue")
         for item in [catalog["manifest"], *catalog["bindings"], *catalog["dependencies"]]:
@@ -346,8 +373,9 @@ def validate_selection(evidence, case, revision):
     for name in ("provider-selection.json", "resolved.config", TARGET + ".json"):
         e.verified(e.recorded_out / name)
     spec = e.read_json(TARGET + ".json")
+    width = spec["target-pointer-width"]
     require(spec["arch"] == "xtensa" and spec["os"] == "nuttx"
-            and spec["target-pointer-width"] == "32", "wrong compiled target specification")
+            and (width == "32" or type(width) is int and width == 32), "wrong compiled target specification")
     provenance = e.read("provenance.txt")
     fields = {}
     for line in provenance.splitlines():
@@ -374,7 +402,7 @@ def validate_cargo(e, case):
     required, forbidden = expected["required"], expected["forbidden"]
     require(required <= normal.keys() and not forbidden.intersection(normal),
             "wrong selected/unselected driver or resource in normal Cargo graph")
-    features = {"nxrs-composition/" + f for f in expected["features"]}
+    features = {"nxrs-device/" + f for f in expected["features"]}
     for value in (e.selection, e.selection["dependency_resolution"]):
         require(set(value["driver_features"]) == features and value["model_features"] == [],
                 "wrong derived driver/resource features")
@@ -401,7 +429,7 @@ def validate_cargo(e, case):
         by_name[name] = artifact
     require(set(by_name) == {name for name in normal if name.startswith("nxrs-")},
             "normal Nxrs target graph and compiler artifacts differ")
-    composition = by_name["nxrs-composition"]
+    composition = by_name["nxrs-device"]
     require(set(composition["features"]) == expected["features"] | expected["capabilities"],
             "compiled composition has wrong driver/resource features")
     require(e.app["profile"]["test"] is False and e.app["profile"]["opt_level"] == "z"
@@ -464,16 +492,17 @@ def inspection_tools(e, run=command):
     require("-r" in link["effective"] and "--gc-sections" in link["effective"],
             "missing relocatable Rust link invocation")
     outputs = [link["effective"][i + 1] for i, a in enumerate(link["effective"][:-1]) if a == "-o"]
-    require(len(outputs) == 1 and Path(outputs[0]).parent
-            == e.recorded_out / "cargo" / TARGET / "release/deps",
+    release = e.recorded_out / "cargo" / TARGET / "release"
+    require(len(outputs) == 1 and cargo_target_output(Path(outputs[0]), release, e.expected["app"]["package"]),
             "Rust link invocation belongs to another target output")
     downloads = hash_list(e.read("downloads.sha256"))
     installer = e.root / "tools/install-qemu-tools.sh"
-    match = re.search(r"fetch_unpack gcc \\\n[^\n]+\n\s+([0-9a-f]{64})", installer.read_text())
-    require(match is not None, "cannot read the checked-in compiler archive pin")
+    pins = set(re.findall(r"^\s*gcc_digest=([0-9a-f]{64})$", installer.read_text(), re.MULTILINE))
+    require(pins, "cannot read the checked-in compiler archive pins")
     archive = e.workspace / "target/qemu-tools/gcc.tar.xz"
-    require(downloads.get(str(archive)) == match[1], "wrong compiler archive download receipt")
-    e.verified(archive, match[1])
+    archive_digest = downloads.get(str(archive))
+    require(archive_digest in pins, "wrong compiler archive download receipt")
+    e.verified(archive, archive_digest)
     tools, identities = {}, {}
     for suffix in ("ld", "readelf", "nm"):
         path = e.mapped(linker.with_name("xtensa-esp32s3-elf-" + suffix))
@@ -481,7 +510,7 @@ def inspection_tools(e, run=command):
         tools[suffix] = path
         identities[suffix] = {"path": str(path), "sha256": digest(path),
                               "version": run([path, "--version"]).splitlines()[0]}
-    identities["archive_sha256"] = match[1]
+    identities["archive_sha256"] = archive_digest
     identities["installer_sha256"] = digest(installer)
     return tools, identities
 
@@ -571,7 +600,7 @@ def check_case(out, root, case, revision, run=command):
     e = Evidence(out, root, case)
     provenance = validate_selection(e, case, revision)
     artifacts, scopes = validate_cargo(e, case)
-    native = validate_preparation(e, case, artifacts["nxrs-composition"])
+    native = validate_preparation(e, case, artifacts["nxrs-device"])
     tools, identities = inspection_tools(e, run)
     rust_hash = e.success.get(e.app["executable"])
     require(isinstance(rust_hash, str) and SHA.fullmatch(rust_hash), "missing Cargo executable success hash")

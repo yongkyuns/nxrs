@@ -1,0 +1,51 @@
+--- a/drivers/video/gc0308.c
++++ b/drivers/video/gc0308.c
+@@ -796,24 +796,30 @@
+       return -EBUSY;
+     }
+ 
+-  /* Configure output format register based on requested pixel format */
+-
+-  if (datafmts[IMGSENSOR_FMT_MAIN].pixelformat == IMGSENSOR_PIX_FMT_RGB565X)
+-    {
+-      fmtval = 0x06;  /* Reg 0x24 = RGB565; BE in memory due to 8-bit DVP */
+-    }
+-  else
+-    {
+-      fmtval = 0x02;  /* YCbCr422 */
+-    }
+-
+-  ret = gc0308_modreg(priv->i2c, GC0308_REG_OUTPUT_FMT, 0x0f, fmtval);
+-  if (ret < 0)
+-    {
+-      return ret;
+-    }
+-
+-  priv->pixelformat = datafmts[IMGSENSOR_FMT_MAIN].pixelformat;
++  /* The capture upper half can restart the same sensor when another
++   * FIFO buffer is queued. The output register survives stop_capture;
++   * do not perform a redundant I2C transaction on every frame.
++   */
++
++  if (priv->pixelformat != datafmts[IMGSENSOR_FMT_MAIN].pixelformat)
++    {
++      if (datafmts[IMGSENSOR_FMT_MAIN].pixelformat == IMGSENSOR_PIX_FMT_RGB565X)
++        {
++          fmtval = 0x06;  /* RGB565X */
++        }
++      else
++        {
++          fmtval = 0x02;  /* YCbCr422 */
++        }
++
++      ret = gc0308_modreg(priv->i2c, GC0308_REG_OUTPUT_FMT, 0x0f, fmtval);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      priv->pixelformat = datafmts[IMGSENSOR_FMT_MAIN].pixelformat;
++    }
+   priv->streaming = true;
+   return OK;
+ }

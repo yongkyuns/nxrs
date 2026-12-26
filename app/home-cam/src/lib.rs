@@ -2,27 +2,34 @@
 //! listener and time; connectivity and scheduling stay in the owner's event loop.
 #![forbid(unsafe_code)]
 
-mod detection;
+extern crate self as home_cam;
+
+mod commissioning;
+mod failure;
+mod runtime;
+pub use failure::Failure;
+pub use runtime::run;
+
 pub mod bootstrap;
+mod microphone;
 pub mod network;
-mod publication;
 pub mod startup;
 mod tls;
 pub mod update;
-pub use detection::{DetectionSnapshot, SecurityDetection, SecurityEvent};
-pub use tls::{TlsIdentity, TlsOptions, TlsStats, Worker as TlsOutput};
+pub use tls::{RefreshStep, TimeChannel, TlsIdentity, TlsOptions, TlsStats, Worker as TlsOutput};
 
+use camera::capture::{Frames, Progress as CaptureProgress, Session as CaptureSession};
 use camera::{Camera, Format, PixelFormat};
-use camera_service::{CameraService, CaptureProgress, Frames};
+use person_detection::{Input as DetectionInput, Session as DetectionSession};
 use std::io;
 use std::net::TcpListener;
-use stream_service::{Options, Progress, Server, ServerStats};
+use media_stream::{Options, Progress, Server, ServerStats};
 
 #[derive(Debug)]
 pub enum Error {
-    Camera(camera_service::Error),
+    Camera(camera::capture::Error),
     Network(io::Error),
-    Detection(detection_service::Error),
+    Detection(person_detection::Error),
     Tls(::tls::Error),
     Worker,
 }
@@ -33,6 +40,9 @@ pub struct Stats {
     pub captured_bytes: u64,
     pub max_frame_bytes: usize,
     pub camera_discarded: Option<u64>,
+    pub camera_superseded: Option<u64>,
+    pub capture_age_total_ms: u64,
+    pub capture_age_max_ms: u64,
     pub stream: ServerStats,
     pub tls: Option<TlsStats>,
 }
@@ -43,9 +53,9 @@ pub struct Stats {
 pub struct LiveCamera<D, const BYTES: usize, B, O = Server<B>> {
     // Join TLS before releasing camera storage, including implicit teardown.
     server: O,
-    capture: CameraService<D, BYTES, 1, B>,
+    capture: CaptureSession<D, BYTES, 1, B>,
     stats: Stats,
-    detection: Option<SecurityDetection>,
+    detection: Option<DetectionSession>,
 }
 
 /// The camera owns one output with explicit polling and retirement. Implementations
@@ -56,7 +66,7 @@ pub trait StreamOutput {
         now: u64,
         online: bool,
         frame: Option<camera::Frame<'_>>,
-        metadata: Option<stream_service::Metadata<'_>>,
+        metadata: Option<media_stream::Metadata<'_>>,
     ) -> Result<Progress, Error>;
     fn stop(&mut self) -> Result<(), Error>;
     fn stats(&self) -> (ServerStats, Option<TlsStats>);
@@ -68,7 +78,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> StreamOutput for Server<B> {
         now: u64,
         online: bool,
         frame: Option<camera::Frame<'_>>,
-        metadata: Option<stream_service::Metadata<'_>>,
+        metadata: Option<media_stream::Metadata<'_>>,
     ) -> Result<Progress, Error> {
         if online {
             self.poll_with_metadata(now, frame, metadata)
@@ -95,7 +105,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> StreamOutput for TlsOutput<B> {
         now: u64,
         online: bool,
         frame: Option<camera::Frame<'_>>,
-        metadata: Option<stream_service::Metadata<'_>>,
+        metadata: Option<media_stream::Metadata<'_>>,
     ) -> Result<Progress, Error> {
         self.poll(now, online, frame, metadata)
     }
@@ -121,7 +131,7 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>> LiveCamera<D, 
         options: Options,
     ) -> Result<Self, Error> {
         let capture =
-            CameraService::with_buffers(device, [history], staging).map_err(Error::Camera)?;
+            CaptureSession::with_buffers(device, [history], staging).map_err(Error::Camera)?;
         let server = Server::new(listener, outgoing, options).map_err(Error::Network)?;
         Ok(Self {
             capture,
@@ -134,7 +144,14 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>> LiveCamera<D, 
     /// TLS-only output. Buffers are history, capture staging, network output
     /// and one owned handoff. Initialize identity/enrollment on its worker;
     /// the non-Send key never leaves that thread. There is no plaintext fallback.
-    pub fn new_tls<T: FnMut(&::tls::Identity) -> Result<::tls::TimeLease, ::tls::Error> + 'static>(
+    pub fn new_tls<
+        T: for<'id> FnMut(
+                &'id ::tls::Identity,
+                TimeChannel<'id, '_>,
+                RefreshStep<'_>,
+            ) -> Result<::tls::TimeLease, ::tls::Error>
+            + 'static,
+    >(
         device: D,
         listener: TcpListener,
         [history, staging, outgoing, handoff]: [B; 4],
@@ -146,7 +163,7 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>> LiveCamera<D, 
         B: Send + 'static,
     {
         let capture =
-            CameraService::with_buffers(device, [history], staging).map_err(Error::Camera)?;
+            CaptureSession::with_buffers(device, [history], staging).map_err(Error::Camera)?;
         let server =
             tls::Worker::spawn(listener, outgoing, handoff, options, resources, initialize)?;
         Ok(LiveCamera {
@@ -165,23 +182,29 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>>
     pub fn enable_updates(&mut self, update: update::Update) -> Result<(), Error> {
         self.server.enable_updates(update)
     }
+
+    /// Authorize the commissioned TLS peer to request microphone capture.
+    /// `origin` is the same monotonic origin used for camera polling.
+    pub fn enable_microphone(&mut self, origin: std::time::Instant) -> Result<(), Error> {
+        self.server.enable_microphone(origin)
+    }
 }
 
 impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutput>
     LiveCamera<D, BYTES, B, O>
 {
     /// Attach opt-in inference before capture starts. The product supplies an
-    /// initialized worker; inference neither takes camera ownership nor
+    /// initialized session; inference neither takes camera ownership nor
     /// competes for the single video client. Results stay in typed Rust state.
-    pub fn attach_detection(&mut self, detection: SecurityDetection) -> Result<(), Error> {
-        if self.capture.state() != camera_service::CameraState::Stopped {
-            return Err(Error::Camera(camera_service::Error::AlreadyRunning));
+    pub fn attach_detection(&mut self, detection: DetectionSession) -> Result<(), Error> {
+        if self.capture.state() != camera::capture::State::Stopped {
+            return Err(Error::Camera(camera::capture::Error::AlreadyRunning));
         }
         self.detection = Some(detection);
         Ok(())
     }
 
-    pub fn detection(&self) -> Option<&SecurityDetection> {
+    pub fn detection(&self) -> Option<&DetectionSession> {
         self.detection.as_ref()
     }
 
@@ -192,9 +215,9 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
         if self
             .detection
             .as_ref()
-            .is_some_and(SecurityDetection::stopped)
+            .is_some_and(DetectionSession::stopped)
         {
-            return Err(Error::Detection(detection_service::Error::Stopped));
+            return Err(Error::Detection(person_detection::Error::Stopped));
         }
         let actual = self
             .capture
@@ -208,7 +231,7 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
             // Negotiation is allowed by Camera, but this transport does not
             // encode raw pixels. Stop before accepting an unusable stream.
             self.capture.stop().map_err(Error::Camera)?;
-            return Err(Error::Camera(camera_service::Error::InvalidFormat));
+            return Err(Error::Camera(camera::capture::Error::InvalidFormat));
         }
         Ok(actual)
     }
@@ -225,12 +248,16 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
                 return Err(Error::Camera(error));
             }
         };
+        let latest = self
+            .capture
+            .next_after(self.capture.latest_sequence().saturating_sub(1));
         if let CaptureProgress::Published(_) = captured {
             self.stats.captured = self.stats.captured.saturating_add(1);
-            if let Some(frame) = self
-                .capture
-                .next_after(self.capture.latest_sequence().saturating_sub(1))
-            {
+            if let Some(frame) = latest {
+                let age = now_ms.saturating_sub(frame.capture.timestamp_ms);
+                self.stats.capture_age_total_ms =
+                    self.stats.capture_age_total_ms.saturating_add(age);
+                self.stats.capture_age_max_ms = self.stats.capture_age_max_ms.max(age);
                 self.stats.captured_bytes = self
                     .stats
                     .captured_bytes
@@ -239,18 +266,50 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
             }
         }
         if let Some(detection) = self.detection.as_mut() {
-            let latest = self
-                .capture
-                .next_after(self.capture.latest_sequence().saturating_sub(1));
-            detection.poll(now_ms, latest);
+            let frame = if matches!(captured, CaptureProgress::Published(_)) {
+                self.capture
+                    .latest_source_frame()
+                    .filter(|frame| {
+                        frame.bytes.len() <= detection.frame_capacity()
+                            && frame.capture.format.pixels != PixelFormat::Gray8
+                    })
+                    .or(latest)
+            } else {
+                // Wait for a newly published image instead of copying or
+                // decoding the previous JPEG when the raw source expired.
+                None
+            };
+            let input = frame.and_then(|frame| {
+                let format = frame.capture.format;
+                let image = match format.pixels {
+                    PixelFormat::Jpeg => {
+                        detector::Image::jpeg(frame.bytes, format.width, format.height)
+                    }
+                    PixelFormat::Rgb565 => {
+                        detector::Image::rgb565(frame.bytes, format.width, format.height)
+                    }
+                    PixelFormat::Yuyv => {
+                        detector::Image::yuyv(frame.bytes, format.width, format.height)
+                    }
+                    PixelFormat::Gray8 => return None,
+                };
+                Some(DetectionInput {
+                    image,
+                    sequence: frame.sequence,
+                    captured_ms: frame.capture.timestamp_ms,
+                })
+            });
+            detection.poll(now_ms, input);
         }
-        let latest = self
-            .capture
-            .next_after(self.capture.latest_sequence().saturating_sub(1));
         let metadata = self
             .detection
             .as_ref()
-            .and_then(SecurityDetection::metadata);
+            .and_then(DetectionSession::publication)
+            .map(|(revision, bytes)| media_stream::Metadata {
+                revision,
+                content_type: person_detection::wire::METADATA_TYPE,
+                bytes,
+            });
         self.server.poll(now_ms, online, latest, metadata)
     }
 
@@ -260,6 +319,7 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
             stream,
             tls,
             camera_discarded: self.capture.backend().discarded_frames(),
+            camera_superseded: self.capture.backend().superseded_frames(),
             ..self.stats
         }
     }
@@ -274,7 +334,7 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
         let detection = self
             .detection
             .as_mut()
-            .map(SecurityDetection::stop)
+            .map(DetectionSession::stop)
             .unwrap_or(Ok(()))
             .map_err(Error::Detection);
         camera.and(detection).and(network)
@@ -311,7 +371,7 @@ mod tests {
                 _: u64,
                 online: bool,
                 _: Option<camera::Frame<'_>>,
-                _: Option<stream_service::Metadata<'_>>,
+                _: Option<media_stream::Metadata<'_>>,
             ) -> Result<Progress, Error> {
                 self.0.set(!online);
                 Ok(Progress::default())
@@ -329,7 +389,7 @@ mod tests {
         let retired = Rc::new(Cell::new(false));
         let mut live = LiveCamera {
             server: Output(retired.clone()),
-            capture: CameraService::<_, 4, 1, _>::with_buffers(Failed, [[0; 4]], [0; 4]).unwrap(),
+            capture: CaptureSession::<_, 4, 1, _>::with_buffers(Failed, [[0; 4]], [0; 4]).unwrap(),
             stats: Stats::default(),
             detection: None,
         };

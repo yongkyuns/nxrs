@@ -13,8 +13,11 @@ priority = 100
 stack-size = 65536
 
 [dependencies]
-nxrs-composition = { path = "../../platform", features = ["imu", "gnss"] }
+nxrs-device = { path = "../../platform", features = ["imu", "gnss"] }
 nxrs-navigation-services = { path = "../../service/navigation" }
+nxrs-imu = { path = "../../hal/imu" }
+nxrs-messaging = { path = "../../shared/messaging" }
+nxrs-gnss = { path = "../../hal/gnss" }
 
 [[bin]]
 name = "event-demo"

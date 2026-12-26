@@ -17,22 +17,32 @@ import sys
 import tomllib
 
 ALLOWED = {
-    'app': {'service', 'api', 'hal', 'shared', 'devices'},
-    'service': {'service', 'api', 'hal', 'shared'},
-    'hal': {'api', 'hal', 'driver', 'support', 'shared'},
+    'app': {'service', 'api', 'hal', 'shared', 'devices', 'os'},
+    'service': {'service', 'api', 'hal', 'shared', 'os'},
+    'hal': {'api', 'hal', 'driver', 'support', 'shared', 'os'},
     'api': {'api'},
     'backend': {'api', 'driver', 'support'},
     'support': {'api'},
     'mock': {'api'},
     'driver': {'api', 'driver', 'shared'},
     'shared': {'shared'},
+    'os': {'shared'},
     'build-support': {'build-support'},
     'build': {'build-support'},
-    'devices': {'hal', 'driver', 'shared'},
-    'platform': {'service', 'api', 'backend', 'mock', 'driver', 'support', 'platform', 'shared'},
-    'test': {'app', 'service', 'hal', 'api', 'backend', 'mock', 'driver', 'support', 'platform', 'devices', 'test', 'shared', 'build-support'},
+    'devices': {'hal', 'driver', 'shared', 'support'},
+    'platform': {'api', 'backend', 'mock', 'driver', 'support', 'platform', 'shared'},
+    'test': {'os', 'app', 'service', 'hal', 'api', 'backend', 'mock', 'driver', 'support', 'platform', 'devices', 'test', 'shared', 'build-support'},
 }
-PORTABLE = {'app', 'service', 'hal', 'api', 'shared', 'devices'}
+PORTABLE = {'app', 'service', 'hal', 'api', 'shared', 'devices', 'os'}
+# Reviewed shared APIs whose contract deliberately uses ordinary Rust std.
+# They retain shared dependency/platform boundaries and the safe-code marker.
+STD_SHARED = {
+    ('shared', 'delay'),
+    ('shared', 'enrollment'),
+    ('shared', 'firmware-update'),
+    ('shared', 'lock-order'),
+    ('shared', 'map'),
+}
 PROVIDER_FEATURES = {'native', 'mock', 'nuttx', 'std', 'linux', 'macos', 'windows'}
 # New third-party dependencies of portable production crates require a reviewed
 # portability decision here. Do not infer portability merely from a crate name.
@@ -44,16 +54,38 @@ PORTABLE_EXTERNAL: set[str] = {'cfg-if'}
 # provenance and qualification live in hal/detector/README.md; services do not
 # receive a general third-party dependency exception.
 PORTABLE_EXTERNAL_BY_PACKAGE = {
-    # Embedded bus traits for shared acquisition timing observers.
-    # Bus access and chip protocols belong to independent driver packages.
-    'nxrs-acquisition': {'embedded-hal'},
-    # Concrete resource construction uses the same portable bus traits.
-    'nxrs-composition': {'embedded-hal'},
+    # The delay adapter implements the existing portable embedded-hal trait.
+    'nxrs-delay': {'embedded-hal'},
+    # Optional fixed-reader latest values: no_std + alloc, preallocated SPSC
+    # buffer ownership. Target atomic progress is qualified separately.
+    'nxrs-messaging': {'triple_buffer'},
+    # Playback emits one startup record through the existing portable logger;
+    # it does not add a sink or log measurements from the sampling loop.
+    'nxrs-imu': {'log'},
+    # BLE's optional probe reports aggregate transport counters in task context.
+    'nxrs-ble': {'log'},
     'nxrs-detector': {'microflow', 'nalgebra', 'zune-jpeg'},
+    'nxrs-camera': {'jpeg-encoder'},
     # Fixed-capacity camera/gateway wire protocol, with bounded JSON buffers.
     # serde is safe Rust; serde_json uses the already-required Rust std I/O.
     # The actual NuttX publisher is qualified with the camera product image.
-    'nxrs-detection-wire': {'serde', 'serde_json'},
+    'nxrs-person-detection-service': {'serde', 'serde_json'},
+    # QR encoding uses caller-owned buffers in no_std Rust.
+    'nxrs-motion-tracker': {'log', 'qrcodegen-no-heap'},
+    # Ryu formats JSON numbers into a small stack buffer using no_std Rust.
+    # Micropb encodes schema-generated messages into caller-owned slices.
+    # The ArrayVec fields have fixed schema capacities, with no allocator.
+    'nxrs-telemetry-service': {'log'},
+    'nxrs-map-service': {'log'},
+    # Fixed-buffer PPP framing and negotiation with no host/native runtime.
+    'nxrs-cellular': {'ppproto'},
+    # The pinned sensor_fusion and stack-algebra graph is shared Rust numerical
+    # code: fixed storage, no device/OS calls, std used only for target math.
+    # Numerical stack, timing and linked cost remain separately target-qualified.
+    # Latest storage and acquisition ownership stay in NXRS.
+    'nxrs-navigation-services': {'log', 'sensor_fusion', 'stack-algebra', 'ryu', 'micropb', 'arrayvec'},
+    'nxrs-log-router': {'log'},
+    'nxrs-os': {'libc'},
 }
 
 
@@ -63,11 +95,13 @@ def layer(path: Path) -> str:
         raise ValueError('a package cannot live at the virtual workspace root')
     if parts[0] == 'tools':
         return 'build' if parts == ('tools', 'build') else 'build-support'
+    if parts == ('os',):
+        return 'os'
     if parts == ('platform',):
         return 'devices'
+    if parts == ('shared', 'acquisition'):
+        return 'support'
     if parts[0] == 'hal':
-        if parts == ('hal', 'common'):
-            return 'api'
         if len(parts) == 2 and parts[1] not in {'common', 'support', 'platform'}:
             return 'hal'
         raise ValueError(f'HAL must be one capability crate, not a nested contract/provider package: {path}')
@@ -76,6 +110,11 @@ def layer(path: Path) -> str:
     if parts[0] not in names:
         raise ValueError(f'unclassified package location: {path}')
     return names[parts[0]]
+
+
+def selected_provider(directory: Path) -> bool:
+    manifest = directory / 'Cargo.toml'
+    return manifest.is_file() and tomllib.loads(manifest.read_text()).get('package', {}).get('metadata', {}).get('nxrs', {}).get('kind') == 'capability'
 
 
 def inspect(metadata: dict, root: Path) -> list[str]:
@@ -100,42 +139,56 @@ def inspect(metadata: dict, root: Path) -> list[str]:
         by_path[directory] = identity
     for identity, role in roles.items():
         package = packages[identity]
+        native_provider = role == 'shared' and selected_provider(root / paths[identity])
         for dep in package['dependencies']:
-            # Cargo resolves aliases/workspace inheritance to the actual package.
-            # Optional, target cfg and build edges are NOT exempted.
-            if dep.get('kind') == 'dev':
-                dep_path = dep.get('path')
-                destination = by_path.get(Path(dep_path).resolve()) if dep_path else None
-                if destination and ((role in {'app', 'service'} and roles[destination] in {'platform', 'build', 'build-support'})
-                                    or (role in {'platform', 'build'} and roles[destination] == 'app')):
-                    errors.append(f"{package['name']}: test dependencies cannot bypass the app/platform boundary")
-                if (destination and role in {'hal', 'driver', 'build-support'}
-                        and paths[destination] == Path('tools/build')):
-                    errors.append(f"{package['name']}: HAL and driver tooling must not depend on the build controller")
-                if destination and role in {'hal', 'driver'} and roles[destination] == 'build-support':
-                    errors.append(f"{package['name']}: HAL and driver build helpers must be build dependencies")
-                continue
             context = f"{package['name']} ({paths[identity]}) -> {dep['name']}"
             dep_path = dep.get('path')
             target = by_path.get(Path(dep_path).resolve()) if dep_path else None
+            source = paths[identity].parts
+            destination = paths[target].parts if target is not None else ()
+            if source == ('shared', 'radio-types'):
+                errors.append(f'{context}: shared radio types must remain dependency-free')
+            if destination == ('shared', 'radio-types') and source not in {('hal', 'wifi'), ('hal', 'ble')}:
+                errors.append(f'{context}: only Wi-Fi and BLE may depend directly on radio types')
+            if source == ('service', 'person-detection') and target is not None and roles[target] == 'hal':
+                if destination != ('hal', 'detector') or not dep.get('optional') or dep.get('kind'):
+                    errors.append(f'{context}: detection may only use the optional detector HAL')
+            # Cargo resolves aliases/workspace inheritance to the actual package.
+            # Optional, target cfg and build edges are NOT exempted.
+            if dep.get('kind') == 'dev':
+                if target and ((role in {'app', 'service'} and roles[target] in {'platform', 'build', 'build-support'})
+                               or (role in {'platform', 'build'} and roles[target] == 'app')
+                               or (role in {'devices', 'platform'} and roles[target] == 'service')):
+                    errors.append(f"{package['name']}: test dependencies cannot bypass the app/platform boundary")
+                if (target and role in {'hal', 'driver', 'build-support'}
+                        and destination == ('tools', 'build')):
+                    errors.append(f"{package['name']}: HAL and driver tooling must not depend on the build controller")
+                if target and role in {'hal', 'driver'} and roles[target] == 'build-support':
+                    errors.append(f"{package['name']}: HAL and driver build helpers must be build dependencies")
+                continue
             if target is not None:
-                source, destination = paths[identity].parts, paths[target].parts
-                if source == ('hal', 'common'):
-                    errors.append(f'{context}: shared radio identities must remain dependency-free')
-                if destination == ('hal', 'common') and role == 'hal' and source[-1] not in {'wifi', 'ble'}:
-                    errors.append(f'{context}: common contains radio identities and bounded payloads only')
                 # A HAL/driver can use generic host helpers or its own SDK build
                 # package. These are build edges only, never target libraries.
-                if (role in {'hal', 'driver', 'devices'} and dep.get('kind') == 'build'
+                if ((role in {'hal', 'driver', 'devices', 'support', 'os'} or native_provider) and dep.get('kind') == 'build'
                         and (destination == ('tools', 'build-support')
                              or (role == 'hal' and destination == ('tools', source[-1] + '-build-support')))):
+                    continue
+                # Schema owners may generate bounded Rust messages with the shared host-only tool.
+                if (role == 'service' and dep.get('kind') == 'build'
+                        and destination == ('tools', 'protobuf-codegen')):
                     continue
                 if source == ('tools', 'build-support') and roles[target] == 'build-support':
                     errors.append(f'{context}: generic build support must not depend on capability-specific tooling')
                 if roles[target] not in ALLOWED[role]:
                     errors.append(f'{context}: forbidden {role} -> {roles[target]} edge')
             elif dep_path:
-                errors.append(f'{context}: local dependency is outside classified workspace packages')
+                # Reviewed third-party source capsules remain external packages.
+                # Permit only the already-qualified owner and exact vendor path.
+                vendor = root / 'vendor' / dep['name']
+                if (dep['name'] not in ('microflow', 'ppproto', 'zune-jpeg', 'jpeg-encoder')
+                        or dep['name'] not in PORTABLE_EXTERNAL_BY_PACKAGE.get(package['name'], set())
+                        or Path(dep_path).resolve() != vendor):
+                    errors.append(f'{context}: local dependency is outside classified workspace packages')
             elif (role in PORTABLE and dep['name'] not in PORTABLE_EXTERNAL
                   and dep['name'] not in PORTABLE_EXTERNAL_BY_PACKAGE.get(package['name'], set())):
                 errors.append(f'{context}: external dependency has not been qualified as portable')
@@ -180,7 +233,7 @@ def inspect_source_ownership(directory: Path, root: Path, owners: set[Path], bui
     errors = []
     manifest = directory / 'Cargo.toml'
     build = tomllib.loads(manifest.read_text()).get('package', {}).get('build')
-    firmware = directory.relative_to(root).parts[0] in {'app', 'service', 'hal', 'driver', 'platform', 'shared'}
+    firmware = directory.relative_to(root).parts[0] in {'app', 'service', 'hal', 'driver', 'platform', 'shared', 'os'}
     if firmware and (directory / 'build.rs').exists():
         errors.append(f'{manifest.relative_to(root)}: build helpers belong under tools, not firmware')
     if isinstance(build, str):
@@ -232,7 +285,7 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
     members = set(metadata['workspace_members'])
     manifests = {Path(p['manifest_path']).resolve() for p in metadata['packages'] if p['id'] in members}
     owners = {manifest.parent for manifest in manifests}
-    for name in ['app', 'service', 'hal', 'driver', 'platform', 'tests', 'shared', 'tools']:
+    for name in ['app', 'service', 'hal', 'driver', 'platform', 'tests', 'shared', 'tools', 'os']:
         for directory, children, files in os.walk(root / name):
             children[:] = [child for child in children if child not in {'target', '.git'}]
             if 'Cargo.toml' not in files:
@@ -273,7 +326,8 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
             build_dependencies = {Path(dep['path']).resolve() for dep in package['dependencies']
                                   if dep.get('kind') == 'build' and dep.get('path')}
             errors.extend(inspect_source_ownership(directory, root, owners, build_dependencies))
-        if role in {'app', 'service', 'shared'}:
+        native_provider = role == 'shared' and selected_provider(directory)
+        if role in {'app', 'service', 'shared'} and not native_provider:
             data = tomllib.loads((directory / 'Cargo.toml').read_text())
             manifest_text = (directory / 'Cargo.toml').read_text()
             if data.get('target') or re.search(r'["\'](?:nuttx|linux|macos|windows)["\']', manifest_text):
@@ -306,9 +360,10 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
         if role == 'app' and has_binary and not source.is_file():
             continue
         text = source.read_text(encoding='utf-8') if source.is_file() else ''
-        markers = ['#![deny(unsafe_code)]' if role == 'hal' else '#![forbid(unsafe_code)]']
+        markers = ['#![deny(unsafe_code)]' if role in {'hal', 'os'} or native_provider else '#![forbid(unsafe_code)]']
         # HAL portability is an OS-independent API, not a no_std requirement.
-        if role in {'api', 'shared'}:
+        # Reviewed shared contracts can also use std.
+        if role in {'api', 'shared'} and not native_provider and directory.relative_to(root).parts not in STD_SHARED:
             markers.insert(0, '#![no_std]')
         for marker in markers:
             if marker not in text:
@@ -326,7 +381,7 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
                              if '/' in value and value.split('/', 1)[0].rstrip('?') == alias]
                 if dep.get('features') or forwarded:
                     errors.append(f"{package['name']}: enable detector models through profile-derived product wiring, not an app/service manifest")
-        if role == 'hal':
+        if role in {'hal', 'os'} or native_provider:
             for module in ('api.rs', 'controller.rs'):
                 path = directory / 'src' / module
                 if path.is_file() and '#![forbid(unsafe_code)]' not in path.read_text():
@@ -363,22 +418,24 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
 
 def inspect_dependency_capsule(root: Path) -> list[str]:
     """A small patched runtime is reviewable only with complete source identity."""
-    capsule = root / 'vendor/microflow'
-    if not capsule.exists():
-        return []
-    try:
-        record = json.loads((root / 'upstream/microflow/source.json').read_text())
-        expected = record['files']
-        files = {p.relative_to(root).as_posix(): p for p in capsule.rglob('*') if p.is_file()}
-        if set(expected) != set(files):
-            return ['microflow: vendored source inventory differs from its reviewed ledger']
-        errors = []
-        for name, path in files.items():
-            if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != expected[name]:
-                errors.append(f'{name}: vendored source hash differs from its reviewed ledger')
-        return errors
-    except (OSError, ValueError, KeyError, TypeError):
-        return ['microflow: missing or malformed source provenance ledger']
+    errors = []
+    for crate in ('microflow', 'ppproto', 'zune-jpeg', 'jpeg-encoder'):
+        capsule = root / 'vendor' / crate
+        if not capsule.exists():
+            continue
+        try:
+            record = json.loads((root / 'upstream' / crate / 'source.json').read_text())
+            expected = record['files']
+            files = {p.relative_to(root).as_posix(): p for p in capsule.rglob('*') if p.is_file()}
+            if set(expected) != set(files):
+                errors.append(f'{crate}: vendored source inventory differs from its reviewed ledger')
+                continue
+            for name, path in files.items():
+                if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != expected[name]:
+                    errors.append(f'{name}: vendored source hash differs from its reviewed ledger')
+        except (OSError, ValueError, KeyError, TypeError):
+            errors.append(f'{crate}: missing or malformed source provenance ledger')
+    return errors
 
 
 def declared_binding_catalogs(package: Path, stack=(), capability=None) -> list[Path]:
@@ -449,11 +506,11 @@ def declared_binding_catalogs(package: Path, stack=(), capability=None) -> list[
 
 
 def inspect_generated_imu_factory(root: Path) -> list[str]:
-    """Check declarative sensor generation and the current typed runtime seam."""
+    """Check declarative device generation and the typed runtime seams."""
     root = root.resolve()
     errors = []
     relative = lambda path: path.relative_to(root).as_posix()
-    for capability in ('imu', 'gnss'):
+    for capability in ('imu', 'gnss', 'battery'):
         hal = root / 'hal' / capability
         owner = root / 'platform'
         nuttx = owner / 'src/nuttx' / f'{capability}.rs'
@@ -513,13 +570,15 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
             compact = re.sub(r'\s+', '', source)
             if ('macro_rules!declare_device' not in compact
                     or 'static$name:Instance<' not in compact
+                    or '$stack' in compact
                     or '$open($binding,trace)' not in compact
                     or '<$sensor>::from_interface(' not in compact):
                 errors.append(f'{relative(nuttx)}: use canonical declarations and the checked-in typed resource factory')
             instance = hal / 'src/platform/nuttx/instance.rs'
             runtime = re.sub(r'\s+', '', instance.read_text()) if instance.is_file() else ''
             if ('state:DeviceState' not in runtime or 'storage:Mutex<Option<device::Device<S>>>' not in runtime
-                    or 'Worker::start_guarded("imu-acquire",self.stack_bytes,' not in runtime
+                    or 'letdelivery=(sink,Retained(self));' not in runtime
+                    or 'session::start(session::ACQUISITION_STACK_BYTES,cancel,delivery,' not in runtime
                     or 'device::Device::open(config,self.irq_path,trace,&self.state,' not in runtime):
                 errors.append(f'{relative(instance)}: retain per-device storage and ownership through guarded worker retirement')
             for path in (nuttx, instance, instance.parent / 'device.rs'):
@@ -542,11 +601,13 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
                     continue
                 if any(re.search(r'\b' + re.escape(name) + r'\b', path.read_text()) for name in implementations):
                     errors.append(f'{relative(path)}: concrete sensor wiring belongs in the platform device catalogue')
-        else:
+        elif capability == 'gnss':
             runtime = (hal / 'src/platform/nuttx/mod.rs').read_text()
             compact = re.sub(r'\s+', '', source)
-            if ('static$name:Instance<' not in compact or '$stack' not in compact
-                    or 'Worker::start_guarded' not in runtime
+            retirement = re.sub(r'\s+', '', runtime)
+            if ('static$name:Instance<' not in compact or '$stack' in compact
+                    or 'letdelivery=(sink,Retained(self));' not in retirement
+                    or 'session::start(session::ACQUISITION_STACK_BYTES,cancel,delivery,' not in retirement
                     or 'storage: Mutex<Option<Active<R>>>' not in runtime
                     or re.search(r'\bstatic\s+OWNED\b', runtime)):
                 errors.append(f'{relative(nuttx)}: GNSS must retain canonical state through guarded retirement')
@@ -558,6 +619,30 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
     return errors
 
 
+HARDWARE_DEPENDENCY = re.compile(
+    r'\b(?:CONFIG_ARCH_(?:CHIP|BOARD)(?:_\w+)?'
+    r'|CONFIG_ARCH_(?:XTENSA|ARM\w*|RISCV\w*|X86\w*)'
+    r'|CONFIG_(?:ESP32\w*|ESPRESSIF|RP2040|RP23XX|RP2350|STM32\w*|NRF\w*|IMXRT\w*)_\w+'
+    r'|(?:esp\w*|rp2040|rp23xx|rp2350|xtensa|stm32\w*|nrf\w*|imxrt\w*)_\w+'
+    r'|target_(?:arch|cpu|feature)|CARGO_CFG_TARGET_(?:ARCH|FEATURE)'
+    r'|__XTENSA__|__riscv\w*|__ARM_ARCH\w*|__aarch64__|__arm__|__thumb__|__x86_64__|__i386__)\b'
+    r'|#\s*include\s*[<"][^>"]*(?:arch/(?:board\.h|(?:board|chip|xtensa|arm|risc-v)/)|(?:boards|chips)/)'
+    r'|(?:#\s*\[\s*cfg(?:_attr)?\s*\(|\bcfg!\s*\()[^\];{}]*'
+    r'\b(?:(?:board|bsp|chip|soc)\s*=|feature\s*=\s*"(?:board|bsp)-'
+    r'|(?:cores3|wroom|pico2w|esp32\w*|rp20\w*|rp23\w*|stm32\w*|nrf\d\w*|imxrt\w*)\b)'
+)
+
+
+def inspect_common_hal_target(relative: str, text: str, errors: list[str]) -> None:
+    """Keep board and chip dependencies out of common OS adapters and fallbacks."""
+    if not re.fullmatch(r'(?:(?:hal|shared)/[^/]+|os)/src/platform/[^/]+/.+', relative):
+        return
+    if re.fullmatch(r'(?:(?:hal|shared)/[^/]+|os)/src/platform/nuttx/ffi/(?:boards|chips)/(?!unbound/)[a-z0-9_-]+/.+', relative):
+        return
+    if HARDWARE_DEPENDENCY.search(text):
+        errors.append(f'{relative}: shared OS HAL code must use OS-wide APIs; bind hardware-specific adapters separately')
+
+
 def inspect_hal_boundaries(root: Path) -> list[str]:
     """Reject platform selection in shared Rust and unreviewed native sources.
 
@@ -565,7 +650,10 @@ def inspect_hal_boundaries(root: Path) -> list[str]:
     code review; scalar declarations do not certify a mechanical boundary.
     """
     errors = inspect_generated_imu_factory(root)
-    for path in (root / 'hal').glob('*/src/platform/mod.rs'):
+    capability_roots = [root / 'os', *(root / 'hal').glob('*'),
+                        *(path for path in (root / 'shared').glob('*') if selected_provider(path))]
+    radio_selectors = {f'hal/{name}/src/platform/mod.rs' for name in ('ble', 'wifi')}
+    for path in (path for directory in capability_roots for path in directory.glob('src/platform/mod.rs')):
         text = re.sub(r'//[^\n]*|/\*.*?\*/', '', path.read_text(), flags=re.S)
         exports = re.findall(r'\bpub(?:\([^)]*\))?\s+use\s+([^;]+);', text)
         modules = set(re.findall(r'\bmod\s+(\w+)\s*;', text))
@@ -573,7 +661,32 @@ def inspect_hal_boundaries(root: Path) -> list[str]:
         crate_source = re.sub(r'//[^\n]*|/\*.*?\*/', '', (path.parent.parent / 'lib.rs').read_text(), flags=re.S)
         crate_modules = set(re.findall(r'\bmod\s+(\w+)\s*;', crate_source))
         aliases.update(f'crate::{name} as selected' for name in crate_modules)
-        selected_aliases = re.findall(r'\buse\s+((?:crate::)?\w+\s+as\s+selected)\s*;', text)
+        alias_pattern = r'\buse\s+((?:crate::)?\w+\s+as\s+selected)\s*;'
+        selected_aliases = re.findall(alias_pattern, text)
+        macros = list(re.finditer(r'\bcfg_if::cfg_if!\s*\{', text))
+        grouped_aliases = []
+        if len(macros) == 1:
+            body = text[macros[0].end():]
+            depth = 1
+            for brace in re.finditer(r'[{}]', body):
+                depth += 1 if brace[0] == '{' else -1
+                if depth == 0:
+                    grouped_aliases = re.findall(alias_pattern, body[:brace.start()])
+                    break
+        path_attr = r'#\s*\[\s*path\s*='
+        provider_wiring = text
+        if path.relative_to(root).as_posix() in radio_selectors:
+            # Radio selectors also admit shared Rust support modules from src/.
+            shared_module = r'#\s*\[\s*path\s*=\s*"\.\./(\w+)(?:\.rs|/mod\.rs)"\s*\]\s*mod\s+\1\s*;'
+            provider_wiring = re.sub(shared_module, '', text)
+            aliases = {alias for alias in aliases if alias.startswith('crate::')
+                       or re.search(r'\bmod\s+' + alias.split()[0] + r'\s*;', provider_wiring)}
+        if (not grouped_aliases or grouped_aliases != selected_aliases
+                or re.search(path_attr, provider_wiring) or 'selected' in modules):
+            errors.append(f'{path.relative_to(root)}: select named providers in one cfg_if::cfg_if! block')
+        for module in sorted(modules - {'unbound'}):
+            if path.with_name(f'{module}.rs').is_file():
+                errors.append(f'{path.relative_to(root)}: put provider {module} in {module}/mod.rs')
         # Check the selection boundary, not a mandatory wildcard spelling.
         # Exact exports prevent backend internals from accidentally reaching
         # public namespaces. No platform selector may wildcard-reexport.
@@ -581,47 +694,60 @@ def inspect_hal_boundaries(root: Path) -> list[str]:
         if (not exports
                 or any(not (re.fullmatch(selected_export, export.strip()) or export.strip() == 'selected as construction' or export.strip() in aliases) for export in exports)
                 or any(alias not in aliases for alias in selected_aliases)
-                or not ('selected' in modules or any(alias in aliases for alias in selected_aliases))
+                or not selected_aliases
                 or re.search(r'\b(?:fn|impl|struct|enum|trait)\b|\bmod\s+\w+\s*\{', text)):
             errors.append(f'{path.relative_to(root)}: select source modules and re-export selected items only; factories belong in the selected implementation')
-    for path in (root / 'hal').glob('*/src/lib.rs'):
+    for path in (path for directory in capability_roots for path in directory.glob('src/lib.rs')):
         source = re.sub(r'//[^\n]*|/\*.*?\*/', '', path.read_text(), flags=re.S)
         if re.search(r'\bpub\s+use\s+(?:api|platform)::\*\s*;', source):
             errors.append(f'{path.relative_to(root)}: HAL crate roots must name public exports explicitly')
-    for path in (root / 'hal').glob('*/src/providers'):
+    for path in (path for directory in capability_roots for path in directory.glob('src/providers')):
         errors.append(f'{path.relative_to(root)}: HAL implementations belong in src/platform')
-    for path in (root / 'hal').glob('*/src/platform/native*'):
+    for path in (path for directory in capability_roots for path in directory.glob('src/platform/native*')):
         errors.append(f'{path.relative_to(root)}: name the HAL platform explicitly; native is ambiguous')
-    for path in (root / 'hal').glob('*/src/platform/std*'):
+    for path in (path for directory in capability_roots for path in directory.glob('src/platform/std*')):
         errors.append(f'{path.relative_to(root)}: std is an environment, not a platform; share ordinary Rust modules')
     if (root / 'platform/std/profile.toml').exists():
         errors.append('platform/std/profile.toml: std is not a platform')
-    for path in (root / 'hal').glob('*/Cargo.toml'):
+    for path in (path for directory in capability_roots for path in directory.glob('Cargo.toml')):
         data = tomllib.loads(path.read_text())
-        if data.get('package', {}).get('metadata', {}).get('nxrs', {}).get('kind') == 'hal-capability':
+        if data.get('package', {}).get('metadata', {}).get('nxrs', {}).get('kind') == 'capability':
             if 'std' in data['package']['metadata']['nxrs'].get('platforms', []):
                 errors.append(f'{path.relative_to(root)}: HAL implementations must name actual operating systems')
     shared = {'api.rs', 'controller.rs', 'worker.rs', 'events.rs', 'record.rs',
               'udp.rs', 'file.rs', 'recording.rs', 'replay.rs', 'client.rs',
               'gatt_backend.rs', 'gatt_driver.rs', 'std.rs'}
-    for path in (root / 'hal').rglob('*.rs'):
+    for path in (path for directory in capability_roots for path in directory.glob('src/**/*.rs')):
         relative = path.relative_to(root).as_posix()
         # SDK callbacks are ABI operations. These retired high-level symbols
         # instead connected Rust modules to Rust modules through a C protocol.
         text = re.sub(r'//[^\n]*|/\*.*?\*/', '', path.read_text(), flags=re.S)
+        inspect_common_hal_target(relative, text, errors)
+        if (relative.startswith(('hal/ble/', 'hal/wifi/')) and relative not in radio_selectors
+                and re.search(r'(?:#\s*\[\s*cfg(?:_attr)?\s*\(|\bcfg!\s*\()[^\];{}]*\bplatform\s*=', text)):
+            errors.append(f'{relative}: radio platform selection belongs in src/platform/mod.rs')
+        if (re.search(r'\bextern\s+"(?:C|system)(?:-unwind)?"\s*\{', text)
+                and not re.fullmatch(r'(?:(?:hal|shared)/[^/]+|os)/src/platform/[^/]+/ffi/.+'
+                                     r'|shared/tls/src/sdk/ffi/.+|hal/detector/src/compute/esp_dl/ffi/.+', relative)):
+            errors.append(f'{relative}: Rust FFI declarations belong in the owning ffi directory')
         if re.search(r'\b(?:hal_enabled|hal_mock|hal_provider)\b', text):
             errors.append(f'{relative}: use the resolved platform selector')
         if re.search(r'\bfn\s+(?:(?:nxrs_)?host_wifi_\w+|(?:nxrs_)?host_ble_scan_\w+|'
                      r'(?:nxrs_)?ble_gatt_(?:open|submit|poll|recover|close)|'
                      r'(?:nxrs_)?ble_peer_lookup(?:_rust)?)\s*\(', text):
             errors.append(f'{relative}: internal HAL calls must use typed Rust, not a C protocol')
-        if (path.name not in shared and '/shared/' not in relative
+        if (path.name not in shared and '/shared/' not in relative and '/runtime/' not in relative
                 and '/model/' not in relative
                 and '/replay/' not in relative
                 and '/recording/' not in relative
                 and not relative.endswith('platform/gatt.rs')):
             continue
         # Comments may describe the rule without becoming platform selection.
+        # A public contract can omit std-only handles on the legacy core-only
+        # fixture target. This exact availability gate cannot select an OS
+        # implementation or branch shared runtime behavior.
+        if path.name == 'api.rs':
+            text = re.sub(r'#\s*\[\s*cfg\s*\(\s*not\s*\(\s*target_os\s*=\s*"none"\s*\)\s*\)\s*\]', '', text)
         if (re.search(r'\b(?:target_(?:os|env|family|vendor)|hal_enabled|hal_mock|hal_provider|nxrs_hal_platform|nxrs_provider|CARGO_CFG_PLATFORM|NXRS_PLATFORM|NXRS_RESOLVED_PROFILE)\b', text)
                 or re.search(r'(?:#\s*\[\s*cfg(?:_attr)?\s*\(|\bcfg!\s*\()[^\];{}]*\b(?:unix|windows|platform)\b', text)):
             errors.append(f'{relative}: shared Rust behavior must not select a platform/provider')
@@ -633,18 +759,20 @@ def inspect_hal_boundaries(root: Path) -> list[str]:
         if path in declared:
             errors.append(f'{path}: duplicate native boundary entry')
         declared[path] = entry
-    native_roots = [root / 'hal', root / 'driver', root / 'tools']
+    native_roots = [root / name for name in ('hal', 'driver', 'shared', 'tools', 'os')]
     actual = {path.relative_to(root).as_posix(): path for native_root in native_roots for path in native_root.rglob('*')
               if path.is_file() and path.suffix in {'.c', '.h', '.m', '.mm', '.cc', '.cpp', '.hpp'}}
     for path in sorted(declared.keys() - actual.keys()):
         errors.append(f'{path}: stale native boundary entry')
     ordinary = r'\b(open|read|write|lseek|ftruncate|fsync|socket|send|recv|close|malloc|calloc|realloc|pthread_create|pthread_mutex_lock|pthread_mutex_trylock|clock_gettime|usleep|nanosleep|g_thread_try_new|g_usleep|g_get_monotonic_time)\s*\('
     for relative, path in actual.items():
-        if not (re.fullmatch(r'hal/[^/]+/src/platform/(?:[^/]+/)+ffi/.+', relative)
+        if not (re.fullmatch(r'(?:(?:hal|shared)/[^/]+|os)/src/platform/(?:[^/]+/)+ffi/.+', relative)
                 or re.fullmatch(r'driver/(?:[^/]+/)+src/platform/(?:[^/]+/)+ffi/.+', relative)
                 or re.fullmatch(r'tools/[^/]+/src/ffi/.+', relative)
-                or re.fullmatch(r'hal/tls/src/sdk/ffi/.+', relative)):
+                or re.fullmatch(r'shared/tls/src/sdk/ffi/.+', relative)):
             errors.append(f'{relative}: native ABI glue must live beside its owning Rust provider')
+        text = re.sub(r'//[^\n]*|/\*.*?\*/', '', path.read_text(), flags=re.S)
+        inspect_common_hal_target(relative, text, errors)
         entry = declared.get(relative)
         if not entry:
             errors.append(f'{relative}: native source requires a documented ABI boundary')
@@ -654,7 +782,6 @@ def inspect_hal_boundaries(root: Path) -> list[str]:
         if entry.get('kind') == 'migration':
             errors.append(f'{relative}: C behavior exceptions are forbidden; implement behavior in Rust')
         elif entry.get('kind') == 'abi':
-            text = re.sub(r'//[^\n]*|/\*.*?\*/', '', path.read_text(), flags=re.S)
             forbidden = set(re.findall(ordinary, text)) - set(entry.get('allowed_calls', []))
             if forbidden:
                 errors.append(f'{relative}: ordinary I/O/runtime behavior belongs in Rust: {sorted(forbidden)}')

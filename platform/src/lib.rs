@@ -1,9 +1,24 @@
 //! Profile-selected devices. Applications pass normalized HAL references to services.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "audio")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "audio:nuttx")] {
+        #[path = "nuttx/audio.rs"]
+        mod audio_factory;
+        pub use audio_factory::devices as audio;
+    } else {
+        pub use ::audio::construction::devices as audio;
+    }
+}
+
 #[cfg(feature = "imu")]
 cfg_if::cfg_if! {
-    if #[cfg(device_binding = "imu:nuttx")] {
+    if #[cfg(device_binding = "imu:playback")] {
+        #[path = "playback/imu.rs"]
+        mod imu_factory;
+        pub use imu_factory::devices as imu;
+    } else if #[cfg(device_binding = "imu:nuttx")] {
         #[cfg(feature = "i2c")]
         use ::i2c as resource;
         #[cfg(feature = "spi")]
@@ -16,9 +31,17 @@ cfg_if::cfg_if! {
     }
 }
 
+/// Default IMU selected by the profile. Named instances remain in `device::imu`.
+#[cfg(feature = "imu")]
+pub use self::imu::primary_imu as imu;
+
 #[cfg(feature = "gnss")]
 cfg_if::cfg_if! {
-    if #[cfg(device_binding = "gnss:nuttx")] {
+    if #[cfg(device_binding = "gnss:playback")] {
+        #[path = "playback/gnss.rs"]
+        mod gnss_factory;
+        pub use gnss_factory::devices as gnss;
+    } else if #[cfg(device_binding = "gnss:nuttx")] {
         #[path = "nuttx/gnss.rs"]
         mod gnss_factory;
         pub use gnss_factory::devices as gnss;
@@ -27,5 +50,60 @@ cfg_if::cfg_if! {
     }
 }
 
-#[cfg(feature = "probe")]
+#[cfg(all(feature = "probe", feature = "imu"))]
 pub mod probe;
+
+#[cfg(feature = "led")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "led:nuttx")] {
+        #[path = "nuttx/led.rs"]
+        mod led_factory;
+        pub use led_factory::devices as led;
+    } else {
+        pub use ::led::construction::devices as led;
+    }
+}
+
+#[cfg(feature = "battery")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "battery:nuttx")] {
+        #[path = "nuttx/battery.rs"]
+        mod battery_factory;
+        pub use battery_factory::devices as battery;
+    } else {
+        pub use ::battery::construction::devices as battery;
+    }
+}
+
+#[cfg(feature = "display")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "display:nuttx")] {
+        #[path = "nuttx/display.rs"]
+        mod display_factory;
+        pub use display_factory::devices as display;
+    } else {
+        pub use ::display::construction::devices as display;
+    }
+}
+
+#[cfg(feature = "touch")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "touch:nuttx")] {
+        #[path = "nuttx/touch.rs"]
+        mod touch_factory;
+        pub use touch_factory::devices as touch;
+    } else {
+        pub use ::touch::construction::devices as touch;
+    }
+}
+
+#[cfg(feature = "camera")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "camera:nuttx")] {
+        #[path = "nuttx/camera.rs"]
+        mod camera_factory;
+        pub use camera_factory::devices as camera;
+    } else {
+        pub use ::camera::construction::devices as camera;
+    }
+}

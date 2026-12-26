@@ -2,7 +2,7 @@
 
 This fixture uses `ble::Controller` and the NuttX scanner. BLE is one crate
 (`nxrs-ble`, imported as `ble`): its contract is in `hal/ble/src/api.rs`, its
-private std worker is in `hal/ble/src/worker.rs`, the NuttX adapter is under
+private std worker is in `hal/ble/src/runtime/worker.rs`, the NuttX adapter is under
 `hal/ble/src/platform/nuttx/`, and its
 target C helper is in `hal/ble/src/platform/nuttx/ffi/`. The platform builder adds that
 helper automatically. The fixture scans for
@@ -229,9 +229,9 @@ the existing native ESP tools with `NXRS_ESP32S3_NATIVE_TOOLS=1` and
 
 ```sh
 NXRS_NUTTX_BUILD_JOBS=2 bash tools/build-nuttx-std-app.sh \
-  --app-manifest tests/nuttx-std/ble/Cargo.toml \
+  --manifest-path tests/nuttx-std/ble/Cargo.toml \
   --app-package nxrs-std-ble --bin nxrs-std-ble --command ble_test \
-  --priority 100 --stack-size 8192 --platform esp32s3-ble \
+  --priority 100 --stack-size 8192 --target esp32s3_ble \
   --out target/ble-scan-device --size-optimized \
   --trace-only-backtrace --panic-immediate-abort
 ```
@@ -287,7 +287,7 @@ Host tests exercise lifecycle, cancellation, bounded delivery, stale IDs,
 timeouts and UUID decoding. They do not test an actual radio:
 
 ```sh
-cargo +1.90.0 test --locked --offline -p nxrs-ble
+cargo +1.100.0 test --locked --offline -p nxrs-ble
 python3 tests/host/test_gatt_native.py
 ```
 

@@ -1,0 +1,19 @@
+--- a/lib/rustlib/src/rust/library/std/src/sys/backtrace.rs
++++ b/lib/rustlib/src/rust/library/std/src/sys/backtrace.rs
+@@ -52,9 +52,13 @@
+ ///
+ /// This function is not Sync. The caller must hold a mutex lock, or there must be only one thread in the program.
+ unsafe fn _print_fmt(fmt: &mut fmt::Formatter<'_>, print_fmt: PrintFmt) -> fmt::Result {
+-    // Always 'fail' to get the cwd when running under Miri -
+-    // this allows Miri to display backtraces in isolation mode
+-    let cwd = if !cfg!(miri) { env::current_dir().ok() } else { None };
++    // Raw addresses have no paths to shorten. Avoid a filesystem query and
++    // its allocation on the trace-only path. Miri also requires isolation.
++    let cwd = if cfg!(any(miri, feature = "backtrace-trace-only")) {
++        None
++    } else {
++        env::current_dir().ok()
++    };
+ 
+     let mut print_path = move |fmt: &mut fmt::Formatter<'_>, bows: BytesOrWideString<'_>| {
+         output_filename(fmt, bows, print_fmt, cwd.as_ref())

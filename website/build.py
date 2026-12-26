@@ -28,6 +28,9 @@ from pygments.util import ClassNotFound
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_api import load_catalog, validate_artifact
+import tracker_demo
+import imu_demo
+import camera_demo
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = {'.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif'}
@@ -140,7 +143,10 @@ class Site:
         return (f"{self.config['repository']}/{kind}/{quote(self.revision, safe='/')}/"
                 + quote(source, safe='/') + (f'#{fragment}' if fragment else ''))
 
-    def register(self, source: str, route: str, section: str, title: str = '') -> None:
+    def register(self, source: str, route: str, section: str, title: str = '',
+                 description: str = '') -> None:
+        if source in self.pages:
+            raise ValueError(f'duplicate source: {source}')
         if route in self.routes.values():
             raise ValueError(f'duplicate route: {route}')
         file = self.root / source
@@ -150,14 +156,16 @@ class Site:
         tokens = self.md.parse(content)
         first = next((tokens[i + 1] for i, t in enumerate(tokens[:-1])
                       if t.type == 'heading_open' and t.tag == 'h1'), None)
+        reference_descriptions = self.config.get('reference_descriptions', {})
         self.routes[source] = route
         self.pages[source] = dict(source=source, route=route, section=section,
                                   title=title or (plain(first) if first else file.stem),
+                                  description=description or reference_descriptions.get(source.removeprefix('docs/'), ''),
                                   tokens=tokens)
 
     def discover(self) -> None:
-        for key, title, _ in self.config['guides']:
-            self.register(f'website/guide/{key}.md', f'guide/{key}/', 'User guide', title)
+        for key, title, description in self.config['guides']:
+            self.register(f'website/guide/{key}.md', f'guide/{key}/', 'User guide', title, description)
         if self.api_catalog:
             self.register('website/api.md', 'api/', 'Rust API reference')
         for path in sorted((self.root / 'docs').rglob('*.md')):
@@ -165,6 +173,12 @@ class Site:
                 raise ValueError(f'linked document: {path}')
             relative = path.relative_to(self.root / 'docs').as_posix()
             self.register('docs/' + relative, 'reference/' + relative[:-3] + '/', 'Reference')
+        for source, route in self.config.get('reference_sources', {}).items():
+            if not re.fullmatch(r'(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.md', source):
+                raise ValueError(f'invalid repository reference: {source}')
+            if not re.fullmatch(r'[a-z0-9-]+(?:/[a-z0-9-]+)*', route):
+                raise ValueError(f'invalid reference route: {route}')
+            self.register(source, f'reference/{route}/', 'Reference')
         for path in sorted((self.root / 'docs').rglob('*')):
             if path.suffix.lower() in MEDIA and path.is_file():
                 if path.is_symlink():
@@ -242,9 +256,28 @@ class Site:
             if token.type in ('html_block', 'html_inline'):
                 token.content = self.rewrite_html(token.content, page['source'])
         self.search.append(dict(title=page['title'], url=self.url(page['route']),
-                                section=page['section'], headings=' '.join(x['title'] for x in headings),
+                                section=page['section'], description=page['description'],
+                                headings=' '.join(x['title'] for x in headings),
                                 text=' '.join(texts)))
         content = self.md.renderer.render(tokens, self.md.options, {})
+        if page['source'] == tracker_demo.GUIDE:
+            marker = '<!-- motion-tracker-demo -->'
+            if content.count(marker) != 1:
+                raise ValueError('the Motion Tracker guide must contain one demo marker')
+            embed = self.env.get_template('tracker-demo.html').render(demo_url=self.url(tracker_demo.ROUTE))
+            content = content.replace(marker, embed)
+        if page['source'] == imu_demo.GUIDE:
+            marker = '<!-- imu-demo -->'
+            if content.count(marker) != 1:
+                raise ValueError('the sensor-bus guide must contain one IMU demo marker')
+            embed = self.env.get_template('imu-demo.html').render(demo_url=self.url(imu_demo.ROUTE))
+            content = content.replace(marker, embed)
+        if page['source'] == camera_demo.GUIDE:
+            marker = '<!-- home-cam-demo -->'
+            if content.count(marker) != 1:
+                raise ValueError('the Home Cam guide must contain one demo marker')
+            embed = self.env.get_template('camera-demo.html').render(demo_url=self.url(camera_demo.ROUTE))
+            content = content.replace(marker, embed)
         if page['section'] == 'Rust API reference':
             marker = '<!-- api-catalog -->'
             if content.count(marker) != 1:
@@ -303,6 +336,9 @@ class Site:
                 else:
                     shutil.copyfile(source, target)
         self.discover()
+        demo = tracker_demo.install(self.root, output) if tracker_demo.GUIDE in self.pages else None
+        imu = imu_demo.install(self.root, output) if imu_demo.GUIDE in self.pages else None
+        camera = camera_demo.install(self.root, output) if camera_demo.GUIDE in self.pages else None
         for source, dest in self.media.items():
             target = output / dest
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -329,7 +365,9 @@ class Site:
             related_key = self.config.get('reference_guides', {}).get(source.removeprefix('docs/'))
             related_guide = next((item for item in guides
                                   if item['route'] == f'guide/{related_key}/'), None)
+            description = self.pages.get(source, {}).get('description') or self.config['description']
             target.write_text(template.render(**shared, route=route, title=title, kind=kind,
+                              description=description,
                               content=content, toc=toc or [], source_url=self.github(source) if source else '',
                               related_guide=related_guide,
                               all_references=sorted((p for p in self.pages.values() if p['section'] == 'Reference'),
@@ -364,6 +402,12 @@ class Site:
                       total_pages=len(self.pages)+3+api_html_pages, base_path=self.prefix,
                       source_sha256={source: hashlib.sha256((self.root/source).read_bytes()).hexdigest()
                                      for source in sorted(self.pages)})
+        if demo:
+            report['motion_tracker_demo'] = demo
+        if imu:
+            report['imu_demo'] = imu
+        if camera:
+            report['home_cam_demo'] = camera
         if self.api_manifest:
             report['rust_api'] = {key: self.api_manifest[key]
                                   for key in ('revision', 'dirty', 'toolchain', 'host', 'binding', 'features')}

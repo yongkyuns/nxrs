@@ -336,7 +336,7 @@ diff --git a/netutils/dropbear/Kconfig b/netutils/dropbear/Kconfig
  	tristate "Dropbear SSH server"
  	default n
 -	depends on NET && NET_TCP
-+	depends on BUILD_FLAT && !SMP
++	depends on BUILD_FLAT && (!SMP || ARCH_CHIP_ESP32S3)
 +	depends on NET && NET_TCP && NET_IPv4
  	depends on !DISABLE_PSEUDOFS_OPERATIONS
  	depends on !DISABLE_PTHREAD
@@ -753,7 +753,7 @@ diff --git a/netutils/dropbear/Makefile b/netutils/dropbear/Makefile
 diff --git a/netutils/dropbear/dropbear_main.c b/netutils/dropbear/dropbear_main.c
 --- a/netutils/dropbear/dropbear_main.c
 +++ b/netutils/dropbear/dropbear_main.c
-@@ -1,329 +1,437 @@
+@@ -1,329 +1,442 @@
  /****************************************************************************
   * apps/netutils/dropbear/dropbear_main.c
   *
@@ -1367,6 +1367,11 @@ diff --git a/netutils/dropbear/dropbear_main.c b/netutils/dropbear/dropbear_main
 +
 +  g_server_result = 0;
 +  m_malloc_set_epoch(0);
++  if (dropbear_service_stopping())
++    {
++      goto cleanup;
++    }
++
 +  if (setjmp(g_server_exit) == 0)
 +    {
 +      struct pollfd ready;
@@ -3081,7 +3086,7 @@ diff --git a/netutils/dropbear/port/dropbear_control.c b/netutils/dropbear/port/
 new file mode 100644
 --- /dev/null
 +++ b/netutils/dropbear/port/dropbear_control.c
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,248 @@
 +/* SPDX-License-Identifier: Apache-2.0 */
 +
 +#include <nuttx/config.h>
@@ -3101,8 +3106,12 @@ new file mode 100644
 + * accidentally wait for a subsequently started instance.
 + */
 +
-+#if ATOMIC_INT_LOCK_FREE != 2
-+#  error "Dropbear control requires lock-free native unsigned atomics"
++/* ESP32-S3 SMP with PSRAM uses libc atomics serialized across both CPUs. */
++
++#if ATOMIC_INT_LOCK_FREE != 2 && \
++    !(defined(CONFIG_ARCH_CHIP_ESP32S3) && defined(CONFIG_SMP) && \
++      defined(CONFIG_ESP32S3_SPIRAM) && defined(CONFIG_LIBC_ATOMIC_IRQ))
++#  error "Dropbear control requires cross-CPU atomic operations"
 +#endif
 +
 +#define STATE_BITS 3u
@@ -3113,6 +3122,11 @@ new file mode 100644
 +static atomic_int g_owner;
 +static atomic_int g_shell;
 +static atomic_int g_result;
++/* A managed child can be cancelled before it first runs. Its parent
++ * clears this PID only after waitpid proves that child has exited. */
++static atomic_int g_cancel_owner;
++
++static void dropbear_request_stop(pid_t owner);
 +
 +static bool dropbear_active(unsigned int control)
 +{
@@ -3140,6 +3154,11 @@ new file mode 100644
 +  atomic_store(&g_owner, getpid());
 +  atomic_store(&g_shell, -1);
 +  atomic_store(&g_result, 0);
++  if (atomic_load(&g_cancel_owner) == getpid())
++    {
++      dropbear_request_stop(getpid());
++    }
++
 +  return 0;
 +}
 +
@@ -3176,10 +3195,13 @@ new file mode 100644
 +  return (atomic_load(&g_control) & STATE_MASK) == DROPBEAR_STOPPING;
 +}
 +
-+void dropbear_service_cancel(void)
++static void dropbear_request_stop(pid_t owner)
 +{
 +  unsigned int old = atomic_load(&g_control);
-+  while (dropbear_active(old))
++  unsigned int generation = old & ~STATE_MASK;
++
++  while ((old & ~STATE_MASK) == generation && dropbear_active(old) &&
++         (owner == 0 || owner == atomic_load(&g_owner)))
 +    {
 +      if (atomic_compare_exchange_weak(&g_control, &old,
 +                                       (old & ~STATE_MASK) | DROPBEAR_STOPPING))
@@ -3187,6 +3209,36 @@ new file mode 100644
 +          return;
 +        }
 +    }
++}
++
++void dropbear_service_cancel(void)
++{
++  dropbear_request_stop(0);
++}
++
++void dropbear_service_cancel_owner(pid_t owner)
++{
++  if (owner > 0)
++    {
++      atomic_store(&g_cancel_owner, owner);
++      dropbear_request_stop(owner);
++    }
++}
++
++/* Only the managed parent calls this, after reaping its specific child. */
++void dropbear_service_forget_owner(pid_t owner)
++{
++  atomic_compare_exchange_strong(&g_cancel_owner, &owner, 0);
++}
++
++bool dropbear_service_ready(pid_t owner)
++{
++  unsigned int control = atomic_load(&g_control);
++  unsigned int state = control & STATE_MASK;
++
++  return (state == DROPBEAR_LISTENING || state == DROPBEAR_SESSION) &&
++         atomic_load(&g_owner) == owner &&
++         control == atomic_load(&g_control);
 +}
 +
 +void dropbear_service_shell(pid_t pid)
@@ -3287,7 +3339,7 @@ diff --git a/netutils/dropbear/port/dropbear_control.h b/netutils/dropbear/port/
 new file mode 100644
 --- /dev/null
 +++ b/netutils/dropbear/port/dropbear_control.h
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,36 @@
 +/* SPDX-License-Identifier: Apache-2.0 */
 +#ifndef DROPBEAR_NUTTX_CONTROL_H
 +#define DROPBEAR_NUTTX_CONTROL_H
@@ -3312,6 +3364,9 @@ new file mode 100644
 +void dropbear_service_finish(unsigned int generation, int result);
 +bool dropbear_service_stopping(void);
 +void dropbear_service_cancel(void);
++void dropbear_service_cancel_owner(pid_t owner);
++void dropbear_service_forget_owner(pid_t owner);
++bool dropbear_service_ready(pid_t owner);
 +void dropbear_service_shell(pid_t pid);
 +int dropbear_service_stop(void);
 +void dropbear_service_status(void);
@@ -3357,7 +3412,7 @@ new file mode 100644
 +  return true;
 +#elif defined(CONFIG_BUILD_FLAT) && defined(CONFIG_ARCH_CHIP_ESP32S3) && \
 +      defined(CONFIG_ESP32S3_RNG) && defined(CONFIG_DEV_RANDOM) && \
-+      defined(CONFIG_ESPRESSIF_WIFI) && !defined(CONFIG_SMP) && \
++      defined(CONFIG_ESPRESSIF_WIFI) && \
 +      !defined(CONFIG_PM) && !defined(CONFIG_ESPRESSIF_AUTO_SLEEP) && \
 +      !defined(CONFIG_ESP32S3_AUTO_SLEEP)
 +  return true;

@@ -1,0 +1,61 @@
+# Recorded Motion Tracker qualification on the WebAssembly SIM port.
+board = "sim:nsh"
+target = "wasm32-nuttx-sim"
+crossdev = ""
+machine = "WASM"
+image = "nuttx.wasm"
+requires-qemu = false
+hal = { imu = "nuttx", gnss = "nuttx", console = "nuttx", battery = "nuttx", display = "nuttx", touch = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "hardware"
+
+[console]
+device = "/dev/console"
+
+[composition]
+version = 1
+mode = "hardware"
+
+[resources.receiver_uart]
+binding = "uart0"
+baud = 38400
+
+[resources.sensor_bus]
+binding = "tracker_i2c"
+frequency = 400000
+
+[devices.navigation]
+compatible = "u-blox,neo-m9n"
+bus = "receiver_uart"
+
+[devices.onboard]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x69
+wake = { kind = "periodic" }
+
+[devices.module]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x68
+wake = { kind = "periodic" }
+
+[aliases]
+gnss = "navigation"
+imu = "onboard"
+imu_secondary = "module"
+battery = "fuel_gauge"
+
+[devices.fuel_gauge]
+compatible = "x-powers,axp2101-fuel-gauge"
+bus = "sensor_bus"
+address = 0x34
+
+[display]
+device = "/dev/spi2"
+
+[touch]
+device = "/dev/input0"

@@ -49,7 +49,7 @@ class LayoutTests(unittest.TestCase):
         for args in ([], ["--out", "/private/tmp/nxrs-product-signing-guard"]):
             with self.subTest(args=args):
                 result = subprocess.run(
-                    ["cargo", "firmware", "--app", "home-cam", "--platform", "wroom", *args],
+                    ["cargo", "nxrs", "build", "home_cam-freenove_wroom", *args],
                     cwd=ROOT, env=environment, capture_output=True, text=True, timeout=120)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("MCUboot build requires NXRS_FIRMWARE_SIGNING_KEY", result.stderr)
@@ -63,8 +63,8 @@ class LayoutTests(unittest.TestCase):
             environment = dict(os.environ, PATH=temporary + os.pathsep + os.environ["PATH"])
             for script, args, platform, binary in (
 
-                ("tests/nuttx-std/stream/build.sh", ["--platform", "esp32s3-camera-stream"], "esp32s3-camera-stream", "nxrs-std-stream"),
-                ("tests/nuttx-std/stream/build.sh", ["--tls", "--platform", "esp32s3-camera-tls"], "esp32s3-camera-tls", "tls-camera"),
+                ("tests/nuttx-std/stream/build.sh", ["--target", "esp32s3_camera_stream"], "esp32s3_camera_stream", "nxrs-std-stream"),
+                ("tests/nuttx-std/stream/build.sh", ["--tls", "--target", "esp32s3_camera_tls"], "esp32s3_camera_tls", "tls-camera"),
             ):
                 with self.subTest(args=args):
                     result = subprocess.run(
@@ -72,13 +72,13 @@ class LayoutTests(unittest.TestCase):
                         cwd=ROOT, env=environment, capture_output=True, text=True, timeout=120)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     values = result.stdout.splitlines()
-                    self.assertEqual(values[values.index("--platform") + 1], platform)
+                    self.assertEqual(values[values.index("--target") + 1], platform)
                     self.assertEqual(values[values.index("--bin") + 1], binary)
             result = subprocess.run(
                 ["/bin/bash", "tests/nuttx-std/stream/build.sh", "--tls"],
                 cwd=ROOT, env=environment, capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 2)
-            self.assertIn("Qualification requires --platform", result.stderr)
+            self.assertIn("Qualification requires --target", result.stderr)
 
 
 @unittest.skipUnless(shutil.which("imgtool"), "install tools/mcuboot-requirements.txt for signature tests")

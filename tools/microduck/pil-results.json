@@ -1,0 +1,202 @@
+{
+  "date": "2026-12-15",
+  "qualification": "Native Rust executable with official CPU MuJoCo/BAM body. No physical CoreS3 run.",
+  "versions": {
+    "rust": "1.100.0 (0ef1bc386 2026-11-09)",
+    "host": "x86_64-unknown-linux-gnu",
+    "python": "3.12.16",
+    "mujoco": "3.10.0",
+    "numpy": "2.3.5",
+    "onnxruntime": "1.32.0"
+  },
+  "source": {
+    "base_nxrs_commit": "81d8a75b0b20d8a56755ffd1f9c136c4c3006373",
+    "microduck_rl_commit": "5cb94acc14fdaeca0e0e2b20e076b18761db0aaf",
+    "bam_commit": "7aa9bb8c2d6d926fb60972e3de121893a3d7d6ec",
+    "onnx_sha256": "ce894d30b3343036d499bfac1102bdaa58d59a21c1b58401ecb70fb6a2f63e0a",
+    "native_binary_sha256": "2b581a6a1ef854e3092d65e0e2783b73c1a4cf60e2acd5d44d652a391007afa9"
+  },
+  "configuration": {
+    "seed": 1,
+    "control_period_ms": 20,
+    "physics_step_ms": 5,
+    "physics_steps_per_control": 4,
+    "actuator_delay_steps": [
+      3,
+      6
+    ],
+    "voltage_v": 7.4,
+    "voltage_sag_gain": 0.1,
+    "firmware_gain": 200,
+    "initial_stand_seconds": 2,
+    "mode": "lockstep, unpaced",
+    "same_input_onnx_reference": true,
+    "trace_enabled_for_forward_turn": true
+  },
+  "commands": [
+    "cargo build --locked --release -p nxrs-microduck",
+    "python tools/microduck/pil.py --upstream target/microduck-rl --native target/release/microduck --steps 1000 --reference-onnx target/velstand.onnx --velocity 0 0 0",
+    "python tools/microduck/pil.py --upstream target/microduck-rl --native target/release/microduck --steps 1000 --reference-onnx target/velstand.onnx --velocity 0.25 0 0",
+    "python tools/microduck/pil.py --upstream target/microduck-rl --native target/release/microduck --steps 1000 --reference-onnx target/velstand.onnx --velocity 0.25 0 0.5 --trace target/pil-forward-turn.jsonl",
+    "MICRODUCK_RL=target/microduck-rl MICRODUCK_NATIVE=target/release/microduck MICRODUCK_ONNX=target/velstand.onnx python tools/microduck/test_pil.py -v"
+  ],
+  "cases": {
+    "standing": {
+      "command_velocity": [
+        0,
+        0,
+        0
+      ],
+      "steps": 1000,
+      "simulated_seconds": 20.000000000000306,
+      "min_trunk_height_m": 0.1145762903875297,
+      "max_tilt_deg": 2.6072192558893175,
+      "final_trunk_position_m": [
+        0.00046017232335369133,
+        0.00289847203667213,
+        0.11548552629294019
+      ],
+      "heading_change_rad": 0.013761672303765453,
+      "max_reference_action_error": 8.828938007354736e-07,
+      "max_reference_target_error_rad": 3.986060619354248e-07,
+      "controller_ms": {
+        "mean": 0.111031,
+        "p95": 0.156,
+        "p99": 0.31205999999999995,
+        "max": 1.054
+      },
+      "exchange_ms": {
+        "mean": 0.28829078202397795,
+        "p95": 0.449990550532675,
+        "p99": 1.1362423995706188,
+        "max": 5.545410000195261
+      },
+      "physics_ms": {
+        "mean": 1.7857137689734373,
+        "p95": 2.3613822972947673,
+        "p99": 3.9833053402071505,
+        "max": 25.215114001184702
+      },
+      "cycle_ms": {
+        "mean": 2.405815447034911,
+        "p95": 3.08924350019879,
+        "p99": 5.021862599896847,
+        "max": 36.94503400038229
+      },
+      "cycles_over_20ms": 3,
+      "device_report": "MICRODUCK_PIL steps=1000 duplicates=0 rejected=0 discarded_bytes=0 simulation_s=20.000 wall_s=2.407077 control_min_us=96 control_mean_us=111.535 control_max_us=1054 control_overruns=0 session_bytes=3720\nMICRODUCK_RESOURCES phase=pil_before status=unavailable reason=Unsupported\nMICRODUCK_RESOURCES phase=pil_after status=unavailable reason=Unsupported\nMICRODUCK_CPU status=unavailable\nMICRODUCK_RESOURCES phase=pil_after_report status=unavailable reason=Unsupported"
+    },
+    "walking": {
+      "command_velocity": [
+        0.25,
+        0,
+        0
+      ],
+      "steps": 1000,
+      "simulated_seconds": 20.000000000000306,
+      "min_trunk_height_m": 0.11245539463801857,
+      "max_tilt_deg": 4.790846949687835,
+      "final_trunk_position_m": [
+        1.8440357874604567,
+        -0.3568319542863287,
+        0.1191857206093681
+      ],
+      "heading_change_rad": -0.4706647426407727,
+      "max_reference_action_error": 8.791685104370117e-07,
+      "max_reference_target_error_rad": 4.292465747290919e-07,
+      "controller_ms": {
+        "mean": 0.159964,
+        "p95": 0.40814999999999985,
+        "p99": 0.6571199999999999,
+        "max": 2.36
+      },
+      "exchange_ms": {
+        "mean": 0.3837506949894305,
+        "p95": 0.8062450001489196,
+        "p99": 1.3365650713058128,
+        "max": 3.7024170014774427
+      },
+      "physics_ms": {
+        "mean": 1.891052083030445,
+        "p95": 2.4084441486593278,
+        "p99": 2.8894986879640743,
+        "max": 17.78684000055364
+      },
+      "cycle_ms": {
+        "mean": 2.5978232710003795,
+        "p95": 3.35766415037142,
+        "p99": 4.149298420488768,
+        "max": 24.988896999275312
+      },
+      "cycles_over_20ms": 2,
+      "device_report": "MICRODUCK_PIL steps=1000 duplicates=0 rejected=0 discarded_bytes=0 simulation_s=20.000 wall_s=2.599125 control_min_us=98 control_mean_us=160.470 control_max_us=2360 control_overruns=0 session_bytes=3720\nMICRODUCK_RESOURCES phase=pil_before status=unavailable reason=Unsupported\nMICRODUCK_RESOURCES phase=pil_after status=unavailable reason=Unsupported\nMICRODUCK_CPU status=unavailable\nMICRODUCK_RESOURCES phase=pil_after_report status=unavailable reason=Unsupported"
+    },
+    "forward_turn": {
+      "command_velocity": [
+        0.25,
+        0,
+        0.5
+      ],
+      "steps": 1000,
+      "simulated_seconds": 20.000000000000306,
+      "min_trunk_height_m": 0.11252804830777452,
+      "max_tilt_deg": 4.399126876885336,
+      "final_trunk_position_m": [
+        0.7880390530483344,
+        1.360573438301378,
+        0.11940711379035582
+      ],
+      "heading_change_rad": 1.891391861128919,
+      "max_reference_action_error": 8.866190910339355e-07,
+      "max_reference_target_error_rad": 3.9841979741772615e-07,
+      "controller_ms": {
+        "mean": 0.13991000000000003,
+        "p95": 0.24214999999999987,
+        "p99": 0.43247999999999953,
+        "max": 1.829
+      },
+      "exchange_ms": {
+        "mean": 0.3668006559837522,
+        "p95": 0.5525055506041094,
+        "p99": 1.3271401806923628,
+        "max": 7.38224400083709
+      },
+      "physics_ms": {
+        "mean": 1.1159248140120326,
+        "p95": 1.742592198297643,
+        "p99": 2.193486663200019,
+        "max": 15.78101199993398
+      },
+      "cycle_ms": {
+        "mean": 1.7272283049915131,
+        "p95": 2.5268215486903496,
+        "p99": 3.795739270317426,
+        "max": 20.22368500001903
+      },
+      "cycles_over_20ms": 1,
+      "device_report": "MICRODUCK_PIL steps=1000 duplicates=0 rejected=0 discarded_bytes=0 simulation_s=20.000 wall_s=1.728353 control_min_us=100 control_mean_us=140.409 control_max_us=1829 control_overruns=0 session_bytes=3720\nMICRODUCK_RESOURCES phase=pil_before status=unavailable reason=Unsupported\nMICRODUCK_RESOURCES phase=pil_after status=unavailable reason=Unsupported\nMICRODUCK_CPU status=unavailable\nMICRODUCK_RESOURCES phase=pil_after_report status=unavailable reason=Unsupported"
+    }
+  },
+  "additional_observation": {
+    "command_velocity": [
+      0,
+      0,
+      0.5
+    ],
+    "simulated_seconds": 20.000000000000306,
+    "heading_change_rad": 0.07401844699881303,
+    "max_reference_action_error": 1.0728836059570312e-06,
+    "finding": "This yaw-only command stayed nearly stationary. Forward+turn succeeds. Exact ONNX parity distinguishes this policy/model behavior from a port or wire mismatch."
+  },
+  "tests": {
+    "python_tests_passed": 11,
+    "skipped": 0,
+    "serial_pty": "NSH launch, binary LF/CR/ETX, Rust response and STOP-to-prompt passed. This does not qualify physical USB or NuttX console."
+  },
+  "limits": [
+    "Native host timings are diagnostic samples from a shared Linux runner, not CoreS3 measurements or worst-case bounds.",
+    "Observed host cycles over 20 ms remain reported; these runs establish trajectory correctness, not strict real-time operation.",
+    "Lockstep pauses physics while waiting for USB/policy, so it does not model a moving plant under late control.",
+    "Physical CoreS3 USB/memory/stack/CPU measurements, real IMU/servos, and BLE/Wi-Fi contention remain open."
+  ]
+}

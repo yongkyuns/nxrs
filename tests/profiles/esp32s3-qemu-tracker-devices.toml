@@ -1,0 +1,100 @@
+# Device composition shared by the NuttX tracker simulator scenarios.
+board = "esp32s3-devkit:nsh"
+target = "xtensa-esp32s3-nuttx"
+crossdev = "xtensa-esp32s3-elf-"
+machine = "Tensilica Xtensa Processor"
+image = "nuttx.merged.bin"
+hal = { imu = "nuttx", gnss = "nuttx", battery = "nuttx", touch = "nuttx", display = "nuttx", settings = "nuttx", console = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
+
+[console]
+device = "/dev/console"
+
+[composition]
+version = 1
+mode = "hardware"
+
+[resources.receiver_uart]
+binding = "uart1"
+kconfig = { ESP32S3_UART1_TXPIN = 17, ESP32S3_UART1_RXPIN = 18 }
+baud = 38400
+
+[resources.sensor_bus]
+binding = "qemu_i2c"
+frequency = 400000
+
+[display]
+device = "/dev/spi2"
+
+[touch]
+device = "/dev/input0"
+
+[devices.navigation]
+compatible = "u-blox,neo-m9n"
+bus = "receiver_uart"
+
+[devices.onboard]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x69
+wake = { kind = "periodic" }
+
+[devices.module]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x68
+wake = { kind = "periodic" }
+
+[devices.fuel_gauge]
+compatible = "x-powers,axp2101-fuel-gauge"
+bus = "sensor_bus"
+address = 0x34
+
+[aliases]
+gnss = "navigation"
+imu = "onboard"
+imu_secondary = "module"
+battery = "fuel_gauge"
+touch_front = "touch"
+
+[kconfig.values]
+PIPES = true
+SCHED_LPWORK = true
+SPI = true
+SPI_DRIVER = true
+SPI_EXCHANGE = true
+SPI_CMDDATA = true
+INPUT = true
+INPUT_FT5X06 = true
+FT5X06_POLLMODE = true
+FT5X06_SINGLEPOINT = true
+MTD = true
+RAMMTD = true
+RAMMTD_FLASHSIM = true
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true
+SMP = false
+ESP32S3_SPIRAM = false
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+SPI_HWFEATURES = false
+MTD_CONFIG_NONE = false
+SERIAL_CONSOLE_TXBUFSIZE = 1024
+USEC_PER_TICK = 1000
+PTHREAD_STACK_DEFAULT = 16384
+MTD_CONFIG_NAME_LEN = 32
+RAMMTD_ERASESIZE = 4096
+RAMMTD_BLOCKSIZE = 256
+
+[kconfig.require]
+PIPES = true
+SMP = false
+ESP32S3_SPIRAM = false
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+SCHED_TICKLESS = false

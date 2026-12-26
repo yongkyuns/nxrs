@@ -1,0 +1,55 @@
+# Qualify the headless tracker with one modeled BMI270 on the NuttX I2C bus.
+board = "esp32s3-devkit:nsh"
+target = "xtensa-esp32s3-nuttx"
+crossdev = "xtensa-esp32s3-elf-"
+machine = "Tensilica Xtensa Processor"
+image = "nuttx.merged.bin"
+hal = { imu = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
+
+[composition]
+version = 1
+mode = "hardware"
+
+[resources.sensor_bus]
+binding = "qemu_i2c"
+frequency = 400000
+
+[devices.motion]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x69
+wake = { kind = "periodic" }
+
+[kconfig.values]
+PIPES = true
+SMP = false
+ESP32S3_SPIRAM = false
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+ESP32S3_UART1 = false
+ESP32S3_UART2 = false
+SPI = false
+INPUT = false
+MTD = false
+NSH_PIPELINE = false
+INIT_ENTRYPOINT = '"tracker_sim_init"'
+INIT_ENTRYNAME = '"tracker_sim_init"'
+USEC_PER_TICK = 1000
+PTHREAD_STACK_DEFAULT = 16384
+
+[kconfig.require]
+PIPES = true
+SMP = false
+ESP32S3_UART1 = false
+ESP32S3_UART2 = false
+SPI = false
+INPUT = false
+MTD = false
+NET_BLUETOOTH = false
+SCHED_TICKLESS = false

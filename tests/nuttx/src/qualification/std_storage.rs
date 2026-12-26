@@ -1,12 +1,22 @@
 //! Ordinary-std target probe of the production Rust record writer.
-use storage::{Capture, DeviceError, Format, Frame, PixelFormat, Storage};
+use media_recording::{Capture, Format, Frame, PixelFormat, Storage};
 
 pub fn run() {
     let path = "/rcam/std-storage.rcam";
-    let mut writer = storage::create_record_file(path, 2, 4).expect("std storage create");
+    use std::os::unix::fs::OpenOptionsExt;
+    let create = || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+    };
+    let mut writer = media_recording::recording::record_file(create().unwrap(), 2, 4)
+        .expect("std storage create");
     assert!(matches!(
-        storage::create_record_file(path, 2, 4),
-        Err(DeviceError::Busy)
+        create(),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists
     ));
     for sequence in 1..=2 {
         writer
@@ -29,7 +39,7 @@ pub fn run() {
     drop(writer);
     let bytes = std::fs::read(path).expect("std storage independent read");
     assert_eq!(bytes.len(), 88);
-    for (record, sequence) in bytes.chunks_exact(44).zip(1u64..=2) {
+    for (record, sequence) in bytes.as_chunks::<44>().0.iter().zip(1u64..=2) {
         assert_eq!(&record[..8], b"RCAMREC1");
         assert_eq!(&record[8..12], &[2, 0, 2, 0]);
         assert_eq!(&record[16..24], &sequence.to_le_bytes());

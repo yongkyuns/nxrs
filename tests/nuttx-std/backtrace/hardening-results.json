@@ -1,0 +1,300 @@
+{
+  "schema": 1,
+  "issue": "https://github.com/yongkyuns/nxrs/issues/524",
+  "scope": "Matched full Motion Tracker CoreS3 release build of combined typed failure handling, watchdog-before-diagnostic ordering, and raw-backtrace std hardening. The total delta is not a std-only or logging-only ablation.",
+  "baseline_commit": "837934d86f51bde87f5fe74d02537604d2929cd8",
+  "candidate_base_commit": "837934d86f51bde87f5fe74d02537604d2929cd8",
+  "candidate_contains_uncommitted_changes_at_measurement": true,
+  "candidate_source_inventory_sha256": "19b5fbd88fc12599db0f243f08fe98bf41b61ad84691c6a400f04c9f37f04524",
+  "candidate_relevant_source_sha256": {
+    "Cargo.lock": "ce2f434f2fe99afc59a6f952f8d683fe6acbea8544281cb637cf6857546599ee",
+    "app/motion-tracker/Cargo.toml": "472d1f4dceefcd80e9cf86127851fdaea7df206679dcfac30865132c348e9c94",
+    "app/motion-tracker/src/error.rs": "d9620bf2e00a403f232fffa641ce260cd07c50bbb287e48e3bb6c00885b38527",
+    "app/motion-tracker/src/health.rs": "2cda828d70293fd0da0ec10808617d46a49690887b68662c47479a163068cd78",
+    "app/motion-tracker/src/runtime.rs": "876021978a7138bf020bed753e4cae4104fab93a96286e2ebead61a7d83e6f23",
+    "app/motion-tracker/src/communications.rs": "a8f1770c5870ecb50d28d345ae58cdf2938ee9c60ff79425d5d46206a150dc8d",
+    "app/motion-tracker/src/lib.rs": "5b0190e647b6c16670929d94c0b1fb0600bdb9875abaeddbea27cbddbbd5c1a0",
+    "service/telemetry/src/collector.rs": "23b4fa09f38d96c3a767eae84901c330728ce1ac86cc1e54dfa9d6dcba7cf0ab",
+    "service/telemetry/src/collector/tls.rs": "c2038fb8eb27468adcaa3131fb347977cbb071d6bd9200c376205c86402c9208",
+    "tools/build/src/sdk.rs": "55be268cb52a612224c836e994cc2dbd95ae4a79a3a57fbbc110966ce7e218b3",
+    "tools/build/src/nuttx.rs": "ff246abaec2995f0b346ebc3d9ea30469d1f2a3d06783cb30d8337ff0849cab1",
+    "upstream/rust-std/patches/0018-trace-only-backtrace-no-cwd.patch": "2dc8c681811100cb7adf4e0aff445f2dc46fc87fb7f8b6c582a26490967a36e8"
+  },
+  "profile": "m5stack-cores3-stamp-catm",
+  "target": "xtensa-esp32s3-nuttx",
+  "build_command": [
+    "cargo",
+    "nxrs",
+    "build",
+    "--app",
+    "motion-tracker",
+    "--profile",
+    "m5stack-cores3-stamp-catm",
+    "--out",
+    "/tmp/nxrs-hardening-out"
+  ],
+  "matched_controls": {
+    "entry": [
+      "motion_tracker",
+      "100",
+      "16384"
+    ],
+    "features": [],
+    "size": true,
+    "trace": true,
+    "immediate": false,
+    "abi": "active",
+    "no_default_features": false,
+    "compiler": "c14481a1fb03dd6ec5fc5b80ced6902e1a9f556c637a4a6d0c6139a34baa1f6d",
+    "native_compiler": "5e9664978f7bffb400099b87a04d9b628f78bbff40c252ae90fcf5e283a549a1",
+    "nuttx": "4268617f28ad0ed7e900a081ea1b33c9347458b3",
+    "apps": "3c772ea35b9245972e18999828f7b533e6fc57cc"
+  },
+  "sdk": {
+    "id": "esp-1.100.0.0",
+    "rust_commit": "860c29730837cf4d09ed05567438603730388d2a",
+    "compiler_sha256": "c14481a1fb03dd6ec5fc5b80ced6902e1a9f556c637a4a6d0c6139a34baa1f6d",
+    "native_compiler_sha256": "5e9664978f7bffb400099b87a04d9b628f78bbff40c252ae90fcf5e283a549a1",
+    "snapshot_entries": 4194,
+    "snapshot_differences": {
+      "lib/rustlib/src/rust/library/std/src/sys/backtrace.rs:bytes": {
+        "baseline": "f05f2a973d7399f374bb93b0b8bc91c92c18ff146e13a83588f47925cc2a60ce",
+        "candidate": "de7689bac88f1b151298b245fd7bd9e36aca2f98449e688347bf1524642efc2b"
+      }
+    },
+    "source_path_lengths_matched": true,
+    "retained_repository_root_paths_in_images": 0,
+    "backtrace_original_blob": "858a95882b39f5ded076135e54f7731a34b428e8",
+    "backtrace_patched_blob": "444af64ad4e1d390093ca653cda58b0fc012c33b",
+    "backtrace_patch_sha256": "2dc8c681811100cb7adf4e0aff445f2dc46fc87fb7f8b6c582a26490967a36e8",
+    "prior_source_and_libc_records_unchanged": true
+  },
+  "builds": {
+    "baseline": {
+      "elf_sha256": "96bbb7452688e269d6bc0dea6419a4562b65eb080818efce3c750a81be40f535",
+      "image_sha256": "783945e5a72962adc338b62476259bdf60b45f958dadee25d1692dc07d65c9d2",
+      "image_file_bytes": 1006624,
+      "loaded_section_bytes": 894640,
+      "static_resident_ram_bytes": 160140,
+      "std_patch_receipt_sha256": "375a38f253db3dbe91007854fe079e032e39aeeec35a8802ec074b22f2916b0c",
+      "provenance_sha256": "ab376a6d659decdee0fb955f226cfe9d915005f3b7c50bfcbd3aaa4339d5a3b7",
+      "config_sha256": "3b8c123e79ca0d9b0b7476b98c9876dad0083e000961a65eb627572eff381ca7",
+      "target_panic_strategy": "abort",
+      "app_cargo_profile": {
+        "opt_level": "2",
+        "debuginfo": 0,
+        "debug_assertions": false,
+        "overflow_checks": false,
+        "test": false
+      },
+      "app_features": [],
+      "trace_only_backtrace": true,
+      "panic_immediate_abort": false,
+      "abi_checks": 135,
+      "abi_errors": 0,
+      "image_payload_verified": true,
+      "windowed_stack_guard_passed": true,
+      "getcwd_in_rust_imports": true,
+      "sysroot_prefix_bytes": 59,
+      "sysroot_prefix_occurrences_in_image": 55,
+      "selected_functions": {
+        "core::fmt::float::float_to_decimal_common_exact::<f32>": {
+          "address": 1107633292,
+          "symbol_bytes": 479,
+          "entry_frame_bytes": 1184,
+          "references_getcwd": false,
+          "references_vec_capacity": false,
+          "references_current_dir": false
+        },
+        "core::fmt::float::float_to_exponential_common_exact::<f32>": {
+          "address": 1107634936,
+          "symbol_bytes": 461,
+          "entry_frame_bytes": 1200,
+          "references_getcwd": false,
+          "references_vec_capacity": false,
+          "references_current_dir": false
+        },
+        "core::fmt::float::float_to_decimal_common_exact::<f64>": {
+          "address": 1107635584,
+          "symbol_bytes": 531,
+          "entry_frame_bytes": 1184,
+          "references_getcwd": false,
+          "references_vec_capacity": false,
+          "references_current_dir": false
+        },
+        "nxrs_motion_tracker::communications::serve::<nxrs_motion_tracker::runtime::track::{closure#1}>": {
+          "address": 1107686984,
+          "symbol_bytes": 27437,
+          "entry_frame_bytes": 7040,
+          "references_getcwd": false,
+          "references_vec_capacity": false,
+          "references_current_dir": false
+        },
+        "nxrs_motion_tracker::runtime::track": {
+          "address": 1107748292,
+          "symbol_bytes": 54409,
+          "entry_frame_bytes": 3984,
+          "references_getcwd": false,
+          "references_vec_capacity": true,
+          "references_current_dir": false
+        },
+        "<<std::sys::backtrace::BacktraceLock>::print::DisplayBacktrace as core::fmt::Display>::fmt": {
+          "address": 1107860680,
+          "symbol_bytes": 400,
+          "entry_frame_bytes": 160,
+          "references_getcwd": true,
+          "references_vec_capacity": true,
+          "references_current_dir": false
+        }
+      },
+      "absent_optional_functions": [
+        "nxrs_motion_tracker::runtime::run"
+      ],
+      "selected_float_formatter_symbol_bytes": 13346,
+      "selected_float_formatter_symbols": 44
+    },
+    "candidate": {
+      "elf_sha256": "d0244f9f00b31c7a2ea2ea24c5df03caf93563654b9dbdcf986e998108cfdf63",
+      "image_sha256": "01a8948da477d3108dd2fc77bcbd9446660419e75617e22e070047a55185d26e",
+      "image_file_bytes": 1006744,
+      "loaded_section_bytes": 895176,
+      "static_resident_ram_bytes": 160140,
+      "std_patch_receipt_sha256": "99f1cf8c15bc99b92d3a43d56b731078a58ea644c2952fd8dbdbe4214b20806d",
+      "provenance_sha256": "dd37769b8bf8ee61e5f17a25ce69475eb2c935f5b7209fcbf1b35b798f1c8613",
+      "config_sha256": "3b8c123e79ca0d9b0b7476b98c9876dad0083e000961a65eb627572eff381ca7",
+      "target_panic_strategy": "abort",
+      "app_cargo_profile": {
+        "opt_level": "2",
+        "debuginfo": 0,
+        "debug_assertions": false,
+        "overflow_checks": false,
+        "test": false
+      },
+      "app_features": [],
+      "trace_only_backtrace": true,
+      "panic_immediate_abort": false,
+      "abi_checks": 135,
+      "abi_errors": 0,
+      "image_payload_verified": true,
+      "windowed_stack_guard_passed": true,
+      "getcwd_in_rust_imports": false,
+      "sysroot_prefix_bytes": 59,
+      "sysroot_prefix_occurrences_in_image": 55,
+      "selected_functions": {
+        "core::fmt::float::float_to_decimal_common_exact::<f32>": {
+          "address": 1107633360,
+          "symbol_bytes": 479,
+          "entry_frame_bytes": 1184,
+          "references_getcwd": false,
+          "references_vec_capacity": false,
+          "references_current_dir": false
+        },
+        "core::fmt::float::float_to_exponential_common_exact::<f32>": {
+          "address": 1107635004,
+          "symbol_bytes": 461,
+          "entry_frame_bytes": 1200,
+          "references_getcwd": false,
+          "references_vec_capacity": false,
+          "references_current_dir": false
+        },
+        "core::fmt::float::float_to_decimal_common_exact::<f64>": {
+          "address": 1107635652,
+          "symbol_bytes": 531,
+          "entry_frame_bytes": 1184,
+          "references_getcwd": false,
+          "references_vec_capacity": false,
+          "references_current_dir": false
+        },
+        "nxrs_motion_tracker::communications::serve::<nxrs_motion_tracker::runtime::track::{closure#1}>": {
+          "address": 1107687052,
+          "symbol_bytes": 27346,
+          "entry_frame_bytes": 7040,
+          "references_getcwd": false,
+          "references_vec_capacity": false,
+          "references_current_dir": false
+        },
+        "nxrs_motion_tracker::runtime::track": {
+          "address": 1107748268,
+          "symbol_bytes": 54668,
+          "entry_frame_bytes": 3984,
+          "references_getcwd": false,
+          "references_vec_capacity": true,
+          "references_current_dir": false
+        },
+        "<<std::sys::backtrace::BacktraceLock>::print::DisplayBacktrace as core::fmt::Display>::fmt": {
+          "address": 1107861240,
+          "symbol_bytes": 181,
+          "entry_frame_bytes": 128,
+          "references_getcwd": false,
+          "references_vec_capacity": false,
+          "references_current_dir": false
+        }
+      },
+      "absent_optional_functions": [
+        "nxrs_motion_tracker::runtime::run"
+      ],
+      "selected_float_formatter_symbol_bytes": 13346,
+      "selected_float_formatter_symbols": 44
+    }
+  },
+  "delta_bytes": {
+    "loaded_sections": 536,
+    "flash_text": 416,
+    "flash_rodata": 120,
+    "static_resident_ram": 0,
+    "image_file": 120,
+    "backtrace_function_symbol": -219,
+    "backtrace_entry_frame": -32,
+    "runtime_track_entry_frame": 0,
+    "communications_serve_entry_frame": 0
+  },
+  "verification": {
+    "normal_frontend_builds_passed": 2,
+    "normal_frontend_stale_sdk_rejection": true,
+    "sdk_unit_tests_passed": 10,
+    "sdk_unit_command": "cargo test --locked -p nxrs-build --lib sdk::tests:: -- --test-threads=1",
+    "channels_actual_source_controls_passed": 7,
+    "firmware_source_unchanged_since_snapshot": true,
+    "target_checker": "tests/nuttx-std/backtrace/compare_target.py",
+    "target_checker_sha256": "cb32d453ff59f7a968478c3b3974af5ccb285ce2e8fd95c4306611a21c1b1a62",
+    "target_comparison_sha256": "07d04a07fff75c7c14229e03a4bb84123c40955b06e9a11e2848def8eed73d01",
+    "source_consistency_sha256": "484ed8cd74e8b604833c91f130834b8be189eeae6be1a2fecb07196a6051e123"
+  },
+  "exclusions": [
+    "Static resident RAM does not include runtime heap allocations or transient stack peaks. Entry instructions measure only each function's reserved frame, not its call chain or high water.",
+    "The combined product changes add 536 loaded bytes. The raw-backtrace function shrinks, but its local symbol delta is not the whole-product delta.",
+    "Raw-address output no longer queries the working directory. Formatted panic payloads, first-use TLS/synchronization, panic-hook and backtrace locks, and output I/O remain separate concerns.",
+    "No panic, OOM, watchdog reset, transport failure, emulator runtime or physical-device execution was qualified by these two images. Existing blocked QEMU work was not retried.",
+    "Symbolized std behavior and Miri cfg selection were checked through the source initializer seam; that host test does not exercise the target unwinder.",
+    "Legacy esp-1.90.0.0 and nightly-2025-09-15 preparation retains its frozen patch set and is outside this hardening claim."
+  ],
+  "host_failure_qualification": {
+    "scope": "Host Rust-global-allocation windows and portable error/recovery contracts; no target timing, stack, native heap, or complete TLS handshake qualification",
+    "summary_file": "failure-paths/results.json",
+    "summary_sha256": "aebba432acb14ea92cd280a6fca5ae9f5c8a39f412b4d9fa5caadc0661db287c",
+    "fixture": "app/motion-tracker/tests/failure_paths.rs",
+    "fixture_sha256": "358e43d921d8681bf13bfb87fbe2c279f6ac814e572b128e130c329bfe3ae5d5",
+    "zero_call_windows": 10,
+    "positive_control_allocations": 1,
+    "app_unit_tests_passed": 21,
+    "telemetry_test_groups_passed": [
+      23,
+      3,
+      2
+    ],
+    "production_and_fixture_source_match_target_snapshot": true,
+    "final_logs_sha256": {
+      "allocation-after-ordering.log": "f53c7ed3312fca88f6c7cf5e7d02bc1f1b1b4476145b643ec484e38b7dd6bd14",
+      "app-unit-after-ordering.log": "fef58ce93a426bffdeffe409710e8ee06102865f8d190997d341e786151cdbdc",
+      "telemetry.log": "6350b5121832a18a1b3104de84d401c23323611bedcef84d6522bcea3fb1850a"
+    },
+    "remaining_dependencies": [
+      "The regular default logger may block on stderr and is not a panic/OOM or interrupt facility.",
+      "The measured watchdog fixture installs no logger.",
+      "Existing CLI/settings/battery/shared-TLS-identity setup may allocate on failure.",
+      "TLS SDK construction, native allocation, and arbitrary wrapped io::Error formatting are outside the zero-call claim.",
+      "Native codes already discarded by fieldless HAL errors are not reconstructed.",
+      "Primary failure precedence remains; secondary cleanup diagnostics retain existing operation-only text."
+    ]
+  }
+}

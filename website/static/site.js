@@ -1,7 +1,6 @@
 const root = document.documentElement;
 const base = document.body.dataset.base;
 const themeButton = document.querySelector('#theme-toggle');
-const media = matchMedia('(prefers-color-scheme: dark)');
 // Reference Markdown uses <picture> so the same artwork works on GitHub.
 // Preserve that fallback while making its sources follow the site's own theme.
 const themeSources = [...document.querySelectorAll('picture source[media]')]
@@ -18,13 +17,8 @@ function updateThemeButton() {
 themeButton.addEventListener('click', () => {
   root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
   try { localStorage.setItem('nxrs-theme', root.dataset.theme); } catch { /* Storage is optional. */ }
-  updateThemeButton();
 });
-media.addEventListener('change', () => {
-  let saved;
-  try { saved = localStorage.getItem('nxrs-theme'); } catch { /* Storage is optional. */ }
-  if (!saved) { root.dataset.theme = media.matches ? 'dark' : 'light'; updateThemeButton(); }
-});
+new MutationObserver(updateThemeButton).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
 updateThemeButton();
 
 const menu = document.querySelector('#menu-toggle');
@@ -95,16 +89,20 @@ async function search() {
       const entries = await response.json();
       if (!Array.isArray(entries)) throw new Error('Invalid search index');
       searchIndex = entries.filter(item => typeof item.url === 'string' && item.url.startsWith(base))
-        .map(item => ({ ...item, normalizedTitle: normalize(item.title), normalizedHeadings: normalize(item.headings), normalizedText: normalize(item.text) }));
+        .map(item => ({ ...item, normalizedTitle: normalize(item.title),
+          normalizedDescription: normalize(item.description ?? ''),
+          normalizedHeadings: normalize(item.headings), normalizedText: normalize(item.text) }));
     }
     if (run !== generation) return;
     const words = query.split(/\s+/).filter(Boolean);
     const matches = searchIndex.map(item => {
-      const haystack = `${item.normalizedTitle} ${item.normalizedHeadings} ${item.normalizedText}`;
+      const haystack = `${item.normalizedTitle} ${item.normalizedHeadings} ${item.normalizedDescription} ${item.normalizedText}`;
       if (!words.every(word => haystack.includes(word))) return null;
       let score = item.section === 'User guide' ? 2 : 0;
       for (const word of words) score += (item.normalizedTitle.includes(word) ? 12 : 0) + (item.normalizedHeadings.includes(word) ? 5 : 0);
       if (item.normalizedTitle.includes(query)) score += 25;
+      if (item.normalizedHeadings.includes(query)) score += 24;
+      if (item.normalizedDescription.includes(query)) score += 20;
       return { item, score };
     }).filter(Boolean).sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
     for (const { item } of matches.slice(0, 12)) {
@@ -121,3 +119,30 @@ async function search() {
   }
 }
 input.addEventListener('input', () => { clearTimeout(timer); generation++; timer = setTimeout(search, 120); });
+for (const demo of document.querySelectorAll('.tracker-demo, .imu-demo, .camera-demo')) {
+  const frame = demo.querySelector('iframe');
+  const summary = demo.querySelector('summary');
+  let resize;
+  const fitFrame = () => {
+    resize?.disconnect();
+    const content = frame.contentDocument?.querySelector('main');
+    if ((summary && !demo.open) || !content) return;
+    resize = new ResizeObserver(() => {
+      frame.style.height = `${Math.ceil(content.getBoundingClientRect().height) + 28}px`;
+    });
+    resize.observe(content);
+  };
+  frame.addEventListener('load', fitFrame);
+  fitFrame();
+  if (summary) {
+    demo.addEventListener('toggle', () => {
+      summary.textContent = demo.open ? 'Close browser demo' : 'Start browser demo';
+      if (demo.open) frame.src = frame.dataset.src;
+      else {
+        resize?.disconnect();
+        frame.removeAttribute('src');
+        frame.style.removeProperty('height');
+      }
+    });
+  }
+}

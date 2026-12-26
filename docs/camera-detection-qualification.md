@@ -1,5 +1,7 @@
 # VWW baseline camera person-detection qualification
 
+> **Historical baseline.** Use this report to understand the original presence classifier's accuracy and limitations. Start with [PICO qualification](camera-pico-qualification.md) for the later localized detector and [detection delivery](camera-detection-delivery.md) for current application behavior.
+
 This report preserves the original VWW model measurements. The detector now
 lives in `hal/detector`; [PICO qualification](camera-pico-qualification.md) records
 the subsequent localized model and its separate device measurements.
@@ -15,7 +17,7 @@ person rates, produces no bounding boxes, and has no remote alert delivery.
 The unchanged Apache-2.0 MLPerf Tiny RGB VWW model runs through the reviewed
 Rust MicroFlow runtime and scalar Rust JPEG preprocessing. Model identity,
 licenses, source patches, input preparation and commands are in the
-[service guide](../service/detection/README.md). The entry threshold stayed at
+[service guide](../service/person-detection/README.md). The entry threshold stayed at
 500/1000 throughout evaluation; the leave threshold is 300 and transitions need
 two confirming observations.
 

@@ -131,8 +131,21 @@ Build with the pinned instructions in
 [`upstream/rust-llvm/BUILDING.md`](../../upstream/rust-llvm/BUILDING.md) and
 [`docs/nuttx-std.md`](../../docs/nuttx-std.md), using an isolated SDK, fresh
 output directories and matched kernel config/archive/header hashes.
-`build.py rust`, `prepare --no-psram` and `link` create the measured images;
-omit `--no-psram` only for a separate PSRAM-enabled study. `measure.py` flashes
+Run `build.py prepare --no-psram`, then `build.py context`, `build.py rust`
+and `build.py link`; omit `--no-psram` only for a separate PSRAM-enabled study.
+Build the host tool first with `cargo +1.100.0 build --locked -p nxrs-build`.
+The `context` phase takes `--tree`, `--prefix` and a fresh `--out`, selects the
+Rust app, and captures its actual native Make settings. Pass that output's
+`native-context.json` to `rust --native-context`. Rust compilation and final
+linking must use the same accessible prepared tree, compiler and math libraries.
+Cross-host frozen bundles and changed native settings are rejected explicitly.
+The prepared kernel must select `CONFIG_LIBM_TOOLCHAIN=y` for both languages;
+older trees with NuttX software math require a kernel rebuild before capture.
+Each Rust bundle saves its context and fresh link report with the selected
+platform `libm` and floating runtime hashes. Only the application is relinked
+for each new bundle; standard-library and dependency caches remain reusable.
+
+`measure.py` flashes
 only when explicitly run. Before flashing, save a private full-device backup,
 verify its hash and preflight the device against it. The harness restores and
 verifies the full image; capture or restoration failure prevents publication.

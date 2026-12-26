@@ -1,0 +1,42 @@
+# Isolated ESP32-S3 clock qualification. The slew.overlay.toml overlay opts in to the
+# repaired software backend; the base is the matched step-only control.
+extends = "esp32s3-qemu-mock"
+
+[hal]
+time = "nuttx"
+
+[kconfig.values]
+ESP32S3_SYSTIMER_CLOCK = true
+DEBUG_FULLOPT = true
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+DEBUG_NOOPT = false
+DEBUG_SYMBOLS = false
+DEBUG_FEATURES = false
+DEBUG_ASSERTIONS = false
+STACK_COLORATION = false
+SCHED_BACKTRACE = false
+CLOCK_TIMEKEEPING = false
+CLOCK_ADJTIME = false
+RTC = false
+RTC_HIRES = false
+PM = false
+ESP32S3_TIMER3 = false
+USEC_PER_TICK = 1000
+
+[kconfig.require]
+ESP32S3_SYSTIMER_CLOCK = true
+USEC_PER_TICK = 1000
+SCHED_TICKLESS = false
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+RTC = false
+RTC_HIRES = false
+PM = false
+ESP32S3_TIMER3 = false
+
+# Clear inherited settings that do not apply to this product.
+NETUTILS_NETINIT = "default"
+NET_ETHERNET = "default"
+NET_USRSOCK = "default"
+NSH_NETINIT = "default"

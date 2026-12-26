@@ -1,5 +1,5 @@
 //! Compile both production sensor resource bindings in one detached Cargo output.
-use nxrs_build::{profile::Profile, TempDir};
+use nxrs_build::{TempDir, profile::Profile};
 use nxrs_build_support::{preparation, resolved};
 use std::{fs, path::Path, process::Command};
 
@@ -16,14 +16,19 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
     fs::create_dir_all(sdk.join("platform/nuttx/resources")).unwrap();
     // This isolated host fixture also models a SPI endpoint. The real CoreS3
     // BSP does not register one and is independently required to reject it.
-    let mut bsp =
-        fs::read_to_string(source.join("platform/nuttx/resources/esp32s3-m5-cores3.toml")).unwrap();
-    let devkit =
-        fs::read_to_string(source.join("platform/nuttx/resources/esp32s3-devkit.toml")).unwrap();
-    bsp.push_str(&devkit[devkit.find("[resources.spi2]").unwrap()..]);
+    let resources = |name: &str| -> toml_edit::DocumentMut {
+        let input = fs::read_to_string(source.join("platform/nuttx/resources").join(name)).unwrap();
+        input.parse().unwrap()
+    };
+    let mut bsp = resources("esp32s3-m5-cores3.toml");
+    let devkit = resources("esp32s3-devkit.toml");
+    bsp["resources"]
+        .as_table_mut()
+        .unwrap()
+        .insert("spi2", devkit["resources"]["spi2"].clone());
     fs::write(
         sdk.join("platform/nuttx/resources/esp32s3-m5-cores3.toml"),
-        bsp,
+        bsp.to_string(),
     )
     .unwrap();
     fs::write(
@@ -35,6 +40,7 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
         ("hal/imu", &["Cargo.toml"][..]),
         ("platform", &["Cargo.toml"][..]),
         ("hal/gnss", &["Cargo.toml"][..]),
+        ("driver/axp2101", &["Cargo.toml", "bindings.toml"][..]),
         ("driver/ubx", &["Cargo.toml", "bindings.toml"][..]),
         ("driver/bmi270", &["Cargo.toml", "bindings.toml"][..]),
         ("driver/lsm6dso", &["Cargo.toml", "bindings.toml"][..]),
@@ -54,6 +60,13 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
         sdk.join("platform/cores3/profile.toml"),
     )
     .unwrap();
+    let board_profile = Profile::resolve(&source, "m5stack-cores3-gnss").unwrap();
+    let board = board_profile.native_board().unwrap();
+    for relative in board.files.keys() {
+        let destination = sdk.join("platform/cores3/board").join(relative);
+        fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        fs::copy(board.directory.join(relative), destination).unwrap();
+    }
     fs::create_dir(root.join("src")).unwrap();
     fs::write(
         root.join("Cargo.toml"),
@@ -61,11 +74,11 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
             "[package]\nname = \"sensor-binding-witness\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\
              [features]\nbmi270=[]\nlsm6dso=[]\ni2c=[]\nspi=[]\nprobe = [\"nxrs-acquisition/probe\"]\n[dependencies]\ncfg-if = \"=1.0.5\"\nnxrs-messaging = {{ path = {:?} }}\n\
              nxrs-acquisition = {{ path = {:?} }}\nnxrs-i2c = {{ path = {:?} }}\nnxrs-gpio = {{ path = {:?} }}\nnxrs-spi = {{ path = {:?} }}\n\
-             nxrs-peripheral = {{ path = {:?} }}\n\
+             nxrs-peripheral = {{ path = {:?} }}\nnxrs-delay = {{ path = {:?} }}\n\
              bmi270 = {{ package = \"nxrs-bmi270\", path = {:?} }}\nlsm6dso = {{ package = \"nxrs-lsm6dso\", path = {:?} }}\nembedded-hal = '=1.0.0'\n\
              [build-dependencies]\nnxrs-build-support = {{ path = {:?} }}\n[workspace]\n",
-            source.join("shared/messaging"), source.join("hal/acquisition"), source.join("driver/i2c"), source.join("driver/gpio"), source.join("driver/spi"),
-            source.join("driver/peripheral"), source.join("driver/bmi270"), source.join("driver/lsm6dso"), source.join("tools/build-support")
+            source.join("shared/messaging"), source.join("shared/acquisition"), source.join("driver/i2c"), source.join("driver/gpio"), source.join("driver/spi"),
+            source.join("driver/peripheral"), source.join("shared/delay"), source.join("driver/bmi270"), source.join("driver/lsm6dso"), source.join("tools/build-support")
         ),
     )
     .unwrap();
@@ -106,7 +119,8 @@ fn main() {
 #![allow(dead_code, unused_imports)]
 extern crate self as imu;
 #[path = @API@] mod api;
-pub use api::{AppliedConfig, Config, DeviceError, Event, ImuSample, Session};
+#[cfg(unix)] #[path = @TEMPERATURE@] mod temperature;
+pub use api::{AppliedConfig, Config, DeviceError, Event, ImuSample, Session, TemperatureReading};
 #[cfg(unix)] pub use api::Device;
 #[path = @SESSION@] mod session;
 #[cfg(unix)]
@@ -120,12 +134,14 @@ mod ffi {
         panic!("resolving sensor settings must not access the bus")
     }
     pub fn pipe() -> std::io::Result<(std::fs::File, std::fs::File)> { panic!("unexpected I/O") }
-    pub fn wait(_: i32, _: i32) -> std::io::Result<bool> { panic!("unexpected I/O") }
+    pub enum Readiness { Device, Cancelled, Timeout }
+    pub fn poll(_: i32, _: Option<i32>, _: i32) -> std::io::Result<Readiness> { panic!("unexpected I/O") }
     pub fn tick(_: i32, _: i32) -> std::io::Result<bool> { panic!("unexpected I/O") }
     pub fn irq_check(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_register(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_unregister(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_read(_: i32) -> std::io::Result<bool> { panic!("unexpected I/O") }
+    pub fn irq_timestamp(_: i32) -> std::io::Result<Option<(usize, u64)>> { panic!("unexpected I/O") }
 }
 #[cfg(unix)]
 use ffi as events;
@@ -139,6 +155,10 @@ use ffi as events;
 mod spi_ffi { pub fn transfer(_: i32, _: u16, _: u32, _: u8, _: &[u8], _: &mut [u8]) -> std::io::Result<()> { panic!("unexpected I/O") } }
 #[cfg(unix)]
 #[path = @HAL_FACTORY@] pub mod construction;
+#[cfg(unix)]
+mod platform {
+    #[path = @HAL_UNBOUND@] pub mod unbound;
+}
 #[cfg(unix)]
 #[path = @FACTORY@] mod production;
 // Windows cannot compile the Unix descriptor implementation. Still compile
@@ -156,8 +176,11 @@ mod production {
     }
     struct Instance<S, R>(std::marker::PhantomData<(S, R)>);
     impl<S: Sync, R: Sync> crate::Device for Instance<S, R> {}
+    pub fn unavailable_secondary() -> &'static impl Device {
+        &Instance::<(), ()>(std::marker::PhantomData)
+    }
     macro_rules! declare_device {
-        ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $binding:expr, $irq:expr, $stack:expr, $reference:tt) => {
+        ($name:ident, $id:literal, $sensor:ty, $resource:ty, $open:path, $binding:expr, $irq:expr, $reference:tt) => {
             const _: fn() = || { let _: $resource = $open($binding, ()); let _: Option<&str> = $irq; };
             static $name: Instance<$sensor, $resource> = Instance(std::marker::PhantomData);
         };
@@ -187,11 +210,13 @@ fn main() {
         .replace("@SESSION@", &format!("{:?}", source.join("hal/imu/src/session.rs")))
         .replace("@DEVICE_STATE@", &format!("{:?}", source.join("hal/imu/src/device_state.rs")))
         .replace("@API@", &format!("{:?}", source.join("hal/imu/src/api.rs")))
+        .replace("@TEMPERATURE@", &format!("{:?}", source.join("hal/imu/src/temperature.rs")))
         .replace(
             "@RESOURCE@",
             &format!("{:?}", source.join("driver/i2c/tests/support/mod.rs")),
         )
         .replace("@HAL_FACTORY@", &format!("{:?}", source.join("hal/imu/src/platform/nuttx/mod.rs")))
+        .replace("@HAL_UNBOUND@", &format!("{:?}", source.join("hal/imu/src/platform/unbound.rs")))
         .replace(
             "@FACTORY@",
             &format!("{:?}", source.join("platform/src/nuttx/imu.rs")),
@@ -201,6 +226,7 @@ fn main() {
     let single_device = r#"
 fn verify_named() {
     assert_eq!(production::devices::primary_imu() as *const _ as *const (), production::devices::@DEVICE@() as *const _ as *const ());
+    assert!(matches!(production::devices::secondary().default_config(), Err(DeviceError::Unsupported)));
 }
 "#;
     let cargo = env!("CARGO");
@@ -268,7 +294,7 @@ fn verify_named() {
         "::r#bmi270::Bmi270<resources::Bus, resources::Delay>,",
         "}, 104)",
         "path: \"/dev/i2c0\"",
-        "\"/dev/ttyS1\", 38400",
+        "\"/dev/ttyS1\", 921600",
     ];
     for (overlays, expected, device_name) in [
         (&[][..], original, "imu"),
@@ -289,7 +315,7 @@ fn verify_named() {
                 "::r#lsm6dso::Lsm6dso<resources::Bus>,",
                 "}, 106)",
                 "frequency: 100000",
-                "\"/dev/ttyS1\", 38400",
+                "\"/dev/ttyS1\", 921600",
             ],
             "imu",
         ),
@@ -455,10 +481,43 @@ fn verify_named() {
     );
     assert_eq!(local.stdout, result.stdout);
 
+    // Keep the same Cargo command and receipt while adding a file that was not
+    // in its dependency list. Watching the board directory must trigger reload.
+    let mut selected = Profile::resolve(&sdk, "m5stack-cores3-gnss").unwrap();
+    let mut prepared = prepare(&selected);
+    assert!(run(Some(&prepared), &selected, false).status.success());
+    let additional_header = sdk.join("platform/cores3/board/include/freshness.h");
+    for add in [true, false] {
+        if add {
+            fs::write(&additional_header, "/* added board header */\n").unwrap();
+        } else {
+            fs::remove_file(&additional_header).unwrap();
+        }
+        let stale = run(Some(&prepared), &selected, false);
+        assert!(
+            !stale.status.success(),
+            "board inventory change was accepted"
+        );
+        assert!(
+            String::from_utf8_lossy(&stale.stderr).contains("stale"),
+            "{}",
+            String::from_utf8_lossy(&stale.stderr)
+        );
+        selected = Profile::resolve(&sdk, "m5stack-cores3-gnss").unwrap();
+        prepared = prepare(&selected);
+        let refreshed = run(Some(&prepared), &selected, false);
+        assert!(
+            refreshed.status.success(),
+            "{}",
+            String::from_utf8_lossy(&refreshed.stderr)
+        );
+    }
+
     // Content changes at the same declared path must invalidate both Cargo and
     // the receipt, even when the resolved values are semantically unchanged.
     for relative in [
         "platform/nuttx/resources/esp32s3-m5-cores3.toml",
+        "platform/cores3/board/Kconfig",
         "driver/bmi270/bindings.toml",
         "driver/lsm6dso/bindings.toml",
         "driver/bmi270/Cargo.toml",

@@ -1,0 +1,425 @@
+Subject: [PATCH] Bluetooth: reject links when ACL TX startup fails
+
+--- a/wireless/bluetooth/bt_conn.c
++++ b/wireless/bluetooth/bt_conn.c
+@@ -67,16 +67,6 @@
+ #include "bt_smp.h"
+ 
+ /****************************************************************************
+- * Private Types
+- ****************************************************************************/
+-
+-struct bt_conn_handoff_s
+-{
+-  sem_t sync_sem;
+-  FAR struct bt_conn_s *conn;
+-};
+-
+-/****************************************************************************
+  * Private Data
+  ****************************************************************************/
+ 
+@@ -85,11 +75,7 @@
+ _Static_assert(offsetof(struct bt_conn_s, tx_queue) + sizeof(struct file) ==
+                sizeof(struct bt_conn_s), "TX queue must follow link state");
+ 
+-static struct bt_conn_handoff_s g_conn_handoff =
+-{
+-  SEM_INITIALIZER(1),
+-  NULL
+-};
++static sem_t g_conn_start = SEM_INITIALIZER(1);
+ 
+ /****************************************************************************
+  * Private Functions
+@@ -135,6 +121,9 @@
+       case BT_CONN_CONNECT:
+         return "connect";
+ 
++      case BT_CONN_ADMITTING:
++        return "admitting";
++
+       case BT_CONN_CONNECTED:
+         return "connected";
+ 
+@@ -190,13 +179,26 @@
+   FAR struct bt_conn_s *conn;
+   FAR struct bt_buf_s *buf;
+   struct mq_attr attr;
++  unsigned long slot;
+   int ret;
+ 
+-  /* Get the connection instance */
+-
+-  conn = g_conn_handoff.conn;
+-  DEBUGASSERT(conn != NULL);
+-  nxsem_post(&g_conn_handoff.sync_sem);
++  /* kthread_create copied the slot and transferred a connection reference. */
++
++  DEBUGASSERT(argc == 2);
++  slot = strtoul(argv[1], NULL, 10);
++  DEBUGASSERT(slot < CONFIG_BLUETOOTH_MAX_CONN);
++  conn = &g_conns[slot];
++
++  /* The HCI owner commits the link before releasing the startup gate. */
++
++  ret = nxsem_wait_uninterruptible(&g_conn_start);
++  if (ret < 0)
++    {
++      bt_conn_release(conn);
++      return ret;
++    }
++
++  nxsem_post(&g_conn_start);
+ 
+   wlinfo("Started for handle %u\n", conn->handle);
+ 
+@@ -308,7 +310,7 @@
+   return EXIT_SUCCESS;
+ }
+ 
+-static int bt_hci_disconnect(FAR struct bt_conn_s *conn, uint8_t reason)
++static int bt_hci_disconnect(uint16_t handle, uint8_t reason)
+ {
+   FAR struct bt_buf_s *buf;
+   FAR struct bt_hci_cp_disconnect_s *disconn;
+@@ -321,17 +323,16 @@
+     }
+ 
+   disconn         = bt_buf_extend(buf, sizeof(*disconn));
+-  disconn->handle = BT_HOST2LE16(conn->handle);
++  disconn->handle = BT_HOST2LE16(handle);
+   disconn->reason = reason;
+ 
+   err = bt_hci_cmd_send(BT_HCI_OP_DISCONNECT, buf);
+   if (err)
+     {
+-      return err;
+-    }
+-
+-  bt_conn_set_state(conn, BT_CONN_DISCONNECT);
+-  return 0;
++      bt_buf_release(buf);
++    }
++
++  return err;
+ }
+ 
+ static int bt_hci_connect_le_cancel(FAR struct bt_conn_s *conn)
+@@ -686,42 +687,6 @@
+ 
+   switch (conn->state)
+     {
+-      case BT_CONN_CONNECTED:
+-        {
+-          int ret;
+-
+-          /* Get exclusive access to the handoff structure.  The count will
+-           * be zero when we complete this.
+-           */
+-
+-          ret = nxsem_wait_uninterruptible(&g_conn_handoff.sync_sem);
+-          if (ret >= 0)
+-            {
+-              ret = bt_conn_open_tx_queue(conn);
+-              DEBUGASSERT(ret >= 0);
+-
+-              /* Start the Tx connection kernel thread */
+-
+-              g_conn_handoff.conn = bt_conn_addref(conn);
+-              ret = kthread_create("BT Conn Tx",
+-                                   CONFIG_BLUETOOTH_TXCONN_PRIORITY,
+-                                   CONFIG_BLUETOOTH_TXCONN_STACKSIZE,
+-                                   conn_tx_kthread, NULL);
+-              DEBUGASSERT(ret > 0);
+-
+-              /* Take the semaphore again.  This will force us to wait with
+-               * the sem_count at -1.  It will be zero again when we
+-               * continue.
+-               */
+-
+-              ret = nxsem_wait_uninterruptible(&g_conn_handoff.sync_sem);
+-              nxsem_post(&g_conn_handoff.sync_sem);
+-            }
+-
+-          UNUSED(ret);
+-        }
+-        break;
+-
+       case BT_CONN_DISCONNECTED:
+ 
+         /* Disconnection Complete flushes outstanding controller buffers;
+@@ -750,6 +715,8 @@
+ 
+       case BT_CONN_CONNECT_SCAN:
+       case BT_CONN_CONNECT:
++      case BT_CONN_ADMITTING:
++      case BT_CONN_CONNECTED:
+       case BT_CONN_DISCONNECT:
+         break;
+ 
+@@ -757,6 +724,59 @@
+         wlwarn("no valid (%u) state was set\n", state);
+         break;
+     }
++}
++
++int bt_conn_start_tx(FAR struct bt_conn_s *conn)
++{
++  int ret;
++
++  bt_conn_set_state(conn, BT_CONN_ADMITTING);
++
++  ret = nxsem_wait_uninterruptible(&g_conn_start);
++  if (ret >= 0)
++    {
++      ret = bt_conn_open_tx_queue(conn);
++      if (ret >= 0)
++        {
++          char slot[3 * sizeof(unsigned int) + 1];
++          FAR char *argv[] = {slot, NULL};
++
++          snprintf(slot, sizeof(slot), "%u",
++                   (unsigned int)(conn - g_conns));
++          bt_conn_addref(conn);
++          ret = kthread_create("BT Conn Tx",
++                               CONFIG_BLUETOOTH_TXCONN_PRIORITY,
++                               CONFIG_BLUETOOTH_TXCONN_STACKSIZE,
++                               conn_tx_kthread, argv);
++          if (ret < 0)
++            {
++              bt_conn_release(conn);
++            }
++          else
++            {
++              bt_conn_set_state(conn, BT_CONN_CONNECTED);
++              ret = OK;
++            }
++        }
++
++      nxsem_post(&g_conn_start);
++    }
++
++  if (ret < 0)
++    {
++      int err;
++
++      /* Keep the state reference and handle until Disconnection Complete. */
++
++      err = bt_hci_disconnect(conn->handle, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
++      if (err < 0)
++        {
++          wlerr("ERROR: Cannot retire unpublished handle %u: %d\n",
++                conn->handle, err);
++        }
++    }
++
++  return ret;
+ }
+ 
+ /****************************************************************************
+@@ -799,6 +819,39 @@
+   return NULL;
+ }
+ 
++FAR struct bt_conn_s *bt_conn_lookup_admitting(uint16_t handle)
++{
++  int i;
++
++  for (i = 0; i < CONFIG_BLUETOOTH_MAX_CONN; i++)
++    {
++      if (g_conns[i].state == BT_CONN_ADMITTING &&
++          g_conns[i].handle == handle)
++        {
++          return bt_conn_addref(&g_conns[i]);
++        }
++    }
++
++  return NULL;
++}
++
++bool bt_conn_admission_pending(void)
++{
++  irqstate_t flags = enter_critical_section();
++  int i;
++
++  for (i = 0; i < CONFIG_BLUETOOTH_MAX_CONN; i++)
++    {
++      if (g_conns[i].state == BT_CONN_ADMITTING)
++        {
++          break;
++        }
++    }
++
++  leave_critical_section(flags);
++  return i < CONFIG_BLUETOOTH_MAX_CONN;
++}
++
+ /****************************************************************************
+  * Name: bt_conn_lookup_addr_le
+  *
+@@ -1098,6 +1151,8 @@
+ 
+ int bt_conn_disconnect(FAR struct bt_conn_s *conn, uint8_t reason)
+ {
++  int ret;
++
+   /* Disconnection is initiated by us, so auto connection shall be disabled.
+    * Otherwise the passive scan would be enabled and we could send LE Create
+    * Connection as soon as the remote starts advertising.
+@@ -1116,7 +1171,13 @@
+         return bt_hci_connect_le_cancel(conn);
+ 
+       case BT_CONN_CONNECTED:
+-        return bt_hci_disconnect(conn, reason);
++        ret = bt_hci_disconnect(conn->handle, reason);
++        if (ret >= 0)
++          {
++            bt_conn_set_state(conn, BT_CONN_DISCONNECT);
++          }
++
++        return ret;
+ 
+       case BT_CONN_DISCONNECT:
+         return 0;
+--- a/wireless/bluetooth/bt_conn.h
++++ b/wireless/bluetooth/bt_conn.h
+@@ -57,6 +57,7 @@
+   BT_CONN_DISCONNECTED,
+   BT_CONN_CONNECT_SCAN,
+   BT_CONN_CONNECT,
++  BT_CONN_ADMITTING,
+   BT_CONN_CONNECTED,
+   BT_CONN_DISCONNECT,
+ };
+@@ -198,6 +199,12 @@
+ void bt_conn_set_state(FAR struct bt_conn_s *conn,
+                        enum bt_conn_state_e state);
+ 
++/* Admit a controller link after its TX task takes ownership.  On failure
++ * the slot stays unpublished until the controller confirms disconnection.
++ */
++
++int bt_conn_start_tx(FAR struct bt_conn_s *conn);
++
+ /****************************************************************************
+  * Name: bt_conn_lookup_handle
+  *
+@@ -217,6 +224,11 @@
+ 
+ FAR struct bt_conn_s *bt_conn_lookup_handle(uint16_t handle);
+ 
++/* Only HCI disconnection handling may look up an unpublished link. */
++
++FAR struct bt_conn_s *bt_conn_lookup_admitting(uint16_t handle);
++bool bt_conn_admission_pending(void);
++
+ /****************************************************************************
+  * Name: bt_conn_lookup_addr_le
+  *
+--- a/wireless/bluetooth/bt_hcicore.c
++++ b/wireless/bluetooth/bt_hcicore.c
+@@ -234,6 +234,19 @@
+     }
+ }
+ 
++static void bt_admission_retired(uint8_t role)
++{
++  FAR struct bt_conn_cb_s *cb;
++
++  for (cb = g_callback_list; cb; cb = cb->flink)
++    {
++      if (cb->admission_retired)
++        {
++          cb->admission_retired(role, cb->context);
++        }
++    }
++}
++
+ static void hci_acl(FAR struct bt_buf_s *buf)
+ {
+   FAR struct bt_hci_acl_hdr_s *hdr = (FAR void *)buf->data;
+@@ -668,6 +681,8 @@
+   FAR struct bt_hci_evt_disconn_complete_s *evt = (FAR void *)buf->data;
+   uint16_t handle = BT_LE162HOST(evt->handle);
+   FAR struct bt_conn_s *conn;
++  bool published;
++  uint8_t role;
+ 
+   wlinfo("status %u handle %u reason %u\n",
+          evt->status, handle, evt->reason);
+@@ -678,15 +693,25 @@
+     }
+ 
+   conn = bt_conn_lookup_handle(handle);
++  published = conn != NULL;
++  if (!published)
++    {
++      conn = bt_conn_lookup_admitting(handle);
++    }
++
+   if (!conn)
+     {
+       wlerr("ERROR:  Unable to look up conn with handle %u\n", handle);
+       return;
+     }
+ 
+-  conn->disconn_reason = evt->reason;
+-  bt_l2cap_disconnected(conn);
+-  bt_disconnected(conn);
++  role = conn->role;
++  if (published)
++    {
++      conn->disconn_reason = evt->reason;
++      bt_l2cap_disconnected(conn);
++      bt_disconnected(conn);
++    }
+ 
+   bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
+   conn->handle = 0;
+@@ -699,7 +724,11 @@
+ 
+   bt_conn_release(conn);
+ 
+-  if (g_btdev.adv_enable)
++  if (!published)
++    {
++      bt_admission_retired(role);
++    }
++  else if (g_btdev.adv_enable)
+     {
+       buf = bt_hci_cmd_create(BT_HCI_OP_LE_SET_ADV_ENABLE, 1);
+       if (buf)
+@@ -716,6 +745,7 @@
+   uint16_t handle = BT_LE162HOST(evt->handle);
+   FAR struct bt_conn_s *conn;
+   FAR struct bt_keys_s *keys;
++  int ret;
+ 
+   wlinfo("status %u handle %u role %u %s\n", evt->status, handle,
+          evt->role, bt_addr_le_str(&evt->peer_addr));
+@@ -778,7 +808,13 @@
+   copy_id_addr(conn, &evt->peer_addr);
+   conn->le_conn_interval = BT_LE162HOST(evt->interval);
+ 
+-  bt_conn_set_state(conn, BT_CONN_CONNECTED);
++  ret = bt_conn_start_tx(conn);
++  if (ret < 0)
++    {
++      wlerr("ERROR: TX startup failed for handle %u: %d\n", handle, ret);
++      bt_conn_release(conn);
++      return;
++    }
+ 
+   bt_l2cap_connected(conn);
+ 
+--- a/wireless/bluetooth/bt_hcicore.h
++++ b/wireless/bluetooth/bt_hcicore.h
+@@ -139,6 +139,7 @@
+ 
+   CODE void (*connected)(FAR struct bt_conn_s *conn, FAR void *context);
+   CODE void (*disconnected)(FAR struct bt_conn_s *conn, FAR void *context);
++  CODE void (*admission_retired)(uint8_t role, FAR void *context);
+ };
+ #else
+ /* RAW HCI packets callbacks */

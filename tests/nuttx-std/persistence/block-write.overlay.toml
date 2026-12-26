@@ -1,0 +1,3 @@
+# Exercise the alternate native block-only interface.
+[kconfig.values]
+MTD_BYTE_WRITE = false

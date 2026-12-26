@@ -1,5 +1,4 @@
-:root{color-scheme:light;--bg:#fcfdff;--surface:#fff;--surface-soft:#f3f7fb;--ink:#182c3d;--muted:#536879;--line:#dce6ed;--blue:#246d9b;--sky:#73b9e2;--orange:#f08a4b;--orange-text:#88441f;--code:#132331;--shadow:0 18px 55px #17314a0a;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-synthesis:none}
-html[data-theme=dark]{color-scheme:dark;--bg:#101820;--surface:#15212c;--surface-soft:#1b2936;--ink:#eaf2f8;--muted:#adbfcc;--line:#2d4151;--blue:#8dcef3;--orange-text:#ffb384;--code:#0c141d;--shadow:none}
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-synthesis:none}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:6rem}
 body{margin:0;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.65}
@@ -9,7 +8,7 @@ button,input{font:inherit}
 button{cursor:pointer}
 button:disabled{cursor:wait}
 button,a,input,summary{touch-action:manipulation}
-:focus-visible{outline:3px solid var(--sky);outline-offset:4px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
 button:focus:not(:focus-visible),main:focus{outline:none}
 [hidden]{display:none!important}
 img{max-width:100%;height:auto}
@@ -45,9 +44,11 @@ kbd{border:1px solid var(--line);border-radius:5px;padding:0 .3rem;font-size:.72
 .primary:hover{opacity:.88;text-decoration:none}
 .secondary{background:var(--surface);border-color:var(--line);color:var(--ink)}
 .secondary:hover{border-color:var(--muted);text-decoration:none}
-.architecture-art{border:1px solid var(--line);border-radius:20px;background:var(--surface);overflow:hidden;padding:1rem}
+.architecture-art{max-inline-size:44rem;margin-inline:auto;border:1px solid var(--line);border-radius:20px;background:var(--surface);overflow:hidden;padding:1rem}
 .architecture-art img{display:block;width:100%}
-.prose .architecture-art{margin:1.5rem 0}
+.project-home .architecture-art{max-inline-size:52rem;margin-block:1.5rem}
+.prose .architecture-art{margin:1.5rem auto}
+.prose .architecture-art--compact{max-inline-size:37rem}
 .architecture-art figcaption{margin-top:.8rem;color:var(--muted);font-size:.82rem}
 .theme-dark,html[data-theme=dark] .theme-light{display:none!important}
 html[data-theme=dark] .theme-dark{display:block!important}
@@ -88,11 +89,17 @@ html[data-theme=dark] .theme-dark{display:block!important}
 .prose figure picture{display:block}
 .prose figcaption{margin-top:.8rem;color:var(--muted);font-size:.82rem;line-height:1.6}
 .prose .intro{font-size:1.1rem;color:var(--muted)}
+.tracker-demo,.imu-demo,.camera-demo{margin:1.25rem 0;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
+.tracker-demo summary{padding:.8rem 1rem;cursor:pointer;font-weight:650}
+.tracker-demo iframe,.imu-demo iframe,.camera-demo iframe{display:block;width:100%;height:47rem;border:0;border-radius:0 0 8px 8px;background:var(--surface-soft)}
+.tracker-demo iframe{background:#101820}
+.imu-demo iframe,.camera-demo iframe{border-radius:8px}
 .reference-note{font-size:.76rem;color:var(--muted);background:var(--surface-soft);padding:.8rem 1rem;border-radius:8px;margin-bottom:1.5rem}
+.prose .reference-topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.25rem 1rem}
 .reference-list{display:grid;gap:.6rem;margin-top:2rem}
 .reference-list>a{display:flex;flex-direction:column;text-decoration:none;color:var(--ink);padding:.85rem 1rem;border:1px solid var(--line);border-radius:9px}
 .reference-list>a:hover{border-color:var(--sky)}
-.reference-list span{font-size:.72rem;color:var(--muted);font-family:ui-monospace,monospace;margin-top:.3rem}
+.reference-list span{font-size:.82rem;color:var(--muted);line-height:1.5;margin-top:.3rem}
 .prose .api-catalog th[scope=row]{background:transparent;font-weight:500}
 .prose .api-catalog th[scope=row] code,.prose .api-catalog td:nth-child(2) code{white-space:nowrap}
 .prose .api-catalog td:last-child{min-width:180px}
@@ -135,6 +142,7 @@ dialog input{display:block;width:100%;padding:.8rem;border-radius:8px;border:1px
 .search-open kbd{display:none}
 .lead{font-size:1rem;max-width:none}
 .architecture-art{padding:.2rem;border-radius:11px}
+.architecture-art figcaption{padding:0 .55rem .3rem}
 .docs-layout{display:block;padding:1.5rem 1.3rem 3rem}
 .sidebar{position:static;max-height:none;padding:1rem 0 2rem}
 .js .sidebar{display:none}

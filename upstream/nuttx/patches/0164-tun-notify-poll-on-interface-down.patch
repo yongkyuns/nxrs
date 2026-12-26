@@ -1,0 +1,182 @@
+diff --git a/drivers/net/tun.c b/drivers/net/tun.c
+index 17454d19..72d8ae9c 100644
+--- a/drivers/net/tun.c
++++ b/drivers/net/tun.c
+@@ -59,6 +59,7 @@
+ #endif
+ 
+ #include <nuttx/arch.h>
++#include <nuttx/atomic.h>
+ #include <nuttx/spinlock.h>
+ #include <nuttx/mutex.h>
+ #include <nuttx/wqueue.h>
+@@ -118,9 +119,16 @@
+  * interface
+  */
+ 
++enum tun_link_state_e
++{
++  TUN_LINK_INITIAL,
++  TUN_LINK_UP,
++  TUN_LINK_DOWN
++};
++
+ struct tun_device_s
+ {
+-  bool              bifup;     /* true:ifup false:ifdown */
++  atomic_t          link_state; /* enum tun_link_state_e */
+   bool              read_wait;
+   bool              write_wait;
+   struct work_s     work;      /* For deferring poll work to the work queue */
+@@ -234,7 +242,7 @@ static const struct file_operations g_tun_file_ops =
+ static void tun_pollnotify(FAR struct tun_device_s *priv,
+                            pollevent_t eventset)
+ {
+-  FAR struct pollfd *fds = priv->poll_fds;
++  irqstate_t flags;
+ 
+   if (priv->read_wait && (eventset & POLLIN))
+     {
+@@ -248,7 +256,9 @@ static void tun_pollnotify(FAR struct tun_device_s *priv,
+       nxsem_post(&priv->write_wait_sem);
+     }
+ 
+-  poll_notify(&fds, 1, eventset);
++  flags = spin_lock_irqsave_nopreempt(&priv->spinlock);
++  poll_notify(&priv->poll_fds, 1, eventset);
++  spin_unlock_irqrestore_nopreempt(&priv->spinlock, flags);
+ }
+ 
+ /****************************************************************************
+@@ -667,7 +677,7 @@ static int tun_ifup(FAR struct net_driver_s *dev)
+         dev->d_ipv6addr[6], dev->d_ipv6addr[7]);
+ #endif
+ 
+-  priv->bifup = true;
++  atomic_set(&priv->link_state, TUN_LINK_UP);
+   netdev_carrier_on(dev);
+   return OK;
+ }
+@@ -699,10 +709,11 @@ static int tun_ifdown(FAR struct net_driver_s *dev)
+ 
+   /* Mark the device "down" */
+ 
+-  priv->bifup = false;
++  atomic_set(&priv->link_state, TUN_LINK_DOWN);
+ 
+   nxsem_post(&priv->read_wait_sem);
+   nxsem_post(&priv->write_wait_sem);
++  poll_notify(&priv->poll_fds, 1, POLLHUP);
+ 
+   spin_unlock_irqrestore_nopreempt(&priv->spinlock, flags);
+   return OK;
+@@ -749,7 +760,7 @@ static void tun_txavail_work(FAR void *arg)
+     }
+ 
+   netdev_lock(&priv->dev);
+-  if (priv->bifup)
++  if (atomic_read(&priv->link_state) == TUN_LINK_UP)
+     {
+       /* Poll the network for new XMIT data */
+ 
+@@ -786,11 +797,12 @@ static int tun_txavail(FAR struct net_driver_s *dev)
+ 
+   flags = spin_lock_irqsave(&priv->spinlock); /* No interrupts */
+ 
+-  /* Schedule to perform the TX poll on the worker thread when priv->bifup
+-   * is true.
++  /* Schedule to perform the TX poll on the worker thread while the interface
++   * is up.
+    */
+ 
+-  if (priv->bifup && work_available(&priv->work))
++  if (atomic_read(&priv->link_state) == TUN_LINK_UP &&
++      work_available(&priv->work))
+     {
+       work_queue(TUNWORK, &priv->work, tun_txavail_work, priv, 0);
+     }
+@@ -891,6 +903,7 @@ static int tun_dev_init(FAR struct tun_device_s *priv,
+ 
+   nxmutex_init(&priv->lock);
+   spin_lock_init(&priv->spinlock);
++  atomic_set(&priv->link_state, TUN_LINK_INITIAL);
+   nxsem_init(&priv->read_wait_sem, 0, 0);
+   nxsem_init(&priv->write_wait_sem, 0, 0);
+ 
+@@ -997,7 +1010,7 @@ static ssize_t tun_write(FAR struct file *filep, FAR const char *buffer,
+           return ret;
+         }
+ 
+-      if (!priv->bifup)
++      if (atomic_read(&priv->link_state) != TUN_LINK_UP)
+         {
+           ret = -ENETDOWN;
+           break;
+@@ -1081,7 +1094,7 @@ static ssize_t tun_read(FAR struct file *filep, FAR char *buffer,
+           return ret;
+         }
+ 
+-      if (!priv->bifup)
++      if (atomic_read(&priv->link_state) != TUN_LINK_UP)
+         {
+           ret = -ENETDOWN;
+           break;
+@@ -1160,6 +1173,7 @@ static int tun_poll(FAR struct file *filep,
+ {
+   FAR struct tun_device_s *priv = filep->f_priv;
+   pollevent_t eventset;
++  irqstate_t flags;
+   int ret;
+ 
+   /* Some sanity checking */
+@@ -1175,6 +1189,11 @@ static int tun_poll(FAR struct file *filep,
+       return ret;
+     }
+ 
++  /* Down notification runs with the network device lock held. Use the
++   * spinlock to synchronize the poll slot without reversing the mutex order.
++   */
++
++  flags = spin_lock_irqsave_nopreempt(&priv->spinlock);
+   if (setup)
+     {
+       if (priv->poll_fds)
+@@ -1185,22 +1204,17 @@ static int tun_poll(FAR struct file *filep,
+ 
+       priv->poll_fds = fds;
+ 
+-      eventset = 0;
+-
+-      /* If write buffer is empty notify App.  */
+-
+-      if (priv->write_d_len == 0)
++      eventset = POLLHUP;
++      if (atomic_read(&priv->link_state) != TUN_LINK_DOWN)
+         {
+-          eventset |= POLLOUT;
+-        }
++          eventset = priv->write_d_len == 0 ? POLLOUT : 0;
+ 
+-      /* The write buffer sometimes could be used for TX.
+-       * So check it too.
+-       */
++          /* Either buffer can contain a packet for the application. */
+ 
+-      if (priv->read_d_len != 0 || priv->write_d_len != 0)
+-        {
+-          eventset |= POLLIN;
++          if (priv->read_d_len != 0 || priv->write_d_len != 0)
++            {
++              eventset |= POLLIN;
++            }
+         }
+ 
+       poll_notify(&fds, 1, eventset);
+@@ -1211,6 +1225,7 @@ static int tun_poll(FAR struct file *filep,
+     }
+ 
+ errout:
++  spin_unlock_irqrestore_nopreempt(&priv->spinlock, flags);
+   nxmutex_unlock(&priv->lock);
+   return ret;
+ }

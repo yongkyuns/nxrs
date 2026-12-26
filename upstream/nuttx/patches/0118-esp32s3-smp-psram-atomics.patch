@@ -3,8 +3,8 @@ Subject: [PATCH] esp32s3: use serialized atomics with SMP and external RAM
 
 The Xtensa CAS instruction does not support PSRAM operands. Select the
 existing libc atomic functions for NuttX and compile C/C++ callers to
-use those functions. Serialize the operations with an internal-RAM
-spinlock, including across interrupts and both CPUs.
+use those functions. Use a native compare-and-set on an internal-RAM
+lock word so the fallback does not call itself through NuttX spinlocks.
 
 --- a/arch/xtensa/src/esp32s3/Kconfig
 +++ b/arch/xtensa/src/esp32s3/Kconfig
@@ -32,15 +32,7 @@ spinlock, including across interrupts and both CPUs.
  ARCHCXXFLAGS += -Wall -Wshadow -Wundef -Wno-attributes -Wno-unknown-pragmas
 --- a/libs/libc/machine/arch_atomic.c
 +++ b/libs/libc/machine/arch_atomic.c
-@@ -29,6 +29,7 @@
- #include <stdbool.h>
- #include <stdint.h>
- #include <nuttx/irq.h>
-+#include <nuttx/spinlock.h>
- #include <nuttx/macro.h>
- #if defined(CONFIG_LIBC_ATOMIC_HWSPINLOCK)
- #  include <nuttx/hwspinlock/hwspinlock.h>
-@@ -52,6 +53,24 @@
+@@ -52,6 +52,41 @@
  {
    hwspin_unlock_restore(&g_atomic_hwspinlock, flags);
  }
@@ -48,11 +40,27 @@ spinlock, including across interrupts and both CPUs.
 +      defined(CONFIG_SMP) && defined(CONFIG_ESP32S3_SPIRAM)
 +#define COMPILER_CMP_EXCHANGE(fn, n, type) CMP_EXCHANGE_WITH_WEAK(fn, n, type, )
 +
-+static spinlock_t g_atomic_lock = SP_UNLOCKED;
++static volatile uint32_t g_atomic_lock;
 +
 +static inline irqstate_t atomic_lock(void)
 +{
-+  irqstate_t flags = spin_lock_irqsave_notrace(&g_atomic_lock);
++  irqstate_t flags = up_irq_save();
++  uint32_t previous;
++
++  /* Generic spinlocks call this fallback. S32C1I only touches internal RAM. */
++
++  do
++    {
++      previous = 1;
++      __asm__ __volatile__("wsr %2, scompare1\n"
++                           "rsync\n"
++                           "s32c1i %0, %1, 0"
++                           : "+&r"(previous)
++                           : "r"(&g_atomic_lock), "r"(0)
++                           : "memory");
++    }
++  while (previous != 0);
++
 +  __asm__ __volatile__("memw" ::: "memory");
 +  return flags;
 +}
@@ -60,12 +68,13 @@ spinlock, including across interrupts and both CPUs.
 +static inline void atomic_unlock(irqstate_t flags)
 +{
 +  __asm__ __volatile__("memw" ::: "memory");
-+  spin_unlock_irqrestore_notrace(&g_atomic_lock, flags);
++  g_atomic_lock = 0;
++  up_irq_restore(flags);
 +}
  #elif defined(CONFIG_LIBC_ATOMIC_IRQ)
  static inline irqstate_t atomic_lock(void)
  {
-@@ -64,6 +83,10 @@
+@@ -64,6 +99,10 @@
  }
  #endif
  
@@ -76,7 +85,7 @@ spinlock, including across interrupts and both CPUs.
  /****************************************************************************
   * Public Functions
   ****************************************************************************/
-@@ -129,19 +152,19 @@
+@@ -129,19 +168,19 @@
   * Name: __atomic_compare_exchange_1
   ****************************************************************************/
  

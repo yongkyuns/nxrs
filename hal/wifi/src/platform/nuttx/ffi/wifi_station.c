@@ -33,23 +33,19 @@ static int control(int fd, int command, void *request)
          (errno != 0 ? errno : EIO) : 0;
 }
 
-int wifi_station_available(void)
+uint32_t wifi_station_interface_index(const char *name)
 {
-#ifdef CONFIG_NETUTILS_DHCPC
-  return 1;
+#ifdef CONFIG_NETDEV_IFINDEX
+  return if_nametoindex(name);
 #else
+  (void)name;
   return 0;
 #endif
 }
 
-/* This driver uses the native poll-thread shutdown barrier. Other drivers and
- * execution configurations need their own qualification before admission.
- */
-int wifi_quiescence_available(void)
+int wifi_station_available(void)
 {
-#if defined(CONFIG_ARCH_CHIP_ESP32S3) && \
-    defined(CONFIG_ESPRESSIF_WIFI_STATION) && \
-    !defined(CONFIG_ESPRESSIF_WIFI_SOFTAP)
+#ifdef CONFIG_NETUTILS_DHCPC
   return 1;
 #else
   return 0;
@@ -94,8 +90,9 @@ int wifi_station_link(int fd, const char *name, uint32_t *state)
   result = control(fd, SIOCGIFFLAGS, &request);
   if (result == 0)
     {
-      /* Configured ESSID/BSSID are NOT evidence of association. */
-      *state = (request.ifr_flags & IFF_RUNNING) != 0 ? 1 : 0;
+      /* A delayed carrier event can leave RUNNING set while down. */
+      const uint32_t required = IFF_UP | IFF_RUNNING;
+      *state = (request.ifr_flags & required) == required ? 1 : 0;
     }
   return result;
 }

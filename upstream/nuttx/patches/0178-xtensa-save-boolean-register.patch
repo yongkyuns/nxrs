@@ -1,0 +1,70 @@
+Subject: [PATCH] xtensa: preserve boolean registers across context switches
+Based-on: nuttx 4268617f28ad0ed7e900a081ea1b33c9347458b3
+
+Floating-point comparisons write the Xtensa boolean register. Save it
+with the integer context so an interrupted comparison can resume using
+its original result. Include the register in the userspace context-save
+path, which constructs a frame without going through interrupt entry.
+
+--- a/arch/xtensa/include/irq.h
++++ b/arch/xtensa/include/irq.h
+@@ -147,9 +147,16 @@
+ /* Storage for overlay state */
+ 
+ #  error Overlays not supported
+-#  define _REG_CP_START  _REG_OVLY_START
+-#else
+-#  define _REG_CP_START  _REG_OVLY_START
++#  define _REG_SPECIAL_START  _REG_OVLY_START
++#else
++#  define _REG_SPECIAL_START  _REG_OVLY_START
++#endif
++
++#if XCHAL_HAVE_BOOLEANS != 0
++#  define REG_BR         (_REG_SPECIAL_START + 0)
++#  define _REG_CP_START  (_REG_SPECIAL_START + 1)
++#else
++#  define _REG_CP_START  _REG_SPECIAL_START
+ #endif
+ 
+ #if XCHAL_CP_NUM > 0
+--- a/arch/xtensa/src/common/xtensa_context.S
++++ b/arch/xtensa/src/common/xtensa_context.S
+@@ -98,6 +98,11 @@
+ 
+ 	rsr		a3, SAR
+ 	s32i	a3, sp, (4 * REG_SAR)
++
++#if XCHAL_HAVE_BOOLEANS != 0
++	rsr	a3, BR
++	s32i	a3, sp, (4 * REG_BR)
++#endif
+ 
+ #if XCHAL_HAVE_S32C1I != 0
+ 	rsr		a3, SCOMPARE1
+@@ -293,6 +298,12 @@
+ 	wur		a3, THREADPTR
+ #endif
+ 
++#if XCHAL_HAVE_BOOLEANS != 0
++	l32i	a3, a2, (4 * REG_BR)
++	wsr	a3, BR
++	rsync
++#endif
++
+ 	l32i	a3, a2, (4 * REG_SAR)
+ 	wsr		a3, SAR
+ 
+--- a/arch/xtensa/src/common/xtensa_saveusercontext.c
++++ b/arch/xtensa/src/common/xtensa_saveusercontext.c
+@@ -85,6 +85,10 @@
+ #endif
+           "   rsr  a2, SAR\n"
+           "   s32i a2, %0, (4 * " STRINGIFY(REG_SAR) ")\n"
++#if XCHAL_HAVE_BOOLEANS != 0
++          "   rsr  a2, BR\n"
++          "   s32i a2, %0, (4 * " STRINGIFY(REG_BR) ")\n"
++#endif
+ #if XCHAL_HAVE_S32C1I != 0
+           "   rsr  a2, SCOMPARE1\n"
+           "   s32i a2, %0, (4 * " STRINGIFY(REG_SCOMPARE1) ")\n"

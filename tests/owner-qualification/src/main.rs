@@ -1,13 +1,26 @@
 //! Current-source finite execution witnesses. No production transport changes.
 #![deny(unsafe_op_in_unsafe_fn)]
 
+mod mutex;
+mod mutex_nested;
 mod platform;
 mod scenarios;
+
+#[rustfmt::skip]
+#[path = "../../mpsc-comparison/rust/tests/support/capture_gate.rs"]
+mod capture_gate;
+#[rustfmt::skip]
+#[path = "../../mpsc-comparison/rust/tests/support/capture_pool.rs"]
+mod capture_pool;
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub const CASES: [&str; 7] = [
+#[global_allocator]
+static ALLOCATOR: allocation_probe::Tracking<std::alloc::System> =
+    allocation_probe::Tracking::new(std::alloc::System);
+
+pub const CASES: [&str; 13] = [
     "std-blocked-delivery",
     "std-full-progress",
     "std-disconnect",
@@ -15,6 +28,12 @@ pub const CASES: [&str; 7] = [
     "owner-full-stop",
     "owner-fairness-deadline",
     "owner-failure-recovery",
+    "latest-value-progress",
+    "std-mutex-inherit",
+    "std-mutex-no-inherit",
+    "std-mutex-nested",
+    "publication-progress",
+    "capture-pool-progress",
 ];
 static USED: AtomicBool = AtomicBool::new(false);
 
@@ -36,6 +55,16 @@ pub struct Outcome {
     failure_observations: usize,
     stop_requests: usize,
     endpoints_closed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mutex: Option<mutex::Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mutex_nested: Option<mutex_nested::Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    latest: Option<scenarios::latest::Comparison>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    publication: Option<scenarios::publication::Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capture_pool: Option<scenarios::capture_pool::Report>,
 }
 
 fn main() {
@@ -58,6 +87,19 @@ fn main() {
     let id = env!("OWNER_QUALIFICATION_BUILD_ID");
     println!("OWNER_QUALIFICATION_BEGIN {id} {case} {token}");
     platform::watchdog(true);
+    if !case.starts_with("std-mutex-")
+        && !matches!(
+            case.as_str(),
+            "publication-progress" | "capture-pool-progress"
+        )
+    {
+        if let Some(configuration) = platform::mutex_configuration() {
+            assert!(
+                !configuration.priority_inheritance,
+                "existing owner witnesses require the PI-disabled suite"
+            );
+        }
+    }
     let priority = if case.starts_with("owner-") { 180 } else { 220 };
     let coordinator = platform::enter("coordinator", priority);
     let mut result = scenarios::run(case);

@@ -51,7 +51,7 @@ function definitions(p, subtitleSize = 19) {
 function diagram(p) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="810" viewBox="0 0 1200 810" role="img" aria-labelledby="title description">
   <title id="title">NXRS architecture</title>
-  <desc id="description">Platform profiles configure the reusable Rust firmware group at build time. Within that group, applications connect to services, capability HALs and chip drivers. The firmware group has two separate paths: ordinary Rust APIs through a standard library compiled for NuttX, and device access through Rust peripheral wrappers. Both paths lead to NuttX, which provides the POSIX C environment, RTOS and BSP on the embedded MCU.</desc>
+  <desc id="description">Platform profiles configure the reusable Rust firmware group at build time. Within that group, applications connect to services, capability HALs and chip drivers. The firmware group has two separate paths: ordinary Rust APIs through a standard library compiled for NuttX, and device access through Rust peripheral wrappers. Rust std calls the C/POSIX interface through libc bindings. Both paths lead to NuttX, which provides the C library, POSIX APIs, RTOS and BSP on the embedded MCU.</desc>
 ${definitions(p)}
 
   <rect width="1200" height="810" rx="24" fill="${p.canvas}"/>
@@ -84,8 +84,9 @@ ${definitions(p)}
 
   <!-- Both Rust interfaces lead to the same operating-system foundation. -->
   ${edge('R', 'N', 'M340 490 V558')}
+  <text x="356" y="530" class="edge-label">C/POSIX bindings via libc</text>
   ${edge('W', 'N', 'M860 490 V558')}
-  ${card({ id: 'N', x: 280, y: 560, w: 640, h: 88, title: 'NuttX', subtitle: 'POSIX / C · RTOS · BSP', size: 26 })}
+  ${card({ id: 'N', x: 280, y: 560, w: 640, h: 88, title: 'NuttX', subtitle: 'C library · POSIX APIs · RTOS · BSP', size: 26 })}
   ${edge('N', 'M', 'M600 648 V708')}
   ${card({ id: 'M', x: 450, y: 710, w: 300, h: 60, title: 'Embedded MCU', size: 22 })}
 </svg>
@@ -93,19 +94,19 @@ ${definitions(p)}
 }
 
 function eventCommunication(p) {
-  // The navigation demo uses FusionConfig::default(), with a 16-slot inbox.
-  const capacity = 16;
+  // The navigation demo uses FusionConfig::default(), with a 64-slot inbox.
+  const capacity = 64;
   const slots = Array.from({ length: capacity }, (_, i) =>
-    `<rect x="${110 + i * 29}" y="221" width="25" height="23" rx="4" fill="${i < 4 ? p.blue : p.group}" stroke="${p.groupBorder}"/>`,
+    `<rect x="${110 + (i % 16) * 29}" y="${218 + Math.floor(i / 16) * 9}" width="25" height="6" rx="2" fill="${i < 4 ? p.blue : p.group}" stroke="${p.groupBorder}"/>`,
   ).join('\n    ');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="680" height="644" viewBox="0 0 680 644" role="img" aria-labelledby="title description">
   <title id="title">Event-driven communication in the navigation demo</title>
-  <desc id="description">The IMU service, GNSS service and application control send typed events to a bounded inbox with sixteen slots reserved at setup. While running, the Fusion owner blocks at one receive point, handles one event to completion with its private state, and returns to the same wait.</desc>
+  <desc id="description">The IMU HAL, GNSS HAL and application control send typed events to a bounded inbox with 64 slots reserved at setup. One Fusion worker owns one or two independent estimators. It waits at one receive point for input or a freshness deadline, handles the input or expiry, and returns to the same wait.</desc>
 ${definitions(p, 22)}
 
   <rect width="680" height="644" rx="24" fill="${p.canvas}"/>
-  ${card({ id: 'imu', x: 24, y: 28, w: 192, h: 86, title: 'IMU service', subtitle: 'IMU samples', size: 27 })}
-  ${card({ id: 'gnss', x: 244, y: 28, w: 192, h: 86, title: 'GNSS service', subtitle: 'GNSS fixes', size: 27 })}
+  ${card({ id: 'imu', x: 24, y: 28, w: 192, h: 86, title: 'IMU HAL', subtitle: 'IMU samples', size: 27 })}
+  ${card({ id: 'gnss', x: 244, y: 28, w: 192, h: 86, title: 'GNSS HAL', subtitle: 'GNSS fixes', size: 27 })}
   ${card({ id: 'control', x: 464, y: 28, w: 192, h: 86, title: 'App control', subtitle: 'Stop request', size: 27 })}
   ${edge('imu', 'inbox', 'M120 114 V140 H214 V164')}
   ${edge('gnss', 'inbox', 'M340 114 V164')}
@@ -115,15 +116,15 @@ ${definitions(p, 22)}
     <rect x="96" y="166" width="488" height="124" rx="15" class="card" filter="url(#shadow)"/>
     <text x="340" y="205" text-anchor="middle" class="label" font-size="29">Bounded inbox</text>
     ${slots}
-    <text x="340" y="272" text-anchor="middle" class="subtitle">${capacity} slots reserved at setup</text>
+    <text x="340" y="280" text-anchor="middle" class="subtitle">${capacity} slots reserved at setup</text>
   </g>
 
   <g id="node-owner">
     <rect x="96" y="332" width="488" height="288" rx="21" fill="${p.group}" stroke="${p.groupBorder}" stroke-width="1.2"/>
-    <text x="122" y="369" class="label" font-size="28">Fusion owner</text>
-    <text x="558" y="369" text-anchor="end" class="subtitle">Private state</text>
-    ${card({ id: 'wait', x: 166, y: 390, w: 348, h: 80, title: 'One wait point', subtitle: 'Block in recv()', accent: p.blue, size: 28 })}
-    ${card({ id: 'handle', x: 166, y: 514, w: 348, h: 80, title: 'Handle one event', subtitle: 'Run to completion', accent: p.orange, size: 28 })}
+    <text x="122" y="369" class="label" font-size="28">Fusion worker</text>
+    <text x="558" y="369" text-anchor="end" class="subtitle">1–2 estimators</text>
+    ${card({ id: 'wait', x: 166, y: 390, w: 348, h: 80, title: 'One wait point', subtitle: 'Input or freshness expiry', accent: p.blue, size: 28 })}
+    ${card({ id: 'handle', x: 166, y: 514, w: 348, h: 80, title: 'Handle input or expiry', subtitle: 'Run to completion', accent: p.orange, size: 28 })}
     ${edge('wait', 'handle', 'M340 470 V512')}
     ${edge('handle', 'wait', 'M514 554 H549 Q557 554 557 546 V438 Q557 430 549 430 H516')}
   </g>
@@ -202,6 +203,284 @@ function profileComposition(p) {
   ${edge('accessor', 'instance', 'M536 484 H510')}
   ${label(400, 586, 'Dashed: build-time configuration. Solid: refers to.')}
   ${label(400, 616, 'One driver can serve multiple independently configured devices.')}
+`);
+}
+
+function imuProfileOwnership(p) {
+  return guideFigure(p, 'IMU module ownership and profile selection',
+    'The application owns its event inbox and session handle and opens the primary IMU through the generated device bindings. The profile and ordered overlays select the chip, bus and wake source at build time. The profile resolver uses the BSP resource mapping to derive both the typed Rust endpoint bindings and native Kconfig requirements. The NuttX build combines these requirements and explicit profile settings with the board defconfig, runs olddefconfig, checks the effective configuration and compiles the selected upper halves. The generated device bindings create the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The I2C character driver receives I2CIOC_TRANSFER and dispatches to an i2c_master_s transfer callback. The SPI character driver receives SPIIOC_TRANSFER and drives a spi_dev_s through lock, select and exchange callbacks. For this demo both lower halves call the fixture sensor register and FIFO model. The HAL owns either the BMI270 GPIO interrupt handle, backed by the fixture edge, or the LSM6DSO periodic deadline, backed by an OS timed wait. Each image selects one combination. Physical boards register their controller lower halves and configure pins.', 1440, `
+  ${panel({ id: 'app', x: 24, y: 20, w: 352, h: 104, title: 'Application', lines: ['Owns inbox · session handle', 'Requests settings + sink'], accent: p.blue })}
+  ${panel({ id: 'profile', x: 424, y: 20, w: 352, h: 104, title: 'Profile + overlay', lines: ['Compatible · bus binding · wake', 'Kconfig values & requirements'], accent: p.orange })}
+  ${edge('profile', 'resolve', 'M600 124 V158', true)}
+  ${panel({ id: 'resolve', x: 424, y: 160, w: 352, h: 104, title: 'Resolved profile', lines: ['BSP resource mapping', 'Typed endpoints + Kconfig'] })}
+  ${edge('app', 'catalogue', 'M200 124 V312')}
+  ${label(216, 200, 'Named device', 'start')}
+  ${edge('resolve', 'catalogue', 'M510 264 V290 H320 V312', true)}
+  ${label(420, 283, 'Rust bindings')}
+  ${edge('resolve', 'native-config', 'M680 264 V312', true)}
+  ${panel({ id: 'catalogue', x: 24, y: 314, w: 352, h: 104, title: 'Generated device bindings', lines: ['nxrs-device · device::imu()', 'static Instance<S, R>'] })}
+  ${panel({ id: 'native-config', x: 424, y: 314, w: 352, h: 132, title: 'NuttX configuration', lines: ['Board defconfig + profile settings', 'olddefconfig → checked .config', 'Compile selected native drivers'] })}
+  ${edge('catalogue', 'hal', 'M200 418 V478')}
+  ${label(216, 452, 'open()', 'start')}
+  ${edge('native-config', 'nuttx', 'M776 380 H788 V954 H778', true)}
+
+  ${group(p, 'hal', 24, 480, 752, 419, 'IMU HAL (hal/imu) · active acquisition')}
+  ${panel({ id: 'session', x: 48, y: 529, w: 704, title: 'Instance + session', lines: ['Active device · lease · worker · cancel pipe · sink'], accent: p.blue })}
+  ${edge('session', 'chip', 'M219 617 V647')}
+  ${edge('session', 'wake', 'M581 617 V647')}
+  ${panel({ id: 'chip', x: 48, y: 649, w: 342, h: 104, title: 'Selected chip driver', lines: ['driver/bmi270 or driver/lsm6dso', 'Uses injected shared/delay'] })}
+  ${panel({ id: 'wake', x: 410, y: 649, w: 342, h: 104, title: 'Selected wake source', lines: ['BMI270: GPIO IRQ handle', 'LSM6DSO: periodic deadline'] })}
+  ${edge('chip', 'bus', 'M219 753 V783')}
+  ${label(235, 774, 'Owns', 'start')}
+  ${panel({ id: 'bus', x: 48, y: 785, w: 342, h: 100, title: 'Selected bus adapter', lines: ['driver/i2c or driver/spi', 'Owns File · bus Hz · SPI CS / mode'] })}
+  ${edge('bus', 'i2c-upper', 'M219 885 V915 H156 V933')}
+  ${edge('bus', 'spi-upper', 'M219 885 V915 H400 V933')}
+  ${label(313, 909, 'I²C or SPI')}
+  ${edge('wake', 'wake-upper', 'M581 753 V915 H644 V933')}
+
+  ${group(p, 'nuttx', 24, 935, 752, 459, 'NuttX · selected upper and lower halves')}
+  ${panel({ id: 'i2c-upper', x: 44, y: 985, w: 224, h: 129, title: 'I²C upper half', lines: ['CONFIG_I2C_DRIVER', '/dev/i2c0 · 400 kHz', 'I2CIOC_TRANSFER'] })}
+  ${panel({ id: 'spi-upper', x: 288, y: 985, w: 224, h: 129, title: 'SPI upper half', lines: ['CONFIG_SPI_DRIVER', '/dev/spi2 · 4 MHz', 'SPIIOC_TRANSFER'] })}
+  ${panel({ id: 'wake-upper', x: 532, y: 985, w: 224, h: 129, title: 'GPIO / timed wait', lines: ['CONFIG_DEV_GPIO', '/dev/gpio-sim-imu', 'or poll timeout'] })}
+  ${edge('i2c-upper', 'i2c-lower', 'M156 1114 V1148')}
+  ${edge('spi-upper', 'spi-lower', 'M400 1114 V1148')}
+  ${edge('wake-upper', 'wake-lower', 'M644 1114 V1148')}
+  ${panel({ id: 'i2c-lower', x: 44, y: 1150, w: 224, h: 104, title: 'I²C lower half', lines: ['Fixture: i2c_master_s', 'transfer()'], accent: p.orange })}
+  ${panel({ id: 'spi-lower', x: 288, y: 1150, w: 224, h: 104, title: 'SPI lower half', lines: ['Fixture: spi_dev_s', 'lock/select/exchange'], accent: p.orange })}
+  ${panel({ id: 'wake-lower', x: 532, y: 1150, w: 224, h: 104, title: 'Wake source', lines: ['Fixture GPIO edge', 'or NuttX timer'] })}
+  ${edge('i2c-lower', 'sensor', 'M156 1254 V1288')}
+  ${edge('spi-lower', 'sensor', 'M400 1254 V1288')}
+  ${panel({ id: 'sensor', x: 44, y: 1290, w: 468, title: 'Selected sensor model', lines: ['Fixture: BMI270 or LSM6DSO registers and FIFO'] })}
+  ${edge('sensor', 'wake-lower', 'M512 1334 H644 V1256')}
+  ${label(578, 1322, 'BMI270 IRQ', 'middle')}
+  ${label(400, 1421, 'Dashed: build-time selection. Solid: runtime access, ownership or signal.')}
+`);
+}
+
+function trackerProduct(p) {
+  return guideFigure(p, 'Motion Tracker profile and resource ownership',
+    'The profile selects two BMI270 devices, a UBX receiver, touch, display, BLE and TLS. The resolved profile supplies generated Rust device bindings and validated NuttX configuration. Motion Tracker constructs independent sensor handles, fusion and telemetry endpoints, UI state and the communications worker. Its acquisition HALs own the sensor workers and device handles. The dashboard uses display and touch contracts. Communications uses the BLE and TLS providers, with the simulated controller on UART2. The browser firmware uses NuttX I2C and SPI character drivers with fixture lower halves, the FT5x06 native input driver, and physical UART register models connected to GNSS and H4 peers. Settings are stored on fixture RAM MTD.', 1180, `
+  ${panel({id:'app',x:24,y:20,w:352,h:104,title:'Motion Tracker',lines:['Startup · UI state · joined shutdown'],accent:p.blue})}
+  ${panel({id:'profile',x:424,y:20,w:352,h:104,title:'Profile + overlays',lines:['Devices · aliases · capabilities','Native Kconfig requirements'],accent:p.orange})}
+  ${edge('profile','resolve','M600 124 V158',true)}
+  ${panel({id:'resolve',x:424,y:160,w:352,h:104,title:'Resolved profile',lines:['BSP resource mapping','Device bindings + Kconfig']})}
+  ${edge('app','bindings','M200 124 V302')}
+  ${edge('resolve','bindings','M500 264 V284 H320 V302',true)}
+  ${edge('resolve','config','M680 264 V302',true)}
+  ${panel({id:'bindings',x:24,y:304,w:352,h:104,title:'Generated device bindings',lines:['Default IMU + named secondary','Named GNSS, display and touch']})}
+  ${panel({id:'config',x:424,y:304,w:352,h:104,title:'NuttX configuration',lines:['Board defconfig + profile settings','olddefconfig → checked .config']})}
+  ${edge('bindings','rust','M200 408 V446')}
+  ${edge('config','nuttx','M776 356 H788 V844 H778',true)}
+  ${group(p,'rust',24,448,752,348,'Rust application and reusable owners')}
+  ${panel({id:'sensors',x:44,y:498,w:224,h:104,title:'Sensor streams',lines:['IMU / GNSS handles','Fusion inputs'],accent:p.blue})}
+  ${panel({id:'dashboard',x:288,y:498,w:224,h:104,title:'Dashboard',lines:['Latest observations','UI and touch state']})}
+  ${panel({id:'comms',x:532,y:498,w:224,h:104,title:'Communications',lines:['Telemetry capture','BLE / TLS worker']})}
+  ${edge('sensors','sensor-hal','M156 602 V632')}
+  ${edge('dashboard','ui-hal','M400 602 V632')}
+  ${edge('comms','radio-hal','M644 602 V632')}
+  ${panel({id:'sensor-hal',x:44,y:634,w:224,h:144,title:'IMU / GNSS HALs',lines:['Acquisition workers','BMI270 / UBX drivers','I²C / UART handles']})}
+  ${panel({id:'ui-hal',x:288,y:634,w:224,h:144,title:'UI device HALs',lines:['Display · touch · settings','Device handles','Native input / output']})}
+  ${panel({id:'radio-hal',x:532,y:634,w:224,h:144,title:'BLE / TLS librarys',lines:['GATT service','PSK TLS session','Native radio provider']})}
+  ${edge('sensor-hal','sensor-os','M156 778 V818')}
+  ${edge('ui-hal','ui-os','M400 778 V818')}
+  ${edge('radio-hal','radio-os','M644 778 V818')}
+  ${group(p,'nuttx',24,820,752,312,'NuttX · native interfaces and fixture resources')}
+  ${panel({id:'sensor-os',x:44,y:870,w:224,h:104,title:'I²C and UART1',lines:['/dev/i2c0 · /dev/ttyS1','I2CIOC_TRANSFER']})}
+  ${panel({id:'ui-os',x:288,y:870,w:224,h:104,title:'Touch and SPI',lines:['/dev/input0 · /dev/spi2','FT5x06 / SPI driver']})}
+  ${panel({id:'radio-os',x:532,y:870,w:224,h:104,title:'H4 controller',lines:['/dev/ttyS2 · UART2','Native H4 UART shim']})}
+  ${edge('sensor-os','models','M156 974 V1002')}
+  ${edge('ui-os','panel','M400 974 V1002')}
+  ${edge('radio-os','peer','M644 974 V1002')}
+  ${panel({id:'models',x:44,y:1004,w:224,h:104,title:'Sensor models',lines:['BMI270 ×2 · AXP2101','UBX GNSS peer'],accent:p.orange})}
+  ${panel({id:'panel',x:288,y:1004,w:224,h:104,title:'Board models',lines:['FT6336 · LCD pixels','RAM MTD'],accent:p.orange})}
+  ${panel({id:'peer',x:532,y:1004,w:224,h:104,title:'Browser BLE peer',lines:['HCI H4 controller','Authenticated client'],accent:p.orange})}
+  ${label(400,1158,'Dashed: build-time selection. Solid: runtime resource access.')}
+`);
+}
+
+function homeCamProduct(p) {
+  return guideFigure(p, 'Home Cam capture and stream ownership across profiles',
+    'The ESP32-S3 camera qualification profile chooses a compact software JPEG camera configuration and native TCP loopback; the physical WROOM profile chooses its camera controller, Wi-Fi and detector. Profile resolution supplies Rust camera settings and NuttX configuration. Home Cam LiveCamera owns the capture session and stream output. Capture owns its history and staging storage, and the media-stream service owns its outgoing frame. The browser firmware injects a borrowed YUYV recording at the Camera trait and the software encoder produces JPEG. The firmware streams that image over an actual NuttX TCP loopback socket to a test peer, which exposes the received bytes over UART to the browser. On hardware the camera HAL opens the video character device, whose native lower half owns sensor and DMA capture. Production output uses the TLS worker and TCP over the native Wi-Fi station; optional detection receives an independent bounded copy. The browser preview covers only the capture and cleartext loopback qualification path.', 1260, `
+  ${panel({id:'profile',x:424,y:20,w:352,h:104,title:'Profile + overlays',lines:['Camera format · codec · capabilities','Native Kconfig requirements'],accent:p.orange})}
+  ${panel({id:'app',x:24,y:20,w:352,h:104,title:'Home Cam core',lines:['LiveCamera · capture + output','Starts, polls and stops owners'],accent:p.blue})}
+  ${edge('profile','resolve','M600 124 V158',true)}
+  ${panel({id:'resolve',x:424,y:160,w:352,h:104,title:'Resolved profile',lines:['Camera binding + dimensions','Native resource configuration']})}
+  ${edge('app','settings','M200 124 V302')}
+  ${edge('resolve','settings','M500 264 V284 H320 V302',true)}
+  ${edge('resolve','config','M680 264 V302',true)}
+  ${panel({id:'settings',x:24,y:304,w:352,h:104,title:'Rust build inputs',lines:['STREAM_BUDGET · camera provider','Selected codec implementation']})}
+  ${panel({id:'config',x:424,y:304,w:352,h:104,title:'NuttX configuration',lines:['Board defconfig + profile settings','olddefconfig → checked .config']})}
+  ${edge('settings','runtime','M200 408 V446')}
+  ${edge('config','fixture','M776 356 H796 V742 H778',true)}
+  ${edge('config','physical','M776 356 H796 V978 H778',true)}
+  ${group(p,'runtime',24,448,752,246,'Shared Rust pipeline')}
+  ${panel({id:'capture',x:44,y:498,w:344,h:144,title:'Camera HAL',lines:['CaptureSession','History + capture staging','Selected camera + JPEG codec'],accent:p.blue})}
+  ${panel({id:'stream',x:412,y:498,w:344,h:144,title:'Media stream',lines:['MJPEG server','Outgoing frame buffer','std::net socket'],accent:p.blue})}
+  ${edge('capture','stream','M388 570 H410')}
+  ${edge('capture','replay','M216 642 V710')}
+  ${edge('stream','loopback','M584 642 V710')}
+  ${group(p,'fixture',24,712,752,232,'Browser qualification · selected by the demo profile')}
+  ${panel({id:'replay',x:44,y:762,w:344,h:104,title:'Borrowed raw recording',lines:['Replay implements Camera','Software YUYV → JPEG'],accent:p.orange})}
+  ${panel({id:'loopback',x:412,y:762,w:344,h:104,title:'NuttX TCP loopback',lines:['CONFIG_NET_LOOPBACK','Test peer receives actual JPEGs'],accent:p.orange})}
+  ${edge('loopback','browser','M584 866 V892')}
+  ${label(584,916,'UART preview → browser')}
+  ${group(p,'physical',24,956,752,252,'Physical Home Cam · board-selected providers')}
+  ${panel({id:'video',x:44,y:1006,w:344,h:129,title:'NuttX video driver',lines:['/dev/video0 · VIDIOC_DQBUF','Sensor and capture DMA','Board-specific lower half']})}
+  ${panel({id:'wifi',x:412,y:1006,w:344,h:129,title:'TLS / TCP over Wi-Fi',lines:['TLS output worker','NuttX networking + station','Native radio driver']})}
+  ${edge('capture','video','M44 570 H12 V1070 H42')}
+  ${edge('stream','wifi','M756 570 H782 V1070 H758')}
+  ${label(400,1178,'Production can also admit the independent detector worker.')}
+  ${label(400,1238,'Dashed: build-time selection. Solid: resource access and frame delivery.')}
+`);
+}
+
+function trackerSoftware(p) {
+  return guideFigure(p, 'Motion Tracker software communication',
+    'The IMU and GNSS HAL acquisition workers publish latest observations and deliver typed events directly on their acquisition tasks. App-injected callbacks also offer ordered events to the navigation fusion inbox and measurements to the telemetry capture pool. The dashboard reads a snapshot, while the communications worker reads the second observation reader and drains ordered capture. Only fault and clock notices, touch events and link changes enter the app inbox. The app draws via the display HAL, and the communications worker uses the connectivity service and BLE and TLS librarys to exchange sensor data and map requests and responses.', 990, `
+  ${group(p,'acquisition',24,20,752,194,'Acquisition tasks · HAL owns each device and worker')}
+  ${panel({id:'imu-hal',x:44,y:70,w:344,h:129,title:'IMU HAL ×2',lines:['FIFO drain on IRQ or timer','Typed imu::Event','Publish latest sample'],accent:p.blue})}
+  ${panel({id:'gnss-hal',x:412,y:70,w:344,h:129,title:'GNSS HAL',lines:['UART readiness · UBX parsing','Typed gnss::Event','Publish fixes and status'],accent:p.blue})}
+  ${edge('imu-hal','fanout','M216 199 V256 H268 V276')}
+  ${edge('gnss-hal','fanout','M584 199 V256 H532 V276')}
+  ${panel({id:'fanout',x:160,y:278,w:480,h:84,title:'Publish and deliver typed events',lines:['Callbacks on the acquisition tasks']})}
+  ${panel({id:'fusion-inbox',x:44,y:452,w:224,h:92,title:'Navigation',lines:['Bounded fusion inbox'],accent:p.orange})}
+  ${panel({id:'latest',x:288,y:452,w:224,h:92,title:'Telemetry',lines:['Latest observations'],accent:p.orange})}
+  ${panel({id:'capture',x:532,y:452,w:224,h:92,title:'Telemetry',lines:['Ordered capture pool'],accent:p.orange})}
+  ${edge('fanout','fusion-inbox','M240 362 V384 H156 V450')}
+  ${edge('fanout','latest','M400 362 V450')}
+  ${edge('fanout','capture','M560 362 V384 H644 V450')}
+  ${label(168,421,'try_send','start')}
+  ${label(412,421,'publish','start')}
+  ${label(656,421,'record','start')}
+  ${panel({id:'fusion-worker',x:44,y:612,w:224,h:104,title:'Fusion worker',lines:['One computation task','Latest estimate → log'],accent:p.blue})}
+  ${panel({id:'app',x:288,y:612,w:224,h:142,title:'Application loop',lines:['32-slot event inbox','Dashboard and clock','Startup / shutdown'],accent:p.blue})}
+  ${panel({id:'comms',x:532,y:612,w:224,h:142,title:'Communications',lines:['App-owned worker','Pairs and streams','Reads capture + state'],accent:p.blue})}
+  ${edge('fusion-inbox','fusion-worker','M156 544 V610')}
+  ${edge('latest','app','M376 544 V610')}
+  ${edge('latest','comms','M424 544 V580 H600 V610')}
+  ${edge('capture','comms','M644 544 V610')}
+  ${edge('fusion-worker','app','M268 660 H286')}
+  ${edge('app','comms','M512 690 H530')}
+  ${edge('comms','app','M532 722 H514')}
+  ${panel({id:'ui-hal',x:288,y:822,w:224,h:104,title:'Display / touch HALs',lines:['Draw calls','Typed touch events']})}
+  ${panel({id:'radio',x:532,y:822,w:224,h:104,title:'Connectivity service',lines:['BLE / TLS librarys','Sensor export ↔ maps']})}
+  ${edge('app','ui-hal','M364 754 V820')}
+  ${edge('ui-hal','app','M436 822 V756')}
+  ${edge('comms','radio','M600 754 V820')}
+  ${edge('radio','comms','M688 822 V756')}
+  ${edge('fanout','app','M160 320 H12 V776 H278 V734 H286')}
+  ${label(28,350,'Fault / clock','start')}
+  ${label(28,369,'notices','start')}
+  ${label(400,966,'App ↔ communications: pair / stop, link notices and map exchange.')}
+`);
+}
+
+function homeCamSoftware(p) {
+  return guideFigure(p, 'Home Cam production software communication',
+    'A camera HAL capture session supplies a borrowed frame and capture identity to the application-owned LiveCamera, which is polled by the runtime. The connectivity service supplies online state using the Wi-Fi HAL. The optional detection service session receives a borrowed input and offers a bounded owned copy to its independent inference worker, which calls the detector HAL synchronously. Results return to the session for freshness and confirmation policy; published observation metadata goes through LiveCamera to the output. A nonblocking handoff of a single owned JPEG and metadata is offered to the application TLS output worker. That worker drives the media-stream service and TLS library over TCP, with a gateway as the external receiver. The browser fixture uses the caller-polled stream service directly on a loopback socket.', 1060, `
+  ${panel({id:'camera',x:44,y:24,w:344,h:129,title:'Camera HAL',lines:['CaptureSession · camera + codec','History and staging storage','Borrowed Frame with identity'],accent:p.blue})}
+  ${panel({id:'wifi',x:412,y:24,w:344,h:104,title:'Wi-Fi HAL',lines:['Station control and state','Native radio provider'],accent:p.blue})}
+  ${panel({id:'connectivity',x:412,y:166,w:344,h:104,title:'Connectivity service',lines:['Caller-polled network state','Online status and deadlines']})}
+  ${edge('wifi','connectivity','M584 128 V164')}
+  ${panel({id:'live',x:44,y:210,w:344,h:104,title:'Application · LiveCamera',lines:['Runtime polls capture and output','Owns lifecycle and recovery'],accent:p.blue})}
+  ${edge('camera','live','M216 153 V208')}
+  ${label(228,184,'Frame','start')}
+  ${edge('connectivity','live','M412 250 H390')}
+  ${panel({id:'handoff',x:44,y:372,w:344,h:129,title:'TLS output handoff',lines:['One owned JPEG + metadata','try_lock · send only when ready','Busy → keep latest capture'],accent:p.orange})}
+  ${panel({id:'detection',x:412,y:372,w:344,h:129,title:'Person detection',lines:['Optional · caller-polled','Freshness and confirmation','Encodes observation metadata']})}
+  ${edge('live','handoff','M216 314 V370')}
+  ${edge('live','detection','M388 285 H584 V370')}
+  ${edge('detection','live','M412 394 H400 V326 H350 V316')}
+  ${label(596,310,'New frame','start')}
+  ${label(596,329,'+ identity','start')}
+  ${label(410,351,'Metadata','start')}
+  ${label(225,349,'JPEG + metadata','start')}
+  ${panel({id:'tls-worker',x:44,y:568,w:344,h:104,title:'TLS output worker',lines:['App-owned network task','Owns session and send progress'],accent:p.blue})}
+  ${panel({id:'inference-worker',x:412,y:568,w:344,h:104,title:'Inference worker',lines:['Service-owned · one image','No backlog of frames'],accent:p.blue})}
+  ${edge('handoff','tls-worker','M216 501 V566')}
+  ${label(228,537,'Transfer + wake','start')}
+  ${edge('detection','inference-worker','M520 501 V566')}
+  ${edge('inference-worker','detection','M680 568 V503')}
+  ${label(530,537,'Owned copy','start')}
+  ${label(690,536,'Result','start')}
+  ${panel({id:'stream',x:44,y:722,w:344,h:104,title:'Media stream',lines:['HTTP / MJPEG frame delivery','Outgoing buffer + metadata']})}
+  ${panel({id:'detector',x:412,y:722,w:344,h:104,title:'Detector HAL',lines:['Synchronous inference call','Model and compute provider']})}
+  ${edge('tls-worker','stream','M216 672 V720')}
+  ${edge('inference-worker','detector','M584 672 V720')}
+  ${panel({id:'tls',x:44,y:872,w:344,h:92,title:'TLS library',lines:['Encrypted TCP via std::net']})}
+  ${edge('stream','tls','M216 826 V870')}
+  ${panel({id:'gateway',x:412,y:872,w:344,h:92,title:'Gateway',lines:['External video + metadata receiver'],accent:p.orange})}
+  ${edge('tls','gateway','M388 918 H410')}
+  ${label(400,1010,'Production media path. The browser uses the plain loopback output.')}
+  ${label(400,1034,'Copies and worker ownership isolate capture from the two consumers.')}
+`);
+}
+
+function stackPaths(p) {
+  const columns = [
+    { id: 'rust', title: 'Rust path', x: 144, w: 230 },
+    { id: 'native', title: 'Native call', x: 396, w: 178 },
+    { id: 'nuttx', title: 'NuttX implementation', x: 596, w: 180 },
+  ];
+  const paths = [
+    {
+      id: 'network', name: 'Networking',
+      rust: ['UdpSocket::send_to', 'std::net'],
+      native: ['sendto', 'via libc'],
+      nuttx: ['IP stack', '→ network driver'],
+    },
+    {
+      id: 'uart', name: 'UART',
+      rust: ['GNSS HAL → UBX', '→ File::read (std)'],
+      native: ['read', 'via libc'],
+      nuttx: ['UART endpoint', 'VFS → serial driver'],
+    },
+    {
+      id: 'storage', name: 'Storage',
+      rust: ['std::fs::File', 'Write::write_all'],
+      native: ['write', 'via libc'],
+      nuttx: ['File endpoint', 'VFS → filesystem', '→ backing storage'],
+    },
+    {
+      id: 'imu', name: 'IMU', accent: p.orange,
+      rust: ['IMU HAL → BMI270', '→ I²C resource adapter'],
+      native: ['ioctl', 'I2CIOC_TRANSFER', 'private binding'],
+      nuttx: ['I²C driver', '→ controller', '→ sensor'],
+    },
+    {
+      id: 'led', name: 'LED', accent: p.orange,
+      rust: ['led::Led::set', 'Selected LED HAL'],
+      native: ['ioctl', 'ULEDIOC_SETLED', 'private binding'],
+      nuttx: ['USERLED driver', '→ board LED'],
+    },
+    {
+      id: 'threads', name: 'Threads',
+      rust: ['Builder::spawn', 'JoinHandle::join'],
+      native: ['POSIX threads', 'pthread_create', 'pthread_join'],
+      nuttx: ['Thread lifecycle', 'Scheduler → worker', 'Join waits for exit'],
+    },
+  ];
+  const headings = columns.map(({ title, x, w }) => label(x + w / 2, 33, title)).join('\n  ');
+  const rows = paths.map((path, i) => {
+    const y = 54 + i * 110;
+    const h = 96;
+    const center = y + h / 2;
+    const nodes = columns.map(({ id, x, w }) => {
+      const [title, ...lines] = path[id];
+      return panel({ id: `${path.id}-${id}`, x, y, w, h, title, lines });
+    });
+    return `<text x="24" y="${center + 7}" class="label" font-size="21">${xml(path.name)}</text>
+  ${edge(`${path.id}-rust`, `${path.id}-native`, `M374 ${center} H394`)}
+  ${edge(`${path.id}-native`, `${path.id}-nuttx`, `M574 ${center} H594`)}
+  ${nodes.join('\n  ')}
+  <rect x="149" y="${center - 24}" width="4" height="48" rx="2" fill="${path.accent ?? p.blue}"/>`;
+  }).join('\n\n  ');
+  return guideFigure(p, 'Six call paths from Rust into NuttX',
+    'Read each row from left to right. UDP send reaches the IP stack and network driver through sendto. The GNSS HAL and UBX driver read a Rust File, reaching the UART through read and the virtual filesystem. An ordinary file write reaches the filesystem and backing storage through write. The IMU HAL uses a BMI270 driver and an I²C adapter to issue a private ioctl to the I²C driver. The LED HAL uses a private ioctl to set a board LED through the NuttX USERLED driver. Rust thread creation and joining use pthread_create and pthread_join. NuttX schedules the worker, and join waits for it to exit.', 724, `
+  ${label(24, 33, 'Operation', 'start')}
+  ${headings}
+
+  ${rows}
 `);
 }
 
@@ -301,45 +580,70 @@ function controllerCommand(p) {
 `);
 }
 
+function pulseControllerCommand(p) {
+  return guideFigure(p, 'Controller command completion and joined shutdown',
+    'The application owns the persistent command sender. try_command attempts admission to an inbox with sixteen waiting slots and returns a completion ticket when accepted. Task-context pulse observations enter the same inbox through a weak callback sender. One controller thread owns the pulse session and command state, handles each command, and sends one result to its ticket. Ticket.wait observes handling completion, not electrical readback. Receipt and dispatch times describe task execution, not physical edge timestamps. stop drops persistent admission, drains accepted work, shuts down output and acquisition, and joins the owner. Cleanup failures remain visible in Stopped; native operations have no hard shutdown deadline.', 944, `
+  ${group(p, 'command', 24, 24, 752, 448, 'Follow one command to its result')}
+  ${panel({ id: 'caller', x: 44, y: 88, w: 304, h: 112, title: 'Application caller', lines: ['Owns persistent sender', 'try_command(command)'] })}
+  ${panel({ id: 'inbox', x: 452, y: 88, w: 304, h: 112, title: 'Bounded inbox', lines: ['16 commands / observations', 'Reject when full'], accent: p.blue })}
+  ${panel({ id: 'ticket', x: 44, y: 288, w: 304, h: 112, title: 'Completion ticket', lines: ['Ticket::wait()', 'Status or device error'], accent: p.blue })}
+  ${panel({ id: 'owner', x: 452, y: 288, w: 304, h: 112, title: 'Controller owner', lines: ['State + pulse session', 'Commands + receipt statistics'], accent: p.orange })}
+  ${edge('caller', 'inbox', 'M348 144 H450')}
+  ${label(400, 126, 'try_send')}
+  ${edge('inbox', 'owner', 'M604 200 V286')}
+  ${label(620, 248, 'receive', 'start')}
+  ${edge('owner', 'ticket', 'M452 344 H350')}
+  ${label(400, 326, 'reply')}
+  ${edge('ticket', 'caller', 'M196 288 V202')}
+  ${label(212, 248, 'wait returns', 'start')}
+  ${label(400, 444, 'Task-context observations use weak, nonblocking admission.')}
+
+  ${group(p, 'shutdown', 24, 508, 752, 376, 'stop() consumes the controller')}
+  ${panel({ id: 'close', x: 44, y: 568, w: 218, h: 112, title: 'Close admission', lines: ['Drop owned sender', 'No stop message'], accent: p.orange })}
+  ${panel({ id: 'drain', x: 290, y: 568, w: 218, h: 112, title: 'Drain the inbox', lines: ['Finish admitted work', 'Observe disconnect'] })}
+  ${panel({ id: 'off', x: 536, y: 568, w: 218, h: 112, title: 'Stop acquisition', lines: ['Output off · cancel', 'Join source worker'] })}
+  ${edge('close', 'drain', 'M262 624 H288')}
+  ${edge('drain', 'off', 'M508 624 H534')}
+  ${panel({ id: 'joined', x: 132, y: 744, w: 536, h: 112, title: 'join() returns Stopped', lines: ['Owner ends after source shutdown is attempted', 'Retain final state, statistics and cleanup errors'], accent: p.blue })}
+  ${edge('off', 'joined', 'M645 680 V710 H400 V742')}
+  ${label(400, 920, 'Native operations must return for joined shutdown to finish.')}
+`);
+}
+
 function navigationDataflow(p) {
   return guideFigure(p, 'Acquisition and service ownership in the navigation example',
-    'IMU IRQ or HAL timer readiness wakes a HAL worker that drains the FIFO and produces typed samples. GNSS UART readiness wakes a HAL worker that reads and parses UBX into typed fixes. The corresponding sensor services each own an event inbox and forward normalized events to the fusion owner. Commands enter the service inboxes. No service handler runs inline in the acquisition producer or interrupt.', 756, `
+    'IMU IRQ or HAL timer readiness wakes a HAL worker that drains the FIFO and produces typed samples. GNSS UART readiness wakes a HAL worker that reads and parses UBX into typed fixes. Each HAL sends ordered inputs to the fusion owner directly on its acquisition task. Optional stream control shares a bounded gate. Interrupts only notify acquisition.', 632, `
   ${panel({ id: 'imu-wake', x: 64, y: 24, w: 300, title: 'IMU readiness', lines: ['IRQ or HAL timer'] })}
   ${panel({ id: 'gnss-wake', x: 436, y: 24, w: 300, title: 'GNSS readiness', lines: ['UART readable'] })}
-  ${panel({ id: 'imu-hal', x: 64, y: 172, w: 300, title: 'IMU acquisition worker', lines: ['FIFO drain · typed Sample'], accent: p.blue })}
-  ${panel({ id: 'gnss-hal', x: 436, y: 172, w: 300, title: 'GNSS acquisition worker', lines: ['Read / UBX parse · typed Fix'], accent: p.blue })}
-  ${panel({ id: 'imu-service', x: 64, y: 324, w: 300, title: 'ImuService', lines: ['Own inbox · local processing'] })}
-  ${panel({ id: 'gnss-service', x: 436, y: 324, w: 300, title: 'GnssService', lines: ['Own inbox · local processing'] })}
+  ${panel({ id: 'imu-hal', x: 64, y: 172, w: 300, h: 112, title: 'IMU acquisition worker', lines: ['FIFO drain · typed Sample', 'Publish and stream control'], accent: p.blue })}
+  ${panel({ id: 'gnss-hal', x: 436, y: 172, w: 300, h: 112, title: 'GNSS acquisition worker', lines: ['Read / UBX parse · typed Fix', 'Publish and stream control'], accent: p.blue })}
   ${edge('imu-wake', 'imu-hal', 'M214 112 V170')}
   ${edge('gnss-wake', 'gnss-hal', 'M586 112 V170')}
-  ${edge('imu-hal', 'imu-service', 'M214 260 V322')}
-  ${edge('gnss-hal', 'gnss-service', 'M586 260 V322')}
-  ${label(400, 296, 'Bounded task-context delivery')}
-  ${panel({ id: 'fusion', x: 224, y: 500, w: 352, h: 100, title: 'FusionService', lines: ['One inbox · private state'], accent: p.orange })}
-  ${edge('imu-service', 'fusion', 'M214 412 V456 H312 V498')}
-  ${edge('gnss-service', 'fusion', 'M586 412 V456 H488 V498')}
-  ${panel({ id: 'commands', x: 240, y: 656, w: 320, h: 76, title: 'Application commands', lines: ['Typed service inputs'] })}
-  ${edge('commands', 'imu-service', 'M240 694 H24 V368 H62')}
-  ${edge('commands', 'gnss-service', 'M560 694 H776 V368 H738')}
-  ${edge('commands', 'fusion', 'M400 656 V602')}
+  ${label(400, 320, 'Direct acquisition callbacks')}
+  ${panel({ id: 'fusion', x: 224, y: 376, w: 352, h: 100, title: 'FusionService', lines: ['One inbox · private state'], accent: p.orange })}
+  ${edge('imu-hal', 'fusion', 'M214 284 V344 H312 V374')}
+  ${edge('gnss-hal', 'fusion', 'M586 284 V344 H488 V374')}
+  ${panel({ id: 'commands', x: 240, y: 532, w: 320, h: 76, title: 'Application commands', lines: ['Typed control inputs'] })}
+  ${edge('commands', 'imu-hal', 'M240 570 H24 V228 H62')}
+  ${edge('commands', 'gnss-hal', 'M560 570 H776 V228 H738')}
+  ${edge('commands', 'fusion', 'M400 532 V478')}
+
 `);
 }
 
 function serviceDependencies(p) {
   return guideFigure(p, 'Capability dependencies in portable service qualification',
-    'The camera-support test composition depends on camera, recording and telemetry services. Each service uses its corresponding camera, storage or transport capability contract. Separately, navigation services depend on IMU and GNSS capability contracts, each with a build-selected provider. Production applications do not depend on the camera-support fixture.', 744, `
+    'The camera-support fixture uses the camera HAL capture session, a recording adapter and an injected packet output. Navigation services use IMU and GNSS contracts with build-selected providers.', 744, `
   ${group(p, 'test', 24, 24, 752, 392, 'Camera qualification fixture')}
   ${panel({ id: 'fixture', x: 188, y: 80, w: 424, h: 68, title: 'tests/camera-support' })}
-  ${panel({ id: 'camera-service', x: 44, y: 204, w: 218, title: 'Camera service', lines: ['nxrs-camera-service'] })}
-  ${panel({ id: 'recording-service', x: 290, y: 204, w: 218, title: 'Recording service', lines: ['nxrs-recording-service'] })}
-  ${panel({ id: 'telemetry-service', x: 536, y: 204, w: 218, title: 'Telemetry service', lines: ['nxrs-telemetry-service'] })}
-  ${panel({ id: 'camera', x: 44, y: 332, w: 218, h: 60, title: 'nxrs-camera', accent: p.blue })}
-  ${panel({ id: 'storage', x: 290, y: 332, w: 218, h: 60, title: 'nxrs-storage', accent: p.blue })}
-  ${panel({ id: 'transport', x: 536, y: 332, w: 218, h: 60, title: 'nxrs-transport', accent: p.blue })}
-  ${edge('fixture', 'camera-service', 'M272 148 V174 H153 V202')}
+  ${panel({ id: 'camera', x: 44, y: 204, w: 218, title: 'nxrs-camera', lines: ['capture::Session'], accent: p.blue })}
+  ${panel({ id: 'recording-service', x: 290, y: 204, w: 218, title: 'Recording adapter', lines: ['Camera test support'] })}
+  ${panel({ id: 'telemetry-service', x: 536, y: 204, w: 218, title: 'Packet summary', lines: ['Camera test support'] })}
+  ${panel({ id: 'storage', x: 290, y: 332, w: 218, h: 60, title: 'Media recording', accent: p.blue })}
+  ${panel({ id: 'transport', x: 536, y: 332, w: 218, h: 60, title: 'std::net / fixture' })}
+  ${edge('fixture', 'camera', 'M272 148 V174 H153 V202')}
   ${edge('fixture', 'recording-service', 'M400 148 V202')}
   ${edge('fixture', 'telemetry-service', 'M528 148 V174 H645 V202')}
-  ${edge('camera-service', 'camera', 'M153 292 V330')}
   ${edge('recording-service', 'storage', 'M399 292 V330')}
   ${edge('telemetry-service', 'transport', 'M645 292 V330')}
   ${group(p, 'navigation', 24, 456, 752, 264, 'Navigation service dependencies')}
@@ -375,9 +679,9 @@ function aoStress(p) {
 
 function cameraPipeline(p) {
   return guideFigure(p, 'Independent streaming and bounded inference paths',
-    'The camera HAL feeds CameraService, which supplies MJPEG streaming and offers one owned JPEG to an inference worker. The worker invokes the detector HAL synchronously; Monitor turns results into typed state and events. The bounded copy separates inference lifetime from camera buffers, and an occupied worker rejects additional offers instead of queuing video frames.', 792, `
-  ${panel({ id: 'camera-hal', x: 240, y: 24, w: 320, title: 'Camera HAL', lines: ['Capture ownership'] })}
-  ${panel({ id: 'camera-service', x: 240, y: 150, w: 320, title: 'CameraService', lines: ['Frame history and delivery'], accent: p.blue })}
+    'Home-cam polls the camera HAL capture session. Its frames feed MJPEG streaming and a bounded inference worker. The worker invokes the detector HAL synchronously; Monitor turns results into typed state and events. The bounded copy separates inference lifetime from camera buffers, and an occupied worker rejects additional offers instead of queuing video frames.', 792, `
+  ${panel({ id: 'camera-hal', x: 240, y: 24, w: 320, title: 'Home-cam', lines: ['Polls capture and consumers'] })}
+  ${panel({ id: 'camera-service', x: 240, y: 150, w: 320, title: 'Camera HAL', lines: ['Capture session and frame history'], accent: p.blue })}
   ${edge('camera-hal', 'camera-service', 'M400 112 V148')}
   ${panel({ id: 'stream', x: 24, y: 302, w: 320, title: 'MJPEG service', lines: ['Streaming keeps progressing'] })}
   ${panel({ id: 'jpeg', x: 436, y: 302, w: 340, title: 'One owned JPEG', lines: ['Bounded copy; excess offers drop'], accent: p.orange })}
@@ -391,6 +695,117 @@ function cameraPipeline(p) {
   ${edge('worker', 'detector', 'M606 518 V556')}
   ${edge('detector', 'monitor', 'M436 602 H346')}
   ${edge('monitor', 'events', 'M184 646 V684')}
+`);
+}
+
+function matterRoomToApp(p) {
+  return guideFigure(p, 'From a room to an app',
+    'The camera board runs Nxrs firmware. It sends video and person updates to the gateway computer. The gateway’s Matter bridge presents a camera and a room sensor. The Home Assistant server adds the device, opens the video session, and runs automations. The phone or browser receives live video directly from the bridge.', 810, `
+  ${panel({ id: 'board', x: 24, y: 24, w: 752, h: 94, title: 'Camera board in the room',
+    lines: ['Nxrs firmware captures video and detects people'], accent: p.blue })}
+  ${group(p, 'host', 24, 171, 752, 315, 'Gateway computer')}
+  ${edge('board', 'gateway', 'M298 118 V224')}
+  ${label(314, 149, 'Video and person updates', 'start')}
+  ${panel({ id: 'gateway', x: 52, y: 226, w: 492, h: 82, title: 'Nxrs gateway',
+    lines: ['Shares live video and room occupancy'] })}
+  ${edge('gateway', 'bridge', 'M298 308 V365')}
+  ${label(314, 342, 'Camera feed and room status', 'start')}
+  ${panel({ id: 'bridge', x: 52, y: 367, w: 492, h: 88, title: 'Matter bridge',
+    lines: ['Presents a camera and a room occupancy sensor'], accent: p.blue })}
+  ${edge('home-assistant', 'bridge', 'M298 538 V457')}
+  ${label(314, 515, 'Pairing and camera commands', 'start')}
+  ${panel({ id: 'home-assistant', x: 52, y: 538, w: 492, h: 88, title: 'Home Assistant server',
+    lines: ['Adds the device, opens live view and runs rules'], accent: p.orange })}
+  ${edge('bridge', 'app', 'M544 411 H669 V697')}
+  ${label(655, 565, 'Live video', 'end')}
+  ${label(655, 588, 'direct to app', 'end')}
+  ${edge('home-assistant', 'app', 'M298 626 V697')}
+  ${label(314, 664, 'Controls and room status', 'start')}
+  ${panel({ id: 'app', x: 52, y: 699, w: 696, h: 87, title: 'Phone app or web dashboard',
+    lines: ['See the live image and check whether the room is occupied'], accent: p.blue })}
+`);
+}
+
+function matterArchitecture(p) {
+  return guideFigure(p, 'Nxrs camera and Matter gateway',
+    'The ESP32 sends one authenticated feed to gateway ingest. MediaMTX serves Nxrs viewers and a shared RTSP reader in the Matter bridge. Gateway control feeds a separate detection subscription. The bridge serves snapshots and occupancy through Matter commands, and streams WebRTC media directly to each receiver.', 970, `
+  ${panel({ id: 'camera', x: 24, y: 24, w: 752, h: 100, title: 'ESP32 camera · Nxrs on NuttX',
+    lines: ['Product profile → camera and detector HALs → home-cam'], accent: p.blue })}
+  ${group(p, 'gateway', 24, 176, 752, 274, 'Nxrs gateway')}
+  ${group(p, 'bridge', 24, 517, 502, 279, 'Matter bridge')}
+  ${edge('camera', 'ingest', 'M400 124 V220')}
+  ${label(416, 152, 'Authenticated camera feed', 'start')}
+  ${panel({ id: 'ingest', x: 224, y: 222, w: 352, h: 80, title: 'Camera ingest',
+    lines: ['Encodes H.264 and optional Opus'] })}
+  ${edge('ingest', 'media', 'M313 302 V327 H203 V349')}
+  ${label(186, 321, 'Encoded media')}
+  ${edge('ingest', 'control', 'M487 302 V327 H597 V349')}
+  ${label(632, 321, 'Validated detection')}
+  ${panel({ id: 'media', x: 46, y: 351, w: 314, h: 80, title: 'RTSP publisher · MediaMTX',
+    lines: ['One publication per camera'] })}
+  ${panel({ id: 'control', x: 440, y: 351, w: 314, h: 80, title: 'Gateway control',
+    lines: ['Catalogue · grants · detection SSE'] })}
+  ${edge('media', 'reader', 'M146 431 V505 H204 V571')}
+  ${label(158, 479, 'Scoped loopback RTSP', 'start')}
+  ${edge('control', 'occupancy', 'M548 431 V496 H406 V571')}
+  ${label(437, 479, 'Scoped loopback SSE')}
+  ${edge('gateway', 'native', 'M662 450 V571')}
+  ${panel({ id: 'native', x: 548, y: 573, w: 228, h: 112, title: 'Nxrs Home / API',
+    lines: ['HTTPS API and WHEP', 'WebRTC media'] })}
+  ${panel({ id: 'reader', x: 40, y: 573, w: 212, h: 80, title: 'Shared RTSP input',
+    lines: ['H.264 and snapshots'] })}
+  ${panel({ id: 'occupancy', x: 284, y: 573, w: 222, h: 80, title: 'Occupancy',
+    lines: ['Freshness · reachability'] })}
+  ${edge('reader', 'peer', 'M146 653 V684')}
+  ${edge('reader', 'matter', 'M220 653 V673 H313 V684')}
+  ${label(268, 667, 'JPEG')}
+  ${edge('occupancy', 'matter', 'M406 653 V684')}
+  ${panel({ id: 'peer', x: 40, y: 686, w: 212, h: 76, title: 'WebRTC per viewer' })}
+  ${panel({ id: 'matter', x: 284, y: 686, w: 222, h: 100, title: 'Matter node',
+    lines: ['0 Root · 1 Camera', '2 Aggregator · 3 Sensor'] })}
+  ${edge('peer', 'receiver', 'M146 762 V847')}
+  ${label(158, 829, 'Direct ICE and media', 'start')}
+  ${edge('controller', 'matter', 'M395 849 V788')}
+  ${label(408, 829, 'LAN discovery and control', 'start')}
+  ${panel({ id: 'receiver', x: 40, y: 849, w: 212, h: 96, title: 'Video receiver',
+    lines: ['Home Assistant or app'] })}
+  ${panel({ id: 'controller', x: 284, y: 849, w: 222, h: 96, title: 'Matter controller',
+    lines: ['Home Assistant or SDK'] })}
+`);
+}
+
+function matterPlayback(p) {
+  const lanes = [
+    { id: 'receiver', x: 106, title: 'Video receiver' },
+    { id: 'controller', x: 302, title: 'Matter controller' },
+    { id: 'bridge', x: 498, title: 'Matter bridge' },
+    { id: 'media', x: 694, title: 'Gateway media' },
+  ];
+  const messages = [
+    [1, 2, 'Commission and discover endpoints'],
+    [1, 2, 'Subscribe to occupancy and reachability'],
+    [0, 1, 'Open with a WebRTC offer'],
+    [1, 2, 'ProvideOffer on Camera'],
+    [2, 3, 'Use the shared RTSP source'],
+    [3, 2, 'H.264 access units', true],
+    [2, 1, 'Session, SDP answer and ICE', true],
+    [1, 0, 'SDP answer and ICE', true],
+    [0, 2, 'Direct ICE negotiation'],
+    [2, 0, 'Encrypted WebRTC media', true],
+    [0, 1, 'Close the live view'],
+    [1, 2, 'EndSession'],
+    [2, 1, 'Release viewer session', true],
+  ];
+  return guideFigure(p, 'Matter camera playback session',
+    'A Matter controller commissions the bridge, subscribes to occupancy, and passes the receiver’s WebRTC offer to the bridge. A shared RTSP stream supplies H.264. The receiver negotiates ICE and receives encrypted video directly from the bridge. Closing the live view sends EndSession through the controller.', 705, `
+  ${lanes.map(({id, x, title}) => `
+  <path d="M${x} 91 V680" stroke="${p.line}" stroke-width="1" stroke-dasharray="4 6"/>
+  ${panel({ id, x: x - 90, y: 24, w: 180, h: 67, title })}`).join('\n')}
+  ${messages.map(([from, to, text, dashed], i) => {
+    const a = lanes[from], b = lanes[to], y = 133 + i * 44;
+    return `  ${edge(a.id + '-' + i, b.id, `M${a.x} ${y} H${b.x}`, dashed)}
+  ${label((a.x + b.x) / 2, y - 8, text)}`;
+  }).join('\n')}
 `);
 }
 
@@ -453,17 +868,173 @@ function acquisitionBoundary(p) {
 }
 
 
+function queueDeadline(p) {
+  return guideFigure(p, 'Queue capacity and the response deadline',
+    'A queue that starts empty and cannot drain for 50 milliseconds needs nine slots for four burst and five regular arrivals. Each record contains 64 bytes of inline payload. The record arriving at the start misses its 20 millisecond deadline before draining resumes.', 286, `
+  <text x="400" y="44" text-anchor="middle" class="label" font-size="27">Queue capacity and the response deadline</text>
+  <rect x="112" y="78" width="576" height="66" rx="12" fill="${p.group}" stroke="${p.groupBorder}"/>
+  <text x="400" y="119" text-anchor="middle" class="label" font-size="23">Consumer cannot drain</text>
+  <path d="M112 144 H688 M112 140 V154 M688 140 V154" stroke="${p.line}" stroke-width="2" fill="none"/>
+  <path d="M342.4 144 V155" stroke="${p.orange}" stroke-width="4"/>
+  <text x="112" y="179" text-anchor="middle" class="subtitle">0 ms · pause starts</text>
+  <text x="342.4" y="179" text-anchor="middle" class="label" font-size="20">20 ms · deadline</text>
+  <text x="688" y="179" text-anchor="middle" class="subtitle">50 ms · draining resumes</text>
+  ${panel({ id: 'slots', x: 136, y: 199, w: 528, h: 70, title: '9 slots hold the arrivals', lines: ['4 burst + 5 regular arrivals · 576 B of payload'], accent: p.blue })}
+`);
+}
+
+function shutdownWaitCycle(p) {
+  return guideFigure(p, 'Shutdown can wait on its own queue',
+    'The consumer calls join and stops draining a full queue. The producer cannot exit until its blocking send completes. The send needs a free slot that only the joining consumer can make available.', 380, `
+  <text x="400" y="44" text-anchor="middle" class="label" font-size="27">Shutdown can wait on its own queue</text>
+  ${panel({ id: 'join', x: 130, y: 68, w: 480, h: 76, title: 'Consumer calls join', lines: ['The consumer stops draining the queue'], accent: p.orange })}
+  ${panel({ id: 'send', x: 130, y: 176, w: 480, h: 76, title: 'Producer must exit', lines: ['Its send is blocked waiting for space'], accent: p.blue })}
+  ${panel({ id: 'drain', x: 130, y: 284, w: 480, h: 76, title: 'Queue needs a free slot', lines: ['Only the consumer can drain it'] })}
+  ${edge('join', 'send', 'M370 144 V174')}
+  ${edge('send', 'drain', 'M370 252 V282')}
+  ${edge('drain', 'join', 'M610 322 H680 V106 H612')}
+  ${label(697, 210, 'waits', 'start')}
+  ${label(697, 231, 'for join', 'start')}
+`);
+}
+
+function latencyBoundaries(p) {
+  return guideFigure(p, 'Measure the path that matters',
+    'An event is acquired, admitted to a queue, received by a worker and processed into output. Channel delivery covers admission through receive; end-to-end response includes acquisition and useful processing. Widths and spacing are conceptual, not durations.', 640, `
+  <text x="400" y="42" text-anchor="middle" class="label" font-size="26">Measure the path that matters</text>
+  ${panel({ id: 'acquire', x: 240, y: 80, w: 320, title: 'Acquire and normalize', lines: ['Device readiness → typed event'] })}
+  ${panel({ id: 'admit', x: 240, y: 206, w: 320, title: 'Offer to the inbox', lines: ['Queue admission / full policy'], accent: p.blue })}
+  ${panel({ id: 'receive', x: 240, y: 332, w: 320, title: 'Worker receives', lines: ['Queue residence + scheduling'], accent: p.blue })}
+  ${panel({ id: 'output', x: 240, y: 458, w: 320, title: 'Handle and output', lines: ['Useful work completes'], accent: p.orange })}
+  ${edge('acquire', 'admit', 'M400 168 V204')}
+  ${edge('admit', 'receive', 'M400 294 V330')}
+  ${edge('receive', 'output', 'M400 420 V456')}
+  <path d="M204 80 H180 V546 H204 M596 206 H620 V420 H596" fill="none" stroke="${p.line}" stroke-width="2"/>
+  <text transform="translate(152 313) rotate(-90)" text-anchor="middle" class="label" font-size="22">End-to-end response</text>
+  <text transform="translate(654 313) rotate(-90)" text-anchor="middle" class="label" font-size="22">Channel delivery</text>
+  <text x="400" y="592" text-anchor="middle" class="subtitle">Elapsed time includes waiting and preemption.</text>
+  <text x="400" y="618" text-anchor="middle" class="subtitle">CPU time counts execution; measure it separately.</text>
+`);
+}
+
+function messageComparison(p) {
+  const evidence = JSON.parse(readFileSync(new URL('../../tests/rtos-characterization/wroom-review-2026-11-17.json', import.meta.url), 'utf8'));
+  const cases = [
+    ['stream-p4-b16-q8', '16-byte messages'],
+    ['stream-p4-b64-q8', '64-byte messages'],
+  ];
+  const arms = [['timing-std', 'NuttX std', p.blue], ['timing-zephyr', 'Zephyr native', p.orange]];
+  const x = 230, scale = 500 / 100;
+  const ticks = [0, 25, 50, 75, 100];
+  const rows = cases.map(([key, title], groupIndex) => {
+    const top = 126 + groupIndex * 140;
+    return `<text x="30" y="${top}" class="label" font-size="22">${xml(title)}</text>\n`
+      + arms.map(([build, name, color], i) => {
+        const runs = evidence.timing.filter(run => run.case === key && run.build === build);
+        if (runs.length !== 3 || new Set(runs.map(run => run.pass)).size !== 3 ||
+            runs.some(run => !run.normal_loss_gate || !Number.isFinite(run.delivery_p99_us))) {
+          throw new Error(`Missing or invalid comparison evidence: ${key} ${build}`);
+        }
+        const value = Math.max(...runs.map(run => run.delivery_p99_us));
+        if (value <= 0 || value > 100) throw new Error(`Comparison value outside chart: ${value}`);
+        const y = top + 22 + i * 36, width = value * scale;
+        return `<text x="30" y="${y + 15}" class="subtitle">${name}</text>
+  <rect x="${x}" y="${y}" width="${width.toFixed(2)}" height="20" rx="4" fill="${color}"/>
+  <text x="${x + width + 9}" y="${y + 15}" class="subtitle">${value.toFixed(3)}</text>`;
+      }).join('\n');
+  }).join('\n');
+  return guideFigure(p, 'WROOM stream delivery latency',
+    'Maximum of three per-run delivery p99 values in microseconds; lower is better. Four producers, eight slots. 16-byte messages: NuttX std 50.375, Zephyr 52.000. 64-byte messages: NuttX std 85.438, Zephyr 85.313. One physical WROOM; nominal on-chip clock. November 17, 2026.', 480, `
+  <text x="30" y="43" class="label" font-size="26">WROOM stream delivery p99</text>
+  <text x="30" y="75" class="subtitle">Four producers · eight slots · lower is better</text>
+  ${ticks.map(t => `<path d="M${x + t * scale} 146 V354" stroke="${p.border}" stroke-width="1"/>`).join('\n  ')}
+  ${rows}
+  ${ticks.map(t => `<text x="${x + t * scale}" y="390" text-anchor="middle" class="subtitle">${t}</text>`).join('\n  ')}
+  <text x="480" y="423" text-anchor="middle" class="subtitle">Delivery latency (µs) · nominal on-chip clock</text>
+  <text x="30" y="458" class="subtitle">Maximum per-run p99 across three boots; not a worst-case bound.</text>
+`);
+}
+
+function emulationLevels(p) {
+  const columns = [
+    { id: 'cpu', x: 20, title: 'CPU instruction', layers: [
+      ['App + services', p.blue], ['Capability HALs', p.blue],
+      ['Chip + bus drivers', p.blue], ['NuttX kernel', p.blue],
+      ['MCU + devices', p.orange],
+    ] },
+    { id: 'sim', x: 282, title: 'NuttX SIM', layers: [
+      ['App + services', p.blue], ['Capability HALs', p.blue],
+      ['Chip + bus drivers', p.blue], ['NuttX kernel', p.blue],
+      ['SIM devices', p.orange],
+    ] },
+    { id: 'hal', x: 544, title: 'HAL-level fixture', layers: [
+      ['App + services', p.blue], ['HAL mock / replay', p.orange],
+      ['Selected runtime', p.blue],
+    ] },
+  ];
+  return guideFigure(p, 'Where emulation enters the firmware stack',
+    'The CPU instruction and NuttX SIM examples run the same application, service, HAL and driver logic with the NuttX kernel. CPU instruction emulation models the target processor and devices; SIM supplies device models through its host execution environment. A HAL-level fixture supplies typed capability inputs to the application and services on a selected host or target runtime. Individual resources may use different test boundaries.', 460, `
+  ${columns.map(({ id, x, title, layers }) => `
+    <text x="${x + 118}" y="40" text-anchor="middle" class="label" font-size="22">${title}</text>
+    ${layers.map(([title, accent], i) => {
+      const y = 58 + i * 72;
+      const node = `${id}-${i}`;
+      return `${panel({ id: node, x, y, w: 236, h: 56, title, accent })}
+    ${i < layers.length - 1 ? edge(node, `${id}-${i+1}`, `M${x+118} ${y+56} V${y+70}`) : ''}`;
+    }).join('\n')}
+  `).join('\n')}
+  <rect x="44" y="430" width="6" height="18" rx="3" fill="${p.blue}"/>
+  ${label(60, 444, 'Production execution', 'start')}
+  <rect x="430" y="430" width="6" height="18" rx="3" fill="${p.orange}"/>
+  ${label(446, 444, 'Emulated device boundary', 'start')}
+`);
+}
+
+function emulationModelReuse(p) {
+  return guideFigure(p, 'Share device behavior across execution environments',
+    'The same native fixture source is compiled into an instruction-emulated firmware image or a NuttX SIM image. Each execution environment has its own bridge to device memory and UART. The bridges carry data between the real kernel and shared browser peers for touch, display and the Bluetooth controller. The application and its HAL APIs remain the same.', 482, `
+  ${panel({ id: 'models', x: 146, y: 20, w: 508, h: 82, title: 'Shared device fixture source', lines: ['I²C registers · SPI panel · settings'], accent: p.orange })}
+  ${edge('models', 'cpu', 'M290 102 V126 H202 V148', true)}
+  ${edge('models', 'sim', 'M510 102 V126 H598 V148', true)}
+  ${panel({ id: 'cpu', x: 24, y: 150, w: 356, title: 'CPU emulator image', lines: ['NuttX + compiled fixture'], accent: p.blue })}
+  ${panel({ id: 'sim', x: 420, y: 150, w: 356, title: 'NuttX SIM image', lines: ['NuttX + same fixture'], accent: p.blue })}
+  ${edge('cpu', 'cpu-bridge', 'M202 238 V268')}
+  ${edge('sim', 'sim-bridge', 'M598 238 V268')}
+  ${panel({ id: 'cpu-bridge', x: 24, y: 270, w: 356, title: 'CPU emulator bridge', lines: ['Emulated memory · UART'] })}
+  ${panel({ id: 'sim-bridge', x: 420, y: 270, w: 356, title: 'SIM host bridge', lines: ['Mailbox memory · RAM UART'] })}
+  ${edge('cpu-bridge', 'peer', 'M202 358 V376 H290 V396')}
+  ${edge('sim-bridge', 'peer', 'M598 358 V376 H510 V396')}
+  ${panel({ id: 'peer', x: 146, y: 398, w: 508, h: 72, title: 'Shared browser peer', lines: ['H4 controller · TLS · panel · touch'], accent: p.orange })}
+`);
+}
+
 const guideDiagrams = [
+  ['nxrs-emulation-levels', emulationLevels],
+  ['nxrs-emulation-model-reuse', emulationModelReuse],
+  ['nxrs-queue-deadline', queueDeadline],
+  ['nxrs-shutdown-wait-cycle', shutdownWaitCycle],
+  ['nxrs-latency-boundaries', latencyBoundaries],
+  ['nxrs-message-comparison', messageComparison],
   ['nxrs-build-workflow', buildWorkflow],
   ['nxrs-profile-composition', profileComposition],
+  ['nxrs-imu-profile-ownership', imuProfileOwnership],
+  ['nxrs-motion-tracker-product', trackerProduct],
+  ['nxrs-home-cam-product', homeCamProduct],
+  ['nxrs-motion-tracker-software', trackerSoftware],
+  ['nxrs-home-cam-software', homeCamSoftware],
+  ['nxrs-stack-paths', stackPaths],
   ['nxrs-interface-boundaries', interfaceBoundaries],
   ['nxrs-owner-event-loop', ownerEventLoop],
   ['nxrs-owner-lifecycle', ownerLifecycle],
   ['nxrs-controller-command', controllerCommand],
+  ['nxrs-pulse-controller-command', pulseControllerCommand],
   ['nxrs-navigation-dataflow', navigationDataflow],
   ['nxrs-service-dependencies', serviceDependencies],
   ['nxrs-ao-stress', aoStress],
   ['nxrs-camera-pipeline', cameraPipeline],
+  ['nxrs-matter-room-to-app', matterRoomToApp],
+  ['nxrs-matter-architecture', matterArchitecture],
+  ['nxrs-matter-playback', matterPlayback],
   ['nxrs-device-access', deviceAccess],
   ['nxrs-priority-inboxes', priorityInboxes],
   ['nxrs-acquisition-boundary', acquisitionBoundary],

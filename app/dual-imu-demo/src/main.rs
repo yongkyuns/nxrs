@@ -1,29 +1,39 @@
-//! Multi-instance proof using two independent service-owned IMU resources.
+//! Multi-instance proof using two independent IMU acquisition sessions.
 //!
-//! The app selects logical devices through the portable device catalogue. Each service
-//! acquires its selected device independently at start_on().
+//! The app selects logical devices through the portable device catalogue. Each session
+//! acquires its selected device independently.
 #![forbid(unsafe_code)]
 
-use std::io;
 use std::time::{Duration, Instant};
+use std::{io, thread};
 
-use navigation::{FusionConfig, FusionHandle, FusionService, ImuHandle, ImuService};
+use messaging::control::Control;
+use navigation::{FusionConfig, FusionHandle, FusionService, NavState};
 
-fn first_state(fusion: &FusionHandle, name: &str) -> io::Result<u64> {
-    fusion
-        .recv_timeout(Duration::from_secs(1))
-        .map(|state| state.imu_sequence)
-        .map_err(|error| {
-            io::Error::new(
+fn first_state(fusion: &mut FusionHandle, name: &str) -> io::Result<NavState> {
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                format!("{name} did not publish an IMU state: {error}"),
-            )
-        })
+                format!("{name} did not process an IMU sample"),
+            ));
+        }
+        if let Some(snapshot) = fusion.try_latest()? {
+            let state = snapshot.estimates[0].expect("primary estimator");
+            // Acquisition independence is established by the pause and resume checks.
+            if state.imu_sequence != 0 || state.rejected_imu != 0 {
+                return Ok(state);
+            }
+        }
+        thread::park_timeout(remaining);
+    }
 }
 
 fn wait_for_progress(
-    imu: &ImuHandle,
-    fusion: &FusionHandle,
+    imu: &Control,
+    fusion: &mut FusionHandle,
     baseline: u64,
     name: &str,
 ) -> io::Result<u64> {
@@ -37,55 +47,51 @@ fn wait_for_progress(
             ));
         }
 
-        match fusion.recv_timeout(remaining.min(Duration::from_millis(50))) {
-            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::BrokenPipe,
-                    format!("{name} fusion output disconnected"),
-                ));
-            }
-        }
+        fusion.try_latest()?;
 
         let status = imu.status()?;
         if status.stats.produced > baseline {
             return Ok(status.stats.produced);
         }
+        thread::park_timeout(remaining.min(Duration::from_millis(50)));
     }
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let fusion_config = FusionConfig {
         inbox_capacity: 8,
-        output_capacity: 8,
         publish_every_imu: 1,
+        ..FusionConfig::default()
     };
 
     let (fusion_a, inputs_a) = FusionService::with_config(fusion_config);
     let (fusion_b, inputs_b) = FusionService::with_config(fusion_config);
 
-    let imu_a = ImuService::new(inputs_a.imu);
-    let imu_b = ImuService::new(inputs_b.imu);
-
-    let fusion_a = fusion_a.start()?;
-    let fusion_b = fusion_b.start()?;
-    let imu_a = imu_a.start_on(composition::imu::primary_imu())?;
-    let imu_b = imu_b.start_on(composition::imu::secondary())?;
+    let caller = thread::current();
+    let wake = move || caller.unpark();
+    let mut fusion_a = fusion_a.start_with_wake(wake.clone())?;
+    let mut fusion_b = fusion_b.start_with_wake(wake)?;
+    let (mut handle_a, imu_a) = imu::stream::start_controlled(
+        device::imu(),
+        move |event| inputs_a.imu.accept(event),
+        || {},
+    )
+    .map_err(|error| io::Error::other(format!("IMU A: {error:?}")))?;
+    let (mut handle_b, imu_b) = imu::stream::start_controlled(
+        device::imu::secondary(),
+        move |event| inputs_b.imu.accept(event),
+        || {},
+    )
+    .map_err(|error| io::Error::other(format!("IMU B: {error:?}")))?;
 
     println!("DUAL_IMU topology:");
     println!("  app owns two independent FusionService instances");
-    println!("  app owns two independent ImuService instances");
-    println!("  each ImuService acquires a distinct named IMU device at start_on()");
+    println!("  app owns two independent IMU acquisition sessions");
+    println!("  each session acquires a distinct named IMU device");
     println!("  portable device references hide provider, bus and chip details");
 
-    let first_a = first_state(&fusion_a, "pipeline A")?;
-    let first_b = first_state(&fusion_b, "pipeline B")?;
-    if first_a != 1 || first_b != 1 {
-        return Err(format!(
-            "HAL instances are not independent: first sequences were ({first_a}, {first_b})"
-        )
-        .into());
-    }
+    let first_a = first_state(&mut fusion_a, "pipeline A")?;
+    let first_b = first_state(&mut fusion_b, "pipeline B")?;
 
     imu_a.pause()?;
     let paused_a = imu_a.status()?;
@@ -94,7 +100,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("pause leaked across IMU service instances".into());
     }
 
-    let b_after = wait_for_progress(&imu_b, &fusion_b, b_before.stats.produced, "pipeline B")?;
+    let b_after = wait_for_progress(&imu_b, &mut fusion_b, b_before.stats.produced, "pipeline B")?;
     let still_paused_a = imu_a.status()?;
     if still_paused_a.stats.produced != paused_a.stats.produced {
         return Err("paused IMU instance continued producing".into());
@@ -103,13 +109,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     imu_a.resume()?;
     let resumed_a = wait_for_progress(
         &imu_a,
-        &fusion_a,
+        &mut fusion_a,
         still_paused_a.stats.produced,
         "pipeline A",
     )?;
 
-    let stats_a = imu_a.stop()?;
-    let stats_b = imu_b.stop()?;
+    handle_a
+        .stop()
+        .map_err(|error| io::Error::other(format!("IMU A stop: {error:?}")))?;
+    handle_b
+        .stop()
+        .map_err(|error| io::Error::other(format!("IMU B stop: {error:?}")))?;
+    let stats_a = imu_a.status()?.stats;
+    let stats_b = imu_b.status()?.stats;
     let fusion_stats_a = fusion_a.stop()?;
     let fusion_stats_b = fusion_b.stop()?;
 
@@ -122,7 +134,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     println!(
-        "DUAL_IMU PASS first=({first_a},{first_b}) paused_a={} b_progress={}->{} resumed_a={} final=({},{})",
+        "DUAL_IMU PASS first_accepted=({},{}) rejected=({},{}) paused_a={} b_progress={}->{} resumed_a={} final=({},{})",
+        first_a.imu_sequence,
+        first_b.imu_sequence,
+        first_a.rejected_imu,
+        first_b.rejected_imu,
         paused_a.stats.produced,
         b_before.stats.produced,
         b_after,

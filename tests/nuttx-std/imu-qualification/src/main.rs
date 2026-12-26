@@ -6,7 +6,7 @@ use imu::Device;
 #[cfg(not(feature = "probe"))]
 use imu::Session;
 use imu::{Config, DeviceError, Event};
-use messaging::{bounded, DeliveryError, Rejected};
+use messaging::{DeliveryError, Rejected, bounded};
 use std::{
     process::ExitCode,
     sync::mpsc::{RecvTimeoutError, TrySendError},
@@ -217,14 +217,14 @@ fn main() -> ExitCode {
         let observer = timing.clone();
         let observe = move |event| observer.record(event);
         let opened = if sensor_reference {
-            composition::probe::open_sensor_reference_configured(CONFIG, sink, observe)
+            device::probe::open_sensor_reference_configured(CONFIG, sink, observe)
         } else {
-            composition::probe::open_configured(CONFIG, sink, observe)
+            device::probe::open_configured(CONFIG, sink, observe)
         };
         (timing, opened)
     };
     #[cfg(not(feature = "probe"))]
-    let opened = composition::imu::primary_imu().open(CONFIG, sink);
+    let opened = device::imu().open(CONFIG, sink);
     let (mut device, applied) = match opened {
         Ok(opened) => opened,
         Err(error) => return report("open_failed", 0, Duration::ZERO, seen, 0, Some(error)),
@@ -276,6 +276,7 @@ fn main() -> ExitCode {
                 seen.record(sample.sequence);
                 stream_deadline = received + NO_STREAM;
             }
+            Ok(Event::Temperature(_)) => {}
             Ok(Event::Failed(error)) => break ("acquisition_fault", Some(error)),
             Err(RecvTimeoutError::Disconnected) => break ("disconnected", None),
             Err(RecvTimeoutError::Timeout) => {}

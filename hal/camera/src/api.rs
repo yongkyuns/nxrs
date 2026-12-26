@@ -17,6 +17,8 @@ pub enum PixelFormat {
     Gray8,
     /// Packed RGB565, least-significant byte first, with no row padding.
     Rgb565,
+    /// Packed full-range BT.601 Y0 Cb Y1 Cr, with even row width.
+    Yuyv,
     Jpeg,
 }
 
@@ -52,6 +54,8 @@ impl Format {
         match self.pixels {
             PixelFormat::Gray8 => Some(pixels),
             PixelFormat::Rgb565 => pixels.checked_mul(2),
+            PixelFormat::Yuyv if self.width.is_multiple_of(2) => pixels.checked_mul(2),
+            PixelFormat::Yuyv => None,
             PixelFormat::Jpeg => None,
         }
     }
@@ -93,10 +97,32 @@ pub struct Frame<'a> {
     pub bytes: &'a [u8],
 }
 
+/// Choose whether completed frames are delivered in order or superseded by
+/// newer ready frames. The latter is useful for latency-sensitive live video.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FrameSelection {
+    #[default]
+    Ordered,
+    LatestReady,
+}
+
 /// Calls must be bounded. poll_frame must not wait for a future frame.
 /// A blocking platform driver belongs behind a worker/timeout adapter, not
 /// on a browser event loop. No async executor is required by this contract.
 pub trait Camera {
+    /// Configure before start. Providers may decline latest-ready selection.
+    fn set_frame_selection(&mut self, selection: FrameSelection) -> Result<(), DeviceError> {
+        match selection {
+            FrameSelection::Ordered => Ok(()),
+            FrameSelection::LatestReady => Err(DeviceError::Unsupported),
+        }
+    }
+
+    /// Completed frames intentionally superseded since start.
+    fn superseded_frames(&self) -> Option<u64> {
+        None
+    }
+
     /// Request JPEG quality before starting capture. Providers without a quality
     /// control return Unsupported; an active provider may return Busy.
     fn set_jpeg_quality(&mut self, _: JpegQuality) -> Result<(), DeviceError> {
@@ -114,6 +140,22 @@ pub trait Camera {
         now_ms: u64,
         destination: &mut [u8],
     ) -> Result<Option<Capture>, DeviceError>;
+
+    /// Borrow a completed frame directly from provider-owned storage.
+    /// Implementations hold that buffer until the next poll or stop; the
+    /// caller cannot retain the view across another mutable camera call.
+    /// Providers without a borrowed-frame path return Unsupported.
+    fn poll_frame_ref(&mut self, _: u64) -> Result<Option<(Capture, &[u8])>, DeviceError> {
+        Err(DeviceError::Unsupported)
+    }
+
+    /// When the provider converted the last successful capture, borrow its
+    /// original pixels. The view is valid until the next mutable call.
+    /// A borrowed-frame provider may also return its currently retained frame.
+    /// Other native-format providers return None; the published frame is the source.
+    fn source_frame(&self) -> Option<(Capture, &[u8])> {
+        None
+    }
 
     /// Earliest owner-clock millisecond at which another poll may make useful
     /// progress. A returned deadline is advisory for scheduling: the owner may
@@ -136,8 +178,12 @@ pub trait Camera {
         None
     }
 
-    /// Success releases the device. On failure it may still be active; the
-    /// owner retains it and retries. Implementations must support that retry.
+    /// Success stops capture and releases streaming resources. A configured
+    /// camera remains acquired so the same handle can start again. On failure
+    /// capture may still be active; retain the handle and retry. Implementations
+    /// must support that retry. Dropping the handle releases ownership after
+    /// safe cleanup; if DMA cannot be stopped, ownership and buffers remain
+    /// reserved until reboot.
     fn stop(&mut self) -> Result<(), DeviceError>;
 }
 

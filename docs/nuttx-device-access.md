@@ -2,9 +2,12 @@
 
 **Status:** normative device-access design for NuttX HAL providers.
 
-This document defines how a Rust HAL in Nxrs talks to a NuttX driver. It is
-intentionally narrow: it does not introduce a second OS abstraction layer,
-generic POSIX wrapper, device registry, or platform-wide HAL object.
+A native driver exposes a resource. Rust code needs to choose how to reach
+it. Reading bytes from a UART fits standard file I/O, while setting its line
+discipline needs device control. The choice determines where errors, lifetime,
+and any native ABI code belong. This reference applies to NuttX HAL providers.
+The [hardware guide](../website/guide/hardware.md) helps application authors
+choose the public interface.
 
 The governing rule is:
 
@@ -20,7 +23,7 @@ or NuttX-specific error values.
 This is a capability boundary, not a rule that all native code must move into
 drivers. Wi-Fi/BLE adapters remain with their owning HALs. Ordinary networking
 uses `std::net` without a second socket driver. Shared acquisition mechanics
-live in `hal/acquisition`; reusable I²C/GPIO resource access lives in `driver/`.
+live in `shared/acquisition`; reusable I²C/GPIO resource access lives in `driver/`.
 
 The [peripheral composition design](peripheral-composition.md) and its
 [migration steps](peripheral-composition-plan.md) extend this boundary to
@@ -91,6 +94,35 @@ Conceptually:
 | `File::read(...)` | Rust std calls NuttX `read()` | VFS dispatches the descriptor to the driver's `read()` |
 
 This is the preferred path because it has no Nxrs-specific translation layer.
+
+### Paths and device ownership
+
+A BSP can register a logical name such as `/dev/ttyGnss`, keeping that name stable
+across boards. NuttX already provides naming and driver dispatch through its
+[device registrations](https://nuttx.apache.org/docs/latest/os/filesystem/special_files_dev_num.html).
+The driver may reject additional opens or implement its own sharing and locking
+rules; enabled [filesystem permissions](https://nuttx.apache.org/docs/latest/os/filesystem/file_permission.html)
+can also restrict access.
+
+Opening a `File` owns a descriptor, without automatically reserving a complete
+GNSS protocol session. In the
+[pinned NuttX UART implementation](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/drivers/serial/serial.c),
+multiple opens share the receiver buffer. Competing readers can consume different
+parts of the byte stream. Locking individual reads does not protect a command,
+response and configuration sequence across calls.
+
+NXRS adds a portable typed capability, checked configuration and an explicit
+ownership lifetime around that native endpoint. One receiver owner can deliver
+parsed observations to several consumers. Its Rust ownership flag applies to
+callers using the configured NXRS object; direct native opens follow the native
+driver's rules. See [device ownership checks and limits](static-device-composition.md#permanent-device-objects-and-temporary-sessions).
+
+The provider still uses `File` and NuttX VFS operations. Path lookup happens at
+[open](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/fs/vfs/fs_open.c);
+later [I/O](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/fs/vfs/fs_read.c)
+uses the descriptor's registered operations. A named static
+accessor does not remove that dispatch, native buffering, synchronization or std
+cost. Measure the complete selected path when making performance claims.
 
 ## 3. Typed Rust APIs, not OS APIs
 
@@ -271,8 +303,9 @@ transaction timing through the embedded-hal interface. Its device owner holds
 the sensor and wake resources through acquisition and joined cleanup.
 `driver/gpio` owns the GPIO descriptor, registration/rollback and target ioctls;
 its task-context cleanup-failure hook lets IMU retain quarantine on all failure
-paths. Shared `nxrs-acquisition` owns the NuttX poll/pipe ABI used by both IMU and
-GNSS. IMU retains readiness mode, cadence, sample admission and teardown ordering.
+paths. The NuttX poll/pipe ABI used by IMU, GNSS and audio lives in
+`shared/acquisition`. IMU owns readiness mode, cadence, sample admission and
+teardown ordering.
 
 For a complete NuttX device driver, the capability can consume that registered
 interface directly. A resource must have one active driver owner. The CoreS3
@@ -304,6 +337,8 @@ Nxrs user-mode acquisition waits for retained kernel notification and then
 performs sensor transactions through the device interface. GPIO acknowledgement
 and clearing a sensor's FIFO/status interrupt are distinct operations. Qualify
 their ordering, rearming, cancellation and shutdown for the actual target.
+On SMP, retain the native interrupt route and its owning CPU across
+registration and teardown. See [Interrupt ownership on SMP](concurrency-event-communication.md#interrupt-ownership-on-smp).
 Host tests and QEMU do not establish physical interrupt latency. The stock
 CoreS3 M135 module has unwired IMU interrupts and exercises periodic FIFO wakes.
 
@@ -336,7 +371,7 @@ ordinary I/O.
 
 ## 11. Current repository migration direction
 
-The desired direction is already demonstrated by the NuttX transport provider,
+The desired direction is already demonstrated by the NuttX standard UDP qualification,
 which uses `std::net::UdpSocket` directly and contains no socket wrapper layer.
 
 Some older camera/storage compatibility providers still route ordinary
@@ -389,10 +424,13 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
 ## RTC, watchdog and raw NOR
 
 - Use `SystemTime::now()` for OS wall time and `Instant` for elapsed time.
-  `rtc::open()` accesses the hardware clock directly when an application needs
+  [`time::open()`](../os/docs/clock.md) acquires system-clock mutation controls.
+  Profiles select `time = "nuttx"`. Software slew requires the repaired
+  `CLOCK_TIMEKEEPING` and `CLOCK_ADJTIME` configuration.
+- `rtc::open()` accesses the hardware clock directly when an application needs
   to check whether it was set or set it from a trusted source. It exchanges
   `SystemTime` values at whole-second resolution. NuttX updates its system clock
-  after a successful set.
+  after a successful set. Coordinate RTC writes with the system clock owner.
 - Use `watchdog::arm(Duration)` with a runtime watchdog binding. The owner
   explicitly feeds the timer after verifying health and calls `disarm` to stop
   it. Closing the descriptor leaves it running. Inherited bindings use
@@ -401,8 +439,20 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
 - `boot::reset_cause()` reports the preceding reset on boards that implement
   NuttX's reset-cause query. It works without an update slot or a boot-control
   owner. A chip-wide reset code may have several hardware causes.
-- Use `std::fs` for filesystem-backed storage and `config::Store` for product
-  records. `flash::open()` gives an exclusive Nxrs lease on a dedicated,
+- Use `std::fs` for filesystem-backed storage. `settings::Store` persists named
+  settings records on NuttX through the `/dev/config` device controls. NVS owns
+  record commitment, collection and recovery. Complete payload reads check the
+  stored CRC8, including when the checksum equals the erased byte. A damaged
+  payload under an intact key reports `Corrupt` until explicitly repaired or
+  removed. Short native transfers report an I/O error. An uncertain mutation
+  makes the shared NVS mount unavailable until remount or reset rebuilds its
+  write positions. Reopening a settings handle alone cannot recover that mount.
+  A failed write may have committed the previous or replacement value; re-read
+  after recovery before retrying. Storage-full and read-only transfer errors
+  leave ordinary access available. Corruption of key metadata can make a record
+  unidentifiable. The [NVS fault fixture](../tests/nuttx-std/persistence/README.md)
+  qualifies the emulated failure and recovery paths.
+  `flash::open()` gives an exclusive Nxrs lease on a dedicated,
   unmounted NOR partition. It uses `File` for seek, read and synchronous direct
   programming. Geometry, erase and cache invalidation use target ioctls. The
   partition must be separate from firmware slots, boot metadata, and other
@@ -411,6 +461,23 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
 
 The [peripheral fixture](../tests/nuttx-std/peripherals/README.md) uses
 the WROOM and Pico 2 W BSP registrations and dedicated scratch partitions.
+
+## Native system logging
+
+[`os::syslog`](../os/docs/syslog.md) sends already formatted, bounded bytes
+through NuttX `syslog_write`, so Rust and native C `syslog()` diagnostics share
+the selected RAMLOG channel. The Rust line retains its severity label and uses
+the Rust facade's filter; it is not formatted again by C `printf`. Private
+native glue obtains `CONFIG_SYSLOG_DEVPATH` from the actual target headers and
+rejects configurations that could add a blocking console or another sink.
+
+The provider opens the registered RAMLOG endpoint with Rust `File` and clamps
+each read to 96 bytes. Native empty reads become `WouldBlock`, not permanent
+EOF. One application reader is acquired during setup and released after its
+communications owner joins. RAMLOG's reader allocation and file resources are
+startup/teardown costs. The statically reserved ring overwrites old bytes;
+native C calls can interleave at their buffered-write boundaries. Neither a
+newline nor a telemetry chunk proves a complete, uninterrupted native record.
 
 ## GPIO, PWM and ADC resources
 

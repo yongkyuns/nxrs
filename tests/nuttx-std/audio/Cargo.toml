@@ -1,0 +1,17 @@
+[package]
+name = "nxrs-std-audio"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nxrs-audio = { path = "../../../hal/audio" }
+nxrs-device = { path = "../../../platform", features = ["audio"] }
+nxrs-messaging = { path = "../../../shared/messaging", default-features = false }
+
+[package.metadata.nxrs]
+required-capabilities = ["audio"]
+
+[[bin]]
+name = "audio-capture"
+path = "src/main.rs"

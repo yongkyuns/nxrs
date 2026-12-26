@@ -1,8 +1,8 @@
 # Why NXRS?
 
-NXRS started from a practical goal: use familiar Rust programming tools and reusable software components for firmware, while keeping hardware configuration separate from application behavior.
+A controller may need much the same command handling, storage, and networking after a board revision. Yet each target adds its own driver interfaces, startup code, and toolchain. The more of those details that reach into product logic, the more software you have to change and test for every target.
 
-The central idea is to extend the standards-oriented development model provided by NuttX into Rust. An application should be understandable as a Rust program: its dependencies are in Cargo, its behavior is in ordinary source, and its resources have visible owners. This page explains the tradeoffs behind that choice. The [architecture overview](overview.md) describes how it is implemented.
+NXRS keeps product behavior in ordinary Rust and puts target choices in profiles. It builds on NuttX for scheduling and board support, so firmware can use familiar threads, files, and sockets. This page explains where that approach helps and what you still have to budget and qualify. The [architecture overview](overview.md) shows how the pieces connect.
 
 ## Reuse in embedded development
 
@@ -44,7 +44,7 @@ See [Services and concurrency](services.md) for a runnable example and for the d
 
 Drivers implement device protocols, HALs expose hardware capabilities, services provide reusable behavior, and applications compose the system in a handwritten `main()`. Standard OS operations use `std` directly.
 
-Platform profiles supply device-tree-like composition: device instances, resources, implementations, and logical names are selected outside reusable application code. NuttX's BSP and native configuration continue to own pin setup and controller initialization.
+Platform profiles select device instances, resources, implementations, and logical names at build time, outside reusable application code. NuttX's BSP and native configuration continue to own pin setup and controller initialization.
 
 For example, an IoT controller can keep its command processing, record format, and connection policy while changing the physical device bindings for a new board revision. The application determines those behaviors; NXRS supplies the integration and component structure.
 
@@ -67,9 +67,9 @@ The [performance guide](performance.md) explains the budgets to measure. The [st
 
 Portability here means that reusable behavior depends on a stable Rust contract and receives its concrete resources from the selected integration. It does not mean every board has the same devices or that a missing device is silently simulated.
 
-A supported profile can provide a capability. An unbound capability reports its documented unavailable result. Mock and simulation profiles are explicit test choices. Optional software functionality, such as file replay or UDP submission, is selected through additive Cargo features and its explicit constructor.
+A supported profile can provide a hardware capability. An unbound capability reports its documented unavailable result. Mock and simulation profiles are explicit test choices. Cargo features enable optional software such as file replay and queued recording. Ordinary socket I/O uses `std::net` where the operating system provides networking.
 
-Those distinctions let an application make a useful decision: require a capability before building, handle an optional capability at acquisition, or exercise portable behavior in a test fixture. [Profiles and overlays](profiles.md) and [Choose an interface](interfaces.md) cover those paths.
+Require essential capabilities in the application manifest. Handle optional devices when the application tries to acquire them. Use an explicit fixture to exercise portable behavior. See [Required and optional devices](profiles.md#required-and-optional-devices).
 
 ## Keep the application in control
 
@@ -79,6 +79,4 @@ Start with a small source project, introduce a component when its boundary becom
 
 ## Validation and continued development
 
-Basic validation already includes host tests, target integration checks, simulator/QEMU runs, and on-board evaluations. Existing studies measure event delivery, memory use, and application workloads, including comparisons with reference RTOS implementations.
-
-The remaining work is practical: expand supported configurations, improve components and tooling, and continue measuring their costs as applications grow. [Current status](status.md), [Testing and debugging](testing.md), and [Performance and memory](performance.md) link the implementation and results.
+Use [Current status](status.md) to see which configurations have been tested. The [performance guide](performance.md) links measurements of event delivery, memory use, and application workloads.

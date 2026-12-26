@@ -1,0 +1,48 @@
+# CoreS3 resources are configured by the ESP32-S3 UART/I2C Kconfig.
+
+config ESP32S3_M5_CORES3_GPIO10_IRQ
+	bool "Register GPIO10 as a rising edge input"
+	depends on DEV_GPIO && ESPRESSIF_GPIO_IRQ && BOARD_LATE_INITIALIZE
+	---help---
+		Register M-Bus pin 2 as /dev/gpio10.
+
+config ESP32S3_M5_CORES3_LCD
+	bool "Register the built-in CoreS3 SPI LCD endpoint"
+	depends on ESP32S3_I2C0_MASTER_MODE && ESP32S3_SPI2
+	depends on ESP32S3_SPI_SWCS && !ESP32S3_SPI_UDCS
+	depends on SPI_DRIVER && SPI_CMDDATA && BOARD_LATE_INITIALIZE
+	depends on !MMCSD_SPI && ESP32S3_SPI2_MISOPIN = -1
+	---help---
+		Bring up the panel rails and register SPI2 for the write-only LCD.
+		GPIO35 is LCD D/C in this mode, so SD card SPI is unavailable.
+
+config ESP32S3_M5_CORES3_TOUCH
+	bool "Register the built-in CoreS3 touchscreen"
+	depends on ESP32S3_M5_CORES3_LCD && INPUT_FT5X06
+	depends on FT5X06_POLLMODE && FT5X06_SINGLEPOINT
+	---help---
+		Enable the FT6336 reset line on the AW9523 and register /dev/input0.
+
+config ESP32S3_M5_CORES3_CAMERA
+	bool "Register the built-in GC0308 camera"
+	depends on ESP32S3_CAM && VIDEO_GC0308 && VIDEO_STREAM
+	depends on ESP32S3_I2C0_MASTER_MODE && BOARD_LATE_INITIALIZE
+	---help---
+		Enable the camera using AW9523 P1_0 and register the RGB565 sensor.
+
+config ESP32S3_M5_CORES3_MIC
+	bool "Register the built-in CoreS3 microphones (qualification)"
+	depends on BOARD_LATE_INITIALIZE && ESP32S3_I2C0_MASTER_MODE
+	depends on AUDIO_ES7210 && ESPRESSIF_I2S0
+	depends on ESPRESSIF_I2S0_RX && !ESPRESSIF_I2S0_TX
+	depends on ESPRESSIF_I2S0_MCLK && ESPRESSIF_I2S0_ROLE_MASTER
+	depends on ESP32S3_I2C0_SDAPIN = 12 && ESP32S3_I2C0_SCLPIN = 11
+	depends on ESPRESSIF_I2S0_MCLKPIN = 0
+	depends on ESPRESSIF_I2S0_BCLKPIN = 34
+	depends on ESPRESSIF_I2S0_WSPIN = 33 && ESPRESSIF_I2S0_DINPIN = 14
+	default n
+	---help---
+		Enable the ALDO2 microphone rail, probe ES7210 at address 0x40,
+		and register /dev/audio/pcm_in0. The speaker is not enabled.
+		Use two-channel, 16-bit PCM. Physical capture needs qualification.
+		This endpoint and its native bus references live until reset.

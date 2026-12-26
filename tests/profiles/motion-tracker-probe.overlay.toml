@@ -1,0 +1,3 @@
+# Enable the app's capture and messaging probes without changing native diagnostics.
+[cargo.features]
+probe = true

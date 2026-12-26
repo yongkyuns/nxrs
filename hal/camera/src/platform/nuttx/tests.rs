@@ -29,6 +29,7 @@ struct Driver {
     dequeued_indices: Vec<u32>,
     dequeue_override: Option<Dequeued>,
     pending: bool,
+    age_ms: u64,
     queue_calls: u32,
     queue_count: u32,
     queue_error_at_call: Option<u32>,
@@ -93,7 +94,8 @@ extern "C" fn camera_quality(_: i32, quality: u8) -> i32 {
 }
 
 #[no_mangle]
-extern "C" fn camera_buffers(_: i32, count: u32) -> i32 {
+extern "C" fn camera_buffers(_: i32, count: u32, ring: u8) -> i32 {
+    assert_eq!(ring, 0); // The two-buffer fixture retains FIFO ownership.
     assert_eq!(count, BUFFER_COUNT as u32);
     driver().setup_calls.push("buffers");
     0
@@ -132,6 +134,8 @@ unsafe extern "C" fn camera_dequeue(
     capacity: *mut u32,
     bytes: *mut u32,
     flags: *mut u32,
+    age_ms: *mut u64,
+    sequence: *mut u32,
 ) -> i32 {
     let mut state = driver();
     if state.pending {
@@ -156,6 +160,8 @@ unsafe extern "C" fn camera_dequeue(
         *capacity = result.capacity;
         *bytes = result.bytes;
         *flags = result.flags;
+        *age_ms = state.age_ms;
+        *sequence = state.dequeue_count - 1;
     }
     0
 }
@@ -226,6 +232,17 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
     {
         let mut camera = camera();
         assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
+        // The host-selected mock also enters the same configured ownership
+        // check used by named native acquisition on the physical target.
+        #[cfg(platform = "mock")]
+        {
+            use crate::Device;
+            assert!(matches!(crate::open(), Err(DeviceError::Busy)));
+            assert!(matches!(
+                crate::construction::primary().open(),
+                Err(DeviceError::Busy)
+            ));
+        }
         start_jpeg(&mut camera);
         assert_eq!(
             driver().setup_calls.as_slice(),
@@ -254,7 +271,55 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         camera.stop().unwrap();
         camera.stop().unwrap();
         assert_eq!(driver().close_count, 1);
+        assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
         assert_eq!(camera.poll_frame(12, &mut output), Err(DeviceError::Io));
+    }
+
+    // Live selection drains only the configured FIFO depth, keeps the newest
+    // frame leased, and preserves its completion timestamp on capacity retry.
+    {
+        let mut camera = camera();
+        camera
+            .set_frame_selection(FrameSelection::LatestReady)
+            .unwrap();
+        start_jpeg(&mut camera);
+        assert_eq!(
+            camera.set_frame_selection(FrameSelection::Ordered),
+            Err(DeviceError::Busy)
+        );
+        driver().age_ms = 15;
+        assert_eq!(camera.poll_frame(100, &mut [0; 1]), Err(DeviceError::Full));
+        assert_eq!(driver().dequeue_count, BUFFER_COUNT as u32);
+        assert_eq!(camera.superseded_frames(), Some(1));
+        let mut output = [0; 8];
+        let capture = camera.poll_frame(110, &mut output).unwrap().unwrap();
+        assert_eq!(capture.timestamp_ms, 85);
+        assert_eq!(output, [2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(driver().dequeue_count, BUFFER_COUNT as u32);
+        camera.stop().unwrap();
+    }
+
+    // A borrowed frame must stay outside the DMA FIFO until another poll.
+    // RGB565 normalization is performed in place under that exclusive lease.
+    {
+        let mut camera = camera();
+        assert_eq!(camera.start(FORMAT), Ok(FORMAT));
+        let (capture, pixels) = camera.poll_frame_ref(10).unwrap().unwrap();
+        assert_eq!(capture.format, FORMAT);
+        assert_eq!(pixels, &[2, 1, 4, 3, 6, 5, 8, 7]);
+        assert_eq!(driver().queue_count, 2);
+        assert_eq!(camera.source_frame().unwrap().0, capture);
+        assert_eq!(camera.source_frame().unwrap().1, &[2, 1, 4, 3, 6, 5, 8, 7]);
+
+        let (_, pixels) = camera.poll_frame_ref(11).unwrap().unwrap();
+        assert_eq!(pixels, &[3, 2, 5, 4, 7, 6, 9, 8]);
+        assert_eq!(driver().queue_order, VecDeque::from([0]));
+        assert_eq!(driver().queue_count, 3);
+        let mut output = [0; 8];
+        camera.poll_frame(12, &mut output).unwrap().unwrap();
+        assert_eq!(output, [4, 3, 6, 5, 8, 7, 10, 9]);
+        assert!(camera.source_frame().is_none());
+        camera.stop().unwrap();
     }
 
     // An explicit request is applied after format negotiation and before buffers.
@@ -509,6 +574,7 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         assert_eq!(camera.stop(), Err(DeviceError::Io));
         assert!(camera.buffers.iter().all(Option::is_some));
         assert_eq!(driver().close_count, 0);
+        assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
         driver().off_error = 0;
         camera.stop().unwrap();
         assert!(camera.buffers.iter().all(Option::is_none));
@@ -542,4 +608,36 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         assert_eq!(output, [2, 1, 4, 3, 6, 5, 8, 7]);
         camera.stop().unwrap();
     }
+
+    // Keep this last: unknown DMA quiescence intentionally reserves ownership
+    // and retains the synthetic descriptor and two tiny buffers until exit.
+    {
+        let mut camera = camera();
+        start_jpeg(&mut camera);
+        driver().off_error = -6;
+        drop(camera);
+        assert_eq!(driver().close_count, 0);
+        assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
+        #[cfg(platform = "mock")]
+        {
+            use crate::Device;
+            assert!(matches!(
+                crate::construction::primary().open(),
+                Err(DeviceError::Busy)
+            ));
+        }
+    }
+}
+
+#[test]
+fn rgb565_copy_swaps_aligned_words_and_unaligned_destinations() {
+    #[repr(align(4))]
+    struct Aligned([u8; 10]);
+    let input = Aligned([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    let expected = [2, 1, 4, 3, 6, 5, 8, 7, 10, 9];
+    let mut output = Aligned([0; 10]);
+    copy_rgb565_le(&input.0, &mut output.0);
+    assert_eq!(output.0, expected);
+    copy_rgb565_le(&input.0[..8], &mut output.0[1..9]);
+    assert_eq!(output.0[1..9], expected[..8]);
 }

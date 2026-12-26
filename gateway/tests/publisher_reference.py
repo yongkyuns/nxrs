@@ -44,6 +44,14 @@ class PublisherTests(unittest.TestCase):
         if result.returncode or not result.stdout: raise RuntimeError('synthetic Annex-B generation failed')
         cls.clips['annexb']=result.stdout
 
+        result = subprocess.run([cls.ffmpeg,'-nostdin','-hide_banner','-loglevel','quiet',
+            '-f','lavfi','-i','testsrc2=size=320x240:rate=10','-frames:v','12',
+            '-vf','settb=1/1000,setpts=PTS+1','-an','-c:v','libx264','-bf','0',
+            '-enc_time_base:v','1:1000','-fps_mode','passthrough','-f','nut','pipe:1'],
+            capture_output=True,timeout=15)
+        if result.returncode or not result.stdout: raise RuntimeError('synthetic NUT generation failed')
+        cls.clips['nut-video']=result.stdout
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='nxrs-publisher-')
         self.addCleanup(self.temporary.cleanup)
@@ -129,6 +137,57 @@ class PublisherTests(unittest.TestCase):
         result=self.run_publisher(secrets.token_hex(32).encode()+self.clips['annexb'],annexb=True)
         self.assertNotEqual(result.returncode,0);self.assertFalse(result.stdout)
         self.assertIn(b'Output',result.stderr)
+
+    def test_nut_video_requires_one_exact_annotation_per_packet(self):
+        def record(index, pts):
+            body = json.dumps(dict(api_version='1', epoch='0'*32,
+                frame_sequence=index+1, frame_capture_ms=100+index*100,
+                source=None)).encode()
+            return pts.to_bytes(8,'big') + len(body).to_bytes(4,'big') + body
+
+        records = [record(i, 1+i*100) for i in range(12)]
+        environment = {**os.environ}
+        if DECODER_GUARD is not None:
+            environment['LD_PRELOAD'] = str(DECODER_GUARD)
+        for name, annotations, accepted, published in [
+            ('matched', records, True, 12),
+            ('wrong timestamp', [record(0, 2), *records[1:]], False, 0),
+            ('missing final picture', records[:-1], False, 11),
+            ('excess picture', [*records, record(12, 1201)], False, 12),
+        ]:
+            with self.subTest(case=name):
+                local, peer = socket.socketpair()
+                with local, peer:
+                    child = subprocess.Popen([str(PUBLISHER),f'127.0.0.1:{self.port}',
+                        'publisher','reference','nut-video'],stdin=subprocess.PIPE,
+                        stdout=peer,stderr=subprocess.PIPE,env=environment)
+                    peer.close()
+                    try:
+                        local.sendall(b''.join(annotations))
+                        local.shutdown(socket.SHUT_WR)
+                        _, error = child.communicate(self.token.encode()+self.clips['nut-video'],timeout=8)
+                        local.settimeout(2)
+                        output = bytearray()
+                        while True:
+                            try:
+                                chunk = local.recv(4096)
+                            except ConnectionResetError:
+                                # Linux resets a duplex socket closed with
+                                # unread input after a rejected annotation.
+                                if accepted:
+                                    raise
+                                break
+                            if not chunk:
+                                break
+                            output.extend(chunk)
+                    finally:
+                        if child.poll() is None:
+                            child.kill(); child.wait(3)
+                self.assertNotEqual(child.returncode,91,'publisher opened a native decoder')
+                self.assertEqual(child.returncode == 0,accepted)
+                self.assertEqual(output.splitlines(),[f'packet={i}'.encode() for i in range(1,published+1)])
+                self.assertNotIn(self.token.encode(),output+error)
+                if not accepted: self.assertIn(b'Media',error)
 
     def test_real_media_rejects_wrong_credential_and_wrong_scope(self):
         for token,path in [(secrets.token_hex(32),'reference'),(self.token,'other')]:

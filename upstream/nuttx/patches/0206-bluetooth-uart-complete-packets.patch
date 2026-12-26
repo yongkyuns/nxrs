@@ -1,0 +1,99 @@
+Subject: [PATCH] Bluetooth: preserve complete H4 UART transmit packets
+
+The shim opens its UART nonblocking so the HCI receive worker can drain
+available input. Reusing that descriptor for writes allows a partial H4
+frame followed by EAGAIN when the serial transmit ring fills. Concurrent
+command and ACL writes can also enter between short writes.
+
+Give the shim an independent blocking transmit descriptor and serialize the
+complete packet at the lower-half boundary. Preserve receive polling and
+unwind both descriptors on initialization failure.
+
+diff --git a/drivers/wireless/bluetooth/bt_uart_shim.c b/drivers/wireless/bluetooth/bt_uart_shim.c
+--- a/drivers/wireless/bluetooth/bt_uart_shim.c
++++ b/drivers/wireless/bluetooth/bt_uart_shim.c
+@@ -41,6 +41,7 @@
+ #include <nuttx/fs/ioctl.h>
+ #include <nuttx/spinlock.h>
+ #include <nuttx/kmalloc.h>
++#include <nuttx/mutex.h>
+ #include <nuttx/serial/tioctl.h>
+ #include <nuttx/wireless/bluetooth/bt_uart_shim.h>
+ 
+@@ -57,7 +58,9 @@
+   btuart_rxcallback_t callback; /* Rx callback function */
+   FAR void *arg;                /* Rx callback argument */
+ 
+-  struct file f;                /* File structure */
++  struct file f;                /* Nonblocking receive and control */
++  struct file tx;               /* Blocking transmit */
++  mutex_t txlock;               /* Complete H4 packet ownership */
+   struct pollfd p;              /* Poll structure */
+   spinlock_t lock;              /* Spinlock */
+ };
+@@ -294,9 +297,40 @@
+   FAR struct hciuart_config_s *config = (FAR struct hciuart_config_s *)lower;
+   FAR struct hciuart_state_s *state = &config->state;
+ 
++  ssize_t ret;
++  size_t written = 0;
++
+   wlinfo("config %p buffer %p buflen %zu\n", config, buffer, buflen);
+ 
+-  return file_write(&state->f, buffer, buflen);
++  /* The receive worker must not block. Transmit must instead preserve
++   * the complete H4 packet across UART buffer pressure and short writes.
++   * Command and ACL workers can enter this method concurrently.
++   */
++
++  ret = nxmutex_lock(&state->txlock);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  while (written < buflen)
++    {
++      ret = file_write(&state->tx, (FAR const uint8_t *)buffer + written,
++                       buflen - written);
++      if (ret > 0)
++        {
++          written += ret;
++        }
++      else if (ret != -EINTR)
++        {
++          nxmutex_unlock(&state->txlock);
++          return ret == 0 ? -EIO : ret;
++        }
++    }
++
++  nxmutex_unlock(&state->txlock);
++  return written;
+ }
+ 
+ /****************************************************************************
+@@ -365,6 +399,23 @@
+   ret = file_open(&s->f, path, O_RDWR | O_CLOEXEC | O_NONBLOCK);
+   if (ret < 0)
+     {
++      kmm_free(n);
++      return NULL;
++    }
++
++  ret = file_open(&s->tx, path, O_WRONLY | O_CLOEXEC);
++  if (ret < 0)
++    {
++      file_close(&s->f);
++      kmm_free(n);
++      return NULL;
++    }
++
++  ret = nxmutex_init(&s->txlock);
++  if (ret < 0)
++    {
++      file_close(&s->tx);
++      file_close(&s->f);
+       kmm_free(n);
+       return NULL;
+     }

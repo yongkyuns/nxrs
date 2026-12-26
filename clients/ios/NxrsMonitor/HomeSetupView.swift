@@ -16,6 +16,7 @@ struct HomeSetupView: View {
     @State private var importError: String?
     @State private var advanced = false
     @State private var showingLibrary = false
+    @State private var showingLegacyTracker = false
     @FocusState private var focused: Field?
     private enum Field: Hashable { case name, gateway, key, media }
 
@@ -32,6 +33,15 @@ struct HomeSetupView: View {
                 else { welcome }
             }
             .background(HomeTheme.canvas)
+            .safeAreaInset(edge: .bottom) {
+                if !replacing && !LegacyTrackerArchives.files.isEmpty {
+                    Button("Previous tracker recordings") { showingLegacyTracker = true }
+                        .padding(.vertical, 8)
+                }
+            }
+            .sheet(isPresented: $showingLegacyTracker) {
+                NavigationStack { LegacyTrackerArchives() }
+            }
             .toolbar {
                 if replacing {
                     ToolbarItem(placement: .cancellationAction) {

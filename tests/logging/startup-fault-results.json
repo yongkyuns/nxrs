@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "recorded_utc": "2026-11-30T01:06:59.303560+00:00",
+  "scope": "Typed explicit-settings failure handling in the complete CoreS3 product; matched static costs and actual-source host policy/allocation controls.",
+  "baseline_commit": "217ed63b0b07a0605e70888a36b8d714e743ad0e",
+  "candidate_source": {
+    "base_commit": "4fe643982825288babfcd161ceff13fe68231b4b",
+    "publication_note": "Candidate runtime bytes were measured before commit publication. The raw evidence archive binds them to the subsequently published tree without a circular self-commit claim.",
+    "runtime_sha256": {
+      "app/motion-tracker/src/error.rs": "624e046163c902aeeb2c4995321415a8fd887e45ee8c4c37175534a60d95bc64",
+      "app/motion-tracker/src/lib.rs": "eb55101a4edbfbac55e21a3cd7175ce83d5f5e2a5aa9d7665fb7b70065ef8f14"
+    },
+    "function_sha256": "88cd9e988eb40b527d9a5c49260bd84cb064cee28422a21b0ad717a39718e37d",
+    "build_inventory_files": 1127,
+    "build_inventory_manifest_sha256": "b2f367e18c0cde0042d376dbe68eb6c0565b3cf6927800ff64063aeb6520c51e",
+    "build_inventory_unchanged_during_build": true,
+    "final_inventory_manifest_sha256": "c8392e46ef7032feb0de21c147d50e97f9c0a236bb2093a985de3682f4b35fe5",
+    "postbuild_fixture_formatting": {
+      "app/motion-tracker/tests/failure_paths.rs": {
+        "target_snapshot": {
+          "kind": "file",
+          "bytes": 15314,
+          "sha256": "6a2c3d38e84da4b6dbe220a3f5d64e8dc92cbcf8cceeab1ad6f5e39ef0290ecc"
+        },
+        "publication_snapshot": {
+          "kind": "file",
+          "bytes": 15262,
+          "sha256": "962f1556a484b6362990bf3216f8abfc4af2183b5ce3421c1108a46a2f2213ba"
+        }
+      }
+    },
+    "fixture_excluded_from_target_dep_info": true,
+    "source_identity_scope": "Only a production-excluded integration-test source changed after the target build: one import reorder and two assert layouts. Exact intermediate and final source bytes and their diff are retained. The two runtime changes and every other broad input are identical."
+  },
+  "target": {
+    "app": "motion-tracker",
+    "profile": "m5stack-cores3-stamp-catm",
+    "triple": "xtensa-esp32s3-nuttx",
+    "sdk": "esp-1.100.0.0",
+    "trace_only_backtrace": true,
+    "panic_immediate_abort": false,
+    "comparison": "Same normal frontend output, selected profile, installed toolchain and source path. The exact published baseline and qualification-only fast-forward are checked separately against every frozen product input.",
+    "unchanged_native_resource_files": 31,
+    "unchanged_sdk_receipts": 5,
+    "effective_config_sha256": "66d25e15aae79f1adb7d3cdd2c8b59186897775c11ca0017a0d599b59ff1f4f9",
+    "runtime_executed": false
+  },
+  "measurements_bytes": {
+    "loaded_firmware": {
+      "baseline": 906304,
+      "candidate": 906120,
+      "delta": -184
+    },
+    "static_resident_ram_including_iram": {
+      "baseline": 165292,
+      "candidate": 165292,
+      "delta": 0
+    },
+    "packaged_image": {
+      "baseline": 1007976,
+      "candidate": 1008008,
+      "delta": 32
+    },
+    "section_deltas": {
+      ".flash.text": -216,
+      ".flash.rodata": 32
+    },
+    "individual_entry_frames": {
+      "tracker": {
+        "baseline": 4928,
+        "candidate": 4928,
+        "delta": 0
+      },
+      "communications": {
+        "baseline": 7248,
+        "candidate": 7248,
+        "delta": 0
+      },
+      "communications_start": {
+        "baseline": 384,
+        "candidate": 384,
+        "delta": 0
+      },
+      "raw_backtrace": {
+        "baseline": 128,
+        "candidate": 128,
+        "delta": 0
+      },
+      "typed_app_error_format": {
+        "baseline": 48,
+        "candidate": 48,
+        "delta": 0
+      },
+      "selected_native_logger": {
+        "baseline": 576,
+        "candidate": 576,
+        "delta": 0
+      }
+    },
+    "communications_stack_reservation": {
+      "baseline": 23552,
+      "candidate": 23552,
+      "delta": 0
+    },
+    "communications_arc_request": {
+      "baseline": 272,
+      "candidate": 272,
+      "delta": 0
+    },
+    "native_reader_request": {
+      "baseline": 20,
+      "candidate": 20
+    },
+    "net_runtime_heap_delta": null,
+    "scope": "Linked costs, compiler entry reservations and individual allocator requests; not measured heap peak, whole-call-chain stack high water or latency."
+  },
+  "host_controls": {
+    "executed_host": "x86_64-unknown-linux-gnu",
+    "baseline_policy": {
+      "cases": 50,
+      "allocating_error_windows": 16,
+      "allocation_calls_per_error": 3,
+      "deallocation_calls_per_error": 3,
+      "expected_failure": "preferences must not allocate fault wrappers"
+    },
+    "candidate_policy": {
+      "policies": 25,
+      "passes_per_policy": 2,
+      "zero_rust_allocator_call_windows": 50,
+      "allocating_previous_expression_controls": [
+        3,
+        3
+      ]
+    },
+    "app_library_tests": 26,
+    "fault_allocation_windows": 12,
+    "existing_allocating_control": 1,
+    "policy_coverage": [
+      "missing/default/loaded settings",
+      "corrupt record and read-error fallback",
+      "explicit unchanged value skips write",
+      "missing or changed explicit value writes exact versioned bytes once",
+      "explicit save repairs invalid record/read error",
+      "all HAL opening failures retain requested/default Unsupported policy",
+      "all HAL saving failures retain typed causes and text; Unsupported keeps requested value",
+      "read/write call counts and no implicit deletion"
+    ],
+    "scope": "Rust global allocator calls for actual app policy, typed failure construction/return, bounded formatting and error destruction; allocator counters reject failed allocations.",
+    "setup_and_first_use": "The first pass of each failure/policy case, followed by a repeated pass. Test process/stdout and fake Store setup precede the window. No logger is installed.",
+    "native_ci_step": "Tracker settings failure allocation and policy controls in .github/workflows/portable.yml",
+    "macos_windows_execution": "Pending ordinary PR CI at publication; no local execution claimed."
+  },
+  "product_gates": {
+    "build_exit_code": 0,
+    "abi_witnesses": 135,
+    "abi_errors": [],
+    "windowed_stack_guard": true,
+    "effective_config_unchanged": true,
+    "native_admission_returns_zero": true,
+    "image_bytes_verified": true
+  },
+  "identities": {
+    "elf_sha256": "b9b7bb7e1a28da77d6d4a7acb20489836ac99487179c3d62db5dad4fcc27e839",
+    "image_sha256": "60b37968d66f4dbc834c1f223e041e02b7a3c24dfee9368ee401a763c87b945b"
+  },
+  "raw_evidence": {
+    "product/result.json": "381c50d1ce3d262a0805418e66e5d8262d2b1d590487b9b93d11e3829c462876",
+    "product/manifest.json": "b6cf0a19878128655c441972ca7a624ebdda6b438af2ae91116409c613648ecf",
+    "product/matched-build-identity.json": "c729195c7ccb6927ee2cc10ef2fc44271633af04134174d419d48418c6c8eec8",
+    "product/publication-source-overlay.json": "2b8abc1bacd3d7f27f0e5592b84a13b267f44a2d6e4fb2edbf01dac74a63c939",
+    "settings/result.json": "9f104637172adf6c66765e4b37b96a1c51ea241649f8372e493155dd8a4d2883",
+    "settings/manifest.json": "634b91e2ce8153aa618687810a9efce307d325bea486378a4b1c468bed582b10",
+    "settings/review.json": "c5bcec9f938368343f60136750f2e732c7c1c6f704e4c5de085d283cae75771b"
+  },
+  "qualification_limits": [
+    "native settings open/ioctl/flash operations and native heap",
+    "logger initialization and actual diagnostic emission",
+    "arbitrary I/O error formatter/destructor work",
+    "physical latency and runtime stack high water",
+    "panic/OOM/ISR safety",
+    "emulator and hardware execution",
+    "Global formatter and panic contracts are unchanged.",
+    "No target-runtime or physical-device execution was performed for this settings change."
+  ]
+}

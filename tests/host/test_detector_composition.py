@@ -19,13 +19,17 @@ class DetectorCompositionTests(unittest.TestCase):
         result = subprocess.run(['cargo', 'build', '--locked', '-p', 'nxrs-build-support', '-p', 'nxrs-detector-build-support', '--lib',
                                  '--message-format=json', '--target-dir', str(cls.directory / 'cargo')], cwd=ROOT, check=True,
                                 capture_output=True, text=True, timeout=120)
-        libraries = {record['target']['name']: Path(path) for line in result.stdout.splitlines()
-                     if (record := json.loads(line)).get('reason') == 'compiler-artifact'
-                     and record['target']['name'] in ('nxrs_build_support', 'nxrs_detector_build_support')
+        artifacts = [record for line in result.stdout.splitlines()
+                     if (record := json.loads(line)).get('reason') == 'compiler-artifact']
+        libraries = {record['target']['name']: Path(path) for record in artifacts
+                     if record['target']['name'] in ('nxrs_build_support', 'nxrs_detector_build_support')
                      for path in record['filenames'] if path.endswith('.rlib')}
-        library = libraries['nxrs_build_support']
         externs = [argument for name, path in libraries.items()
                    for argument in ('--extern', name + '=' + str(path))]
+        # Cargo may place each crate and its full metadata in a separate output
+        # directory; use its records instead of assuming target/debug/deps.
+        directories = sorted({Path(path).parent for record in artifacts for path in record['filenames']})
+        search = [argument for path in directories for argument in ('-L', 'dependency=' + str(path))]
         # Use the frontend's receipt writer without invoking a target toolchain.
         receipt_writer = cls.directory / 'write_receipt.rs'
         receipt_writer.write_text('''
@@ -44,7 +48,7 @@ fn main() {
                            ('receipt', receipt_writer)]:
             executable = cls.directory / (name + ('.exe' if os.name == 'nt' else ''))
             subprocess.run(['rustc', '--edition=2024', str(path), '-o', str(executable),
-                            *externs, '-L', 'dependency=' + str(library.parent / 'deps'), '-Cpanic=abort'],
+                            *externs, *search, '-Cpanic=abort'],
                            cwd=ROOT, check=True, capture_output=True, text=True, timeout=60)
             cls.executables[name] = executable
 
@@ -86,17 +90,17 @@ fn main() {
         self.assertIn('person_detect.tflite', (out / 'network.rs').read_text())
 
     def test_stream_factory_and_budget_follow_profile_with_independent_probes(self):
-        for suffix, enabled, stack, interval in [('', True, 131072, 500),
-                                                 ('-single-core', True, 131072, 750),
-                                                 ('-vww', True, 524288, 2000),
-                                                 ('-video', False, 131072, 750)]:
+        for suffix, enabled, interval in [('', True, 500),
+                                                 ('-single-core', True, 750),
+                                                 ('-vww', True, 2000),
+                                                 ('-video', False, 750)]:
             for features in ((), ('PROBE',)):
                 with self.subTest(suffix=suffix, features=features):
                     result, out = self.script('stream', 'esp32s3-camera-stream' + suffix, features)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     text = (out / 'stream_detector.rs').read_text()
                     self.assertIn(f'ENABLED:bool = {str(enabled).lower()}', text)
-                    self.assertIn(f'STACK_BYTES:usize = {stack}', text)
+                    self.assertNotIn('STACK_BYTES', text)
                     self.assertIn(f'SAMPLE_MS:u64 = {interval}', text)
                     pico = suffix in ('', '-single-core')
                     self.assertEqual('mod batch;' in text, pico and features == ('PROBE',))
@@ -109,7 +113,7 @@ fn main() {
                                            ('app/std-demo/Cargo.toml', [])]:
                 with self.subTest(suffix=suffix, manifest=manifest):
                     args = ['cargo', 'nxrs', 'build', '--dry-run', '--manifest-path', manifest,
-                            '--profile', 'esp32s3-camera-stream' + suffix,
+                            '--target', ('esp32s3-camera-stream' + suffix).replace('-', '_'),
                             '--out', str(self.directory / 'firmware'), '--feature', 'probe']
                     result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=120)
                     self.assertEqual(result.returncode, 0, result.stderr)

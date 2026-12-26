@@ -6,16 +6,20 @@ pub mod archive;
 pub mod bindings;
 pub mod composition;
 mod configuration;
+mod hardware;
 pub mod native;
 mod native_nuttx;
+mod os_config;
 pub mod nuttx_resources;
 mod overlay;
+pub mod playback;
 pub mod preparation;
 pub mod prepared_resource;
 pub mod profile;
 pub mod resolved;
-pub mod source_transaction;
+pub mod schema;
 pub mod source;
+pub mod source_transaction;
 
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};
@@ -161,7 +165,7 @@ pub fn detector_config(manifest: &Path) -> Result<Option<profile::Detector>> {
     let Some((_, profile)) = selected_profile(manifest)? else {
         return Ok(None);
     };
-    for path in profile.source_paths() {
+    for path in profile.watch_paths() {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     profile.detector()
@@ -180,16 +184,9 @@ pub fn configure_resource() -> Result<()> {
     Ok(())
 }
 
-fn capability_name(package: &str) -> Result<&str> {
-    let capability = package
-        .strip_prefix("nxrs-")
-        .ok_or("capability package name")?;
-    Ok(capability)
-}
-
 /// Cargo adapter for shared profile, declarative configuration and native preparation.
 /// Package-local adapters remain until the pre-Cargo compiler handoff is qualified.
-pub fn configure_hal() -> Result<String> {
+pub fn configure_capability() -> Result<String> {
     use std::{env, path::PathBuf};
     println!(
         "cargo:rustc-check-cfg=cfg(platform, values(\"nuttx\", \"linux\", \"macos\", \"windows\", \"mock\", \"simulation\"))"
@@ -201,6 +198,10 @@ pub fn configure_hal() -> Result<String> {
         "CARGO_CFG_NXRS_PROVIDER",
         "CARGO_CFG_HAL_PROVIDER",
         "CARGO_CFG_PLATFORM",
+        "CARGO_CFG_OS_SUPPORT",
+        "CARGO_CFG_OS_CLOCK_SLEW",
+        "CARGO_CFG_OS_CLOCK_AVAILABLE",
+        "CARGO_CFG_OS_RAMLOG",
     ] {
         if env::var_os(name).is_some() {
             return Err("Select one NXRS_PLATFORM, not hand-written platform cfg flags".into());
@@ -208,21 +209,52 @@ pub fn configure_hal() -> Result<String> {
     }
     let directory =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("missing Cargo manifest directory")?);
+    let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
+    if package == "nxrs-os" {
+        println!("cargo:rustc-check-cfg=cfg(os_support, values(\"execution\", \"syslog\", \"time\"))");
+        println!("cargo:rustc-check-cfg=cfg(os_clock_slew)");
+        println!("cargo:rustc-check-cfg=cfg(os_clock_available)");
+        println!("cargo:rustc-check-cfg=cfg(os_ramlog)");
+    }
     let Some((root, profile)) = selected_profile(&directory)? else {
         return Ok("none".into());
     };
-    let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
-    let capability = capability_name(&package)?;
+    let capabilities = profile::package_capabilities(&package)?;
     let os = env::var("CARGO_CFG_TARGET_OS").map_err(|e| e.to_string())?;
-    for line in profile.cargo_output(&root, capability, &os)? {
-        println!("{line}")
+    let mut directives = std::collections::BTreeSet::new();
+    let mut binding = "none";
+    for capability in capabilities {
+        let selected = profile.binding(capability);
+        for line in profile.cargo_output(&root, capability, &os)? {
+            directives.insert(line);
+        }
+        if selected != "none" {
+            binding = selected;
+            if package == "nxrs-os" {
+                println!("cargo:rustc-cfg=os_support=\"{capability}\"");
+            }
+        }
     }
-    let binding = profile.binding(capability);
+    for line in directives {
+        println!("{line}");
+    }
+    if package == "nxrs-os" && (profile.binding("time") == "nuttx" || profile.binding("syslog") == "nuttx") {
+        let target = env::var("TARGET").map_err(|e| e.to_string())?;
+        let context = PathBuf::from(env::var_os("NXRS_NUTTX_NATIVE_CONFIG").ok_or("missing NuttX native context")?);
+        let native = native_nuttx::read_context(&context, &target)?;
+        let header = PathBuf::from(native["include"].as_str().ok_or("native headers missing")?).join("nuttx/config.h");
+        println!("cargo:rerun-if-changed={}", header.display());
+        for line in os_config::directives(&read(&header)?, profile.binding("time") == "nuttx", profile.binding("syslog") == "nuttx") {
+            println!("{line}");
+        }
+    }
     let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?);
     if binding == "simulation" {
         write_simulation_config(&profile, &out)?;
     }
-    if ["macos", "linux", "nuttx"].contains(&binding) {
+    if ["macos", "linux", "nuttx"].contains(&binding)
+        && (package != "nxrs-os" || profile.binding("execution") == "nuttx")
+    {
         let target = env::var("TARGET").map_err(|e| e.to_string())?;
         for line in native::build(&directory, &os, &target, &out)? {
             println!("{line}")
@@ -243,7 +275,13 @@ pub fn configure_composition() -> Result<()> {
         bindings::device_capabilities(&manifest)?.ok_or("missing nxrs.device-capabilities")?;
     let cfg_values = capabilities
         .iter()
-        .map(|cap| format!("{:?}", format!("{cap}:nuttx")))
+        .flat_map(|cap| {
+            let mut values = vec![format!("{:?}", format!("{cap}:nuttx"))];
+            if ["imu", "gnss"].contains(cap) {
+                values.push(format!("{:?}", format!("{cap}:playback")));
+            }
+            values
+        })
         .collect::<Vec<_>>();
     println!(
         "cargo:rustc-check-cfg=cfg(device_binding, values({}))",
@@ -267,6 +305,17 @@ pub fn configure_composition() -> Result<()> {
         ))
         .is_some()
     };
+    if profile.playback().is_some()
+        && capabilities
+            .iter()
+            .any(|capability| ["imu", "gnss"].contains(capability))
+        && (!cargo_feature("imu") || !cargo_feature("gnss"))
+    {
+        return Err(
+            "playback requires the product to consume both IMU and GNSS from its shared catalogue"
+                .into(),
+        );
+    }
     for capability in capabilities.into_iter().filter(|cap| cargo_feature(cap)) {
         let physical = os == "nuttx" && profile.binding(capability) == os;
         if physical {
@@ -275,9 +324,14 @@ pub fn configure_composition() -> Result<()> {
                     return Err(format!("{capability} is missing the profile-derived {feature} dependency; rerun cargo nxrs build"));
                 }
             }
+            let source = if profile.playback().is_some() && ["imu", "gnss"].contains(&capability) {
+                "playback"
+            } else {
+                &os
+            };
             println!(
                 "cargo:rustc-cfg=device_binding={:?}",
-                format!("{capability}:{os}")
+                format!("{capability}:{source}")
             );
         }
         let prepared = match &handoff {
@@ -288,9 +342,11 @@ pub fn configure_composition() -> Result<()> {
         };
         let inputs = match prepared {
             Some(inputs) => inputs,
-            None if physical => return Err(format!(
+            None if physical => {
+                return Err(format!(
                 "missing prepared device configuration for {capability}; rerun cargo nxrs build"
-            )),
+            ))
+            }
             None => preparation::prepare_package(&directory, capability, &profile, &os, &out)?,
         };
         for path in inputs {

@@ -12,13 +12,17 @@ forwarding them. Console output is outside
 dispatch and includes only a result count, not network names.
 
 Wi-Fi is one crate (`nxrs-wifi`, imported as `wifi`). Its contract is in
-`hal/wifi/src/api.rs`; private std execution is in `hal/wifi/src/worker.rs`.
+`hal/wifi/src/api.rs`; private std execution is in `hal/wifi/src/worker/mod.rs`.
 The NuttX implementation is private under
 `hal/wifi/src/platform/nuttx/`, and its target C helpers are under
 `hal/wifi/src/platform/nuttx/ffi/`. The platform builder adds those helpers automatically.
 Queues, Crossbeam selection and scan/stop policy stay in this fixture, not a
 Wi-Fi service or the HAL. Its library target contains the event-loop example so
 lifecycle/fairness tests can run on hosts.
+
+The [scan owner concurrency contract](CONCURRENCY.md) records its current
+queues, execution contexts, wait dependencies, deadlines, and shutdown limits.
+It distinguishes the real provider from the synthetic owner qualification.
 
 Terminal faults remain visible after shutdown even if their event could not be
 queued. Native address cleanup is fallible: a failure retains the driver for
@@ -28,8 +32,8 @@ Permanent failure does not become a successful cleanup.
 Run the host tests with:
 
 ```sh
-cargo +1.90.0 test --locked --offline -p nxrs-wifi
-cargo +1.90.0 test --locked --offline -p nxrs-std-wifi --lib
+cargo +1.100.0 test --locked --offline -p nxrs-wifi
+cargo +1.100.0 test --locked --offline -p nxrs-std-wifi --lib
 ```
 
 ## Desktop adapter
@@ -37,7 +41,7 @@ cargo +1.90.0 test --locked --offline -p nxrs-std-wifi --lib
 On macOS 11+ with the Xcode SDK, the same scan owner can use CoreWLAN:
 
 ```sh
-NXRS_PLATFORM=macos cargo +1.90.0 run --locked -p nxrs-std-wifi
+NXRS_PLATFORM=macos cargo +1.100.0 run --locked -p nxrs-std-wifi
 ```
 
 This selects the ordinary `wifi` API and existing worker; it does not add a
@@ -77,7 +81,7 @@ invented dBm. The same profile enables [BLE scanning/GATT](../ble/README.md).
 The default `native` profile enables neither radio.
 Build prerequisites on Debian/Ubuntu are `pkg-config` and `libglib2.0-dev`.
 `python3 -B tests/host/test_linux_radio_native.py` additionally needs a C
-compiler and `dbus-daemon`; run `cargo +1.90.0 fetch --locked` first. It checks
+compiler and `dbus-daemon`; run `cargo +1.100.0 fetch --locked` first. It checks
 real IPC against a private fake service, native archive/link metadata, and the
 portable Rust owner's positive/injected-failure paths. The C tests use
 ASan/UBSan. These checks do not qualify Linux RF hardware.
@@ -94,9 +98,9 @@ modified upstream checkout. Build locally, with two jobs:
 
 ```sh
 NXRS_NUTTX_BUILD_JOBS=2 bash tools/build-nuttx-std-app.sh \
-  --app-manifest tests/nuttx-std/wifi/Cargo.toml \
+  --manifest-path tests/nuttx-std/wifi/Cargo.toml \
   --app-package nxrs-std-wifi --bin nxrs-std-wifi --command wifi_test \
-  --priority 100 --stack-size 8192 --platform esp32s3-wifi \
+  --priority 100 --stack-size 8192 --target esp32s3_wifi \
   --out target/wifi-station-device --size-optimized \
   --trace-only-backtrace --panic-immediate-abort \
   --target-c-source tests/nuttx-std/wifi/ffi/credentials.c
@@ -115,6 +119,12 @@ and `echo $?` equal to zero. A print followed by a fault is not a pass. Repeat
 from fresh boots; do not infer process-runtime reentry from one success. The
 negative control `wifi_test fail` performs the same cleanup but exits with an
 injected error: it must print no pass marker and NSH must report nonzero status.
+
+On ESP32-S3, `wifi_test delayed-scan` collects one result after the scan has
+completed and immediately waits for a second scan. Both reads must succeed.
+Check that the `deferred` read returns without waiting and the `immediate`
+read waits for scan completion. The second read exposed an unused completion
+signal from the first scan on the unpatched driver.
 
 Hardware qualification (NuttX 13.1.0, 2026-10-11):
 
@@ -231,8 +241,11 @@ or host simulation is not evidence that these network gates passed.
 
 Limits: the ESP scan read can block its provider worker for up to five seconds;
 the consuming event loop remains responsive, but native cancellation is not
-claimed. BCMF instead returns EAGAIN while scanning; the common provider retries
-reads for up to six seconds without restarting the scan. That retry deadline
+claimed. The first NuttX scan allocates a 4 KiB results buffer on that worker
+before issuing the native scan. It retains the buffer until stop. Connect-only
+sessions skip it. Allocation failure completes the scan with an I/O error and
+leaves the link active. BCMF returns EAGAIN while scanning; the common
+provider retries reads for up to six seconds without restarting the scan. That retry deadline
 cannot preempt a blocking ioctl. The bounded driver table may omit networks, and its encryption flags
 cannot reliably distinguish WPA2. Association and DHCP run on the one provider
 worker with configured bounds; stop is nonblocking admission, not native-call

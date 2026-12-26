@@ -27,6 +27,38 @@ CASES = {
     "owner-full-stop": (4, 2, 2, 0, 2, 1, 0),
     "owner-fairness-deadline": (23, 23, 0, 21, 2, 2, 0),
     "owner-failure-recovery": (2, 1, 1, 0, 1, 1, 0),
+    "latest-value-progress": (0, 0, 0, 0, 0, 2, 0),
+}
+OWNER_CASES = tuple(CASES)
+LATEST_SOURCE = "tests/owner-qualification/src/scenarios/latest.rs"
+NESTED_SOURCE = "tests/owner-qualification/src/mutex_nested.rs"
+PUBLICATION_SOURCE = "tests/owner-qualification/src/scenarios/publication.rs"
+CAPTURE_SOURCE = "tests/owner-qualification/src/scenarios/capture_pool.rs"
+CAPTURE_SUPPORT = (
+    "tests/mpsc-comparison/rust/tests/support/capture_gate.rs",
+    "tests/mpsc-comparison/rust/tests/support/capture_pool.rs",
+)
+CAPTURE_CORE_SUPPORT = (
+    "shared/messaging/src/pooled.rs",
+    "shared/messaging/src/pooled/gate.rs",
+)
+POLICY_SOURCE = "tools/build/src/mutex_policy.rs"
+MUTEX_CASES = ("std-mutex-inherit", "std-mutex-no-inherit")
+CASES.update({case: (0, 0, 0, 0, 0, 3, 3) for case in MUTEX_CASES})
+CASES["std-mutex-nested"] = (18, 18, 0, 18, 0, 10, 48)
+CASES["publication-progress"] = (0, 0, 0, 0, 0, 4, 2)
+CASES["capture-pool-progress"] = (516, 514, 2, 514, 0, 2, 2)
+SUITES = {"owner": OWNER_CASES,
+          "mutex-inherit": (MUTEX_CASES[0], "std-mutex-nested"),
+          "mutex-no-inherit": (MUTEX_CASES[1],),
+          "publication": ("publication-progress", MUTEX_CASES[0]),
+          "capture": ("capture-pool-progress", MUTEX_CASES[0]),
+          "host-all": tuple(CASES)}
+SUITE_PROTOCOLS = {"mutex-inherit": "inherit", "mutex-no-inherit": "none",
+                   "publication": "inherit", "capture": "inherit"}
+MUTEX_CONTROLS = {
+    "owner": ("kernel-pi-disabled", "Preserve the owner and channel progress baseline without priority inheritance."),
+    "mutex-no-inherit": ("no-inherit", "Negative control for ordinary std::sync::Mutex priority inheritance."),
 }
 ROLES = {
     "std-blocked-delivery": [("std-producer", 120), ("std-receiver", 180), ("coordinator", 220)],
@@ -36,7 +68,19 @@ ROLES = {
     "owner-full-stop": [("selected-owner", 180), ("coordinator", 180)],
     "owner-fairness-deadline": [("selected-owner", 180), ("selected-owner", 180), ("coordinator", 180)],
     "owner-failure-recovery": [("selected-owner", 180), ("coordinator", 180)],
+    "latest-value-progress": [("paused-writer", 120), ("paused-reader", 120), ("coordinator", 220)],
 }
+ROLES.update({case: [("mutex-low", 120), ("mutex-medium", 150),
+                    ("mutex-high", 180), ("coordinator", 220)] for case in MUTEX_CASES})
+ROLES["std-mutex-nested"] = [("mutex-nested-owner", 120),
+                            *[(f"mutex-nested-waiter-{index}", 140 + 5 * index) for index in range(9)],
+                            ("coordinator", 220)]
+ROLES["publication-progress"] = [("publication-writer-low", 120),
+                                 ("publication-reader-high", 180),
+                                 ("publication-reader-low", 120),
+                                 ("publication-writer-high", 180), ("coordinator", 220)]
+ROLES["capture-pool-progress"] = [("capture-producer-low", 120),
+                                  ("capture-owner-high", 180), ("coordinator", 220)]
 FIELDS = ("attempted", "admitted", "rejected", "handled", "discarded", "joined", "required_waits")
 FAULT = re.compile(r"\b(panic|panicked|assertion|hardfault|dump_assert|watchdog expired|segmentation fault|aborted|fatal error)\b", re.I)
 
@@ -81,23 +125,109 @@ def inventory():
     # frontend, ABI/SDK/kernel patches and every product profile. Captured files
     # are exact build inputs, not a claim that every one links into the image.
     paths = []
-    for directory in (HERE, ROOT / "tests/nuttx-std", ROOT / "hal", ROOT / "shared",
-                      ROOT / "driver", ROOT / "platform", ROOT / "upstream"):
+    for directory in (HERE, ROOT / "tests/nuttx-std", ROOT / "tests/allocation-probe",
+                      ROOT / "hal", ROOT / "shared", ROOT / "service/navigation", ROOT / "app/motion-tracker",
+                      ROOT / "driver", ROOT / "platform", ROOT / "upstream",
+                      ROOT / "tools/build", ROOT / "tools/build-support", ROOT / "tools/detector-build-support"):
         paths.extend(p for p in directory.rglob("*") if p.is_file() and not p.is_symlink()
-                     and not any(part in ("target", "__pycache__", "results") for part in p.parts)
-                     and (p.suffix in (".rs", ".c", ".h", ".toml", ".lock", ".py", ".sh", ".json", ".ld", ".patch", ".defs")
+                     and not any(part in ("target", "__pycache__", "results") for part in p.relative_to(ROOT).parts)
+                     and (p.suffix in (".rs", ".c", ".h", ".toml", ".lock", ".py", ".sh", ".json", ".ld", ".patch", ".defs", ".conf")
                           or p.name in ("Makefile", "Kconfig")))
     paths += [ROOT / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml")]
     paths.append(ROOT / "tests/rtos_harness/console.py")
+    paths.extend(ROOT / name for name in CAPTURE_SUPPORT)
     return {str(p.relative_to(ROOT)): digest(p) for p in sorted(set(paths))}
 
 
-def inputs(kind, profile=None):
-    return {"kind": kind, "profile": profile, "build_nonce": secrets.token_hex(16),
+def selected_cases(specification):
+    # Receipts without explicit suites never acquire mutex claims. The latest
+    # case is admitted only when its source is part of the retained build;
+    # earlier seven-owner/nine-host receipts keep their original inventories.
+    sources = specification.get("sources", {})
+    if any(source in sources for source in (POLICY_SOURCE, NESTED_SOURCE, PUBLICATION_SOURCE, CAPTURE_SOURCE)) and ("mutex_policy" not in specification or "suite" not in specification):
+        raise ValueError("current retained sources require an explicit suite and resource mutex policy")
+    suite = specification.get("suite", "owner")
+    if suite not in SUITES or (specification["kind"] == "nuttx-target" and suite == "host-all"):
+        raise ValueError("unsupported build suite")
+    cases = SUITES[suite]
+    if LATEST_SOURCE not in sources:
+        cases = tuple(case for case in cases if case != "latest-value-progress")
+    if NESTED_SOURCE not in sources:
+        cases = tuple(case for case in cases if case != "std-mutex-nested")
+    if PUBLICATION_SOURCE not in sources:
+        if suite == "publication":
+            raise ValueError("publication suite requires retained production publication scenario")
+        cases = tuple(case for case in cases if case != "publication-progress")
+    if CAPTURE_SOURCE not in sources:
+        if suite == "capture":
+            raise ValueError("capture suite requires retained pooled transport scenario")
+        cases = tuple(case for case in cases if case != "capture-pool-progress")
+    elif any(source not in sources for source in CAPTURE_SUPPORT):
+        raise ValueError("pooled capture requires retained shared gate and transport sources")
+    if any(source in sources for source in CAPTURE_CORE_SUPPORT) and any(
+            source not in sources for source in CAPTURE_CORE_SUPPORT):
+        raise ValueError("shared pooled capture requires the complete promoted transport sources")
+    if "suite" in specification:
+        if specification.get("cases") != list(cases):
+            raise ValueError("case inventory disagrees with build suite")
+        target = specification["kind"] == "nuttx-target"
+        protocol = SUITE_PROTOCOLS.get(suite) if target else None
+        inheritance = protocol is not None if target else None
+        if specification.get("priority_inheritance") is not inheritance or specification.get("pthread_mutex_default_protocol") != protocol:
+            raise ValueError("mutex protocol disagrees with build suite")
+        if "mutex_policy" in specification and canonical(specification["mutex_policy"]) != canonical(mutex_policy(specification["kind"], suite)):
+            raise ValueError("resource mutex policy disagrees with build suite")
+    return cases
+
+
+def mutex_policy(kind, suite):
+    if kind != "nuttx-target":
+        return None
+    mode, reason = MUTEX_CONTROLS.get(suite, ("inherit", None))
+    inheritance = mode != "kernel-pi-disabled"
+    protocol = "inherit" if mode == "inherit" else "none"
+    kconfig = {"PRIORITY_INHERITANCE": "y" if inheritance else "n",
+               "PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT": "y" if protocol == "inherit" else "n",
+               "PTHREAD_MUTEX_DEFAULT_PRIO_NONE": "n" if protocol == "inherit" else "y"}
+    if inheritance:
+        kconfig["SEM_PREALLOCHOLDERS"] = "0"
+    return {"version": 1, "mode": mode, "source": "default" if reason is None else "qualification-control",
+            "reason": reason, "default_pthread_mutex_protocol": protocol, "priority_inheritance": inheritance,
+            "holder_tracking": "embedded-single-holder" if inheritance else "disabled", "kconfig": kconfig}
+
+
+def inputs(kind, profile=None, suite=None):
+    suite = suite or ("host-all" if kind == "host-functional" else "owner")
+    target = kind == "nuttx-target"
+    protocol = SUITE_PROTOCOLS.get(suite) if target else None
+    return {"kind": kind, "profile": profile, "suite": suite, "cases": list(SUITES[suite]),
+            "build_nonce": secrets.token_hex(16),
             "sources": inventory(), "command": "owner_qualification", "main_stack": 16384,
             "worker_stack": 16384 if kind == "nuttx-target" else 131072,
-            "priority_inheritance": False if kind == "nuttx-target" else None,
+            "priority_inheritance": protocol is not None if target else None,
+            "pthread_mutex_default_protocol": protocol,
+            "mutex_policy": mutex_policy(kind, suite),
             "gitlinks": subprocess.check_output(["git", "ls-files", "--stage", "external/nuttx", "external/nuttx-apps"], cwd=ROOT, text=True)}
+
+
+def validate_config(config, specification):
+    enabled = set(re.findall(r"^CONFIG_([A-Z0-9_]+)=y$", config, re.M))
+    if "BUILD_FLAT" not in enabled or "SMP" in enabled:
+        raise ValueError("unsupported resolved execution mode")
+    if ("PRIORITY_INHERITANCE" in enabled) != specification["priority_inheritance"]:
+        raise ValueError("resolved priority inheritance disagrees with selected suite")
+    if ("PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT" in enabled) != (specification["pthread_mutex_default_protocol"] == "inherit"):
+        raise ValueError("resolved pthread mutex default disagrees with selected suite")
+    if "mutex_policy" in specification:
+        values = dict(re.findall(r"^CONFIG_([A-Z0-9_]+)=(.*)$", config, re.M))
+        for name, expected in specification["mutex_policy"]["kconfig"].items():
+            if values.get(name, "n") != expected:
+                raise ValueError(f"resolved CONFIG_{name} disagrees with resource mutex policy")
+
+
+def validate_policy_receipt(document, specification):
+    if canonical(document.get("mutex_policy")) != canonical(specification["mutex_policy"]):
+        raise ValueError("frontend resource mutex policy disagrees with qualification inputs")
 
 
 def identity(value):
@@ -165,6 +295,7 @@ def validate_build(root):
         raise ValueError("build receipt cannot establish physical execution")
     if report["inputs"]["kind"] not in ("host-functional", "nuttx-target") or not report["inputs"]["sources"]:
         raise ValueError("unknown build domain or empty source identity")
+    selected_cases(report["inputs"])
     if not report.get("executable") or (report["inputs"]["kind"] == "nuttx-target" and not report.get("image")):
         raise ValueError("selected executable/image missing")
     for relative, expected in report["inputs"]["sources"].items():
@@ -179,6 +310,16 @@ def validate_build(root):
             path = contained(root, report[field])
             if report[field] not in report["artifacts"] or not contains_runtime_identity(path, report["build_id"]):
                 raise ValueError("runtime identity is not in the selected image/executable")
+    if report["inputs"]["kind"] == "nuttx-target" and "suite" in report["inputs"]:
+        config = "retained/artifacts/frontend/resolved.config"
+        if config not in report["artifacts"]:
+            raise ValueError("resolved configuration is not retained")
+        validate_config(contained(root, config).read_text(), report["inputs"])
+        if "mutex_policy" in report["inputs"]:
+            policy = "retained/artifacts/frontend/kconfig-requests.json"
+            if policy not in report["artifacts"]:
+                raise ValueError("resource mutex policy evidence is not retained")
+            validate_policy_receipt(unique_json(contained(root, policy).read_text()), report["inputs"])
     return report
 
 
@@ -195,13 +336,293 @@ def inspect(build_root):
             "source_manifest_sha256": identity(build["inputs"]["sources"]),
             "executable": artifact("executable"),
             "elf": artifact("executable") if build["inputs"]["kind"] == "nuttx-target" else None,
-            "image": artifact("image"), "cases": list(CASES), "case_count": len(CASES),
+            "image": artifact("image"), "suite": build["inputs"].get("suite", "owner"),
+            "cases": list(selected_cases(build["inputs"])), "case_count": len(selected_cases(build["inputs"])),
             "requires_fresh_boot": build["inputs"]["kind"] == "nuttx-target",
             "physical_execution_verified": False, "timing_qualified": False, "production_qualified": False}
 
 
+def validate_mutex_configuration(config, inherit, embedded):
+    if type(config) is not dict or config.get("priority_inheritance") is not True or config.get("default_prio_inherit") is not inherit:
+        raise ValueError("kernel/default mutex protocol mismatch")
+    for key in ("default_protocol", "protocol_none", "protocol_inherit"):
+        if type(config.get(key)) is not int:
+            raise ValueError("invalid native protocol readback")
+    if config["protocol_none"] == config["protocol_inherit"] or config["default_protocol"] != config["protocol_inherit" if inherit else "protocol_none"]:
+        raise ValueError("default pthread attribute did not select the expected protocol")
+    if embedded and (type(config.get("holder_capacity")) is not int or config["holder_capacity"] != 0):
+        raise ValueError("native mutex holder tracking is not embedded")
+
+
+def validate_mutex(observed, report, specification):
+    case = report["case"]
+    if case not in MUTEX_CASES:
+        if "mutex" in observed:
+            raise ValueError("unrelated case cannot carry mutex evidence")
+        return
+    mutex = observed["mutex"]
+    inherit = case == "std-mutex-inherit"
+    if mutex["expected_inheritance"] is not inherit or mutex["final_value"] != 42 or type(mutex["final_value"]) is not int:
+        raise ValueError("wrong mutex expectation or protected value")
+    order = mutex["order"]
+    keys = ("low_unlock", "high_acquire", "medium_start", "medium_finish")
+    if set(order) != set(keys) or any(type(order[key]) is not int for key in keys) or sorted(order.values()) != [1, 2, 3, 4]:
+        raise ValueError("incomplete mutex event order")
+    if order["low_unlock"] >= order["high_acquire"] or order["medium_start"] >= order["medium_finish"]:
+        raise ValueError("impossible mutex event order")
+    for key in ("high_wait_us", "medium_window_us", "medium_elapsed_us", "medium_iterations"):
+        if type(mutex[key]) is not int or mutex[key] < 0:
+            raise ValueError("invalid mutex observation")
+    if mutex["medium_window_us"] != 25_000 or mutex["medium_elapsed_us"] < mutex["medium_window_us"] or mutex["medium_iterations"] == 0:
+        raise ValueError("finite medium interference was not exercised")
+    for key in ("high_completed_at_medium_start", "high_completed_at_medium_finish"):
+        if type(mutex[key]) is not bool:
+            raise ValueError("invalid mutex completion observation")
+    native = mutex["native"]
+    if report["domain"] == "host-functional":
+        if native is not None:
+            raise ValueError("host run fabricated native mutex evidence")
+        return
+    allowed_suites = ("mutex-inherit", "publication", "capture") if inherit else ("mutex-no-inherit",)
+    if specification.get("suite") not in allowed_suites:
+        raise ValueError("mutex case does not match its configured firmware")
+    validate_mutex_configuration(native["configuration"], inherit, "mutex_policy" in specification)
+    people = {p["role"]: p for p in observed["participants"]}
+    low_priority = 180 if inherit else 120
+    snapshots = (("low_before_high", "mutex-low", 120, True, False),
+                 ("medium_before_high", "mutex-medium", 150, True, False),
+                 ("high_wait", "mutex-high", 180, True, False),
+                 ("low_while_high_waits", "mutex-low", low_priority, True, False),
+                 ("low_ready", "mutex-low", low_priority, False, True),
+                 ("medium_ready", "mutex-medium", 150, False, True),
+                 ("low_before_unlock", "mutex-low", low_priority, False, True),
+                 ("low_after_unlock", "mutex-low", 120, False, True))
+    for name, role, effective, waiting, runnable in snapshots:
+        state = native[name]
+        person = people[role]
+        expected = {"tid": person["start"]["tid"], "policy": report["fifo_policy"],
+                    "base_priority": person["requested_priority"], "effective_priority": effective,
+                    "waiting_semaphore": waiting, "runnable": runnable}
+        if any(type(state.get(key)) is not type(value) or state.get(key) != value for key, value in expected.items()):
+            raise ValueError(f"mutex native phase/priority mismatch: {name}")
+        if type(state["state"]) is not int or state["state"] < 0:
+            raise ValueError("invalid native thread state")
+    expected_order = (1, 2, 3, 4) if inherit else (3, 4, 1, 2)
+    if tuple(order[key] for key in keys) != expected_order or any(mutex[key] is not inherit for key in ("high_completed_at_medium_start", "high_completed_at_medium_finish")):
+        raise ValueError("mutex did not show the expected fixed-priority behavior")
+
+
+def validate_nested_mutex(observed, report, specification):
+    if report["case"] != "std-mutex-nested":
+        if "mutex_nested" in observed:
+            raise ValueError("unrelated case cannot carry nested mutex evidence")
+        return
+    nested = observed["mutex_nested"]
+    if type(nested.get("lock_count")) is not int or nested["lock_count"] != 9 or type(nested.get("handoffs")) is not int or nested["handoffs"] != 18:
+        raise ValueError("nested mutex workload is incomplete")
+    values = nested.get("final_values")
+    if type(values) is not list or len(values) != 9 or any(type(value) is not int or value != 22 for value in values):
+        raise ValueError("nested mutex protected values are incomplete")
+    rounds = nested.get("rounds")
+    if type(rounds) is not list or len(rounds) != 2:
+        raise ValueError("nested mutex holder reuse was not exercised")
+    native = report["domain"] == "nuttx-target"
+    if native:
+        if specification.get("suite") != "mutex-inherit":
+            raise ValueError("nested mutex case requires the inheritance suite")
+        validate_mutex_configuration(nested.get("native_configuration"), True, True)
+    elif nested.get("native_configuration") is not None:
+        raise ValueError("host run fabricated nested mutex configuration")
+    people = {person["role"]: person for person in observed["participants"]}
+
+    def state(value, role, effective):
+        if not native:
+            if value is not None:
+                raise ValueError("host run fabricated nested mutex thread state")
+            return
+        person = people[role]
+        expected = {"tid": person["start"]["tid"], "policy": report["fifo_policy"],
+                    "base_priority": person["requested_priority"], "effective_priority": effective,
+                    "waiting_semaphore": True, "runnable": False}
+        if type(value) is not dict or any(type(value.get(key)) is not type(expected_value) or value.get(key) != expected_value
+                                         for key, expected_value in expected.items()):
+            raise ValueError("nested mutex native phase/priority mismatch")
+        if type(value.get("state")) is not int or value["state"] < 0:
+            raise ValueError("invalid nested mutex thread state")
+
+    def owner(value, effective, holders):
+        if not native:
+            if value is not None:
+                raise ValueError("host run fabricated nested mutex holder state")
+            return
+        if type(value) is not dict or type(value.get("tracked_holders")) is not int or value["tracked_holders"] != holders:
+            raise ValueError("nested mutex holder accounting is incomplete")
+        state(value.get("state"), "mutex-nested-owner", effective)
+
+    for number, round_value in enumerate(rounds, 1):
+        if type(round_value) is not dict or type(round_value.get("round")) is not int or round_value["round"] != number:
+            raise ValueError("nested mutex round order is invalid")
+        owner(round_value.get("initial"), 120, 0)
+        for field in ("contended", "released"):
+            if type(round_value.get(field)) is not list or len(round_value[field]) != 9:
+                raise ValueError("nested mutex stages are incomplete")
+        for index, stage in enumerate(round_value["contended"]):
+            if type(stage) is not dict or type(stage.get("lock_index")) is not int or stage["lock_index"] != index:
+                raise ValueError("nested mutex contention order is invalid")
+            state(stage.get("waiter"), f"mutex-nested-waiter-{index}", 140 + 5 * index)
+            owner(stage.get("owner"), 140 + 5 * index, index + 1)
+        for index, stage in zip(reversed(range(9)), round_value["released"]):
+            if type(stage) is not dict or type(stage.get("lock_index")) is not int or stage["lock_index"] != index:
+                raise ValueError("nested mutex release order is invalid")
+            owner(stage.get("owner"), 140 + 5 * (index - 1) if index else 120, index)
+
+
+def validate_publication(observed, report, specification):
+    if report["case"] != "publication-progress":
+        if "publication" in observed:
+            raise ValueError("unrelated case cannot carry production publication evidence")
+        return
+    publication = observed.get("publication")
+    expected = {"imu_sources": 2, "readers": 2, "paused_writer_reads": 64,
+                "paused_reader_publications": 64, "pause_scope": "between-production-api-calls",
+                "timestamps_preserved": True, "freshness_preserved": True,
+                "sticky_faults_preserved": True, "late_samples_suppressed": True,
+                "independent_sources": True}
+    if type(publication) is not dict or any(type(publication.get(key)) is not type(value) or publication.get(key) != value
+                                            for key, value in expected.items()):
+        raise ValueError("production publication progress or lifecycle witnesses missing")
+    native = report["domain"] == "nuttx-target"
+    if native:
+        if specification.get("suite") != "publication":
+            raise ValueError("production publication requires its PI-enabled suite")
+        validate_mutex_configuration(publication.get("native_configuration"), True, True)
+    elif publication.get("native_configuration") is not None:
+        raise ValueError("host publication fabricated native mutex configuration")
+    people = {person["role"]: person for person in observed["participants"]}
+    for field, role in (("paused_writer", "publication-writer-low"),
+                        ("paused_reader", "publication-reader-low")):
+        state = publication.get(field)
+        if not native:
+            if state is not None:
+                raise ValueError("host publication fabricated native peer wait")
+            continue
+        expected_state = {"tid": people[role]["start"]["tid"], "policy": report["fifo_policy"],
+                          "base_priority": 120, "effective_priority": 120,
+                          "waiting_semaphore": True, "runnable": False}
+        if type(state) is not dict or any(type(state.get(key)) is not type(value) or state.get(key) != value
+                                         for key, value in expected_state.items()):
+            raise ValueError("production publication peer was not paused at its declared priority")
+        if type(state.get("state")) is not int or state["state"] < 0:
+            raise ValueError("invalid production publication peer state")
+    comparison = publication.get("comparison")
+    expected_comparison = {"rounds": 4096, "imu_sources": 2, "readers": 2, "gnss_enabled": False,
+                           "scope": "same-image-instrumented-uncontended",
+                           "memory_scope": "requested-rust-global-allocator"}
+    if type(comparison) is not dict or any(type(comparison.get(key)) is not type(value) or comparison.get(key) != value
+                                         for key, value in expected_comparison.items()):
+        raise ValueError("production publication comparison changed its workload or scope")
+    calls = {"alloc", "zeroed", "realloc", "dealloc", "failed"}
+    fields = calls | {"live_before", "live_after", "blocks_before", "blocks_after"}
+    phases = ("setup", "first_use", "steady", "teardown")
+    for variant in ("mutex", "publication"):
+        cost = comparison.get(variant)
+        if type(cost) is not dict or type(cost.get("elapsed_ns")) is not int or cost["elapsed_ns"] <= 0 or cost.get("fully_reclaimed") is not True:
+            raise ValueError("invalid production publication cost or reclamation")
+        previous = None
+        for phase in phases:
+            window = cost.get(phase)
+            if type(window) is not dict or set(window) != fields or any(type(value) is not int or value < 0 for value in window.values()) or window["failed"] != 0:
+                raise ValueError("invalid publication allocator window")
+            if window["blocks_after"] - window["blocks_before"] != window["alloc"] + window["zeroed"] - window["dealloc"]:
+                raise ValueError("publication allocation block accounting is inconsistent")
+            if previous is not None and any(window[f"{field}_before"] != previous[f"{field}_after"] for field in ("live", "blocks")):
+                raise ValueError("publication allocator windows are not contiguous")
+            if phase == "steady" or (variant == "publication" and phase == "first_use"):
+                if any(window[field] != 0 for field in calls) or window["live_before"] != window["live_after"]:
+                    raise ValueError("allocation in a publication zero-call window")
+            previous = window
+        if any(cost["setup"][f"{field}_after"] <= cost["setup"][f"{field}_before"] for field in ("live", "blocks")):
+            raise ValueError("publication setup did not retain the compared storage")
+        if any(cost[phase][f"{field}_after"] < cost["setup"][f"{field}_after"]
+               for phase in ("first_use", "steady") for field in ("live", "blocks")):
+            raise ValueError("publication comparison retired its storage before teardown")
+        if any(cost["teardown"][f"{field}_after"] != cost["setup"][f"{field}_before"] for field in ("live", "blocks")):
+            raise ValueError("publication storage was not fully reclaimed")
+
+
+def validate_capture_pool(observed, report, specification):
+    if report["case"] != "capture-pool-progress":
+        if "capture_pool" in observed:
+            raise ValueError("unrelated case cannot carry pooled capture evidence")
+        return
+    capture = observed.get("capture_pool")
+    expected = {
+        "scope": ("shared-pooled-scalar-transport"
+                  if all(source in specification.get("sources", {}) for source in CAPTURE_CORE_SUPPORT)
+                  else "fixture-pooled-scalar-transport"),
+        "pause_stage": "after-slot-claim-before-payload",
+        "capacity": 512, "sources": 3, "other_source_records": 511, "restart_records": 2,
+        "rejected_full": 1, "rejected_stale": 1, "source_order": "per-source-fifo",
+        "complete_payloads": True, "sticky_terminal": True, "clean_restart": True,
+        "pause_hits": 1, "first_missing_source": 1, "first_missing_sequence": 511,
+        "atomic_16": True, "atomic_32": True,
+    }
+    if type(capture) is not dict or any(type(capture.get(key)) is not type(value) or capture.get(key) != value
+                                       for key, value in expected.items()):
+        raise ValueError("pooled capture progress or lifecycle evidence missing")
+    checkpoint_fields = ("occupied", "busy_sources", "free_slots")
+    for field, values in (("after_claim", (1, 1, 511)), ("full", (512, 1, 0)),
+                          ("pending", (1, 1, 511)), ("retired", (0, 0, 512)),
+                          ("restarted", (0, 0, 512))):
+        checkpoint = capture.get(field)
+        if type(checkpoint) is not dict or set(checkpoint) != set(checkpoint_fields):
+            raise ValueError("missing pooled capture checkpoint")
+        if any(type(checkpoint[key]) is not int for key in checkpoint_fields) or tuple(checkpoint[key] for key in checkpoint_fields) != values:
+            raise ValueError("pooled capture slot or obligation accounting changed")
+    native = report["domain"] == "nuttx-target"
+    pointer_bytes = capture.get("pointer_bytes")
+    if type(pointer_bytes) is not int or pointer_bytes not in ((4,) if native else (4, 8)):
+        raise ValueError("unsupported pooled capture storage layout")
+    storage = capture.get("storage")
+    expected_storage = {
+        "payload_heap_bytes": 18432, "index_heap_bytes": 3072, "bitmap_bytes": 128,
+        "cursor_bytes": 24, "storage_inline_bytes": 152 + 8 * pointer_bytes,
+        "raw_components_bytes": 21656,
+        "scope": "storage-components-excludes-gate-arc-thread-and-allocator-overhead",
+    }
+    if type(storage) is not dict or set(storage) != set(expected_storage) or any(
+            type(storage[key]) is not type(value) or storage[key] != value
+            for key, value in expected_storage.items()):
+        raise ValueError("pooled capture storage accounting or scope changed")
+    if native:
+        if specification.get("suite") != "capture":
+            raise ValueError("pooled capture requires its PI-enabled suite")
+        validate_mutex_configuration(capture.get("native_configuration"), True, True)
+    elif capture.get("native_configuration") is not None:
+        raise ValueError("host pooled capture fabricated native mutex configuration")
+    roles = {participant["role"]: participant for participant in observed["participants"]}
+    for field, role in (("low_after_claim", "capture-producer-low"),
+                        ("low_after_other_progress", "capture-producer-low"),
+                        ("owner_waiting", "capture-owner-high")):
+        state = capture.get(field)
+        if not native:
+            if state is not None:
+                raise ValueError("host pooled capture fabricated native peer wait")
+            continue
+        person = roles[role]
+        required = {"tid": person["start"]["tid"], "policy": report["fifo_policy"],
+                    "base_priority": person["requested_priority"],
+                    "effective_priority": person["requested_priority"],
+                    "waiting_semaphore": True, "runnable": False}
+        if type(state) is not dict or any(type(state.get(key)) is not type(value) or state.get(key) != value
+                                          for key, value in required.items()):
+            raise ValueError("pooled capture peer was not paused at its declared priority")
+        if type(state.get("state")) is not int or state["state"] <= 0:
+            raise ValueError("invalid pooled capture peer state")
+
+
 def parse(text, build, case, token, physical=False):
-    if case not in CASES or not re.fullmatch(r"[A-Za-z0-9-]{8,64}", token):
+    if case not in selected_cases(build["inputs"]) or not re.fullmatch(r"[A-Za-z0-9-]{8,64}", token):
         raise ValueError("unknown case or invalid token")
     if FAULT.search(text):
         raise ValueError("native/fixture failure in retained console")
@@ -229,7 +650,7 @@ def parse(text, build, case, token, physical=False):
         raise ValueError("incorrect domain, identity or unsupported qualification")
     observed = report["observations"]
     if any(type(value) is not int or value < 0 for key, value in observed.items()
-           if key not in ("participants", "endpoints_closed")):
+           if key not in ("participants", "endpoints_closed", "mutex", "mutex_nested", "latest", "publication", "capture_pool")):
         raise ValueError("invalid observation count")
     if any(type(observed[field]) is not int for field in FIELDS) or tuple(observed[field] for field in FIELDS) != CASES[case]:
         raise ValueError("incomplete work, wait or joined cleanup")
@@ -254,6 +675,24 @@ def parse(text, build, case, token, physical=False):
         raise ValueError("fairness/deadline control failed")
     if case == "owner-failure-recovery" and (observed["failure_observations"], observed["stop_requests"]) != (3, 2):
         raise ValueError("failure/retry witnesses missing")
+    validate_mutex(observed, report, build["inputs"])
+    validate_nested_mutex(observed, report, build["inputs"])
+    validate_publication(observed, report, build["inputs"])
+    validate_capture_pool(observed, report, build["inputs"])
+    if case == "latest-value-progress":
+        latest = observed.get("latest")
+        expected = {"paused_writer_reads": 2, "paused_reader_publications": 32, "fanout_skew_checks": 1, "rounds": 4096}
+        if type(latest) is not dict or any(type(latest.get(key)) is not int or latest[key] != count
+                                           for key, count in expected.items()):
+            raise ValueError("latest-value progress witnesses missing")
+        payloads = latest.get("payloads")
+        fields = {"record_bytes", "mutex_elapsed_ns", "mailbox_elapsed_ns"}
+        if type(payloads) is not list or len(payloads) != 3 or any(
+                type(payload) is not dict or set(payload) != fields or
+                any(type(value) is not int or value <= 0 for value in payload.values()) for payload in payloads):
+            raise ValueError("invalid latest-value comparison")
+    elif "latest" in observed:
+        raise ValueError("latest-value results present for a different case")
     if physical:
         if domain != "nuttx-target":
             raise ValueError("host execution cannot become target evidence")
@@ -273,19 +712,22 @@ def parse(text, build, case, token, physical=False):
 def build_target(args):
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    specification = inputs("nuttx-target", args.profile)
+    specification = inputs("nuttx-target", args.profile, args.suite)
     environment = os.environ.copy()
     environment["OWNER_QUALIFICATION_BUILD_ID"] = identity(specification)
     command = [args.cargo, "nxrs", "build", "--manifest-path", str(HERE / "Cargo.toml"),
-               "--profile", args.profile, "--command", "owner_qualification", "--stack-size", "16384",
-               "--target-c-source", str(HERE / "native.c"), "--kconfig-disable", "PRIORITY_INHERITANCE",
+               "--target", "profile_" + args.profile.replace("-", "_"), "--command", "owner_qualification", "--stack-size", "16384",
+               "--target-c-source", str(HERE / "native.c"),
                "--out", str(out / "firmware")]
+    if args.suite in MUTEX_CONTROLS:
+        mode, reason = MUTEX_CONTROLS[args.suite]
+        command += ["--qualification-mutex-policy", mode, "--qualification-mutex-reason", reason]
     with (out / "build.log").open("w") as log:
         subprocess.run(command, cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True)
     firmware = out / "firmware"
     config = (firmware / "resolved.config").read_text()
-    if "CONFIG_BUILD_FLAT=y\n" not in config or re.search(r"^CONFIG_(SMP|PRIORITY_INHERITANCE)=y$", config, re.M):
-        raise ValueError("unsupported resolved execution mode")
+    validate_config(config, specification)
+    validate_policy_receipt(unique_json((firmware / "kconfig-requests.json").read_text()), specification)
     selected = []
     for line in (firmware / "binaries.sha256").read_text().splitlines()[:2]:
         expected, path = line.split("  ", 1)
@@ -316,7 +758,7 @@ def host(args):
         subprocess.run(command, cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True)
     binary = out / "target/release/nxrs-owner-qualification"
     build = retain_build(out, specification, {"owner-qualification": binary}, executable="owner-qualification")
-    for case in CASES:
+    for case in selected_cases(specification):
         run = out / "runs" / case
         run.mkdir(parents=True)
         token = secrets.token_hex(12)
@@ -343,7 +785,7 @@ def host(args):
         receipt["capture_complete"] = True
         save(run / "capture.json", receipt)
         replay(run, out)
-    print(f"Passed {len(CASES)} fresh-process host cases; {out}")
+    print(f"Passed {len(selected_cases(specification))} fresh-process host cases; {out}")
 
 
 def capture(args):
@@ -352,6 +794,8 @@ def capture(args):
     build = validate_build(build_root)
     if build["inputs"]["kind"] != "nuttx-target":
         raise ValueError("physical capture requires a NuttX build")
+    if args.case not in selected_cases(build["inputs"]):
+        raise ValueError("case is not supported by the selected firmware suite")
     raw_session = args.session.read_bytes()
     session = unique_json(raw_session.decode())
     expected = {"schema": "owner-qualification-session-v1", "case": args.case, "build_id": build["build_id"],
@@ -451,7 +895,7 @@ def replay(run, artifact_root=None):
         raise ValueError("invalid capture identity or qualification")
     if capture_record.get("build_directory") == "../..":
         if artifact_root is None or run.parent.parent != artifact_root.resolve():
-            raise ValueError("host corpus requires its explicit --artifact-root")
+            raise ValueError("run corpus requires its explicit --artifact-root")
         build_root = artifact_root.resolve()
     elif capture_record.get("build_directory") == "build":
         build_root = run / "build"
@@ -475,9 +919,14 @@ def replay(run, artifact_root=None):
                     "fresh_boot": True, "flash_verified": True}
         if any(session.get(key) != value for key, value in expected.items()) or not session.get("measurement_session"):
             raise ValueError("session/build/capture mismatch")
+    elif capture_record["runtime"] == "qemu":
+        if build["inputs"]["kind"] != "nuttx-target" or build["inputs"]["profile"] != "mps2-an521-mock" or capture_record.get("machine") != "mps2-an521":
+            raise ValueError("QEMU capture requires its selected ARM NuttX image")
+        if type(capture_record.get("exit_code")) is not int or capture_record["exit_code"] != 0 or not capture_record.get("qemu_version") or not re.fullmatch(r"[0-9a-f]{64}", capture_record.get("qemu_sha256", "")):
+            raise ValueError("missing QEMU provenance or clean process exit")
     elif capture_record["runtime"] != "host" or type(capture_record.get("exit_code")) is not int or capture_record.get("exit_code") != 0 or build["inputs"]["kind"] != "host-functional":
         raise ValueError("invalid host process exit")
-    result = parse(console.read_text(), build, capture_record["case"], capture_record["token"], physical)
+    result = parse(console.read_text(), build, capture_record["case"], capture_record["token"], physical or capture_record["runtime"] == "qemu")
     if result != unique_json(contained(run, "analysis.json").read_text()):
         raise ValueError("saved analysis differs from fresh replay")
     return result
@@ -490,6 +939,8 @@ def main():
     b.add_argument("--profile", required=True)
     b.add_argument("--out", type=Path, required=True)
     b.add_argument("--cargo", default="cargo")
+    b.add_argument("--suite", choices=("owner", "mutex-inherit", "mutex-no-inherit", "publication", "capture"), default="owner",
+                   help="select the native contract suite; owner preserves its PI-disabled baseline")
     h = sub.add_parser("host")
     h.add_argument("--out", type=Path, required=True)
     h.add_argument("--cargo", default="cargo")

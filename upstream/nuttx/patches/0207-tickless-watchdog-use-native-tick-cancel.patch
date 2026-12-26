@@ -1,0 +1,23 @@
+diff --git a/sched/wdog/wdog.h b/sched/wdog/wdog.h
+--- a/sched/wdog/wdog.h
++++ b/sched/wdog/wdog.h
+@@ -182,10 +182,17 @@
+ 
+ static inline_function void wd_timer_cancel(void)
+ {
++#ifdef CONFIG_SCHED_TICKLESS_ALARM
+   struct timespec ts;
+-#ifdef CONFIG_SCHED_TICKLESS_ALARM
++
+   up_alarm_cancel(&ts);
+-#else
++#elif defined(CONFIG_TIMER_ARCH)
++  clock_t ticks;
++
++  up_timer_tick_cancel(&ticks);
++#else
++  struct timespec ts;
++
+   up_timer_cancel(&ts);
+ #endif
+ }

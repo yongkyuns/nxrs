@@ -44,6 +44,61 @@ def function_definition(text, signature):
 
 
 class PatchSeriesTests(unittest.TestCase):
+    def test_nrf53_rtc_tickless_deadlines(self):
+        relative = Path("arch/arm/src/nrf53/nrf53_tickless_rtc.c")
+        source = self.base / "nuttx"
+        native = source / relative
+        native.parent.mkdir(parents=True)
+        for path in [relative, relative.with_name("Kconfig")]:
+            shutil.copyfile(ROOT / "external/nuttx" / path, source / path)
+        patch = ROOT / "upstream/nuttx/patches/0210-nrf53-rtc-tickless-deadlines.patch"
+        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        implementation = native.read_text()
+        (self.base / "nrf53-rtc-implementation.h").write_text(
+            implementation[implementation.index("#define RTC_FREQUENCY"):])
+        executable = self.base / "nrf53-rtc"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unused-parameter", "-fsanitize=address,undefined",
+            "-fno-sanitize-recover=all", "-I", str(self.base),
+            str(ROOT / "tests/nuttx-std/nrf53-rtc.c"), "-o", str(executable),
+        ], check=True, timeout=30)
+        subprocess.run([str(executable)], check=True, timeout=10)
+
+    def test_xtensa_wchar_limits_match_compiler_type_and_old_fallbacks(self):
+        source, upstream, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        relative = "arch/xtensa/include/limits.h"
+        cases = [
+            ("current-unsigned", ["__WCHAR_TYPE__=short unsigned int",
+                                  "__WCHAR_MIN__=0", "__WCHAR_MAX__=65535"], "0", "65535"),
+            ("current-signed", ["__WCHAR_TYPE__=int", "__WCHAR_MIN__=(-2147483647-1)",
+                                "__WCHAR_MAX__=2147483647"], "(-2147483647-1)", "2147483647"),
+            ("legacy-unsigned", ["__WCHAR_TYPE__=unsigned int", "__WCHAR_UNSIGNED__=1",
+                                 "__WCHAR_MAX__=4294967295U"], "0", "4294967295U"),
+            ("legacy-signed", ["__WCHAR_TYPE__=int", "__WCHAR_MAX__=2147483647"],
+             "(-2147483647-1)", "2147483647"),
+            ("missing-builtins", [], "(-2147483647-1)", "2147483647"),
+        ]
+        for name, definitions, minimum, maximum in cases:
+            with self.subTest(name=name):
+                for tree in ([upstream, source] if name == "current-unsigned" else [source]):
+                    probe = (f'#include "{tree / relative}"\n'
+                             f'_Static_assert(WCHAR_MIN == {minimum}, "wchar minimum");\n'
+                             f'_Static_assert(WCHAR_MAX == {maximum}, "wchar maximum");\n')
+                    command = ["cc", "-std=c11", "-fsyntax-only", "-x", "c",
+                               "-U__WCHAR_TYPE__", "-U__WCHAR_MIN__",
+                               "-U__WCHAR_MAX__", "-U__WCHAR_UNSIGNED__",
+                               *["-D" + value for value in definitions], "-"]
+                    result = subprocess.run(command, input=probe, text=True, capture_output=True)
+                    if tree == upstream:
+                        self.assertNotEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("wchar minimum", result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_direct_switch_admission_preserves_other_targets_and_abis(self):
         source, _, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)
@@ -130,7 +185,10 @@ class PatchSeriesTests(unittest.TestCase):
                 for name, before in original.items():
                     self.assertEqual(digest(upstream / name), before)
                 if component == "nuttx":
-                    self.assertTrue((source / "arch/xtensa/src/esp32s3/esp32s3_camera.c").is_file())
+                    self.assertFalse((source / "arch/xtensa/src/esp32s3/esp32s3_camera.c").exists())
+                    self.assertTrue((source / "drivers/video/ov3660.c").is_file())
+                    self.assertIn('capture_register("/dev/video0", data, sensors, 1)',
+                                  (source / "boards/xtensa/esp32s3/esp32s3-devkit/src/esp32s3_freenove_camera.c").read_text())
                     self.assertIn("config TLS_GLOBAL_KEYS", (source / "libs/libc/tls/Kconfig").read_text())
                     self.assertIn("return -EINVAL;", (source / "arch/xtensa/src/esp32s3/esp32s3_spiram.c").read_text())
                     self.assertTrue((source / "boards/xtensa/esp32s3/esp32s3-devkit/src/esp32s3_freenove_userled.c").is_file())
@@ -416,8 +474,14 @@ int main(void)
         registers = registers.replace('#include "esp32s3_soc.h"',
                                       '#define DR_REG_GDMA_BASE 0\n#define BIT(n) (1u << (n))')
         start = function_definition(native, "static int esp32s3_cam_start_capture(")
-        interrupt = function_definition(native, "static int IRAM_ATTR cam_interrupt(")
-        set_buffer = function_definition(native, "static int esp32s3_cam_set_buf(")
+        interrupt = "\n\n".join(function_definition(native, signature) for signature in (
+            "static int IRAM_ATTR cam_complete_frame(",
+            "static int IRAM_ATTR cam_frame_boundary(",
+            "static int IRAM_ATTR cam_interrupt("))
+        set_buffer = "\n\n".join(function_definition(native, signature) for signature in (
+            "static bool cam_raw_descriptors(",
+            "static int esp32s3_cam_set_buf(",
+            "static int esp32s3_cam_prepare_buf("))
         self.assertIn("cam_prepare_frame(priv, false);", start)
         self.assertIn("cam_prepare_frame(priv, true);", interrupt)
         template = (ROOT / "tests/nuttx-std/camera-jpeg.c").read_text()
@@ -578,7 +642,7 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         subprocess.run([str(binary)], check=True, capture_output=True, timeout=10)
 
     def test_camera_start_errors_propagate_and_preserve_state(self):
-        source, _, _, _ = self.fixture("nuttx")
+        source, _, patches, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)
         self.assertEqual(applied.returncode, 0, applied.stderr)
         target = source / "drivers/video/v4l2_cap.c"
@@ -609,13 +673,13 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(template.count("/* FRAMEBUFF_FUNCTIONS */"), 1)
         env = os.environ.copy()
         env["GIT_CEILING_DIRECTORIES"] = str(source.parent)
-        # Construct the historical QBUF counterfactual before the later stop
-        # acknowledgment patch changed the same rollback hunk.
-        for patch in ("0102-camera-stop-acknowledgement.patch",
-                      "0079-video-rollback-failed-qbuf.patch"):
+        # Reconstruct the historical QBUF driver in reverse patch order,
+        # including any later patches that touched this file.
+        first = patches.index(ROOT / "upstream/nuttx/patches/0079-video-rollback-failed-qbuf.patch")
+        for patch in reversed(patches[first:]):
             rollback = subprocess.run([
                 "git", "apply", "--reverse", "--include=drivers/video/v4l2_cap.c",
-                str(ROOT / "upstream/nuttx/patches" / patch),
+                str(patch),
             ], cwd=source, env=env, text=True, capture_output=True, timeout=10)
             self.assertEqual(rollback.returncode, 0, rollback.stderr)
         before_rollback_fix = target.read_text()
@@ -671,12 +735,17 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                 if label == "patched":
                     declaration = (function_definition(native, "struct esp_irq_entry_s\n") +
                                    ";\n" + declaration)
+                owner_setup = ("static int esp_alloc_irq(",) if label == "patched" else ()
+                owner_teardown = ("int esp_teardown_irq_on_cpu(",) if label == "patched" else ()
+                owner_route = ("int esp_setup_irq_get_cpu(",) if label == "patched" else ()
                 functions = "\n\n".join(function_definition(native, signature) for signature in (
                     "IRAM_ATTR static int esp_cpuint_to_irq(",
                     "IRAM_ATTR static void isr_adapter_func(",
                     "int esp_set_handle(", "intr_handle_t esp_get_handle(",
                     "int esp_get_irq(", "static void esp_clear_handle(",
-                    "int esp_setup_irq_with_flags_intrstatus(", "void esp_teardown_irq(",
+                    *owner_setup, "int esp_setup_irq_with_flags_intrstatus(",
+                    *owner_route, *owner_teardown,
+                    "void esp_teardown_irq(",
                 ))
                 program = self.base / f"esp-irq-lifetime-{label}.c"
                 binary = self.base / f"esp-irq-lifetime-{label}"
@@ -686,6 +755,7 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                 compiled = subprocess.run([
                     "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                     "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                    *(["-DOWNER_CPU_TEARDOWN"] if owner_teardown else []),
                     str(program), "-o", str(binary),
                 ], capture_output=True, text=True, timeout=30)
                 self.assertEqual(compiled.returncode, 0, compiled.stderr)
@@ -698,6 +768,30 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn("cycles=200 live_bytes=0", result.stdout)
+
+    def test_esp32s3_wireless_irq_owner(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        native = (source / "arch/xtensa/src/common/espressif/esp_wireless.c").read_text()
+        types = function_definition(native, "struct esp_wireless_priv_s\n") + ";"
+        functions = "\n\n".join(function_definition(native, signature) for signature in (
+            "static int esp_wireless_release(", "int esp_wireless_init(",
+            "int esp_wireless_deinit(",
+        ))
+        template = (ROOT / "tests/nuttx-std/esp32s3-wireless-owner.c").read_text()
+        program = self.base / "esp32s3-wireless-owner.c"
+        binary = self.base / "esp32s3-wireless-owner"
+        program.write_text(template.replace("/* TYPES */", types)
+                           .replace("/* FUNCTIONS */", functions))
+        compiled = subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", str(program),
+            "-o", str(binary),
+        ], capture_output=True, text=True, timeout=30)
+        self.assertEqual(compiled.returncode, 0, compiled.stderr)
+        result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("rollback and retry pass", result.stdout)
 
     def test_att_disconnect_resolves_pending_and_detaches_before_callbacks(self):
         source, _, _, _ = self.fixture("nuttx")
@@ -1230,6 +1324,50 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                     result = subprocess.run([str(executable)], capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_vhci_packet_permit_is_returned_only_by_completion(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        native = (source / "arch/xtensa/src/esp32s3/esp32s3_ble.c").read_text()
+        template = (ROOT / "tests/nuttx-std/esp-vhci-permit.c").read_text()
+        types = function_definition(native, "struct esp32s3_ble_priv_s\n") + ";"
+        functions = "\n\n".join(function_definition(native, signature) for signature in (
+            "static void esp32s3_ble_send_ready(", "static int esp32s3_ble_send("))
+        program = self.base / "esp-vhci-permit.c"
+        binary = self.base / "esp-vhci-permit"
+        program.write_text(template.replace("/* TYPES */", types).replace("/* FUNCTIONS */", functions))
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", str(program), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
+
+    def test_deferred_frees_reclaim_idle_cpu_under_pressure(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        native = (source / "mm/mm_heap/mm_malloc.c").read_text()
+        template = (ROOT / "tests/nuttx-std/mm-deferred-frees.c").read_text()
+        program = self.base / "mm-deferred-frees.c"
+        binary = self.base / "mm-deferred-frees"
+        program.write_text(template.replace("/* FUNCTIONS */", function_definition(native, "static bool free_delaylist(")))
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", str(program), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
+
+    def test_bluetooth_notify_admission_reports_backpressure(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        att = (source / "wireless/bluetooth/bt_att.c").read_text()
+        (self.base / "bt-notify-functions.h").write_text(
+            "\n\n".join(function_definition(att, signature) for signature in (
+                "size_t bt_att_notify_capacity(", "int bt_att_try_notify(")) + "\n")
+        binary = self.base / "bt-notify-backpressure"
+        subprocess.run(
+            ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+             "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+             "-I", str(self.base), str(ROOT / "tests/nuttx-std/bt-notify-backpressure.c"),
+             "-o", str(binary)], check=True,
+        )
+        subprocess.run([str(binary)], check=True)
+
     def test_rejects_incompatible_source_without_mutation(self):
         source, _, _, _ = self.fixture("nuttx")
         witness = source / "arch/xtensa/src/esp32s3/esp32s3_ble.c"
@@ -1617,6 +1755,28 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             result = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rp23xx_xip_restore_preserves_rom_mode_or_falls_back(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        code = (source / "arch/arm/src/rp23xx/rp23xx_flash_mtd.c").read_text()
+        definitions = []
+        for name in ("struct rp23xx_qspi_state_s", "enum rp23xx_rom_xip_mode_e"):
+            begin = code.index(name + "\n{")
+            definitions.append(code[begin:code.index("\n};", begin) + 3])
+        for name in ("rp23xx_flash_begin", "rp23xx_flash_end"):
+            definitions.append(function_definition(code, f"static void RAM_CODE({name})("))
+        (self.base / "rp23xx-xip-restore.h").write_text("\n".join(definitions))
+        executable = self.base / "xip-restore"
+        result = subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+            "-I", str(self.base), str(ROOT / "tests/nuttx-std/rp23xx-xip-restore.c"),
+            "-o", str(executable)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_rp23xx_dma_status_acknowledges_owned_mask(self):
         source, upstream, _, _ = self.fixture("nuttx")
@@ -2028,14 +2188,16 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
             with self.subTest(credits=label):
                 helpers = [] if label == "baseline" else [
                     function_definition(text, signature) for signature in (
+                        "static void bt_conn_reset_link(",
+                        "static int bt_conn_open_tx_queue(",
                         "static void bt_conn_return_credits(",
                         "static bool bt_conn_reserve_tx(",
                         "void bt_conn_tx_complete(")]
                 helpers.append(function_definition(text, "void bt_conn_set_state("))
                 if label == "patched":
+                    helpers.append(function_definition(text, "static int conn_tx_kthread("))
+                    helpers.append(function_definition(text, "int bt_conn_start_tx("))
                     helpers.append(dispatch)
-                    helpers.append(function_definition(text, "static int conn_tx_kthread(").replace(
-                        "static int conn_tx_kthread(", "static int actual_conn_tx_kthread(", 1))
                 (self.base / "bt-connection-credit-functions.h").write_text("\n\n".join(helpers))
                 binary = self.base / f"bt-connection-credits-{label}"
                 result = subprocess.run([

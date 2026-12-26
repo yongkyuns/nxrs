@@ -33,22 +33,22 @@ root, build each image through the common frontend into a separate output
 directory:
 
 ```sh
-cargo +1.90.0 nxrs build \
+cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/device-composition/imu/Cargo.toml \
-  --platform cores3 \
+  --target cores3 \
   --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml \
   --out target/firmware/device-composition/two-bmi270
 
-cargo +1.90.0 nxrs build \
+cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/device-composition/imu/Cargo.toml \
-  --platform cores3 \
+  --target cores3 \
   --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml \
   --overlay tests/nuttx-std/device-composition/overlays/mixed-imu.toml \
   --out target/firmware/device-composition/mixed-imu
 
-cargo +1.90.0 nxrs build \
+cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/device-composition/gnss/Cargo.toml \
-  --platform cores3 \
+  --target cores3 \
   --overlay tests/nuttx-std/device-composition/overlays/two-bmi270.toml \
   --overlay tests/nuttx-std/device-composition/overlays/mixed-imu.toml \
   --out target/firmware/device-composition/gnss-only
@@ -70,7 +70,8 @@ establish concurrent-build isolation.
 
 ## Identity and retention scope
 
-`primary_imu()`, `imu()` and the `imu_primary_alias` profile alias all select the
+`device::imu()`, the generated `primary_imu()` and `imu()` accessors in
+`device::imu`, and the `imu_primary_alias` profile alias all select the
 same `PRIMARY_DEVICE`; `secondary()` selects the distinct `DEVICE_1`. The
 `imu_secondary` alias repeats that same secondary accessor mapping. The GNSS
 device name `navigation`, default `primary_gnss()` and `gnss_primary_alias`
@@ -83,7 +84,12 @@ The IMU consumer holds both named references, compares their identities, and
 calls each device's `open_default` while retaining the first acquisition result.
 It requests cancellation for both successful sessions before joining either and
 continues cleanup if one operation fails. The GNSS consumer similarly calls
-`open`, `request_stop` and `join`. These reachable calls retain real acquisition,
+`open`, takes its optional aiding handle, rejects a deliberately invalid lifetime,
+checks for a completion, then calls `request_stop` and `join`. The invalid hint
+keeps admission and reconciliation reachable without inventing a clock source or
+writing a seed to hardware. This is a link and nonadmission witness; valid aiding
+delivery still requires the driver tests and physical qualification.
+These reachable calls retain real acquisition,
 driver and cleanup paths; a descriptor-only reference would provide weaker link
 evidence. `black_box` keeps the qualification identity observations visible to
 the optimizer without introducing production instrumentation.
@@ -103,9 +109,9 @@ The fixed host mock catalogue supplies primary/secondary IMUs and one GNSS
 source. Each consumer can also run through those existing mocks:
 
 ```sh
-NXRS_PLATFORM=mock cargo +1.90.0 run --locked --release \
+NXRS_PLATFORM=mock cargo +1.100.0 run --locked --release \
   -p nxrs-device-composition-imu
-NXRS_PLATFORM=mock cargo +1.90.0 run --locked --release \
+NXRS_PLATFORM=mock cargo +1.100.0 run --locked --release \
   -p nxrs-device-composition-gnss
 ```
 

@@ -24,14 +24,20 @@ for person in result.objects.iter() {
 
 `Detector` is a synchronous, exclusively owned `Send` resource. It retains no
 borrowed image. Errors are capability-owned `DeviceError`; failure does not
-produce an empty successful result. Input is baseline 8-bit JPEG, at most 640×480
-and 153,600 bytes. Providers report their model dimensions and localization
+produce an empty successful result. Input supports single-scan baseline 8-bit
+JPEG (up to 153,600 bytes), packed little-endian RGB565, and packed full-range
+BT.601 YUYV with even width. All formats are limited to 640×480. JPEG decoding
+skips non-pixel metadata; raw input converts only the rows needed for resizing.
+Both paths use the same pixel-center interpolation and two reusable RGB rows
+(3,840 bytes at the maximum supported width). MCU and upsampling workspace
+remain decoder-owned. Providers report their model dimensions and localization
 support. Requesting localization from a presence-only provider is unsupported.
 This input-safety limit is separate from a platform's qualified real-time profile.
 
-`service/detection` supplies one owned JPEG, a lower-priority worker, a sampling
+`service/person-detection` supplies one owned image, a lower-priority worker, a sampling
 budget and temporal alert policy. Model execution cannot queue camera frames or
-block the capture loop. The service joins the worker before releasing the HAL.
+block the capture loop. The image format and source-frame identity travel with
+the existing bounded buffer. The service joins the worker before releasing the HAL.
 The camera application publishes presence, events and bounded boxes through the
 application-level detection protocol. The gateway and iOS client own transport
 and frame-matched presentation above the HAL; see
@@ -46,14 +52,19 @@ notifications remain separate work.
   `upstream/microflow`. This retains the previous baseline implementation.
 - `pico-model`: unchanged MIT-licensed ESP-DL PICO_S8_V1, 224×224 RGB int8, with
   three person score/box heads. The shared Rust implementation validates and
-  decodes JPEG, resizes, quantizes, decodes geometric confidence and DFL boxes,
+  prepares source pixels, resizes, quantizes, decodes geometric confidence and DFL boxes,
   and applies bounded NMS. The host uses scalar SDK operators; ESP32-S3 uses its
   optimized SIMD operators. See [model notice](models/PICO-NOTICE).
 
 These are internal dependency features, not user-facing product switches or
 per-platform provider features. The camera-stream product profile selects PICO
-and its execution budget; the firmware frontend includes its dependencies
-automatically. Use `--platform esp32s3-camera-stream-vww` for VWW or
+and its sampling interval. The detector owns the 68 KiB MCU release PICO and
+512 KiB VWW worker stack requirements. PICO keeps its previous 128 KiB
+reservation for debug and 64-bit builds. The MCU reservation accounts for the
+53,040-byte peak observed in the earlier WROOM production workload (about
+23.6% headroom at the new reservation). CoreS3 replay measured 36,112 of
+69,408 usable bytes (48.0% free). The firmware frontend includes the selected
+model dependencies automatically. Use `--platform esp32s3-camera-stream-vww` for VWW or
 `--platform esp32s3-camera-stream-video` for the video-only baseline. Products
 without a detector dependency include neither model. Explicit features remain
 available for standalone HAL qualification on the desktop OS profiles.
@@ -126,7 +137,7 @@ license/exception requirements.
 python3 upstream/esp-dl/prepare.py
 python3 tests/detection/check_product_composition.py
 NXRS_PLATFORM=linux cargo test --locked -p nxrs-detector --features pico-model,person-model
-NXRS_PLATFORM=linux cargo clippy --locked -p nxrs-detector -p nxrs-detection-service \
+NXRS_PLATFORM=linux cargo clippy --locked -p nxrs-detector -p nxrs-person-detection-service \
   -p nxrs-home-cam --all-targets \
   --features nxrs-detector/pico-model,nxrs-detector/person-model -- -D warnings
 python3 tools/check-architecture.py
@@ -156,6 +167,11 @@ records stage timings and current concurrent throughput. The
 [original PICO qualification report](../../docs/camera-pico-qualification.md)
 keeps paired accuracy, localization and earlier physical measurements.
 
+PICO preprocessing writes quantized RGB directly into the exclusively owned
+SDK input tensor. This removes a 150,528-byte redundant allocation and copy.
+The row interpolation retains the same Q8 pixel-center weights and final Q16
+rounding. The native execution lease still covers synchronous numerical work.
+
 The evaluator records full HAL-call latency; it does not expose or separately
 claim preprocessing time. Dataset preparation remains in `tests/detection`.
 Video FPS, per-inference time, inference cadence and detection accuracy are
@@ -163,11 +179,22 @@ separate measurements. Static-image accuracy cannot establish false alerts per
 hour or night/IR reliability. PICO's higher recall at the existing threshold
 comes with increased false positives; retain field qualification and expiry.
 
+The fixed PICO graph contains 84 convolution operations. The ESP-DL port uses
+a fixed two-entry argument array for its one- or two-task convolution
+partition, eliminating one vector allocation per convolution invocation.
+Both split tasks retain the original shared scratch ownership. On CoreS3,
+the convolution dispatch loops execute from IRAM alongside the existing
+SIMD implementation. In the ordered streaming control the median inference
+pipeline time was 586 ms versus 616 ms, and median detector CPU time was
+352 ms versus 356 ms. The signed product uses about 8 KiB more instruction
+SRAM. The camera guide records simultaneous video throughput and target
+memory observations. [CoreS3 live latency](../camera/README.md#cores3-live-latency).
+
 For per-stage qualification, build with `pico-model,probe` and use
 `detector::qualification::open` and `Profiled::timings()`. This opt-in witness
 observes the same Rust pipeline and selected kernel. Ordinary `open` supplies
 an empty observation closure; it stores no timings and reads no clock. The
-`--probe` stream fixture reports JPEG decode, resize/quantization,
+`--probe` stream fixture reports JPEG decode, accumulated row resize/quantization,
 numerical-call and postprocessing wall time. Its numerical interval includes
 the scoped compute lease and tensor copies. Production builds use the default camera-stream profile, with no probe feature
 or batch endpoint.

@@ -74,9 +74,9 @@ firmware on demand.
 
 ~~~sh
 NXRS_NUTTX_BUILD_JOBS=2 bash tools/build-nuttx-std-app.sh \
-  --app-manifest tests/nuttx-std/radio/Cargo.toml \
+  --manifest-path tests/nuttx-std/radio/Cargo.toml \
   --app-package nxrs-std-radio --bin nxrs-std-radio --command radio_test \
-  --priority 100 --stack-size 8192 --platform pico2w-radio \
+  --priority 100 --stack-size 8192 --target pico2w_radio \
   --out target/radio-pico --size-optimized --trace-only-backtrace \
   --panic-immediate-abort \
   --target-c-source tests/nuttx-std/wifi/ffi/credentials.c \

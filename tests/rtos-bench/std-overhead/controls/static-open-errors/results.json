@@ -1,0 +1,117 @@
+{
+  "schema": "nxrs-static-open-errors-control-v1",
+  "sdk": "nightly-2026-11-26",
+  "rustc_revision": "6c709eb428d472a3c3d93681c1ba37d44a1c27cf",
+  "gcc": "arm-none-eabi-gcc 14.2.1",
+  "runtime_kind": "nuttx-qemu-mps2-an521",
+  "production_qualified": false,
+  "qualification_scope": [
+    "staged replacement and rollback",
+    "invalid flag kinds and Display text"
+  ],
+  "baseline_receipt_sha256": "1ef7e777cfbf4243404cfa0e8321fc5512ccd1662f858a95308d029f3297b094",
+  "sdk_patch_sha256": "de0a7e8d3453971d9d687ebc8b5bff58c4feaf25bac262c92e44e7c4004f8336",
+  "sdk_source": {
+    "path": "lib/rustlib/src/rust/library/std/src/sys/fs/unix.rs",
+    "before_sha256": "425c28204e093b8d1a4ebd7575cae4331b3fec02a23e98d85f29abaef7779a09",
+    "after_sha256": "4b71ecdeed9f9e98761812ddc9db5cb20a811b787269055f2ad61800aa5803c7"
+  },
+  "variants": [
+    {
+      "variant": "plain",
+      "case": "fs-replace",
+      "size": {
+        "schema": 1,
+        "scope": "whole-linked-firmware-image",
+        "text_bytes": 135744,
+        "data_bytes": 1300,
+        "bss_bytes": 9444,
+        "flash_like_bytes": 137044,
+        "static_ram_bytes": 10744,
+        "note": "Includes OS, benchmark app and linked runtime; matched-config C vs Rust is a whole-image footprint comparison, not a pure language-runtime constant."
+      },
+      "runtime": [
+        {
+          "mode": "normal",
+          "outcome": "returned",
+          "status": 0,
+          "heap_used_bytes": []
+        }
+      ],
+      "image_sha256": "7d071a693b2db59c7390f47000233b4e66df2d1b77fae1f98b1457416d3f248d",
+      "config_sha256": "6ef14ec065be63b740a53430ee878bb14a78dda8539b7538da25927faccb12e5"
+    },
+    {
+      "variant": "plain",
+      "case": "open-invalid",
+      "size": {
+        "schema": 1,
+        "scope": "whole-linked-firmware-image",
+        "text_bytes": 137172,
+        "data_bytes": 1300,
+        "bss_bytes": 9444,
+        "flash_like_bytes": 138472,
+        "static_ram_bytes": 10744,
+        "note": "Includes OS, benchmark app and linked runtime; matched-config C vs Rust is a whole-image footprint comparison, not a pure language-runtime constant."
+      },
+      "runtime": [
+        {
+          "mode": "invalid-options",
+          "status": 0,
+          "verified_error_kind_and_display": 4,
+          "file_left_absent": true
+        }
+      ],
+      "image_sha256": "0fe9082d26de3933cde50841f1ab1a1ffc6977e7f74f9d64858f39f7ae2740d9",
+      "config_sha256": "6ef14ec065be63b740a53430ee878bb14a78dda8539b7538da25927faccb12e5"
+    },
+    {
+      "variant": "fixed",
+      "case": "fs-replace",
+      "size": {
+        "schema": 1,
+        "scope": "whole-linked-firmware-image",
+        "text_bytes": 130164,
+        "data_bytes": 1300,
+        "bss_bytes": 9444,
+        "flash_like_bytes": 131464,
+        "static_ram_bytes": 10744,
+        "note": "Includes OS, benchmark app and linked runtime; matched-config C vs Rust is a whole-image footprint comparison, not a pure language-runtime constant."
+      },
+      "runtime": [
+        {
+          "mode": "normal",
+          "outcome": "returned",
+          "status": 0,
+          "heap_used_bytes": []
+        }
+      ],
+      "image_sha256": "de9b7713d21033edb80ae2c5eec05957b23a17e2248ced4dcd439d6264181357",
+      "config_sha256": "6ef14ec065be63b740a53430ee878bb14a78dda8539b7538da25927faccb12e5"
+    },
+    {
+      "variant": "fixed",
+      "case": "open-invalid",
+      "size": {
+        "schema": 1,
+        "scope": "whole-linked-firmware-image",
+        "text_bytes": 131616,
+        "data_bytes": 1300,
+        "bss_bytes": 9444,
+        "flash_like_bytes": 132916,
+        "static_ram_bytes": 10744,
+        "note": "Includes OS, benchmark app and linked runtime; matched-config C vs Rust is a whole-image footprint comparison, not a pure language-runtime constant."
+      },
+      "runtime": [
+        {
+          "mode": "invalid-options",
+          "status": 0,
+          "verified_error_kind_and_display": 4,
+          "file_left_absent": true
+        }
+      ],
+      "image_sha256": "a2feae6f0e45b5c7e5287dafc4332ed9c2c1183941b68ed9343f8404d3f69a8a",
+      "config_sha256": "6ef14ec065be63b740a53430ee878bb14a78dda8539b7538da25927faccb12e5"
+    }
+  ]
+}

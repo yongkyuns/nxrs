@@ -1,0 +1,243 @@
+Subject: [PATCH] esp32s3: publish radio task affinity before activation
+
+The BLE adapter treats sched_lock and sched_unlock as returning an error
+on SMP. A scheduler lock on the caller cannot prevent the newly created
+worker from first running on the peer core, as the Wi-Fi adapter can also
+do. Set affinity and publish the SDK's task handle before activation
+using the standard kernel thread creation path. Retire when the pinned
+adapters use a kernel API with equivalent pre-activation semantics.
+
+--- a/sched/task/task_create.c
++++ b/sched/task/task_create.c
+@@ -46,7 +46,7 @@
+  ****************************************************************************/
+ 
+ /****************************************************************************
+- * Name: nxthread_create
++ * Name: nxthread_create_internal
+  *
+  * Description:
+  *   This function creates and activates a new thread of the specified type
+@@ -66,6 +66,8 @@
+  *                parameters are required, argv may be NULL.
+  *   envp       - A pointer to an array of environment strings. Terminated
+  *                with a NULL entry.
++ *   cpu        - CPU for the new thread, or -1 to inherit affinity.
++ *   handle     - Optional destination for the PID before activation.
+  *
+  * Returned Value:
+  *   Returns the positive, non-zero process ID of the new task or a negated
+@@ -74,9 +76,12 @@
+  *
+  ****************************************************************************/
+ 
+-int nxthread_create(FAR const char *name, uint8_t ttype, int priority,
+-                    FAR void *stack_addr, int stack_size, main_t entry,
+-                    FAR char * const argv[], FAR char * const envp[])
++static int nxthread_create_internal(FAR const char *name, uint8_t ttype,
++                                    int priority, FAR void *stack_addr,
++                                    int stack_size, main_t entry,
++                                    FAR char * const argv[],
++                                    FAR char * const envp[],
++                                    int cpu, FAR pid_t *handle)
+ {
+   FAR struct tcb_s *tcb;
+   pid_t pid;
+@@ -108,7 +113,19 @@
+   /* Get the assigned pid before we start the task */
+ 
+   pid = tcb->pid;
++#ifdef CONFIG_SMP
++  if (cpu >= 0)
++    {
++      CPU_ZERO(&tcb->affinity);
++      CPU_SET(cpu, &tcb->affinity);
++    }
++#endif
+ 
++  if (handle != NULL)
++    {
++      *handle = pid;
++    }
++
+   /* Activate the task */
+ 
+   nxtask_activate(tcb);
+@@ -116,6 +133,14 @@
+   return pid;
+ }
+ 
++int nxthread_create(FAR const char *name, uint8_t ttype, int priority,
++                    FAR void *stack_addr, int stack_size, main_t entry,
++                    FAR char * const argv[], FAR char * const envp[])
++{
++  return nxthread_create_internal(name, ttype, priority, stack_addr,
++                                  stack_size, entry, argv, envp, -1, NULL);
++}
++
+ /****************************************************************************
+  * Name: nxtask_create
+  *
+@@ -284,3 +309,25 @@
+   return kthread_create_with_stack(name, priority,
+                                    NULL, stack_size, entry, argv);
+ }
++
++/****************************************************************************
++ * Name: kthread_create_on_cpu
++ *
++ * Description:
++ *   Create a kernel thread with affinity and an optional PID output set
++ *   before it becomes runnable. A CPU of -1 inherits the caller's mask.
++ ****************************************************************************/
++
++int kthread_create_on_cpu(FAR const char *name, int priority, int stack_size,
++                          main_t entry, FAR char * const argv[],
++                          int cpu, FAR pid_t *handle)
++{
++  if (cpu < -1 || cpu >= CONFIG_SMP_NCPUS)
++    {
++      return -EINVAL;
++    }
++
++  return nxthread_create_internal(name, TCB_FLAG_TTYPE_KERNEL, priority,
++                                  NULL, stack_size, entry, argv, NULL,
++                                  cpu, handle);
++}
+--- a/include/nuttx/kthread.h
++++ b/include/nuttx/kthread.h
+@@ -106,6 +106,14 @@
+ int kthread_create(FAR const char *name, int priority, int stack_size,
+                    main_t entry, FAR char * const argv[]);
+ 
++/* Set affinity and optional PID output before the thread becomes runnable.
++ * CPU -1 inherits the caller's affinity. The output is unchanged on failure.
++ */
++
++int kthread_create_on_cpu(FAR const char *name, int priority, int stack_size,
++                          main_t entry, FAR char * const argv[],
++                          int cpu, FAR pid_t *handle);
++
+ /****************************************************************************
+  * Name: kthread_delete
+  *
+--- a/arch/xtensa/src/esp32s3/esp32s3_ble_adapter.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_ble_adapter.c
+@@ -2080,59 +2080,15 @@
+                                               void *task_handle,
+                                               uint32_t core_id)
+ {
++  int cpu = core_id < CONFIG_SMP_NCPUS ? (int)core_id : -1;
+   int pid;
+-#ifdef CONFIG_SMP
+-  int ret;
+-  cpu_set_t cpuset;
+-#endif
+-
+-  DEBUGASSERT(task_handle != NULL);
+-
+-#ifdef CONFIG_SMP
+-  ret = sched_lock();
+-  if (ret)
+-    {
+-      wlerr("Failed to lock scheduler before creating pinned thread\n");
+-      return false;
+-    }
+-#endif
+ 
+-  pid = kthread_create(name, prio, stack_depth, entry,
+-                       (char * const *)param);
+-  if (pid > 0)
+-    {
+-      if (task_handle)
+-        {
+-          *((int *)task_handle) = pid;
+-        }
+-
+-#ifdef CONFIG_SMP
+-      if (core_id < CONFIG_SMP_NCPUS)
+-        {
+-          CPU_ZERO(&cpuset);
+-          CPU_SET(core_id, &cpuset);
+-          ret = nxsched_set_affinity(pid, sizeof(cpuset), &cpuset);
+-          if (ret)
+-            {
+-              wlerr("Failed to set affinity error=%d\n", ret);
+-              return false;
+-            }
+-        }
+-#endif
+-    }
+-  else
++  pid = kthread_create_on_cpu(name, prio, stack_depth, entry,
++                              (char * const *)param, cpu, task_handle);
++  if (pid < 0)
+     {
+       wlerr("Failed to create task, error %d\n", pid);
+-    }
+-
+-#ifdef CONFIG_SMP
+-  ret = sched_unlock();
+-  if (ret)
+-    {
+-      wlerr("Failed to unlock scheduler after creating pinned thread\n");
+-      return false;
+     }
+-#endif
+ 
+   return pid > 0;
+ }
+--- a/arch/xtensa/src/esp32s3/esp32s3_wifi_adapter.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_wifi_adapter.c
+@@ -1418,44 +1418,19 @@
+                                               void *task_handle,
+                                               uint32_t core_id)
+ {
++  int cpu = core_id < CONFIG_SMP_NCPUS ? (int)core_id : -1;
+   int pid;
+-#ifdef CONFIG_SMP
+-  int ret;
+-  cpu_set_t cpuset;
+-#endif
+-  uint32_t target_prio = prio;
+ 
+-  if (target_prio < ESP_MAX_PRIORITIES)
++  if (prio < ESP_MAX_PRIORITIES)
+     {
+-      target_prio += esp_task_get_max_priority() - ESP_MAX_PRIORITIES;
++      prio += esp_task_get_max_priority() - ESP_MAX_PRIORITIES;
+     }
+ 
+-  pid = kthread_create(name, target_prio, stack_depth, entry,
+-                       (char * const *)param);
+-  if (pid > 0)
++  pid = kthread_create_on_cpu(name, prio, stack_depth, entry,
++                              (char * const *)param, cpu, task_handle);
++  if (pid < 0)
+     {
+-      if (task_handle != NULL)
+-        {
+-          *((int *)task_handle) = pid;
+-        }
+-
+-#ifdef CONFIG_SMP
+-      if (core_id < CONFIG_SMP_NCPUS)
+-        {
+-          CPU_ZERO(&cpuset);
+-          CPU_SET(core_id, &cpuset);
+-          ret = nxsched_set_affinity(pid, sizeof(cpuset), &cpuset);
+-          if (ret)
+-            {
+-              wlerr("Failed to set affinity error=%d\n", ret);
+-              return false;
+-            }
+-        }
+-#endif
+-    }
+-  else
+-    {
+-      wlerr("Failed to create task\n");
++      wlerr("Failed to create task, error %d\n", pid);
+     }
+ 
+   return pid > 0;

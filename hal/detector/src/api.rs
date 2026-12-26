@@ -21,13 +21,23 @@ impl Score {
         self.0
     }
 }
-/// Borrowed baseline JPEG. The detector completes synchronously and retains no
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageFormat {
+    Jpeg,
+    /// Packed little-endian RGB565 without row padding.
+    Rgb565,
+    /// Packed full-range BT.601 Y0 Cb Y1 Cr.
+    Yuyv,
+}
+
+/// Borrowed source image. The detector completes synchronously and retains no
 /// image references. A service supplies owned copies when dispatching a worker.
 #[derive(Clone, Copy, Debug)]
 pub struct Image<'a> {
     pub bytes: &'a [u8],
     pub width: u16,
     pub height: u16,
+    pub format: ImageFormat,
 }
 impl<'a> Image<'a> {
     pub fn jpeg(bytes: &'a [u8], width: u16, height: u16) -> Self {
@@ -35,6 +45,23 @@ impl<'a> Image<'a> {
             bytes,
             width,
             height,
+            format: ImageFormat::Jpeg,
+        }
+    }
+    pub fn rgb565(bytes: &'a [u8], width: u16, height: u16) -> Self {
+        Self {
+            bytes,
+            width,
+            height,
+            format: ImageFormat::Rgb565,
+        }
+    }
+    pub fn yuyv(bytes: &'a [u8], width: u16, height: u16) -> Self {
+        Self {
+            bytes,
+            width,
+            height,
+            format: ImageFormat::Yuyv,
         }
     }
 }

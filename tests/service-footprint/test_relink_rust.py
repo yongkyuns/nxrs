@@ -1,11 +1,117 @@
 """Protect serial-use diagnostic command registration regeneration."""
 import io
+import json
 from pathlib import Path
 import unittest
 import tempfile
 from unittest.mock import patch
 
-from relink_rust import freeze_partial, lock_build_tree, optimization_override, refresh_registration, selected_helpers
+from relink_rust import (digest, freeze_native_context, freeze_partial, fresh_link_arguments,
+                        lock_build_tree, optimization_override, refresh_registration,
+                        selected_helpers, validate_bundle_math, validate_platform_link)
+
+
+class NativeMathTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.bundle = self.root / 'bundle'
+        self.bundle.mkdir()
+        app, include = self.root / 'app', self.root / 'nuttx/include'
+        app.mkdir()
+        (include / 'nuttx').mkdir(parents=True)
+        self.config = include.parent / '.config'
+        self.config.write_text('CONFIG_LIBM_TOOLCHAIN=y\n')
+        self.header = include / 'nuttx/config.h'
+        self.header.write_text('#define CONFIG_LIBM_TOOLCHAIN 1\n')
+        self.context = self.bundle / 'native-context.json'
+        self.context.write_text(json.dumps(dict(schema=1, target='xtensa-esp32s3-nuttx',
+            directory=str(app), include=str(include), cc=['/sdk/bin/gcc'], ar=['/sdk/bin/ar'],
+            cflags=['-O2', '-mabi=windowed'], config_sha256=digest(self.header),
+            effective_config_sha256=digest(self.config), headers_sha256='c' * 64)))
+        (self.bundle / 'rust-input.elf').write_bytes(b'qualified input')
+        (self.bundle / 'rust-partial.map').write_text('selected native members')
+        providers = {}
+        for name in ('runtime', 'libm'):
+            archive = self.root / (name + '.a')
+            archive.write_bytes(name.encode())
+            providers[name] = dict(path=str(archive), sha256=digest(archive))
+        self.report = self.bundle / 'rust-link.json'
+        self.report.write_text(json.dumps(dict(
+            platform_math=dict(native_context_sha256=digest(self.context), **providers),
+            output_sha256=digest(self.bundle / 'rust-input.elf'),
+            partial_map_sha256=digest(self.bundle / 'rust-partial.map'))))
+        self.proof = dict(native_context_sha256=digest(self.context), rust_link_sha256=digest(self.report))
+
+    def test_exact_context_and_current_libraries_are_accepted(self):
+        out = self.root / 'saved'
+        out.mkdir()
+        saved = freeze_native_context(self.context, out)
+        self.assertEqual(saved.read_bytes(), self.context.read_bytes())
+        self.assertEqual(validate_platform_link(self.bundle, saved), self.proof)
+        validate_bundle_math(self.bundle, self.proof, saved)
+
+    def test_cached_input_without_fresh_link_report_is_rejected(self):
+        self.report.unlink()
+        with self.assertRaisesRegex(ValueError, 'fresh platform math link report'):
+            validate_platform_link(self.bundle, self.context)
+
+    def test_changed_provider_input_or_map_is_rejected(self):
+        cases = [(self.root / 'libm.a', 'selected platform libm'),
+                 (self.root / 'runtime.a', 'selected platform runtime'),
+                 (self.bundle / 'rust-input.elf', 'link output'),
+                 (self.bundle / 'rust-partial.map', 'partial map')]
+        for path, message in cases:
+            original = path.read_bytes()
+            path.write_bytes(original + b' changed')
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, message):
+                validate_bundle_math(self.bundle, self.proof, self.context)
+            path.write_bytes(original)
+
+    def test_different_final_tree_flags_are_rejected(self):
+        final = self.root / 'final-context.json'
+        context = json.loads(self.context.read_text())
+        context['cflags'].append('-mabi=call0')
+        final.write_text(json.dumps(context))
+        with self.assertRaisesRegex(ValueError, 'recapture and rebuild on this prepared tree'):
+            validate_bundle_math(self.bundle, self.proof, final)
+
+    def test_modified_report_is_rejected_even_with_matching_inputs(self):
+        self.report.write_text(self.report.read_text() + '\n')
+        with self.assertRaisesRegex(ValueError, 'link report changed'):
+            validate_bundle_math(self.bundle, self.proof, self.context)
+
+    def test_incomplete_or_inaccessible_context_is_rejected(self):
+        out = self.root / 'out'
+        out.mkdir()
+        original = json.loads(self.context.read_text())
+        for field, value, message in [('cflags', [], 'measured cflags'),
+                                      ('headers_sha256', '', 'measured headers_sha256'),
+                                      ('directory', '/unavailable/foreign/tree', 'same accessible prepared tree')]:
+            self.context.write_text(json.dumps(dict(original, **{field: value})))
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, message):
+                freeze_native_context(self.context, out)
+
+    def test_stale_or_software_native_config_cannot_claim_c_rust_toolchain_parity(self):
+        out = self.root / 'out'
+        out.mkdir()
+        self.config.write_text('CONFIG_LIBM=y\n')
+        with self.assertRaisesRegex(ValueError, 'configuration changed'):
+            freeze_native_context(self.context, out)
+        context = json.loads(self.context.read_text())
+        context['effective_config_sha256'] = digest(self.config)
+        self.header.write_text('#define CONFIG_LIBM 1\n')
+        context['config_sha256'] = digest(self.header)
+        self.context.write_text(json.dumps(context))
+        with self.assertRaisesRegex(ValueError, 'CONFIG_LIBM_TOOLCHAIN=y for both C and Rust'):
+            freeze_native_context(self.context, out)
+
+    def test_fresh_application_link_changes_with_context_and_output(self):
+        original = fresh_link_arguments(self.context, self.bundle)
+        self.assertNotEqual(original, fresh_link_arguments(self.context, self.root / 'next'))
+        self.context.write_text(self.context.read_text() + '\n')
+        self.assertNotEqual(original, fresh_link_arguments(self.context, self.bundle))
 
 
 class RegistrationTests(unittest.TestCase):

@@ -83,28 +83,28 @@ fn shared_runtime_access_requires_qualification_without_exposing_provider_intern
         (
             true,
             "cores3-imu-qualification",
-            "hal/acquisition",
+            "shared/acquisition",
             "",
             None,
         ),
         (
             false,
             "cores3-imu-qualification",
-            "hal/acquisition",
+            "shared/acquisition",
             "",
             Some("concrete HAL implementation"),
         ),
         (
             true,
             "m5stack-cores3-gnss",
-            "hal/acquisition",
+            "shared/acquisition",
             "",
             Some("concrete HAL implementation"),
         ),
         (
             true,
             "cores3-imu-qualification",
-            "hal/acquisition/src/platform/nuttx",
+            "shared/acquisition/src/platform/nuttx",
             "",
             Some("concrete HAL implementation"),
         ),
@@ -118,7 +118,7 @@ fn shared_runtime_access_requires_qualification_without_exposing_provider_intern
         (
             true,
             "cores3-imu-qualification",
-            "hal/acquisition",
+            "shared/acquisition",
             "'nuttx'",
             Some("provider feature"),
         ),
@@ -178,7 +178,10 @@ fn devkit_uses_the_same_bus_in_both_modes_and_supports_periodic_controls() {
     let repo = Repo::new();
     let flat = repo.profile("esp32s3-devkit-imu-qualification");
     let protected = repo.profile("esp32s3-devkit-imu-protected-qualification");
-    assert_eq!(flat.data["kconfig"], protected.data["kconfig"]);
+    let mut flat_config = flat.data["kconfig"].clone();
+    // The protected builder owns RAW_BINARY; both modes still enable it.
+    assert_eq!(flat_config["values"].as_object_mut().unwrap().remove("RAW_BINARY"), Some(json!("y")));
+    assert_eq!(flat_config, protected.data["kconfig"]);
     assert_eq!(flat.data["build"]["size-optimized"], true);
     assert_eq!(protected.data["build"]["size-optimized"], true);
     let flat_graph = flat.composition().unwrap().unwrap();

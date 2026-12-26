@@ -1,9 +1,6 @@
 # Standard-library recipes and active-object stress qualification
 
-Two independent ordinary `main()` binaries. Each is a complete selected firmware
-app, not a plugin in another app, a platform launcher, or a new actor framework.
-Neither app depends on a HAL provider. `ao-stress` uses the existing
-`nxrs-messaging` bounded inbox unchanged. No new third-party dependencies.
+Run `std-demo` when you want a small example of a Rust standard-library API. Run `ao-stress` when you want to observe what happens as bounded worker inboxes fill or shut down under load. Both are independent firmware applications with an ordinary Rust `main()`. They run without a HAL provider, and the stress app uses the same bounded `nxrs-messaging` inbox as applications.
 
 ## Run on a host
 
@@ -27,16 +24,16 @@ on a browser UI thread.
 
 ```sh
 cargo nxrs apps
-cargo nxrs build --app std-demo --profile pico2-mock
-cargo nxrs build --app ao-stress --profile pico2-mock
-cargo nxrs build --app std-demo --profile esp32s3-qemu-mock
-cargo nxrs build --app ao-stress --profile esp32s3-qemu-mock
-cargo nxrs build --app std-demo --profile mps2-an521-mock
-cargo nxrs build --app ao-stress --profile mps2-an521-mock
+cargo nxrs build std_demo-pico2_mock
+cargo nxrs build ao_stress-pico2_mock
+cargo nxrs build std_demo-esp32s3_qemu_mock
+cargo nxrs build ao_stress-esp32s3_qemu_mock
+cargo nxrs build std_demo-mps2_an521_mock
+cargo nxrs build ao_stress-mps2_an521_mock
 ```
 
 Use the repository's existing pinned NuttX/toolchain prerequisite setup. Images
-are written under `target/build/<binary>/<profile>/`. NSH commands are `std_demo` and
+are written under `target/build/<app-target>/`. NSH commands are `std_demo` and
 `ao_stress`, respectively. Existing platform profiles happen to select mock HAL
 packages for their other apps; these two app dependency graphs acquire none of
 them. A mock platform name is not an assertion of sensor or radio qualification.

@@ -3,5 +3,4 @@ extends = "esp32s3-camera-stream-single-core"
 
 [detector]
 model = "vww"
-stack-bytes = 524288
 sample-ms = 2000

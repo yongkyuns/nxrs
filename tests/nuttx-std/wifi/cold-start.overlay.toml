@@ -1,0 +1,7 @@
+[kconfig.values]
+NSH_NETINIT = false
+NETUTILS_NETINIT = false
+# Network initialization is disabled; release its inherited address settings.
+NETINIT_IPADDR = "default"
+NETINIT_NETMASK = "default"
+NETINIT_DRIPADDR = "default"

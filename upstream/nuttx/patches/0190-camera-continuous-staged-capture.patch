@@ -1,0 +1,1023 @@
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_cam.c b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+index 708b8a6..56cca21 100644
+--- a/arch/xtensa/src/esp32s3/esp32s3_cam.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+@@ -25,6 +25,7 @@
+  ****************************************************************************/
+ 
+ #include <nuttx/config.h>
++#include <sys/param.h>
+ 
+ #include <stdint.h>
+ #include <string.h>
+@@ -80,10 +81,12 @@
+ /* DMA buffer configuration */
+ 
+ #define ESP32S3_CAM_DMA_BUFLEN    4096
++#define ESP32S3_CAM_RAW_NODE      3840
++#define ESP32S3_CAM_STAGE_NODES   8
++#define ESP32S3_CAM_STAGE_SIZE    (ESP32S3_CAM_RAW_NODE * ESP32S3_CAM_STAGE_NODES)
+ #define ESP32S3_CAM_DMADESC_NUM \
+-  ((CONFIG_ESP32S3_CAM_DMA_BUFSIZE + ESP32S3_CAM_DMA_BUFLEN - \
+-    ESP32S3_CAM_DMA_ALIGN - 1) / \
+-   (ESP32S3_CAM_DMA_BUFLEN - ESP32S3_CAM_DMA_ALIGN))
++  ((CONFIG_ESP32S3_CAM_DMA_BUFSIZE + ESP32S3_CAM_RAW_NODE - 1) / \
++   ESP32S3_CAM_RAW_NODE)
+ 
+ /* VSYNC filter threshold */
+ 
+@@ -118,6 +121,20 @@ struct esp32s3_cam_s
+ 
+   bool irq_registered;           /* Static peripheral IRQ */
+   int32_t dma_channel;
++  int dma_irq_cpu;                /* Owner of the raw EOF interrupt */
++  uint32_t raw_eof_bytes;         /* 0 selects ordinary VSYNC completion */
++  uint32_t raw_nodes;
++  uint8_t *staging;               /* Bounded internal DMA ring */
++  uint32_t staging_size;
++  struct esp32s3_dmadesc_s *copydesc;
++  int copy_channel;
++  int copy_irq_cpu;
++  bool staged;
++  bool copying;
++  bool rx_done;
++  bool copy_failed;
++  uint32_t captured_nodes;
++  uint32_t copied_nodes;
+ 
+   struct esp32s3_dmadesc_s *dmadesc; /* Heap-allocated DMA descriptors */
+ 
+@@ -160,6 +177,11 @@ static int esp32s3_cam_stop_capture(struct imgdata_s *data);
+ static void *esp32s3_cam_alloc(struct imgdata_s *data,
+                                uint32_t align_size, uint32_t size);
+ static void esp32s3_cam_free(struct imgdata_s *data, void *addr);
++static int esp32s3_cam_prepare_buf(struct imgdata_s *data,
++                                  uint8_t *addr, uint32_t size);
++static void esp32s3_cam_finish_buf(struct imgdata_s *data, uint8_t *addr,
++                                 uint32_t size, uint32_t received);
++
+ 
+ /****************************************************************************
+  * Private Data
+@@ -175,6 +197,8 @@ static const struct imgdata_ops_s g_cam_ops =
+   .stop_capture           = esp32s3_cam_stop_capture,
+   .alloc                  = esp32s3_cam_alloc,
+   .free                   = esp32s3_cam_free,
++  .prepare_buf            = esp32s3_cam_prepare_buf,
++  .finish_buf             = esp32s3_cam_finish_buf,
+ };
+ 
+ static struct esp32s3_cam_s g_cam_priv =
+@@ -185,6 +209,9 @@ static struct esp32s3_cam_s g_cam_priv =
+     },
+   .lock = RSPINLOCK_INITIALIZER,
+   .dma_channel = -1,
++  .dma_irq_cpu = -1,
++  .copy_channel = -1,
++  .copy_irq_cpu = -1,
+ };
+ 
+ /****************************************************************************
+@@ -280,6 +307,10 @@ static int IRAM_ATTR cam_stop_dma(struct esp32s3_cam_s *priv)
+                    DMA_INFIFO_EMPTY_L3_CH0;
+ 
+   priv->stop_pending = true;
++  esp32s3_dma_enable_interrupt(priv->dma_channel, false,
++                               DMA_IN_SUC_EOF_CH0_INT_ENA_M, false);
++  esp32s3_dma_clear_interrupt(priv->dma_channel, false,
++                              DMA_IN_SUC_EOF_CH0_INT_CLR_M);
+   cam_ll_stop(priv->hw);
+   esp32s3_dma_disable(priv->dma_channel, false);
+   if ((GET_GDMA_CH_REG(DMA_IN_LINK_CH0_REG, priv->dma_channel) &
+@@ -323,7 +354,10 @@ static int IRAM_ATTR cam_prepare_frame(struct esp32s3_cam_s *priv,
+       return ret;
+     }
+ 
+-  cam_ll_set_recv_data_bytelen(priv->hw, ESP32S3_CAM_DMA_BUFLEN - 1);
++  cam_ll_set_recv_data_bytelen(priv->hw,
++    priv->raw_eof_bytes ? priv->raw_eof_bytes - 1 :
++                          ESP32S3_CAM_DMA_BUFLEN - 1);
++  cam_ll_enable_vsync_generate_eof(priv->hw, priv->raw_eof_bytes == 0);
+   cam_ll_clear_interrupt_status(priv->hw, LCD_CAM_CAM_VSYNC_INT_CLR_M);
+   if (transfer && esp_gpioread(CONFIG_ESP32S3_CAM_VSYNC_PIN) &&
+       !esp_gpioread(CONFIG_ESP32S3_CAM_HREF_PIN))
+@@ -342,6 +376,14 @@ static int IRAM_ATTR cam_prepare_frame(struct esp32s3_cam_s *priv,
+       esp_gpio_matrix_in(GPIO_MATRIX_CONST_ZERO_INPUT,
+                          CAM_H_ENABLE_IDX, false);
+       esp_gpio_matrix_in(CONFIG_ESP32S3_CAM_VSYNC_PIN, CAM_V_SYNC_IDX, true);
++      priv->copy_failed = false;
++      if (priv->staged)
++        {
++          priv->captured_nodes = 0;
++          priv->copied_nodes = 0;
++          priv->rx_done = false;
++        }
++
+       cam_ll_start(priv->hw);
+       up_udelay(10);
+       esp_gpio_matrix_in(CONFIG_ESP32S3_CAM_VSYNC_PIN, CAM_V_SYNC_IDX, false);
+@@ -368,6 +410,14 @@ static int IRAM_ATTR cam_prepare_frame(struct esp32s3_cam_s *priv,
+       cam_ll_enable_vsync_generate_eof(priv->hw, eof);
+       priv->hw->cam_ctrl.cam_update = 1;
+       priv->hw->lc_dma_int_ena.cam_vsync_int_ena = enabled;
++      if (ret == OK && transfer && priv->raw_eof_bytes != 0)
++        {
++          esp32s3_dma_clear_interrupt(priv->dma_channel, false,
++                                      DMA_IN_SUC_EOF_CH0_INT_CLR_M);
++          esp32s3_dma_enable_interrupt(priv->dma_channel, false,
++                                       DMA_IN_SUC_EOF_CH0_INT_ENA_M, true);
++        }
++
+       if (ret < 0 || transfer)
+         {
+           return ret;
+@@ -384,6 +434,371 @@ static int IRAM_ATTR cam_prepare_frame(struct esp32s3_cam_s *priv,
+   return OK;
+ }
+ 
++/* The caller holds the camera lock. A raw byte-count EOF releases the
++ * completed buffer before the physical frame boundary. The ordinary
++ * VSYNC completion remains the timeout/short-frame check.
++ */
++
++static int IRAM_ATTR cam_complete_frame(struct esp32s3_cam_s *priv,
++                                       bool boundary)
++{
++  int ret = OK;
++  struct timeval ts;
++  struct esp32s3_dmadesc_s *desc;
++  uint32_t received = 0;
++
++  /* Stop capture and DMA before invoking callback.
++   * The callback may call set_buf() which rewrites DMA
++   * descriptors.  If DMA is still draining the CAM AFIFO
++   * it could read half-written descriptors and follow a
++   * corrupted pbuf pointer, writing pixel data over
++   * unrelated memory (e.g. g_cam_priv.data.ops).
++   */
++
++  ret = cam_stop_dma(priv);
++  if (ret < 0)
++    {
++      /* Do not publish storage or let the callback replace DMA
++       * descriptors until the abort has acknowledged idle.
++       */
++
++      priv->capturing = false;
++      priv->cb = NULL;
++      priv->cb_arg = NULL;
++      return ret;
++    }
++
++  gettimeofday(&ts, NULL);
++
++  /* DMA is stopped: lengths are now stable. A short frame is
++   * an error for raw formats, not a full zero-padded image.
++   */
++
++  for (desc = priv->dmadesc; desc != NULL; desc = desc->next)
++    {
++      received += (desc->ctrl >> ESP32S3_DMA_CTRL_DATALEN_S) &
++                  ESP32S3_DMA_CTRL_DATALEN_V;
++    }
++
++  /* JPEG marker inspection requires CPU visibility now. Raw
++   * images are not read by this callback; defer their cache
++   * handoff until the completed buffer is dequeued.
++   */
++
++  if (priv->pixfmt == IMGDATA_PIX_FMT_JPEG &&
++      esp32s3_ptr_extram(priv->fb) && received != 0)
++    {
++      uint32_t extent = received < priv->fb_size ?
++                        received : priv->fb_size;
++      extent = (extent + ESP32S3_CAM_DMA_ALIGN - 1) &
++               ~(ESP32S3_CAM_DMA_ALIGN - 1);
++      up_invalidate_dcache((uintptr_t)priv->fb,
++                           (uintptr_t)priv->fb + extent);
++    }
++
++  if (priv->pixfmt == IMGDATA_PIX_FMT_JPEG)
++    {
++      received = received <= priv->fb_size ?
++        cam_jpeg_length(priv->fb, received) : 0;
++      priv->cb(received != 0 ? 0 : EIO, received,
++               &ts, priv->cb_arg);
++    }
++  else
++    {
++      priv->cb(received == priv->width * priv->height * 2 &&
++               !priv->copy_failed ? 0 : EIO, received, &ts, priv->cb_arg);
++    }
++
++  /* Check if callback called stop_capture.  With a
++   * single-buffer FIFO the V4L2 layer stops capture
++   * inside the callback; restarting DMA after that
++   * would run unsynchronized and corrupt memory.
++   */
++
++  if (!priv->capturing)
++    {
++      priv->vsync_cnt = 0;
++    }
++  else
++    {
++      /* A VSYNC completion can rearm at this boundary. A byte-count
++       * completion arrives before VSYNC; wait for the next physical edge.
++       */
++
++      priv->vsync_cnt = boundary ? 1 : 0;
++      ret = cam_prepare_frame(priv, boundary);
++      if (ret < 0)
++        {
++          priv->capturing = false;
++          priv->cb = NULL;
++          priv->cb_arg = NULL;
++          return ret;
++        }
++    }
++  return ret;
++}
++
++/* Copy completed internal nodes to the admitted external frame. The
++ * camera continues into disjoint slots. Discard a frame if capture gets
++ * within one node of overtaking its pending copy.
++ */
++
++static int IRAM_ATTR cam_stop_copy(struct esp32s3_cam_s *priv)
++{
++  if (priv->copy_channel < 0 || !priv->copying)
++    {
++      return OK;
++    }
++
++  esp32s3_dma_enable_interrupt(priv->copy_channel, false, UINT32_MAX,
++                               false);
++  esp32s3_dma_disable(priv->copy_channel, true);
++  esp32s3_dma_disable(priv->copy_channel, false);
++  if (!esp32s3_dma_is_idle(priv->copy_channel, true) ||
++      !esp32s3_dma_is_idle(priv->copy_channel, false))
++    {
++      return -EAGAIN;
++    }
++
++  esp32s3_dma_reset_channel(priv->copy_channel, true);
++  esp32s3_dma_reset_channel(priv->copy_channel, false);
++  uint32_t in_empty = DMA_INFIFO_EMPTY_L1_CH0 | DMA_INFIFO_EMPTY_L2_CH0 |
++                      DMA_INFIFO_EMPTY_L3_CH0;
++  uint32_t out_empty = DMA_OUTFIFO_EMPTY_L1_CH0 | DMA_OUTFIFO_EMPTY_L2_CH0 |
++                       DMA_OUTFIFO_EMPTY_L3_CH0;
++  if (!esp32s3_dma_is_idle(priv->copy_channel, true) ||
++      !esp32s3_dma_is_idle(priv->copy_channel, false) ||
++      (GET_GDMA_CH_REG(DMA_INFIFO_STATUS_CH0_REG, priv->copy_channel) &
++       in_empty) != in_empty ||
++      (GET_GDMA_CH_REG(DMA_OUTFIFO_STATUS_CH0_REG, priv->copy_channel) &
++       out_empty) != out_empty)
++    {
++      return -EAGAIN;
++    }
++
++  esp32s3_dma_clear_interrupt(priv->copy_channel, false, UINT32_MAX);
++  priv->copying = false;
++  return OK;
++}
++
++static bool IRAM_ATTR cam_copy_late(struct esp32s3_cam_s *priv)
++{
++  uint32_t slots = priv->staging_size / ESP32S3_CAM_RAW_NODE;
++  uint32_t guard = priv->copied_nodes + slots - 1;
++
++  /* The descriptor immediately before reuse must still be untouched.
++   * Read the DMA-written length, independent of interrupt delivery order.
++   * Conservatively invalidate the entire frame if the copy falls behind.
++   */
++
++  return slots < priv->raw_nodes && guard < priv->raw_nodes &&
++         ((*(volatile uint32_t *)&priv->dmadesc[guard].ctrl >>
++           ESP32S3_DMA_CTRL_DATALEN_S) & ESP32S3_DMA_CTRL_DATALEN_V) != 0;
++}
++
++static int IRAM_ATTR cam_copy_next(struct esp32s3_cam_s *priv)
++{
++  uint32_t offset;
++  uint32_t length;
++
++  if (priv->copying || priv->copy_failed ||
++      priv->copied_nodes >= priv->captured_nodes)
++    {
++      return OK;
++    }
++
++  length = (priv->dmadesc[priv->copied_nodes].ctrl >>
++            ESP32S3_DMA_CTRL_DATALEN_S) & ESP32S3_DMA_CTRL_DATALEN_V;
++  if (length != ESP32S3_CAM_RAW_NODE || cam_copy_late(priv))
++    {
++      priv->copy_failed = true;
++      return OK;
++    }
++
++  offset = priv->copied_nodes * ESP32S3_CAM_RAW_NODE;
++  if (esp32s3_dma_setup(&priv->copydesc[0], 1,
++                        priv->staging + offset % priv->staging_size, length, true,
++                        priv->copy_channel) != length ||
++      esp32s3_dma_setup(&priv->copydesc[1], 1,
++                        priv->fb + offset, length, false,
++                        priv->copy_channel) != length)
++    {
++      priv->copy_failed = true;
++      return -EIO;
++    }
++
++  esp32s3_dma_load(&priv->copydesc[0], priv->copy_channel, true);
++  esp32s3_dma_load(&priv->copydesc[1], priv->copy_channel, false);
++  esp32s3_dma_clear_interrupt(priv->copy_channel, false, UINT32_MAX);
++  esp32s3_dma_enable_interrupt(priv->copy_channel, false,
++    DMA_IN_SUC_EOF_CH0_INT_ENA_M | DMA_IN_ERR_EOF_CH0_INT_ENA_M |
++    DMA_IN_DSCR_ERR_CH0_INT_ENA_M, true);
++  priv->copying = true;
++  esp32s3_dma_enable(priv->copy_channel, false);
++  esp32s3_dma_enable(priv->copy_channel, true);
++  return OK;
++}
++
++static int IRAM_ATTR cam_stage_progress(struct esp32s3_cam_s *priv)
++{
++  int ret = cam_copy_next(priv);
++  if (ret < 0)
++    {
++      priv->copy_failed = true;
++    }
++
++  if (priv->rx_done && !priv->copying)
++    {
++      bool boundary = esp_gpioread(CONFIG_ESP32S3_CAM_VSYNC_PIN) &&
++                      !esp_gpioread(CONFIG_ESP32S3_CAM_HREF_PIN);
++      return cam_complete_frame(priv, boundary);
++    }
++
++  return OK;
++}
++
++/* A physical boundary before the last full node is a short frame. The
++ * current copy, if any, must finish before the invalid buffer is returned.
++ */
++
++static int IRAM_ATTR cam_stage_end_rx(struct esp32s3_cam_s *priv)
++{
++  uint32_t completed = 0;
++  int ret = cam_stop_dma(priv);
++
++  if (ret < 0)
++    {
++      priv->capturing = false;
++      priv->cb = NULL;
++      priv->cb_arg = NULL;
++      return ret;
++    }
++
++  while (completed < priv->raw_nodes &&
++         ((priv->dmadesc[completed].ctrl >> ESP32S3_DMA_CTRL_DATALEN_S) &
++          ESP32S3_DMA_CTRL_DATALEN_V) == ESP32S3_CAM_RAW_NODE)
++    {
++      completed++;
++    }
++
++  if (completed == 0 && !priv->copying)
++    {
++      priv->vsync_cnt = 1;
++      return cam_prepare_frame(priv, true);
++    }
++
++  priv->captured_nodes = completed;
++  priv->rx_done = true;
++  if (completed != priv->raw_nodes)
++    {
++      priv->copy_failed = true;
++    }
++
++  return cam_stage_progress(priv);
++}
++
++static int IRAM_ATTR cam_copy_interrupt(int irq, void *context, void *arg)
++{
++  struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)arg;
++  irqstate_t flags = rspin_lock_irqsave(&priv->lock);
++  int ret = OK;
++  if (priv->copy_channel >= 0)
++    {
++      uint32_t status = esp32s3_dma_get_interrupt(priv->copy_channel, false);
++      uint32_t error = DMA_IN_ERR_EOF_CH0_INT_ST_M |
++                       DMA_IN_DSCR_ERR_CH0_INT_ST_M;
++
++      if (status & (DMA_IN_SUC_EOF_CH0_INT_ST_M | error))
++        {
++          bool active = priv->copying;
++          ret = cam_stop_copy(priv);
++          if (ret == OK && active && priv->capturing && priv->cb)
++            {
++              uint32_t length = (priv->copydesc[1].ctrl >>
++                ESP32S3_DMA_CTRL_DATALEN_S) & ESP32S3_DMA_CTRL_DATALEN_V;
++              if (!(status & error) && length == ESP32S3_CAM_RAW_NODE &&
++                  !cam_copy_late(priv))
++                {
++                  priv->copied_nodes++;
++                }
++              else
++                {
++                  priv->copy_failed = true;
++                }
++
++              ret = cam_stage_progress(priv);
++            }
++        }
++    }
++
++  rspin_unlock_irqrestore(&priv->lock, flags);
++  return ret;
++}
++
++/* Only the final node's EOF can complete a raw frame. Coalesced intermediate
++ * interrupts are harmless: the EOF address and descriptor lengths identify
++ * actual DMA progress independently of interrupt counts.
++ */
++
++static int IRAM_ATTR cam_raw_interrupt(int irq, void *context, void *arg)
++{
++  struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)arg;
++  irqstate_t flags = rspin_lock_irqsave(&priv->lock);
++  int ret = OK;
++
++  if (priv->dma_channel >= 0)
++    {
++      uint32_t status = esp32s3_dma_get_interrupt(priv->dma_channel, false);
++
++      if (status & DMA_IN_SUC_EOF_CH0_INT_ST_M)
++        {
++          uintptr_t last = (uintptr_t)esp32s3_dma_get_desc_addr(
++            priv->dma_channel, false);
++          esp32s3_dma_clear_interrupt(priv->dma_channel, false,
++                                      DMA_IN_SUC_EOF_CH0_INT_CLR_M);
++
++          if (priv->capturing && priv->cb && priv->vsync_cnt != 0 &&
++              priv->raw_eof_bytes != 0)
++            {
++              if (priv->staged && !priv->rx_done)
++                {
++                  uintptr_t begin = (uintptr_t)priv->dmadesc;
++                  uintptr_t end = (uintptr_t)&priv->dmadesc[priv->raw_nodes];
++                  if (last >= begin && last < end &&
++                      (last - begin) % sizeof(*priv->dmadesc) == 0)
++                    {
++                      uint32_t completed =
++                        (last - begin) / sizeof(*priv->dmadesc) + 1;
++                      uint32_t length = (priv->dmadesc[completed - 1].ctrl >>
++                        ESP32S3_DMA_CTRL_DATALEN_S) & ESP32S3_DMA_CTRL_DATALEN_V;
++
++                      /* An EOF address can survive channel reset. Admit
++                       * progress only when the current descriptor contains
++                       * a complete node, not a stale completion address.
++                       */
++
++                      if (completed > priv->captured_nodes &&
++                          length == ESP32S3_CAM_RAW_NODE)
++                        {
++                          priv->captured_nodes = completed;
++                          ret = completed == priv->raw_nodes ?
++                            cam_stage_end_rx(priv) : cam_stage_progress(priv);
++                        }
++                    }
++                }
++              else if (!priv->staged &&
++                       last == (uintptr_t)&priv->dmadesc[priv->raw_nodes - 1])
++                {
++                  ret = cam_complete_frame(priv, false);
++                }
++            }
++        }
++    }
++
++  rspin_unlock_irqrestore(&priv->lock, flags);
++  return ret;
++}
++
+ static int IRAM_ATTR cam_interrupt(int irq, void *context, void *arg)
+ {
+   struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)arg;
+@@ -421,97 +836,36 @@ static int IRAM_ATTR cam_interrupt(int irq, void *context, void *arg)
+             }
+           else if (priv->vsync_cnt >= 2 && priv->cb)
+             {
+-              struct timeval ts;
+-              struct esp32s3_dmadesc_s *desc;
+-              uint32_t received = 0;
+-
+-              /* Stop capture and DMA before invoking callback.
+-               * The callback may call set_buf() which rewrites DMA
+-               * descriptors.  If DMA is still draining the CAM AFIFO
+-               * it could read half-written descriptors and follow a
+-               * corrupted pbuf pointer, writing pixel data over
+-               * unrelated memory (e.g. g_cam_priv.data.ops).
+-               */
+-
+-              ret = cam_stop_dma(priv);
+-              if (ret < 0)
+-                {
+-                  /* Do not publish storage or let the callback replace DMA
+-                   * descriptors until the abort has acknowledged idle.
+-                   */
+-
+-                  priv->capturing = false;
+-                  priv->cb = NULL;
+-                  priv->cb_arg = NULL;
+-                  goto out;
+-                }
+-
+-              gettimeofday(&ts, NULL);
+-
+-              /* DMA is stopped: lengths are now stable. A short frame is
+-               * an error for raw formats, not a full zero-padded image.
+-               */
+-
+-              for (desc = priv->dmadesc; desc != NULL; desc = desc->next)
++              if (priv->staged)
+                 {
+-                  received += (desc->ctrl >> ESP32S3_DMA_CTRL_DATALEN_S) &
+-                              ESP32S3_DMA_CTRL_DATALEN_V;
+-                }
+-
+-              /* Invalidate only the DMA-written extent, rounded to owned
+-               * cache lines. JPEG capacity is not its actual byte count.
+-               * Descriptor lengths are stable now that DMA is stopped.
+-               */
+-
+-              if (esp32s3_ptr_extram(priv->fb) && received != 0)
+-                {
+-                  uint32_t extent = received < priv->fb_size ?
+-                                    received : priv->fb_size;
+-                  extent = (extent + ESP32S3_CAM_DMA_ALIGN - 1) &
+-                           ~(ESP32S3_CAM_DMA_ALIGN - 1);
+-                  up_invalidate_dcache((uintptr_t)priv->fb,
+-                                       (uintptr_t)priv->fb + extent);
+-                }
+-
+-              if (priv->pixfmt == IMGDATA_PIX_FMT_JPEG)
+-                {
+-                  received = received <= priv->fb_size ?
+-                    cam_jpeg_length(priv->fb, received) : 0;
+-                  priv->cb(received != 0 ? 0 : EIO, received,
+-                           &ts, priv->cb_arg);
+-                }
+-              else
+-                {
+-                  priv->cb(received == priv->width * priv->height * 2 ?
+-                           0 : EIO, received, &ts, priv->cb_arg);
+-                }
+-
+-              /* Check if callback called stop_capture.  With a
+-               * single-buffer FIFO the V4L2 layer stops capture
+-               * inside the callback; restarting DMA after that
+-               * would run unsynchronized and corrupt memory.
+-               */
+-
+-              if (!priv->capturing)
+-                {
+-                  priv->vsync_cnt = 0;
++                  if (!priv->rx_done)
++                    {
++                      ret = cam_stage_end_rx(priv);
++                    }
++                  else if (priv->vsync_cnt >= 3)
++                    {
++                      /* A whole additional sensor period elapsed without
++                       * the final memory DMA completing. Bound the wait and
++                       * retain storage if the abort is still pending.
++                       */
++
++                      priv->copy_failed = true;
++                      ret = cam_stop_copy(priv);
++                      if (ret == OK)
++                        {
++                          ret = cam_stage_progress(priv);
++                        }
++                      else
++                        {
++                          priv->capturing = false;
++                          priv->cb = NULL;
++                          priv->cb_arg = NULL;
++                        }
++                    }
+                 }
+               else
+                 {
+-                  /* The callback supplied the next owned buffer. This
+-                   * VSYNC is already its start boundary; do not discard
+-                   * another complete sensor frame before arming DMA.
+-                   */
+-
+-                  priv->vsync_cnt = 1;
+-                  ret = cam_prepare_frame(priv, true);
+-                  if (ret < 0)
+-                    {
+-                      priv->capturing = false;
+-                      priv->cb = NULL;
+-                      priv->cb_arg = NULL;
+-                      goto out;
+-                    }
++                  ret = cam_complete_frame(priv, true);
+                 }
+             }
+         }
+@@ -652,6 +1006,9 @@ static int esp32s3_cam_dmasetup(struct esp32s3_cam_s *priv)
+       return -ENOMEM;
+     }
+ 
++  esp32s3_dma_enable_interrupt(priv->dma_channel, false, UINT32_MAX,
++                               false);
++  esp32s3_dma_clear_interrupt(priv->dma_channel, false, UINT32_MAX);
+   esp32s3_dma_set_ext_memblk(priv->dma_channel,
+                              false,
+                              ESP32S3_CAM_EXT_MEMBLK);
+@@ -821,6 +1178,43 @@ static int esp32s3_cam_uninit(struct imgdata_s *data)
+    * Only now may the channel and descriptor storage be reused.
+    */
+ 
++  if (priv->copy_irq_cpu >= 0)
++    {
++      ret = esp_teardown_irq_on_cpu(
++        ESP32S3_PERIPH_DMA_IN_CH0 + priv->copy_channel, priv->copy_irq_cpu);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      priv->copy_irq_cpu = -1;
++    }
++
++  if (priv->copy_channel >= 0)
++    {
++      esp32s3_dma_release(priv->copy_channel);
++      priv->copy_channel = -1;
++    }
++
++  kmm_free(priv->copydesc);
++  priv->copydesc = NULL;
++  kmm_free(priv->staging);
++  priv->staging = NULL;
++  priv->staging_size = 0;
++  priv->staged = false;
++
++  if (priv->dma_irq_cpu >= 0)
++    {
++      ret = esp_teardown_irq_on_cpu(
++        ESP32S3_PERIPH_DMA_IN_CH0 + priv->dma_channel, priv->dma_irq_cpu);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      priv->dma_irq_cpu = -1;
++    }
++
+   if (priv->dma_channel >= 0)
+     {
+       esp32s3_dma_release(priv->dma_channel);
+@@ -854,6 +1248,43 @@ static int esp32s3_cam_uninit(struct imgdata_s *data)
+  * Name: esp32s3_cam_set_buf
+  ****************************************************************************/
+ 
++static bool cam_raw_descriptors(struct esp32s3_cam_s *priv)
++{
++  uint8_t *storage = priv->staged ? priv->staging : priv->fb;
++  priv->raw_eof_bytes = 0;
++  priv->raw_nodes = 0;
++  if (priv->pixfmt == IMGDATA_PIX_FMT_JPEG ||
++      !esp32s3_ptr_dma_capable(storage) ||
++      priv->fb_size != (uint32_t)priv->width * priv->height * 2 ||
++      priv->fb_size % ESP32S3_CAM_RAW_NODE != 0)
++    {
++      return false;
++    }
++
++  unsigned int i;
++  unsigned int group;
++  priv->raw_nodes = priv->fb_size / ESP32S3_CAM_RAW_NODE;
++  group = priv->staged ? 1 : (priv->raw_nodes < 16 ? priv->raw_nodes : 16);
++  while (priv->raw_nodes % group != 0)
++    {
++      group--;
++    }
++
++  priv->raw_eof_bytes = group * ESP32S3_CAM_RAW_NODE;
++  for (i = 0; i < priv->raw_nodes; i++)
++    {
++      priv->dmadesc[i].ctrl = ESP32S3_DMA_CTRL_OWN |
++        (ESP32S3_CAM_RAW_NODE << ESP32S3_DMA_CTRL_BUFLEN_S);
++      uint32_t offset = i * ESP32S3_CAM_RAW_NODE;
++      priv->dmadesc[i].pbuf = storage +
++        (priv->staged ? offset % priv->staging_size : offset);
++      priv->dmadesc[i].next = i + 1 < priv->raw_nodes ?
++        &priv->dmadesc[i + 1] : NULL;
++    }
++
++  return true;
++}
++
+ static int esp32s3_cam_set_buf(struct imgdata_s *data,
+                                uint8_t nr_datafmts,
+                                imgdata_format_t *datafmts,
+@@ -920,18 +1351,24 @@ static int esp32s3_cam_set_buf(struct imgdata_s *data,
+       priv->fb_allocated = true;
+     }
+ 
+-  /* Every successful frame is bounded by actual DMA descriptor lengths;
+-   * short raw captures are errors. Clearing maximum capacity here neither
+-   * validates a frame nor helps DMA, and this path also runs in the VSYNC
+-   * completion callback. Preserve cache ownership without bulk CPU writes.
++  /* The upper half prepared a caller-owned buffer before QBUF. Only
++   * an internally allocated fallback needs cache maintenance here.
+    */
+ 
+-  if (esp32s3_ptr_extram(priv->fb))
++  if (priv->fb_allocated && esp32s3_ptr_extram(priv->fb))
+     {
+       up_flush_dcache((uintptr_t)priv->fb,
+                       (uintptr_t)priv->fb + priv->fb_size);
+     }
+ 
++  priv->staged = priv->staging != NULL && esp32s3_ptr_extram(priv->fb) &&
++                 priv->staging_size >= MIN(priv->fb_size, ESP32S3_CAM_STAGE_SIZE) &&
++                 priv->pixfmt != IMGDATA_PIX_FMT_JPEG;
++  if (cam_raw_descriptors(priv))
++    {
++      return OK;
++    }
++
+   /* Setup DMA descriptors for RX into frame buffer */
+ 
+   if (esp32s3_dma_setup(priv->dmadesc,
+@@ -947,6 +1384,60 @@ static int esp32s3_cam_set_buf(struct imgdata_s *data,
+   return OK;
+ }
+ 
++/****************************************************************************
++ * Name: esp32s3_cam_prepare_buf
++ *
++ * Description:
++ *   Cache ownership changes before admission, outside the VSYNC interrupt.
++ ****************************************************************************/
++
++static int esp32s3_cam_prepare_buf(struct imgdata_s *data,
++                                  uint8_t *addr, uint32_t size)
++{
++  if (addr == NULL || size == 0 ||
++      size > CONFIG_ESP32S3_CAM_DMA_BUFSIZE ||
++      ((uintptr_t)addr % ESP32S3_CAM_DMA_ALIGN) != 0 ||
++      (size % ESP32S3_CAM_DMA_ALIGN) != 0)
++    {
++      return -EINVAL;
++    }
++
++  if ((uintptr_t)addr > UINTPTR_MAX - size)
++    {
++      return -EINVAL;
++    }
++
++  if (esp32s3_ptr_extram(addr))
++    {
++      if (!esp32s3_ptr_extram(addr + size - 1))
++        {
++          return -EINVAL;
++        }
++
++      up_flush_dcache((uintptr_t)addr, (uintptr_t)addr + size);
++    }
++  else if (!esp32s3_ptr_dma_capable(addr) ||
++           !esp32s3_ptr_dma_capable(addr + size - 1))
++    {
++      return -EINVAL;
++    }
++
++  return OK;
++}
++
++static void esp32s3_cam_finish_buf(struct imgdata_s *data, uint8_t *addr,
++                                 uint32_t size, uint32_t received)
++{
++  uint32_t extent = received < size ? received : size;
++
++  if (extent != 0 && esp32s3_ptr_extram(addr))
++    {
++      extent = (extent + ESP32S3_CAM_DMA_ALIGN - 1) &
++               ~(ESP32S3_CAM_DMA_ALIGN - 1);
++      up_invalidate_dcache((uintptr_t)addr, (uintptr_t)addr + extent);
++    }
++}
++
+ /****************************************************************************
+  * Name: esp32s3_cam_alloc
+  *
+@@ -1003,6 +1494,81 @@ static int esp32s3_cam_validate_frame_setting(struct imgdata_s *data,
+  * Name: esp32s3_cam_start_capture
+  ****************************************************************************/
+ 
++static int cam_prepare_staging(struct esp32s3_cam_s *priv)
++{
++  int ret;
++  if (priv->pixfmt == IMGDATA_PIX_FMT_JPEG ||
++      !esp32s3_ptr_extram(priv->fb) ||
++      priv->fb_size != (uint32_t)priv->width * priv->height * 2 ||
++      priv->fb_size % ESP32S3_CAM_RAW_NODE != 0)
++    {
++      return OK;
++    }
++
++  uint32_t staging_size = MIN(priv->fb_size, ESP32S3_CAM_STAGE_SIZE);
++  if (priv->staging == NULL)
++    {
++      priv->staging = kmm_memalign(ESP32S3_CAM_DMA_ALIGN, staging_size);
++      if (priv->staging == NULL)
++        {
++          return -ENOMEM;
++        }
++
++      priv->staging_size = staging_size;
++    }
++
++  if (priv->staging_size < staging_size)
++    {
++      return -EFBIG;
++    }
++
++  if (priv->copydesc == NULL)
++    {
++      priv->copydesc = kmm_memalign(4, 2 * sizeof(*priv->copydesc));
++      if (priv->copydesc == NULL)
++        {
++          return -ENOMEM;
++        }
++    }
++
++  if (priv->copy_channel < 0)
++    {
++      priv->copy_channel = esp32s3_dma_request(ESP32S3_DMA_PERIPH_MEM,
++                                               1, 1, true);
++      if (priv->copy_channel < 0)
++        {
++          return -ENOMEM;
++        }
++
++      esp32s3_dma_enable_interrupt(priv->copy_channel, false, UINT32_MAX,
++                                   false);
++      esp32s3_dma_clear_interrupt(priv->copy_channel, false, UINT32_MAX);
++      esp32s3_dma_set_ext_memblk(priv->copy_channel, false,
++                               ESP32S3_DMA_EXT_MEMBLK_32B);
++    }
++
++  if (priv->copy_irq_cpu < 0)
++    {
++      int source = ESP32S3_PERIPH_DMA_IN_CH0 + priv->copy_channel;
++      ret = esp_setup_irq_get_cpu(source, ESP_IRQ_PRIORITY_DEFAULT,
++        ESP_IRQ_TRIGGER_LEVEL, cam_copy_interrupt, priv, &priv->copy_irq_cpu);
++      if (ret < 0)
++        {
++          priv->copy_irq_cpu = -1;
++          return ret;
++        }
++    }
++
++  if (esp_intr_enable(esp_get_handle(priv->copy_irq_cpu,
++       ESP32S3_IRQ_DMA_IN_CH0 + priv->copy_channel)) != ESP_OK)
++    {
++      return -EIO;
++    }
++
++  priv->staged = true;
++  return cam_raw_descriptors(priv) ? OK : -EINVAL;
++}
++
+ static int esp32s3_cam_start_capture(struct imgdata_s *data,
+                                uint8_t nr_datafmts,
+                                imgdata_format_t *datafmts,
+@@ -1011,9 +1577,48 @@ static int esp32s3_cam_start_capture(struct imgdata_s *data,
+                                void *arg)
+ {
+   struct esp32s3_cam_s *priv = (struct esp32s3_cam_s *)data;
+-  irqstate_t flags = rspin_lock_irqsave(&priv->lock);
++  irqstate_t flags;
+   int ret;
+ 
++  ret = cam_prepare_staging(priv);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  /* Allocate the raw completion route in task context, only for
++   * raw capture into internal DMA storage. The device interrupt remains masked
++   * until the next frame has been armed.
++   */
++
++  if (priv->raw_eof_bytes != 0)
++    {
++      int source = ESP32S3_PERIPH_DMA_IN_CH0 + priv->dma_channel;
++      int irq = ESP32S3_IRQ_DMA_IN_CH0 + priv->dma_channel;
++
++      if (priv->dma_irq_cpu < 0)
++        {
++          ret = esp_setup_irq_get_cpu(source, ESP_IRQ_PRIORITY_DEFAULT,
++            ESP_IRQ_TRIGGER_LEVEL, cam_raw_interrupt, priv, &priv->dma_irq_cpu);
++          if (ret < 0)
++            {
++              priv->dma_irq_cpu = -1;
++              return ret;
++            }
++        }
++
++      if (esp_intr_enable(esp_get_handle(priv->dma_irq_cpu, irq)) != ESP_OK)
++        {
++          if (esp_teardown_irq_on_cpu(source, priv->dma_irq_cpu) == OK)
++            {
++              priv->dma_irq_cpu = -1;
++            }
++
++          return -EIO;
++        }
++    }
++
++  flags = rspin_lock_irqsave(&priv->lock);
+   if (priv->stop_pending)
+     {
+       rspin_unlock_irqrestore(&priv->lock, flags);
+@@ -1076,6 +1681,11 @@ static int esp32s3_cam_stop_capture(struct imgdata_s *data)
+ 
+   ret = priv->dma_channel >= 0 ? cam_stop_dma(priv) : OK;
+ 
++  if (ret == OK)
++    {
++      ret = cam_stop_copy(priv);
++    }
++
+   /* Clear any pending VSYNC interrupt */
+ 
+   cam_ll_clear_interrupt_status(priv->hw,
+diff --git a/drivers/video/v4l2_cap.c b/drivers/video/v4l2_cap.c
+index 0c26b1e..a0c8565 100644
+--- a/drivers/video/v4l2_cap.c
++++ b/drivers/video/v4l2_cap.c
+@@ -2428,6 +2428,21 @@ static int capture_qbuf(FAR struct file *filep,
+                                  container->buf.length * buf->index);
+     }
+ 
++  /* Complete cache/ownership preparation before admitting the buffer.
++   * The next set_buf may run inside the completion interrupt.
++   */
++
++  if (cmng->imgdata->ops->prepare_buf)
++    {
++      ret = cmng->imgdata->ops->prepare_buf(cmng->imgdata,
++        (FAR uint8_t *)container->buf.m.userptr, container->buf.length);
++      if (ret < 0)
++        {
++          video_framebuff_free_container(&type_inf->bufinf, container);
++          return ret;
++        }
++    }
++
+   nxmutex_lock(&type_inf->lock_state);
+   queued = container;
+   video_framebuff_queue_container(&type_inf->bufinf, queued);
+@@ -2553,6 +2568,13 @@ static int capture_dqbuf(FAR struct file *filep,
+       type_inf->wait_capture.done_container = NULL;
+     }
+ 
++  if (cmng->imgdata->ops->finish_buf)
++    {
++      cmng->imgdata->ops->finish_buf(cmng->imgdata,
++        (FAR uint8_t *)container->buf.m.userptr, container->buf.length,
++        container->buf.bytesused);
++    }
++
+   memcpy(buf, &container->buf, sizeof(struct v4l2_buffer));
+   video_framebuff_free_container(&type_inf->bufinf, container);
+ 
+diff --git a/include/nuttx/video/imgdata.h b/include/nuttx/video/imgdata.h
+index 00e2e32..bae285a 100644
+--- a/include/nuttx/video/imgdata.h
++++ b/include/nuttx/video/imgdata.h
+@@ -122,6 +122,16 @@ struct imgdata_ops_s
+   CODE void *(*alloc)(FAR struct imgdata_s *data,
+                            uint32_t align_size, uint32_t size);
+   CODE void (*free)(FAR struct imgdata_s *data, void *addr);
++
++  /* Optional CPU/DMA ownership transitions in task context. For queued
++   * buffers, prepare_buf runs before admission and finish_buf runs after
++   * dequeue. The caller must not access storage between these operations.
++   */
++
++  CODE int (*prepare_buf)(FAR struct imgdata_s *data,
++                          FAR uint8_t *addr, uint32_t size);
++  CODE void (*finish_buf)(FAR struct imgdata_s *data, FAR uint8_t *addr,
++                           uint32_t size, uint32_t received);
+ };
+ 
+ /* Image data private data.  This structure only defines the initial fields

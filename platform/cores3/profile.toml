@@ -1,12 +1,19 @@
 # CoreS3 K128 + Module GNSS M135, software bring-up; physical qualification pending.
 name = "m5stack-cores3-gnss"
 board = "esp32s3-m5-cores3:nsh"
+board-dir = "board"
 target = "xtensa-esp32s3-nuttx"
 crossdev = "xtensa-esp32s3-elf-"
 machine = "Tensilica Xtensa Processor"
 image = "nuttx.bin"
 requires-qemu = false
 hal = { gnss = "nuttx", imu = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
 
 [build]
 size-optimized = true
@@ -18,7 +25,7 @@ mode = "hardware"
 [resources.receiver_uart]
 binding = "uart1"
 kconfig = { ESP32S3_UART1_TXPIN = 17, ESP32S3_UART1_RXPIN = 18 }
-baud = 38400
+baud = 921600
 
 [resources.sensor_bus]
 binding = "i2c0"
@@ -41,38 +48,50 @@ kind = "periodic"
 [aliases]
 gnss = "navigation"
 
-[gnss]
-stack-bytes = 16384
+[kconfig.values]
+PIPES = true
+DEV_GPIO = true
+ESPRESSIF_GPIO_IRQ = true
+ESP32S3_SPIRAM_MODE_OCT = true
+PTHREAD_MUTEX_TYPES = true
+# Larger caches serve CoreS3 numerical and radio workloads.
+ESP32S3_INSTRUCTION_CACHE_32KB = true
+ESP32S3_INSTRUCTION_CACHE_LINE_32B = true
+ESP32S3_DATA_CACHE_64KB = true
+ESP32S3_DATA_CACHE_LINE_32B = true
+DEBUG_FEATURES = true
+DEBUG_ASSERTIONS = true
+SYSLOG_CONSOLE = true
+STACK_COLORATION = true
+NSH_PIPELINE = false
+SENSORS_BMI270 = false
+SYSLOG_DEFAULT = false
+USEC_PER_TICK = 1000
+DEV_GPIO_NPOLLWAITERS = 1
+DEV_GPIO_NSIGNALS = 0
+PTHREAD_STACK_DEFAULT = 16384
+ARCH_INTERRUPTSTACK = 4096
+TLS_TASK_NELEM = 1
+UART1_RXBUFSIZE = 2048
+UART1_TXBUFSIZE = 256
+# Leave 64 hardware FIFO bytes (about 694 us at 921600 baud) for ISR dispatch.
+ESP32S3_RX_FIFO_THRD = 64
+ESP32S3_I2CTIMEOSEC = 0
+ESP32S3_I2CTIMEOMS = 50
 
-[imu]
-stack-bytes = 16384
-
-[kconfig]
-enable = [
-  "PIPES", "DEV_GPIO", "ESPRESSIF_GPIO_IRQ", "RAW_BINARY",
-  "ARCH_CHIP_ESP32S3CUSTOM", "ESP32S3CUSTOM_FLASH_16M", "ESP32S3_PSRAM_8M",
-  "ESP32S3_SPIRAM", "ESP32S3_SPIRAM_MODE_OCT", "ESP32S3_SPIRAM_TYPE_ESPPSRAM64",
-  "ESP32S3_SPIRAM_USER_HEAP", "ESP32S3_DEFAULT_CPU_FREQ_240", "PTHREAD_MUTEX_TYPES",
-  "DEBUG_FEATURES", "DEBUG_ASSERTIONS", "DEBUG_SYMBOLS", "DEBUG_LINK_MAP",
-  "SYSLOG_CONSOLE", "STACK_COLORATION",
-]
-disable = [
-  "NSH_PIPELINE", "SMP", "DISABLE_PTHREAD", "ARCH_LEDS", "NSH_ARCHINIT",
-  "ESP32S3_QEMU_IMAGE", "ESPRESSIF_WIFI", "ESPRESSIF_BLE", "SENSORS_BMI270", "ESP32S3_SPIRAM_COMMON_HEAP", "SYSLOG_DEFAULT",
-]
-set = [
-  "USEC_PER_TICK=1000",
-  "DEV_GPIO_NPOLLWAITERS=1", "DEV_GPIO_NSIGNALS=0",
-  "PTHREAD_STACK_DEFAULT=16384", "ARCH_INTERRUPTSTACK=4096", "TLS_TASK_NELEM=1",
-  "UART1_RXBUFSIZE=2048", "UART1_TXBUFSIZE=256",
-  "ESP32S3_I2CTIMEOSEC=0", "ESP32S3_I2CTIMEOMS=50",
-]
-require = [
-  "CONFIG_USEC_PER_TICK=1000",
-  "CONFIG_PIPES=y", "# CONFIG_NSH_PIPELINE is not set", "CONFIG_DEV_GPIO=y",
-  "CONFIG_ESPRESSIF_GPIO_IRQ=y", "CONFIG_DEV_GPIO_NPOLLWAITERS=1",
-  "CONFIG_ARCH_BOARD_ESP32S3_M5_CORES3=y", "CONFIG_ARCH_BOARD_COMMON=y",
-  "CONFIG_ESP32S3_FLASH_16M=y", "CONFIG_ESP32S3_SPIRAM_SIZE=8388608",
-  "CONFIG_ESP32S3_I2CTIMEOMS=50",
-]
-forbid-regex = "^CONFIG_(SMP|I2C_POLLED|SENSORS_BMI270|ESPRESSIF_WIFI|ESPRESSIF_BLE)=y$"
+[kconfig.require]
+USEC_PER_TICK = 1000
+PIPES = true
+NSH_PIPELINE = false
+DEV_GPIO = true
+DEV_GPIO_NPOLLWAITERS = 1
+ARCH_BOARD_COMMON = true
+ESP32S3_FLASH_16M = true
+ESP32S3_SPIRAM_SIZE = 8388608
+ESP32S3_I2CTIMEOMS = 50
+ESP32S3_INSTRUCTION_CACHE_LINE_SIZE = 32
+ESP32S3_DATA_CACHE_LINE_SIZE = 32
+SMP = false
+SENSORS_BMI270 = false
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false

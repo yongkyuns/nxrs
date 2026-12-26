@@ -11,9 +11,11 @@ fn main() {
 
 #[cfg(all(target_os = "nuttx", not(feature = "framebuffer")))]
 fn main() {
-    use display::Display;
+    use display::{Device, Display};
 
-    let mut screen = display::open().expect("open display");
+    let mut screen = device::display::primary_display()
+        .open()
+        .expect("open display");
     let size = screen.size();
     let chunks = match lvgl::render_label(&mut screen, c"CoreS3 display ready") {
         Ok(chunks) => chunks,

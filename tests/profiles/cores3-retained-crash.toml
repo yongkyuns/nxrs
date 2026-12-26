@@ -1,0 +1,44 @@
+# The same destructive fixture on the actual CoreS3 BSP, with the native WDT.
+extends = "esp32s3-retained-crash"
+board = "esp32s3-m5-cores3:nsh"
+board-dir = "../../platform/cores3/board"
+image = "nuttx.bin"
+requires-qemu = false
+hal = { imu = "none", gnss = "none", watchdog = "nuttx" }
+
+[watchdog]
+device = "/dev/watchdog0"
+mode = "runtime"
+
+[kconfig.values]
+ESP32S3_QEMU_IMAGE = false
+RAW_BINARY = true
+ESP32S3_USBSERIAL = true
+OTHER_SERIAL_CONSOLE = true
+UART0_SERIAL_CONSOLE = false
+BOARDCTL_RESET_CAUSE = true
+WATCHDOG = true
+ESP32S3_MWDT0 = true
+WATCHDOG_AUTOMONITOR = false
+WATCHDOG_PANIC_NOTIFIER = false
+# Report from the same native RAM syslog channel as the product after USB reopens.
+SYSLOG_CONSOLE = false
+SYSLOG_DEFAULT = false
+SYSLOG_CHAR = false
+RAMLOG = true
+RAMLOG_SYSLOG = true
+RAMLOG_NONBLOCKING = true
+RAMLOG_BUFSIZE = 4104
+SYSLOG_MAX_CHANNELS = 1
+SYSLOG_DEVPATH = '"/dev/kmsg"'
+
+[kconfig.require]
+ESP32S3_QEMU_IMAGE = false
+ESP32S3_FLASH_16M = true
+ESP32S3_USBSERIAL = true
+ESP32S3_MWDT0 = true
+WATCHDOG = true
+RAMLOG_SYSLOG = true
+RAMLOG_NONBLOCKING = true
+SYSLOG_DEVPATH = '"/dev/kmsg"'
+BOARDCTL_RESET_CAUSE = true

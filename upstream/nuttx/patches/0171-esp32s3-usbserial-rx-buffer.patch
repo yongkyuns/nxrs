@@ -1,0 +1,40 @@
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -826,6 +826,17 @@
+ 	default n
+ 	select OTHER_UART_SERIALDRIVER
+ 	select ARCH_HAVE_SERIAL_TERMIOS
++
++config ESP32S3_USBSERIAL_RXBUFSIZE
++	int "USB-Serial software receive buffer size"
++	default 64
++	range 64 4096
++	depends on ESP32S3_USBSERIAL
++	---help---
++		Size of the software receive ring, including one reserved byte.
++		The hardware endpoint remains 64 bytes. Allow room for a complete
++		application burst before the receiving task is scheduled; this
++		driver has no receive flow control and discards a full ring.
+ 
+ config ESP32S3_OTG
+ 	bool "USB OTG"
+--- a/arch/xtensa/src/esp32s3/esp32s3_usbserial.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_usbserial.c
+@@ -94,7 +94,7 @@
+  * Private Data
+  ****************************************************************************/
+ 
+-static char g_rxbuffer[ESP32S3_USBCDC_BUFFERSIZE];
++static char g_rxbuffer[CONFIG_ESP32S3_USBSERIAL_RXBUFSIZE];
+ static char g_txbuffer[ESP32S3_USBCDC_BUFFERSIZE];
+ 
+ static struct esp32s3_priv_s g_usbserial_priv =
+@@ -130,7 +130,7 @@
+   .isconsole = true,
+   .recv      =
+     {
+-      .size    = ESP32S3_USBCDC_BUFFERSIZE,
++      .size    = sizeof(g_rxbuffer),
+       .buffer  = g_rxbuffer,
+     },
+   .xmit      =

@@ -22,7 +22,7 @@ from check_examples import ROOT, command, create_project, environment, phases, r
 sys.path.insert(0, str(ROOT / 'tests'))
 from rtos_harness.nuttx import verify_identity
 
-IMAGE = ROOT / 'target/build/hello/esp32s3-qemu-mock/nuttx/nuttx.merged.bin'
+IMAGE = ROOT / 'target/build/hello-esp32s3_qemu_mock/nuttx/nuttx.merged.bin'
 REPORT = ROOT / 'target/first-firmware'
 
 

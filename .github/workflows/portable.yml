@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RUSTUP_TOOLCHAIN: 1.90.0
+  RUSTUP_TOOLCHAIN: 1.100.0
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
-          toolchain: 1.90.0
+          toolchain: 1.100.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
@@ -42,12 +42,18 @@ jobs:
           python -m unittest discover -s tests/host -p test_spi_ffi.py -v
       - name: Editor configuration regressions
         run: python -m unittest discover -s tests/host -p test_clangd_setup.py -v
+      - name: Bounded GNSS assistance provider and HTTP framing
+        run: |
+          python -m unittest discover -s tools/tracker-map -p test_aiding.py -v
+          python -m unittest discover -s tools/tracker-map -p test_public_mga.py -v
       - name: Ubuntu package setup failure controls
         run: python -m unittest discover -s tests/host -p test_ci_apt.py -v
       - name: Enforce actual workspace dependency boundaries
         run: python tools/check-architecture.py
       - name: Qualify reusable IMU drivers and device contract
-        run: cargo test --locked -p nxrs-peripheral -p nxrs-bmi270 -p nxrs-lsm6dso -p nxrs-gpio -p nxrs-spi -p nxrs-acquisition
+        run: cargo test --locked -p nxrs-peripheral -p nxrs-bmi270 -p nxrs-lsm6dso -p nxrs-gpio -p nxrs-spi -p nxrs-acquisition -p nxrs-touch -p nxrs-display
+      - name: Wearable physiological processing and chip register contracts
+        run: cargo test --locked -p nxrs-health-service -p nxrs-max30208 -p nxrs-max86141
       - name: Consolidated probes and typed experiment cases
         run: |
           cargo test --locked -p nxrs-boot --lib
@@ -65,19 +71,27 @@ jobs:
           done
       - name: Native filesystem binding rejection controls
         run: python -m unittest discover -s tests/host -p test_directory_abi.py -v
+      - name: Console record output admission controls
+        run: python -m unittest discover -s tests/host -p test_console_output.py -v
+      - name: RAM syslog native admission and buffer controls
+        run: |
+          python -m unittest discover -s tests/host -p test_syslog_output.py -v
+          python -m unittest discover -s tests/host -p test_ramlog_buffer.py -v
       - name: Camera inspection runtime and session policies (no devices)
         run: |
           cargo test --locked -p nxrs-std-stream --bin nxrs-std-stream
           python -m unittest discover -s tests/host -p test_camera_session.py -v
-      - name: Two-board GATT runner negative controls (no devices)
+      - name: Radio qualification runner controls (no devices)
         run: |
           python -m unittest discover -s tests/host -p test_gatt_client_runner.py -v
           python -m unittest discover -s tests/host -p test_gatt_native_process.py -v
           python -m unittest discover -s tests/host -p test_radio_client.py -v
           python -m unittest discover -s tests/host -p test_radio_echo.py -v
+          python -m unittest discover -s tests/nuttx-std/tracker-hardware -p test_bench.py -v
       - name: Documentation and dependency setup guards (no toolchain build)
         run: |
           python -m unittest discover -s tests/host -p test_evaluation_docs.py -v
+          python -m unittest discover -s tests/host -p test_xtensa_literal_calls.py -v
           python -m unittest discover -s tests/host -p test_upstream_layout.py -v
           python -m unittest discover -s tests/host -p test_esp_mbedtls_allocators.py -v
           python -m unittest discover -s tests/host -p test_arc4random_entropy.py -v
@@ -96,7 +110,9 @@ jobs:
   native:
     name: Native qualification (${{ matrix.os }})
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 15
+    # Cold native SDK and detached-consumer builds exceeded the previous
+    # macOS job limit. Allow the same bounded budget on every host.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -117,7 +133,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
-          toolchain: 1.90.0
+          toolchain: 1.100.0
           components: clippy
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -126,14 +142,32 @@ jobs:
         run: |
           git rev-parse HEAD
           rustc --version --verbose
+      - name: Headless Motion Tracker and observation log rotation
+        if: runner.os != 'Windows'
+        run: |
+          python tests/native/motion_tracker.py
+          cargo test --locked -p nxrs-log-qualification --test file -- --nocapture
+          cargo test --locked -p nxrs-telemetry-service --lib publication::tests
       - name: Portable applications, mocks and actual native adapters
         run: |
           cargo test --locked
-          cargo test --locked -p nxrs-build-support -p nxrs-detector-build-support -p nxrs-build
+          cargo test --locked -p nxrs-connectivity-service --all-features
+          cargo test --locked -p nxrs-log-router --lib wire::tests
+          cargo test --locked -p nxrs-cellular -p nxrs-ssh --lib
+      - name: Tracker settings failure allocation and policy controls
+        run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
+      - name: Build frontend and support
+        run: cargo test --locked -p nxrs-build-support -p nxrs-detector-build-support -p nxrs-build
+      - name: Named microphone access and ownership
+        run: |
+          cargo test --locked -p nxrs-audio --lib
+          cargo test --locked -p nxrs-device --no-default-features --features audio --test audio
+      - name: Matter gateway protocol and lifecycle
+        run: cargo test --locked --manifest-path gateway/Cargo.toml -p nxrs-gateway-matter --lib
       - name: Real shared file and UDP APIs without hardware admission
         run: |
-          cargo test --locked -p nxrs-storage --features recording --test std_recording
-          cargo test --locked -p nxrs-transport --features udp --test std_udp --test typed_udp
+          cargo test --locked -p nxrs-media-recording --features recording --test std_recording
+          cargo run --locked -p nxrs-std-udp -- pass
       - name: Native HAL integration under unset, mock and host profiles
         run: python tests/native/qualify.py
       - name: Scan fixture single-wait owner tests
@@ -181,17 +215,33 @@ jobs:
           python tests/host/test_linux_radio_native.py
       - name: Detached consumers use declared Cargo dependencies
         run: python -m unittest discover -s tests/host -p test_external_consumers.py -v
-      - name: Native simulator and bounded worker
+      - name: Native simulator, navigation and demo lifecycle
         env:
           NXRS_PLATFORM: mock
         run: |
           cargo test --locked -p nxrs-simulator
-          cargo test --locked -p nxrs-navigation-services --lib --test active
+          cargo test --locked -p nxrs-imu -p nxrs-gnss --lib
+          cargo test --locked -p nxrs-navigation-services --features ble --lib \
+            --test active --test estimator_allocations --test collector \
+            --test public_contract --test syslog_allocation
+          cargo test --locked -p nxrs-native-integration --test device_playback
+          cargo test --locked -p nxrs-acquisition --features playback --lib
+          python -m unittest discover -s tools/tests -p test_prepare_sensor_playback.py -v
+          python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_fusion_playback.py -v
+          python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_stack_headroom.py -v
+          cargo test --locked -p nxrs-event-demo -p nxrs-dual-imu-demo -p nxrs-smartwatch
           cargo run --locked -p nxrs-simulator --bin nxrs-simulator
+      - name: Navigation with the release worker stack budget
+        if: runner.os == 'Linux'
+        env:
+          NXRS_PLATFORM: mock
+        run: |
+          cargo test --locked --release -p nxrs-navigation-services --lib --test active --test estimator_allocations
+          cargo test --locked --release -p nxrs-native-integration --test device_playback
       - name: Lint capability APIs, services and test composition
         env:
           NXRS_PLATFORM: ${{ matrix.platform }}
-        run: cargo clippy --locked -p nxrs-camera -p nxrs-storage -p nxrs-transport -p nxrs-camera-service -p nxrs-recording-service -p nxrs-telemetry-service -p nxrs-camera-test-support -p nxrs-native-integration --lib -- -D warnings
+        run: cargo clippy --locked -p nxrs-camera -p nxrs-media-recording -p nxrs-camera-test-support -p nxrs-native-integration --lib -- -D warnings
 
   no-std:
     name: No-std Cortex-M0 compile
@@ -203,7 +253,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
-          toolchain: 1.90.0
+          toolchain: 1.100.0
           targets: thumbv6m-none-eabi,wasm32-unknown-unknown
       - name: Compile shared qualification and services without selecting a backend
         run: cargo check --locked -p nxrs-camera-test-support --lib --target thumbv6m-none-eabi
@@ -222,13 +272,15 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
-          toolchain: 1.90.0
+          toolchain: 1.100.0
           targets: wasm32-unknown-unknown
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Compile the same scenario registry to WebAssembly
         run: NXRS_PLATFORM=mock cargo build --locked --release --lib -p nxrs-simulator --target wasm32-unknown-unknown
+      - name: Check portable navigation for WebAssembly
+        run: NXRS_PLATFORM=mock cargo check --locked --lib -p nxrs-navigation-services --target wasm32-unknown-unknown --features portable-math
       - name: Install pinned browser test harness
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1

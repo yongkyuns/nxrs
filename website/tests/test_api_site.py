@@ -119,7 +119,16 @@ class ApiSiteTests(unittest.TestCase):
         self.render()
         path = self.out / 'api/helper/old.html'
         path.write_text('<meta http-equiv="refresh" content="0;url=struct.Helper.html">')
+        destination = self.out / 'api/helper/struct.Helper.html'
+        original = destination.read_text()
+        destination.write_text(original.replace('</main>',
+            '<a id="method.run" href="old.html#method.run">Run</a></main>'))
         check.check(self.out, '/nxrs/')
+        destination.write_text(destination.read_text().replace('href="old.html#method.run"',
+                                                                'href="old.html#method.missing"'))
+        with self.assertRaisesRegex(ValueError, 'missing anchor'):
+            check.check(self.out, '/nxrs/')
+        destination.write_text(original)
         path.write_text('<meta http-equiv="refresh" content="0;url=struct.Missing.html">')
         with self.assertRaisesRegex(ValueError, 'missing local redirect target'):
             check.check(self.out, '/nxrs/')

@@ -1,5 +1,5 @@
 //! Physical-frame qualification. No synthetic source can satisfy this target.
-use camera::{Camera, DeviceError, Format, PixelFormat};
+use camera::{Camera, Device, DeviceError, Format, PixelFormat};
 use std::time::{Duration, Instant};
 
 const FORMAT: Format = Format {
@@ -24,7 +24,13 @@ fn capture(mut camera: impl Camera, format: Format, dump: bool) -> Result<(), De
                     let started = Instant::now();
                     let frame =
                         camera.poll_frame(origin.elapsed().as_millis() as u64, &mut buffer)?;
-                    if started.elapsed() > Duration::from_millis(50) {
+                    let poll_time = started.elapsed();
+                    if poll_time > Duration::from_millis(50) {
+                        println!(
+                            "NXRS_CAMERA_POLL us={} delivered={}",
+                            poll_time.as_micros(),
+                            frame.is_some()
+                        );
                         return Err(DeviceError::Timeout);
                     }
                     if let Some(frame) = frame {
@@ -95,7 +101,12 @@ fn main() {
             }
         }
     }
-    let result = camera::open().and_then(|camera| capture(camera, format, dump));
+    let device = device::camera::primary_camera();
+    assert!(core::ptr::eq(device, device::camera::camera()));
+    let result = device.open().and_then(|camera| {
+        assert!(matches!(camera::open(), Err(DeviceError::Busy)));
+        capture(camera, format, dump)
+    });
     if let Err(error) = result {
         eprintln!("NXRS_CAMERA_FAIL error={error:?}");
         std::process::exit(1);

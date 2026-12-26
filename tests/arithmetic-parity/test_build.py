@@ -1,8 +1,11 @@
 """Negative controls for frozen sources and actual compiler-package binding."""
 import json
+import contextlib
+import io
 from pathlib import Path
 import tempfile
 import unittest
+import sys
 from unittest.mock import Mock, patch
 
 import build
@@ -10,6 +13,19 @@ import generate
 
 
 class BuildEvidenceTests(unittest.TestCase):
+    def test_rust_cli_requires_measured_native_context_before_building(self):
+        argv = ['build.py', 'rust']
+        for name in ('generated', 'sysroot', 'cargo', 'target', 'ld', 'ledger',
+                     'compiler-provenance', 'cargo-target', 'out'):
+            argv.extend(['--' + name, '/unused'])
+        stderr = io.StringIO()
+        with patch.object(sys, 'argv', argv), patch.object(build, 'rust_input') as compile_input, \
+                contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as error:
+            build.main()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn('--native-context', stderr.getvalue())
+        compile_input.assert_not_called()
+
     def package_fixture(self, root):
         (root / "bin").mkdir()
         (root / "lib").mkdir()

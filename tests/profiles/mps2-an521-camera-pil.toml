@@ -1,0 +1,67 @@
+# Cortex-M33 software-path proxy for the compact camera profile.
+extends = "mps2-an521-mock"
+hal = { camera = "mock" }
+
+[camera]
+jpeg-encoding = "software"
+width = 160
+height = 120
+jpeg-buffer-bytes = 16384
+
+[build]
+abi-profile = "minimal"
+size-optimized = true
+
+[kconfig.values]
+DEBUG_FEATURES = true
+DEBUG_ASSERTIONS = true
+DEBUG_SYMBOLS = true
+DEBUG_LINK_MAP = true
+STACK_COLORATION = true
+NET = true
+NET_IPv4 = true
+NET_TCP = true
+NET_TCPPROTO_OPTIONS = true
+NET_TCP_WRITE_BUFFERS = true
+NET_LOOPBACK = true
+NET_SOCKOPTS = true
+SCHED_HPWORK = true
+NETDEV_LATEINIT = true
+ARCH_FPU = false
+SMP = false
+DISABLE_PTHREAD = false
+DEBUG_SCHED = false
+DEBUG_SCHED_ERROR = false
+RAM_SIZE = 532480
+PTHREAD_STACK_DEFAULT = 32768
+INIT_STACKSIZE = 8192
+SCHED_HPWORKSTACKSIZE = 4096
+NET_SEND_BUFSIZE = 8192
+NET_MAX_SEND_BUFSIZE = 8192
+# Release the generic mock profile’s backtrace instrumentation for the measured camera build.
+FS_PROCFS = "default"
+FS_PROCFS_EXCLUDE_MEMINFO = "default"
+FS_PROCFS_EXCLUDE_PROCESS = "default"
+MM_BACKTRACE = "default"
+MM_BACKTRACE_DEFAULT = "default"
+SCHED_BACKTRACE = "default"
+UNWINDER_ARM = "default"
+
+[kconfig.require]
+ARCH_ARM = true
+ARCH_BOARD_MPS2_AN521 = true
+NET_TCP = true
+NET_TCPPROTO_OPTIONS = true
+NET_TCP_WRITE_BUFFERS = true
+NET_LOOPBACK = true
+RAM_SIZE = 532480
+STACK_COLORATION = true
+ARCH_FPU = false
+SMP = false
+DISABLE_PTHREAD = false
+DEBUG_SCHED = false
+DEBUG_SCHED_ERROR = false
+NET = true
+UNWINDER_FRAME_POINTER = "default"
+FS_PROCFS_EXCLUDE_MEMINFO = "default"
+FS_PROCFS_EXCLUDE_PROCESS = "default"

@@ -43,12 +43,12 @@ Build each profile with the same Cargo manifest and the same sensor overlay, if
 one is used.
 
 ```sh
-cargo +1.90.0 nxrs build \
+cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
-  --profile cores3-imu-qualification --out target/s8-imu-flat
-cargo +1.90.0 nxrs build \
+  --target cores3_imu_qualification --out target/s8-imu-flat
+cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
-  --profile cores3-protected-qualification --out target/s8-imu-protected
+  --target cores3_protected_qualification --out target/s8-imu-protected
 ```
 
 Follow the [protected image procedure](../imu-protected/README.md#rust-runtime-witness)
@@ -74,6 +74,37 @@ bucket counts observations above the last bound. Each histogram includes
 An incomplete drain, missing I²C observation or dropped probe event invalidates
 the timing run. Keep a matched baseline without the probe to assess overhead.
 
+## Dual-IMU noise and temperature
+
+The `allan-capture` binary records both CoreS3 BMI270s with the device's normal
+100 Hz, ±4 g and ±2000°/s settings. It also reads each chip's die temperature
+about once per second on its acquisition worker.
+
+```sh
+cargo nxrs build \
+  --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
+  --profile m5stack-cores3-dual-imu --bin allan-capture \
+  --features probe --command allan_capture --stack-size 24576 \
+  --out target/cores3-allan
+```
+
+After backing up and verifying the device's current firmware, run
+`allan_capture 120` in NSH for a two-minute preflight. Check both streams'
+sequence continuity, actual rates, temperature cadence and completion counts.
+For a stationary 10.5-hour trial, run `allan_capture 37800` and keep the board
+still. `A` lines carry lane, sequence, monotonic capture time, nominal interval,
+capture-time flag and six SI-value float bit patterns. `T` lines carry lane,
+monotonic register-read time and Celsius float bits. The numeric fields are
+hexadecimal except lane and capture-time flag. `ALLAN_TEMP_END` and `ALLAN_END`
+report counts and failures. Save raw records and retain gaps explicitly.
+Restore and verify the original firmware at the end.
+
+For bias characterization, exclude warm-up, movement and gaps, then fit each
+axis's temperature slope on contiguous training periods and evaluate the raw
+and corrected overlapping Allan deviation on separate held-out periods. Use
+the same samples for both curves. A small observed temperature range limits
+what can be learned about temperature dependence.
+
 ## Capture scheduler and I²C notes
 
 Use `--features probe` and these additional build flags in both modes.
@@ -95,6 +126,14 @@ For the wired DevKit run, also add `--kconfig-enable SCHED_INSTRUMENTATION_SWITC
 and `--kconfig-enable SCHED_INSTRUMENTATION_IRQHANDLER`. GPIO16 must be the
 only active GPIO interrupt on the board. The collector filters IRQ notes to
 the GPIO controller vector. Omit those two flags for periodic wake.
+
+For the DevKit profiles, add these note settings when enabling the note drivers.
+
+```sh
+--kconfig-set DRIVERS_NOTERAM_BUFSIZE=32768 \
+--kconfig-set DRIVERS_NOTE_TASKNAME_BUFSIZE=512 \
+--kconfig-set SCHED_INSTRUMENTATION_FILTER_DEFAULT_MODE=0x0
+```
 
 Check the effective config for a single core, a 32 KiB note ring, and
 pseudo-filesystem operations enabled. The fixture disables tracing during setup,
@@ -219,3 +258,29 @@ in one Cargo output directory. Local flat/protected checks compile production
 Rust and the enabled native SPI header layout and relocatably link the selected
 path; they do not boot the firmware or exercise an electrical bus. GPIO and
 I²C physical qualification requirements remain unchanged.
+
+## CoreS3 I²C command chain
+
+The dual-IMU profile opts into the ESP32-S3 command chain for 7-bit
+register reads with a one-byte register address and up to 31 returned bytes.
+The I²C controller sends the repeated START and STOP and posts one completion.
+Reads of 32 bytes or more and other transfer shapes use the existing command
+path. The driver
+keeps ownership through a failed transfer and resets the controller
+before the next caller can use it. SMP, polled and traced builds use the
+existing implementation. [ESP32-S3 I²C controller](https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=993)
+
+Run the witness on a CoreS3 with both BMI270s installed and no acquisition
+session open. Verify that address `0x6f` is unused on this fixture.
+The boot-time witness checks the actual chip IDs after alternating
+short and long reads and injecting an address NACK in both paths.
+
+```sh
+EXTRALINKCMDS=--wrap=init_main cargo +1.100.0 nxrs build motion_tracker-m5stack_cores3_dual_imu \
+  --target-c-source tests/nuttx-std/imu-qualification/i2c-chain.c \
+  --out target/cores3-i2c-witness
+```
+
+The boot console should report `CoreS3 I2C chain witness: 0`. After
+checking the transfer witness, use the normal Motion Tracker BLE recording
+to verify both sensor sequences under load.

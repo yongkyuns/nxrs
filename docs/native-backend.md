@@ -1,14 +1,12 @@
 # Native backend qualification
 
-`tests/native` qualifies camera replay, directory recording and UDP using their
-explicit HAL APIs. The small composition helper in `tests/camera-support` is
-shared with portable and NuttX qualification; production code cannot depend on
-it. The former `app/nxrs` replay CLI is retired. `app/home-cam` owns product-level
-camera integration and its tests.
+A developer can exercise camera replay, recording, and packet handling on a computer before adding a camera or board. The `tests/native` fixture uses the public replay and recording APIs with real files, and exercises UDP through Rust’s standard library. Its small composition in `tests/camera-support` also serves portable and NuttX qualification. Use target or physical tests for behavior that depends on a device, scheduler, or radio.
+
+The former `app/nxrs` replay CLI is retired. `app/home-cam` owns product-level camera integration and its tests.
 
 ## Implemented adapters
 
-- `ReplayCamera` reads a bounded packed Gray8/RGB565 file during setup. After
+- `ReplayCamera` reads a bounded packed Gray8/RGB565/YUYV file during setup. After
   setup it performs bounded in-memory capture with a configurable virtual frame
   period. Timestamps describe the replay schedule, not original exposure time.
   EOF stays pending; stop/start restarts the input. This is not a live camera.
@@ -56,16 +54,16 @@ substitute for flush/finish.
 
 Version-1 records have a 40-byte little-endian header followed by exactly len
 payload bytes: magic `RCAMREC1` (8), width (u16), height (u16), format (u8;
-Gray8=0/Rgb565=1/Jpeg=2), reserved zero (3), sequence (u64), timestamp_ms (u64),
+Gray8=0/Rgb565=1/Jpeg=2/Yuyv=3), reserved zero (3), sequence (u64), timestamp_ms (u64),
 len (u64). The reader validates metadata, input length and an allocation limit.
-The telemetry service's existing 28-byte encoding is unchanged.
+The camera qualification's packet summary uses its existing 28-byte encoding.
 
 ## Pipeline evidence
 
 Run all native tests under unset, mock and host profiles:
 
 ```sh
-RUSTUP_TOOLCHAIN=1.90.0 python3 tests/native/qualify.py
+RUSTUP_TOOLCHAIN=1.100.0 python3 tests/native/qualify.py
 ```
 
 For one profile, use `cargo test --locked -p nxrs-native-integration` directly.

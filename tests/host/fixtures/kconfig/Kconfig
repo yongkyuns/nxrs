@@ -11,6 +11,10 @@ config LIMIT
     range 1 10
     default 5
 
+config ADDRESS
+    hex
+    default 0x10
+
 config ALT
     bool "Alternate prerequisite"
 
@@ -63,3 +67,10 @@ config OTHERWISE
 config OTHERWISE
     bool "Another definition"
     depends on GATE
+
+config PROMPT_GATE
+    bool "Show the conditional setting"
+
+config PROMPT_ONLY
+    bool "Conditional setting" if PROMPT_GATE
+    default y

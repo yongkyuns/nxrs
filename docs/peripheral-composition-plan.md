@@ -46,11 +46,11 @@ hardware evidence and continue independent host work when devices are absent.
 
 Read `hal/imu/src/{api,bmi270,cadence}.rs`,
 `hal/imu/src/platform/nuttx/{mod,irq,signal}.rs`, `hal/imu/src/test_support.rs`,
-`hal/acquisition/src/`, `tools/build-support/src/profile.rs`,
+`shared/acquisition/src/`, `tools/build-support/src/profile.rs`,
 `tools/build/src/{deployment,cargo_graph}.rs` and
 `platform/cores3/profile.toml`.
 
-1. Trace profile values through `configure_hal` to resource acquisition. Record
+1. Trace profile values through `configure_capability` to resource acquisition. Record
    that driver selection currently accepts only BMI270 and construction is
    hardcoded. Record device path, address, frequency, wake and stack propagation.
 2. Inventory the current startup/configuration checks, FIFO decode/overflow tests,
@@ -187,7 +187,7 @@ the changed input/ordering appears in provenance and build identity.
 ## S6 — Connect resolution to normal builds and factories
 
 Depends on S5. Change `tools/build-support/src/lib.rs`,
-`tools/build/src/{build,reuse,cargo_graph}.rs`, `tools/build-support/cargo/hal.rs`,
+`tools/build/src/{build,reuse,cargo_graph}.rs`, `tools/build-support/cargo/capability.rs`,
 `hal/imu/src/platform/` and detached-consumer tests.
 
 1. Emit a versioned resolved-profile file atomically per build and implement
@@ -542,6 +542,15 @@ configuration, persistent instance storage and ownership/fault state. Common HAL
 machinery controls construction; aliases return the same object. Keep the
 session's stop/join and typed callback contract independent from permanent identity.
 
+The [current ownership limits](static-device-composition.md#permanent-device-objects-and-temporary-sessions)
+remain part of issue #246: duplicate acquisition is checked at runtime, while
+repository rules constrain the public IMU/GNSS/battery construction APIs.
+Review that boundary for external catalogues before claiming uniqueness for all
+safe Rust callers. Record the limits of BSP endpoint identity and direct native
+access. Named capability groups alone do not complete the physical hierarchy
+goal; define the remaining configuration/inspection relationships and application
+needs without adding a runtime registry merely to complete a tree.
+
 Migrate `hal/imu/src/platform/nuttx/{mod,device,irq}.rs`, session integration and
 every global poison path. Define private runtime access and prove that Drop cannot
 allow reacquisition while old workers/callbacks can still use the instance.
@@ -572,6 +581,12 @@ external-consumer witnesses. Do not let a fixture that includes both sensor HALs
 hide undeclared sibling catalog access. Preserve explicit simulation/qualification
 profiles and portable service logic.
 
+Demonstrate reuse with a stable logical alias and unchanged application/service
+source across supported board or chip selections. Each selected device must meet
+the same required capability contract; a shared name cannot provide a missing
+driver, sample rate or timing guarantee. Keep this evidence separate from native
+and physical qualification.
+
 The external product witness additionally selects a product-owned catalogue,
 inherits a renamed optional path driver through Cargo workspace metadata,
 compiles generated construction, and rejects stale workspace/catalogue inputs.
@@ -597,6 +612,22 @@ real common preparation path. Confirm `nuttx_helper_ownership.rs` and
 directory through endpoint/model/instance-count/catalog changes and back to the
 original profile, plus stale-target and concurrent-profile negative cases.
 
+The concurrent-profile gate uses `tools/qualify-concurrent-builds.py` and its
+independent `tools/check-concurrent-builds.py` checker. It builds the ordinary
+CoreS3 `event-demo` profile and the existing LSM6DSO overlay in fresh sibling
+outputs, using one frontend compiled from the clean identified source revision.
+Both child builds must remain alive across observation of both complete prepared
+input sets. Final checks retain configuration actually consumed by Cargo,
+per-output native helpers and private SDK/link paths, driver inclusion/exclusion,
+provenance and target artifacts. Host regressions reject contaminated evidence
+and exercise early exit, build failure, timeout, interruption and descendant
+cleanup. The existing ESP32-S3 job runs the pair and uploads a checked finite
+bundle for relocation replay; see
+[concurrent profile qualification](build-system.md#concurrent-profile-qualification).
+Report the exact source revision and observed result for each run. This gate
+does not qualify CPU parallelism, static-memory sizes, allocation behavior or
+physical device concurrency, and does not close the remaining D5/S8 gates.
+
 The implementation acceptance matrix is:
 
 | Area | Required evidence |
@@ -609,6 +640,15 @@ The implementation acceptance matrix is:
 | Freshness and package use | A→B→A, changed catalog/instance count, stale/mismatched inputs, concurrent profiles and isolated detached consumers |
 | Native and memory evidence | Selected helper/ABI checks, final map/code/data inspection, static state versus remaining allocation inventory |
 | Portability | The same application/service policy and normal entry points work across selected sensor implementations |
+
+The [acquisition memory witness](memory-qualification.md#acquisition-lifetime-witness)
+separates construction, completed first wait, stop/join and session drop for one
+and two workers, then repeats each lifecycle eight times. Its Linux Rust-allocator
+measurements and ownership inventory complement linked static-object evidence;
+they do not measure native NuttX heap/descriptor costs, stack high-water marks or
+physical sensor execution. Joined sessions still own cancellation/state allocations
+until dropped. Keep those two reclamation boundaries distinct in future target
+measurements and in the remaining D5 allocation accounting.
 
 Run the relevant existing commands above, build-support/build tests, boundary
 regressions and external-consumer suites. Inspect actual target Cargo artifacts
@@ -672,12 +712,11 @@ mixed input set and remove stale reports before checking new evidence.
 
 These finite target-image checks address the same-model, mixed-model and
 unconsumed-capability cases in D5's implementation-selection and permanent-state
-evidence. They do not execute physical device sessions. Complete allocation
-accounting and an explicit simultaneous different-profile/separate-output build
-witness remain separate items. Same-output locking and sequential profile-switch
-tests already cover their respective concurrency and freshness cases. Physical
-S8 behavior and any performance or whole-system memory claims require their own
-evidence.
+evidence. The [concurrent profile qualification](build-system.md#concurrent-profile-qualification)
+covers simultaneous builds with separate outputs. Same-output locking and
+sequential profile-switch tests cover their respective concurrency and
+freshness cases. Physical S8 behavior, target allocation accounting and
+whole-system performance and memory measurements require separate evidence.
 
 Update architecture docs, HAL READMEs and AGENTS rules to the implemented state,
 remove superseded migration guidance and retain source/qualification provenance.

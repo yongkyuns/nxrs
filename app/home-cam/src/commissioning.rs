@@ -1,10 +1,12 @@
 //! One-time product input. Saved records never acquire the console.
 #![forbid(unsafe_code)]
-use config::Store;
+use crate::failure::Failure;
+use connectivity::WifiAuth;
 use home_cam::{
     bootstrap::{self, Commission},
     network::Profile,
 };
+use settings::CredentialStore;
 use std::{
     io::{self, Read, Write},
     sync::Arc,
@@ -40,22 +42,31 @@ fn exact(input: &mut impl Read, mut bytes: &mut [u8], until: Instant) -> io::Res
 }
 
 pub(crate) fn load<I: Read + Write>(
-    store: &mut impl Store,
+    store: &mut impl CredentialStore,
     open: impl FnOnce() -> io::Result<I>,
-) -> Result<Settings, String> {
-    let saved = bootstrap::load(store).map_err(|e| format!("commission load {e:?}"))?;
-    let wifi = Profile::load(store).map_err(|e| format!("Wi-Fi load {e:?}"))?;
+) -> Result<Settings, Failure> {
+    let saved = bootstrap::load(store).map_err(|e| Failure::Settings("commission load", e))?;
+    let wifi = Profile::load(store).map_err(|e| Failure::NetworkProfile("Wi-Fi load", e))?;
     let mut input = if saved.is_none() || wifi.is_none() {
-        Some(open().map_err(|e| format!("commissioning open {e:?}"))?)
+        Some(open().map_err(|e| Failure::Io("commissioning open", e))?)
     } else {
         None
     };
     let commission = match saved {
         Some(value) => value,
         None => {
-            let input = input.as_mut().ok_or("missing commissioning input")?;
-            let packet = read_commission(input).map_err(|e| format!("commission input {e:?}"))?;
-            bootstrap::provision(store, &packet).map_err(|e| format!("commission save {e:?}"))?
+            let input = input
+                .as_mut()
+                .ok_or(Failure::State("missing commissioning input"))?;
+            let mut packet = [0; Commission::MAX_BYTES];
+            let result = read_commission(input, &mut packet)
+                .map_err(|e| Failure::Io("commission input", e))
+                .and_then(|length| {
+                    bootstrap::provision(store, &packet[..length])
+                        .map_err(|e| Failure::Settings("commission save", e))
+                });
+            packet.fill(0);
+            result?
         }
     };
     let save_wifi = wifi.is_none();
@@ -63,12 +74,16 @@ pub(crate) fn load<I: Read + Write>(
         Some(value) => {
             if let Some(input) = &mut input {
                 writeln!(input, "NXRS_WIFI_CREDENTIALS_SAVED")
-                    .map_err(|e| format!("commission acknowledgement {e:?}"))?;
+                    .map_err(|e| Failure::Io("commission acknowledgement", e))?;
             }
             value
         }
-        None => read_wifi(input.as_mut().ok_or("missing Wi-Fi input")?)
-            .map_err(|e| format!("Wi-Fi input {e:?}"))?,
+        None => read_wifi(
+            input
+                .as_mut()
+                .ok_or(Failure::State("missing Wi-Fi input"))?,
+        )
+        .map_err(|e| Failure::Io("Wi-Fi input", e))?,
     };
     // The native owner restores termios and closes before network initialization.
     drop(input);
@@ -79,8 +94,11 @@ pub(crate) fn load<I: Read + Write>(
     })
 }
 
-fn read_commission(input: &mut (impl Read + Write)) -> io::Result<Vec<u8>> {
-    let maximum = Commission::MAX_BYTES;
+fn read_commission(
+    input: &mut (impl Read + Write),
+    bytes: &mut [u8; Commission::MAX_BYTES],
+) -> io::Result<usize> {
+    let maximum = bytes.len();
     writeln!(input, "NXRS_BOOTSTRAP_PROVISION_READY max={maximum}")?;
     let until = Instant::now() + Duration::from_secs(30);
     let mut header = [0; 2];
@@ -89,7 +107,6 @@ fn read_commission(input: &mut (impl Read + Write)) -> io::Result<Vec<u8>> {
     if length == 0 || length > maximum {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut bytes = vec![0; length];
     let mut offset = 0;
     loop {
         writeln!(input, "NXRS_BOOTSTRAP_INPUT_ACK offset={offset}")?;
@@ -100,7 +117,7 @@ fn read_commission(input: &mut (impl Read + Write)) -> io::Result<Vec<u8>> {
         exact(input, &mut bytes[offset..end], until)?;
         offset = end;
     }
-    Ok(bytes)
+    Ok(length)
 }
 
 fn read_wifi(input: &mut (impl Read + Write)) -> io::Result<Profile> {
@@ -109,40 +126,54 @@ fn read_wifi(input: &mut (impl Read + Write)) -> io::Result<Profile> {
     let mut lengths = [0; 2];
     exact(input, &mut lengths, until)?;
     let (ssid, password) = (lengths[0] as usize, lengths[1] as usize);
-    if !(1..=32).contains(&ssid) || password > 63 {
+    if !(1..=32).contains(&ssid) || (password != 255 && !(8..=63).contains(&password)) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut bytes = [0; 95];
-    exact(input, &mut bytes[..ssid + password], until)?;
-    Profile::new(&bytes[..ssid], &bytes[ssid..ssid + password])
-        .map_err(|_| io::ErrorKind::InvalidData.into())
+    let length = if password == 255 { 0 } else { password };
+    let result = exact(input, &mut bytes[..ssid + length], until).and_then(|()| {
+        let auth = if password == 255 {
+            WifiAuth::Open
+        } else {
+            WifiAuth::Wpa2Personal(&bytes[ssid..ssid + length])
+        };
+        Profile::new(&bytes[..ssid], auth).map_err(|_| io::ErrorKind::InvalidData.into())
+    });
+    bytes.fill(0);
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use settings::Store;
     use std::{cell::Cell, collections::BTreeMap, io::Cursor, rc::Rc};
     #[derive(Default)]
     struct Memory(BTreeMap<String, Vec<u8>>);
     impl Store for Memory {
-        fn get(&mut self, key: &str, out: &mut [u8]) -> Result<Option<usize>, config::Error> {
+        fn get(&mut self, key: &str, out: &mut [u8]) -> Result<Option<usize>, settings::Error> {
             self.0
                 .get(key)
                 .map(|v| {
                     out.get_mut(..v.len())
-                        .ok_or(config::Error::BufferTooSmall)?
+                        .ok_or(settings::Error::BufferTooSmall)?
                         .copy_from_slice(v);
                     Ok(v.len())
                 })
                 .transpose()
         }
-        fn set(&mut self, key: &str, value: &[u8]) -> Result<(), config::Error> {
+        fn set(&mut self, key: &str, value: &[u8]) -> Result<(), settings::Error> {
             self.0.insert(key.into(), value.to_vec());
             Ok(())
         }
-        fn remove(&mut self, key: &str) -> Result<(), config::Error> {
+        fn remove(&mut self, key: &str) -> Result<(), settings::Error> {
             self.0.remove(key);
             Ok(())
+        }
+    }
+    impl CredentialStore for Memory {
+        fn protection(&self) -> settings::CredentialProtection {
+            settings::CredentialProtection::UnprotectedDevelopment
         }
     }
     struct Input {
@@ -170,17 +201,46 @@ mod tests {
         }
     }
     fn packet() -> Vec<u8> {
-        Commission {
-            gateway: "192.168.1.2:8444".parse().unwrap(),
-            certificate_sha256: [1; 32],
-            token: [2; 32],
-            site: "s".into(),
-            camera: "c".into(),
-            gateway_id: "g".into(),
-        }
+        Commission::new(
+            "192.168.1.2:8444".parse().unwrap(),
+            [1; 32],
+            [2; 32],
+            "s".into(),
+            "c".into(),
+            "g".into(),
+        )
+        .unwrap()
         .encode()
         .unwrap()
     }
+    #[test]
+    fn explicit_open_is_distinct_from_missing_password() {
+        let read = |bytes: &[u8]| {
+            read_wifi(&mut Input {
+                bytes: Cursor::new(bytes.to_vec()),
+                closed: Default::default(),
+                output: Default::default(),
+            })
+        };
+        assert!(read(b"\x03\x00lab").is_err());
+        let open = read(b"\x03\xfflab").unwrap();
+        assert!(matches!(
+            open.command().unwrap(),
+            wifi::Command::Connect {
+                credentials: wifi::Credentials::Open,
+                ..
+            }
+        ));
+        let protected = read(b"\x03\x08labpassword").unwrap();
+        assert!(matches!(
+            protected.command().unwrap(),
+            wifi::Command::Connect {
+                credentials: wifi::Credentials::Wpa2Personal(_),
+                ..
+            }
+        ));
+    }
+
     #[test]
     fn saved_records_skip_usb_and_missing_records_release_it_before_returning() {
         for (saved_commission, saved_wifi) in
@@ -192,7 +252,7 @@ mod tests {
                 bootstrap::provision(&mut store, &packet).unwrap();
             }
             if saved_wifi {
-                Profile::new(b"lab", b"secret123")
+                Profile::new(b"lab", WifiAuth::Wpa2Personal(b"secret123"))
                     .unwrap()
                     .save(&mut store)
                     .unwrap();

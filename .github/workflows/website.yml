@@ -3,9 +3,9 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ['website/**', 'docs/**', 'README.md', 'app/std-demo/**', 'hal/**', 'service/**', 'shared/messaging/**', 'shared/simulation/**', 'driver/**', 'platform/**', 'tools/build-support/**', 'tools/detector-build-support/**', 'vendor/microflow/**', '.cargo/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/website.yml']
+    paths: ['website/**', 'docs/**', 'gateway/matter/*.md', 'gateway/tests/matter/*.md', 'tests/browser/tracker-demo/**', 'tests/browser/nuttx-sim/**', 'tests/browser/imu-demo/**', 'tests/browser/home-cam-demo/**', 'tests/browser/esp32s3-preemption/browser_devices.js', 'tests/rtos-characterization/PHYSICAL-RESULTS.md', 'tests/rtos-characterization/wroom-review-2026-11-17.json', 'tests/rtos-bench/std-overhead/results/mps2-an521.json', 'README.md', 'app/std-demo/**', 'tools/tracker-map/README.md', 'hal/**', 'service/**', 'shared/acquisition/**', 'shared/enrollment/**', 'shared/firmware-update/**', 'shared/map/**', 'shared/messaging/**', 'shared/simulation/**', 'shared/text/**', 'driver/**', 'platform/**', 'tools/build-support/**', 'tools/build/**', 'tools/detector-build-support/**', 'vendor/microflow/**', '.cargo/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/website.yml']
   pull_request:
-    paths: ['website/**', 'docs/**', 'README.md', 'app/std-demo/**', 'hal/**', 'service/**', 'shared/messaging/**', 'shared/simulation/**', 'driver/**', 'platform/**', 'tools/build-support/**', 'tools/detector-build-support/**', 'vendor/microflow/**', '.cargo/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/website.yml']
+    paths: ['website/**', 'docs/**', 'gateway/matter/*.md', 'gateway/tests/matter/*.md', 'tests/browser/tracker-demo/**', 'tests/browser/nuttx-sim/**', 'tests/browser/imu-demo/**', 'tests/browser/home-cam-demo/**', 'tests/browser/esp32s3-preemption/browser_devices.js', 'tests/rtos-characterization/PHYSICAL-RESULTS.md', 'tests/rtos-characterization/wroom-review-2026-11-17.json', 'tests/rtos-bench/std-overhead/results/mps2-an521.json', 'README.md', 'app/std-demo/**', 'tools/tracker-map/README.md', 'hal/**', 'service/**', 'shared/acquisition/**', 'shared/enrollment/**', 'shared/firmware-update/**', 'shared/map/**', 'shared/messaging/**', 'shared/simulation/**', 'shared/text/**', 'driver/**', 'platform/**', 'tools/build-support/**', 'tools/build/**', 'tools/detector-build-support/**', 'vendor/microflow/**', '.cargo/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/website.yml']
   workflow_dispatch:
 
 permissions:
@@ -44,10 +44,14 @@ jobs:
           python -m unittest discover -s website/tests -p 'test_*.py' -v
           node --check website/static/site.js
           node --check website/static/theme.js
+          node --test tests/browser/nuttx-sim/ram-uart.test.mjs tests/browser/tracker-demo/companion-map.test.mjs tests/browser/tracker-demo/sensor-export.test.mjs
+      - name: Check generated profile reference and editor schemas
+        run: cargo nxrs profile generate --check
       - name: Check generated architecture diagrams
         run: |
           node --check docs/assets/render-architecture.mjs
           node docs/assets/render-architecture.mjs --check
+          python docs/assets/std-overhead/render.py --check
       - name: Generate the public Rust API reference
         run: python website/build_api.py --out target/rust-api
       - name: Build complete guide and reference library
@@ -70,6 +74,12 @@ jobs:
             target/rust-api/manifest.json
           if-no-files-found: error
           retention-days: 14
+      - name: Configure the published Mapbox map
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+        run: |
+          python -c 'import os; from pathlib import Path; from website.tracker_demo import write_mapbox_config; write_mapbox_config(Path("target/website/demos/motion-tracker"), os.environ["MAPBOX_PUBLIC_TOKEN"])'
       - name: Package Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

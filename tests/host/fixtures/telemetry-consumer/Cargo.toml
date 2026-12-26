@@ -1,0 +1,23 @@
+[package]
+name = "telemetry-consumer"
+version = "0.0.0"
+edition = "2021"
+publish = false
+build = "deps/tools/protobuf-codegen/cargo/encode.rs"
+
+[workspace]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+delivery = { package = "nxrs-telemetry-service", path = "deps/service/telemetry", default-features = false }
+micropb = { version = "=0.8.0", default-features = false, features = ["encode"] }
+navigation = { package = "nxrs-navigation-services", path = "deps/service/navigation", default-features = false, features = ["telemetry"] }
+inertial = { package = "nxrs-imu", path = "deps/hal/imu" }
+messaging = { package = "nxrs-messaging", path = "deps/shared/messaging", features = ["latest"] }
+
+[build-dependencies]
+nxrs-protobuf-codegen = { path = "deps/tools/protobuf-codegen" }

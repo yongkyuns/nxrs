@@ -1,0 +1,113 @@
+board = "sim:nsh"
+target = "aarch64-nuttx-sim-darwin"
+crossdev = ""
+machine = "ARM64"
+image = "nuttx"
+requires-qemu = false
+hal = { imu = "nuttx", gnss = "nuttx", battery = "nuttx", touch = "nuttx", display = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx", console = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "hardware"
+
+[console]
+device = "/dev/console"
+
+[build]
+size-optimized = true
+
+[composition]
+version = 1
+mode = "hardware"
+
+[resources.receiver_uart]
+binding = "uart0"
+baud = 38400
+
+[resources.sensor_bus]
+binding = "tracker_i2c"
+frequency = 400000
+
+[devices.navigation]
+compatible = "u-blox,neo-m9n"
+bus = "receiver_uart"
+
+[devices.onboard]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x69
+wake = { kind = "periodic" }
+
+[devices.module]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x68
+wake = { kind = "periodic" }
+
+[devices.fuel_gauge]
+compatible = "x-powers,axp2101-fuel-gauge"
+bus = "sensor_bus"
+address = 0x34
+
+[aliases]
+gnss = "navigation"
+imu = "onboard"
+imu_secondary = "module"
+battery = "fuel_gauge"
+
+[display]
+device = "/dev/spi2"
+
+[touch]
+device = "/dev/input0"
+
+[kconfig.values]
+HOST_ARM64 = true
+SIM_WALLTIME_SLEEP = true
+PIPES = true
+SCHED_LPWORK = true
+SPI = true
+SPI_DRIVER = true
+SPI_EXCHANGE = true
+SPI_CMDDATA = true
+INPUT = true
+INPUT_FT5X06 = true
+FT5X06_POLLMODE = true
+FT5X06_SINGLEPOINT = true
+MTD = true
+RAMMTD = true
+RAMMTD_FLASHSIM = true
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true
+ALLOW_BSD_COMPONENTS = true
+NET = true
+NET_SOCKOPTS = true
+NET_BLUETOOTH = true
+NETDEV_LATEINIT = true
+NETDEV_IOCTL = true
+DRIVERS_WIRELESS = true
+DRIVERS_BLUETOOTH = true
+WIRELESS = true
+WIRELESS_BLUETOOTH = true
+WIRELESS_BLUETOOTH_HOST = true
+SMP = false
+NSH_PIPELINE = false
+NSH_NETINIT = false
+NETUTILS_NETINIT = false
+SPI_HWFEATURES = false
+MTD_CONFIG_NONE = false
+SERIAL_CONSOLE_TXBUFSIZE = 1024
+INIT_ENTRYPOINT = '"tracker_sim_init"'
+INIT_ENTRYNAME = '"tracker_sim_init"'
+FS_LOCK_BUCKET_SIZE = 16
+USEC_PER_TICK = 1000
+PTHREAD_STACK_DEFAULT = 32768
+SCHED_LPWORKSTACKSIZE = 8192
+MTD_CONFIG_NAME_LEN = 32
+RAMMTD_ERASESIZE = 4096
+RAMMTD_BLOCKSIZE = 256
+
+[kconfig.require]
+HOST_MACOS = true
+SMP = false

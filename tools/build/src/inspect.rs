@@ -58,7 +58,7 @@ pub fn query(request: Value) -> Result<Value> {
             .detector()?
             .map(|d| {
                 let mut v =
-                    json!({"model":d.model,"stack-bytes":d.stack_bytes,"sample-ms":d.sample_ms});
+                    json!({"model":d.model,"sample-ms":d.sample_ms});
                 if let Some(c) = d.compute_core {
                     v["compute-core"] = json!(c);
                 }
@@ -104,6 +104,15 @@ pub fn query(request: Value) -> Result<Value> {
             )?;
             Ok(Value::Null)
         }
+        "native-context" => {
+            let args = request["make_args"].as_array().ok_or("missing native Make arguments")?
+                .iter().map(|arg| arg.as_str().map(str::to_owned).ok_or("invalid native Make argument".into()))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(json!(crate::nuttx::qualification_native_context(
+                Path::new(request["out"].as_str().ok_or("missing native output directory")?),
+                Path::new(request["app"].as_str().ok_or("missing native application directory")?),
+                request["target"].as_str().ok_or("missing native target")?, &args)?))
+        }
         "kconfig" => {
             let values = request["values"]
                 .as_object()
@@ -130,7 +139,7 @@ pub fn query(request: Value) -> Result<Value> {
                         .ok_or("invalid requirement".into())
                 })
                 .collect::<Result<Vec<_>>>()?;
-            crate::nuttx_config::required(&crate::read(path)?, &required, "")?;
+            crate::nuttx_config::required(&crate::read(path)?, &required)?;
             Ok(Value::Null)
         }
         "release-version" => Ok(json!(crate::source::release_version(

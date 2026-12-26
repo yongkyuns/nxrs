@@ -4,12 +4,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <cerrno>
 #include <sanitizer/allocator_interface.h>
 
 extern "C" void *pico_create();
 extern "C" void pico_destroy(void *);
-extern "C" void pico_run(void *, const int8_t *, int8_t *);
+extern "C" int8_t *pico_input(void *);
+extern "C" void pico_run(void *, int8_t *);
 
 // The sanitizer build renames only the SDK's allocator calls. Product objects
 // retain the ordinary allocator; this witness export exists only under tests.
@@ -46,12 +48,15 @@ int main()
     assert(first && second);
     for (int i = 0; i < 20; ++i) {
         input[i] = i;
-        pico_run(first, input.data(), first_output.data());
-        pico_run(second, input.data(), second_output.data());
+        memcpy(pico_input(first), input.data(), input.size());
+        pico_run(first, first_output.data());
+        memcpy(pico_input(second), input.data(), input.size());
+        pico_run(second, second_output.data());
         assert(first_output == second_output);
     }
     pico_destroy(first);
-    pico_run(second, input.data(), first_output.data());
+    memcpy(pico_input(second), input.data(), input.size());
+    pico_run(second, first_output.data());
     assert(first_output == second_output);
     pico_destroy(second);
     // macOS ASan has no LeakSanitizer. Check live allocations explicitly too.

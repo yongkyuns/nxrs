@@ -234,3 +234,10 @@ only in that disposable simulator. Delete the simulator afterward. Without the
 fixture, the hosted test explicitly skips; the reference runner requires its
 success marker. See `docs/client-camera-architecture.md` for admission/lifetime
 rules and the boundaries of device qualification.
+
+## Motion Tracker
+
+Motion Tracker now has its own iPhone app, [Nxrs Motion](MOTION.md).
+Use that app for Bluetooth pairing, live navigation, sensor recordings and
+phone-mediated gateway access. Previously saved tracker archives can be shared
+from Nxrs Home Settings and imported in Nxrs Motion.

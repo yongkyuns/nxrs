@@ -20,15 +20,58 @@ pub struct Composition {
     mode: Mode,
     pub(crate) resources: BTreeMap<String, Resource>,
     pub(crate) devices: BTreeMap<String, Device>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) native_endpoints: BTreeMap<String, NativeEndpoint>,
     pub(crate) aliases: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     imu_implementation: Option<String>,
-    stack_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     gnss_implementation: Option<String>,
-    gnss_stack_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     simulation: Option<SimulationSpec>,
+}
+
+/// Derived from an existing capability setting, never a second authored path.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub(crate) struct NativeEndpoint {
+    pub(crate) capability: String,
+    pub(crate) device: String,
+}
+
+/// These HALs own one configured endpoint and expose its permanent instance.
+pub(crate) const NATIVE_CAPABILITIES: &[&str] = &["led", "display", "touch", "audio", "camera"];
+
+pub(crate) fn native_path(data: &Value, capability: &str) -> Result<String> {
+    let path = match data.get(capability) {
+        Some(settings) => settings["device"]
+            .as_str()
+            .ok_or_else(|| format!("{capability}.device must be a path"))?,
+        None if capability == "led" => crate::schema::default_value("led.device").as_str().unwrap(),
+        None => return Err(format!("{capability}.device must be a path")),
+    };
+    normalized_path(path).map_err(|error| format!("{capability}.device: {error}"))
+}
+
+pub(crate) fn native_endpoints(
+    data: &Value,
+    origins: &BTreeMap<String, PathBuf>,
+) -> Result<BTreeMap<String, NativeEndpoint>> {
+    let mut endpoints = BTreeMap::new();
+    for &capability in NATIVE_CAPABILITIES {
+        if data["hal"][capability] != "nuttx" {
+            continue;
+        }
+        endpoints.insert(
+            capability.into(),
+            NativeEndpoint {
+                capability: capability.into(),
+                device: native_path(data, capability).map_err(|error| {
+                    diagnostic(origins, &format!("{capability}.device"), &error)
+                })?,
+            },
+        );
+    }
+    Ok(endpoints)
 }
 
 /// Seed and enabled endpoint identities for one coordinated simulation run.
@@ -61,7 +104,6 @@ pub struct ImuBinding<'a> {
     pub transport: ImuTransport,
     pub frequency: u32,
     pub irq_path: Option<&'a str>,
-    pub stack_bytes: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +111,6 @@ pub struct GnssBinding<'a> {
     pub implementation: &'a str,
     pub path: &'a str,
     pub baud: u32,
-    pub stack_bytes: u64,
 }
 
 impl Composition {
@@ -80,10 +121,21 @@ impl Composition {
         catalogs: &Catalogs,
         origins: &BTreeMap<String, PathBuf>,
     ) -> Result<()> {
-        validate_ids(&self.resources, &self.devices, &self.aliases, origins)?;
+        validate_ids(
+            &self.resources,
+            &self.devices,
+            &self.native_endpoints,
+            &self.aliases,
+            origins,
+        )?;
         validate_aliases(&self.aliases, catalogs)
             .map_err(|error| diagnostic(origins, "aliases", &error))?;
-        validate_resource_claims(&self.resources, &self.devices, origins)?;
+        validate_resource_claims(
+            &self.resources,
+            &self.devices,
+            &self.native_endpoints,
+            origins,
+        )?;
         for (id, device) in &self.devices {
             let owners: Vec<_> = catalogs
                 .packages()
@@ -112,12 +164,39 @@ impl Composition {
                     ),
                 ));
             }
+            if let Some(period) = device.navigation_period_ms {
+                if owners[0] != "gnss" || crate::schema::validate_field("devices.*.navigation-period-ms", &serde_json::json!(period)).is_err() {
+                    return Err(diagnostic(
+                        origins,
+                        &format!("devices.{id}.navigation-period-ms"),
+                        "requires a GNSS device and a period of 40–10000 ms",
+                    ));
+                }
+            }
+            if device.pps.is_some() && owners[0] != "gnss" {
+                return Err(diagnostic(origins, &format!("devices.{id}.pps"), "requires a GNSS device"));
+            }
         }
         for (capability, _) in catalogs.packages() {
             self.accessors(catalogs, capability)
                 .map_err(|error| diagnostic(origins, "aliases", &error))?;
         }
         Ok(())
+    }
+
+    fn instance_ids<'a>(
+        &'a self,
+        catalogs: &'a Catalogs,
+        capability: &'a str,
+    ) -> impl Iterator<Item = &'a str> {
+        self.devices_for(catalogs, capability)
+            .map(|(id, _)| id)
+            .chain(
+                self.native_endpoints
+                    .iter()
+                    .filter(move |(_, endpoint)| endpoint.capability == capability)
+                    .map(|(id, _)| id.as_str()),
+            )
     }
 
     pub(crate) fn devices_for<'a>(
@@ -142,8 +221,8 @@ impl Composition {
         capability: &'a str,
     ) -> Result<BTreeMap<String, &'a str>> {
         let mut names: BTreeMap<_, _> = self
-            .devices_for(catalogs, capability)
-            .map(|(id, _)| (id.to_owned(), id))
+            .instance_ids(catalogs, capability)
+            .map(|id| (id.to_owned(), id))
             .collect();
         for (alias, id) in &self.aliases {
             let Some(name) = alias_name(capability, alias) else {
@@ -151,8 +230,8 @@ impl Composition {
             };
             let name = name?;
             if !self
-                .devices_for(catalogs, capability)
-                .any(|(device, _)| device == id)
+                .instance_ids(catalogs, capability)
+                .any(|device| device == id)
             {
                 return Err(format!(
                     "{capability} alias {alias} must select a supported device"
@@ -209,7 +288,6 @@ impl Composition {
             transport,
             frequency,
             irq_path,
-            stack_bytes: self.stack_bytes,
         })
     }
 
@@ -223,7 +301,6 @@ impl Composition {
             implementation: self.gnss_implementation.as_deref()?,
             path,
             baud: *baud,
-            stack_bytes: self.gnss_stack_bytes,
         })
     }
 
@@ -246,6 +323,15 @@ pub(crate) enum Resource {
 }
 
 impl Resource {
+    pub(crate) fn path(&self) -> &str {
+        match self {
+            Self::I2c { device, .. }
+            | Self::Spi { device, .. }
+            | Self::GpioInterrupt { device, .. }
+            | Self::Uart { device, .. } => device,
+        }
+    }
+
     pub(crate) fn kind(&self) -> &'static str {
         match self {
             Self::I2c { .. } => "i2c",
@@ -281,6 +367,14 @@ pub(crate) struct Device {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) wake: Option<Wake>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pps: Option<String>,
+    #[serde(
+        default,
+        rename = "navigation-period-ms",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) navigation_period_ms: Option<u16>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -363,6 +457,55 @@ pub(crate) fn resolve_with_origins(
     resolve_with_providers_and_origins(data, imu_provider, "none", origins, catalogs)
 }
 
+pub(crate) fn require_header(
+    data: &Value,
+    imu_provider: &str,
+    gnss_provider: &str,
+    origins: &BTreeMap<String, PathBuf>,
+    catalogs: &Catalogs,
+) -> Result<()> {
+    if data.get("composition").is_some() {
+        return Ok(());
+    }
+    let has_graph_fields = ["resources", "devices", "aliases"]
+        .iter()
+        .any(|key| data.get(*key).is_some());
+    if data
+        .pointer("/hal")
+        .and_then(Value::as_object)
+        .is_some_and(|bindings| bindings.values().any(|provider| provider == "simulation"))
+    {
+        return Err(diagnostic(
+            origins,
+            "composition",
+            "simulation HAL bindings require composition.mode = simulation",
+        ));
+    }
+    if has_graph_fields {
+        return Err(diagnostic(
+            origins,
+            "resources",
+            "resources/devices/aliases require a composition version header",
+        ));
+    }
+    if imu_provider == "nuttx"
+        || gnss_provider == "nuttx"
+        || catalogs.packages().any(|(capability, package)| {
+            data["hal"][capability] == "nuttx" && !package.drivers.is_empty()
+        })
+        || ["imu", "gnss", "simulation"]
+            .iter()
+            .any(|field| data.get(*field).is_some())
+    {
+        return Err(diagnostic(
+            origins,
+            "composition",
+            "sensor and simulation profiles require composition version 1 with explicit bindings",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn resolve_with_providers_and_origins(
     data: &Value,
     imu_provider: &str,
@@ -373,40 +516,15 @@ pub(crate) fn resolve_with_providers_and_origins(
     if data.get("roles").is_some() {
         return Err(diagnostic(origins, "roles", "rename [roles] to [aliases]"));
     }
-    let has_graph_fields = ["resources", "devices", "aliases"]
-        .iter()
-        .any(|key| data.get(*key).is_some());
+    let native_endpoints = native_endpoints(data, origins)?;
     let Some(header_value) = data.get("composition") else {
-        if data
-            .pointer("/hal")
-            .and_then(Value::as_object)
-            .is_some_and(|bindings| bindings.values().any(|provider| provider == "simulation"))
-        {
-            return Err(diagnostic(
-                origins,
-                "composition",
-                "simulation HAL bindings require composition.mode = simulation",
-            ));
-        }
-        if has_graph_fields {
-            return Err(diagnostic(
-                origins,
-                "resources",
-                "resources/devices/aliases require a composition version header",
-            ));
-        }
-        if imu_provider == "nuttx"
-            || gnss_provider == "nuttx"
-            || ["imu", "gnss", "simulation"]
-                .iter()
-                .any(|field| data.get(*field).is_some())
-        {
-            return Err(diagnostic(
-                origins,
-                "composition",
-                "sensor and simulation profiles require composition version 1 with explicit bindings",
-            ));
-        }
+        require_header(data, imu_provider, gnss_provider, origins, catalogs)?;
+        validate_resource_claims(
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &native_endpoints,
+            origins,
+        )?;
         return Ok(None);
     };
 
@@ -539,16 +657,8 @@ pub(crate) fn resolve_with_providers_and_origins(
         }
     }
     for sensor in ["imu", "gnss"] {
-        if data.get(sensor).is_some_and(|settings| {
-            !settings
-                .as_object()
-                .is_some_and(|fields| fields.keys().all(|key| key == "stack-bytes"))
-        }) {
-            return Err(diagnostic(
-                origins,
-                sensor,
-                "composition version 1 uses resources, devices and aliases for physical bindings. Only stack-bytes belongs here",
-            ));
+        if data.get(sensor).is_some() {
+            return Err(diagnostic(origins, sensor, "composition uses resources and devices for physical bindings; acquisition stack budgets belong to the HAL"));
         }
     }
     if let Some(bindings) = data["hal"].as_object() {
@@ -576,32 +686,30 @@ pub(crate) fn resolve_with_providers_and_origins(
             _ => {}
         }
     }
-    let stack_bytes = crate::profile::sensor_stack(&data["imu"])
-        .map_err(|error| diagnostic(origins, "imu.stack-bytes", &error))?;
-    let gnss_stack_bytes = crate::profile::sensor_stack(&data["gnss"])
-        .map_err(|error| diagnostic(origins, "gnss.stack-bytes", &error))?;
     if header.mode == Mode::Simulation {
         return Ok(Some(Composition {
             version: header.version,
             mode: header.mode,
             resources: BTreeMap::new(),
             devices: BTreeMap::new(),
+            native_endpoints: BTreeMap::new(),
             aliases: BTreeMap::new(),
             imu_implementation: None,
-            stack_bytes,
             gnss_implementation: None,
-            gnss_stack_bytes,
             simulation,
         }));
     }
+    // A direct native endpoint needs no authored bus or chip table.
+    let empty = Value::Object(Default::default());
+    let empty_native_table = (!native_endpoints.is_empty()).then_some(&empty);
     let resources = decode_map(
-        data.get("resources"),
+        data.get("resources").or(empty_native_table),
         "resources",
         "composition requires top-level [resources]",
         origins,
     )?;
     let devices: BTreeMap<String, Device> = decode_map(
-        data.get("devices"),
+        data.get("devices").or(empty_native_table),
         "devices",
         "composition requires top-level [devices]",
         origins,
@@ -611,9 +719,19 @@ pub(crate) fn resolve_with_providers_and_origins(
         None => BTreeMap::new(),
     };
     let resources = normalize_resources(resources, origins)?;
-    validate_ids(&resources, &devices, &aliases, origins)?;
+    validate_ids(&resources, &devices, &native_endpoints, &aliases, origins)?;
     validate_aliases(&aliases, catalogs).map_err(|e| diagnostic(origins, "aliases", &e))?;
-    for (capability, provider) in [("imu", imu_provider), ("gnss", gnss_provider)] {
+    let other_devices = catalogs
+        .packages()
+        .filter(|(cap, package)| {
+            !matches!(*cap, "imu" | "gnss")
+                && (!package.drivers.is_empty() || NATIVE_CAPABILITIES.contains(cap))
+        })
+        .map(|(cap, _)| (cap, data["hal"][cap].as_str().unwrap_or("none")));
+    for (capability, provider) in [("imu", imu_provider), ("gnss", gnss_provider)]
+        .into_iter()
+        .chain(other_devices)
+    {
         if provider != "nuttx" {
             let prefix = format!("{capability}_");
             if let Some(alias) = aliases
@@ -628,12 +746,21 @@ pub(crate) fn resolve_with_providers_and_origins(
             }
         }
         if provider == "nuttx" && !aliases.contains_key(capability) {
-            let mut candidates = devices.iter().filter(|(_, device)| {
-                catalogs
-                    .values(capability)
-                    .any(|binding| binding["compatible"] == device.compatible)
-            });
-            let (id, _) = candidates.next().ok_or_else(|| {
+            let mut candidates = devices
+                .iter()
+                .filter(|(_, device)| {
+                    catalogs
+                        .values(capability)
+                        .any(|binding| binding["compatible"] == device.compatible)
+                })
+                .map(|(id, _)| id)
+                .chain(
+                    native_endpoints
+                        .iter()
+                        .filter(|(_, endpoint)| endpoint.capability == capability)
+                        .map(|(id, _)| id),
+                );
+            let id = candidates.next().ok_or_else(|| {
                 diagnostic(
                     origins,
                     "devices",
@@ -650,7 +777,7 @@ pub(crate) fn resolve_with_providers_and_origins(
             aliases.insert(capability.to_owned(), id.clone());
         }
     }
-    validate_map_sizes(&resources, &devices, &aliases)
+    validate_map_sizes(&resources, &devices, &native_endpoints, &aliases)
         .map_err(|e| diagnostic(origins, "resources", &e))?;
     let catalog = Catalog {
         binding: catalogs
@@ -665,6 +792,7 @@ pub(crate) fn resolve_with_providers_and_origins(
             .collect::<Result<Vec<_>>>()?,
     };
     let (imu_implementation, gnss_implementation) = validate_graph(
+        catalogs,
         &catalog,
         &gnss_catalog,
         &resources,
@@ -677,11 +805,10 @@ pub(crate) fn resolve_with_providers_and_origins(
         mode: header.mode,
         resources,
         devices,
+        native_endpoints,
         aliases,
         imu_implementation,
-        stack_bytes,
         gnss_implementation,
-        gnss_stack_bytes,
         simulation,
     };
     graph.validate_instances(catalogs, origins)?;
@@ -693,6 +820,7 @@ pub(crate) fn resolve_with_providers_and_origins(
 fn validate_resource_claims(
     resources: &BTreeMap<String, Resource>,
     devices: &BTreeMap<String, Device>,
+    native_endpoints: &BTreeMap<String, NativeEndpoint>,
     origins: &BTreeMap<String, PathBuf>,
 ) -> Result<()> {
     let mut endpoints: BTreeMap<&str, (&str, &Resource)> = BTreeMap::new();
@@ -742,6 +870,30 @@ fn validate_resource_claims(
                 };
                 return Err(diagnostic_related(origins, &current, &[&related], &message));
             }
+        }
+    }
+
+    let mut native_claims = BTreeMap::new();
+    for endpoint in native_endpoints.values() {
+        let field = format!("{}.device", endpoint.capability);
+        if let Some((resource, _)) = endpoints.get(endpoint.device.as_str()) {
+            return Err(diagnostic_related(
+                origins,
+                &field,
+                &[&format!("resources.{resource}.device")],
+                &format!("native endpoint conflicts with resources.{resource}.device"),
+            ));
+        }
+        if let Some(previous) =
+            native_claims.insert(endpoint.device.as_str(), endpoint.capability.as_str())
+        {
+            let related = format!("{previous}.device");
+            return Err(diagnostic_related(
+                origins,
+                &field,
+                &[&related],
+                &format!("native endpoint conflicts with {related}"),
+            ));
         }
     }
 
@@ -814,28 +966,35 @@ fn validate_resource_claims(
                 },
             ));
         }
-        if let Some(Wake::Interrupt { resource }) = &device.wake {
+        let wake_irq = match &device.wake {
+            Some(Wake::Interrupt { resource }) => Some(("wake.resource", resource)),
+            _ => None,
+        };
+        for (field, resource) in wake_irq.into_iter().chain(device.pps.as_ref().map(|id| ("pps", id))) {
             let irq = resources.get(resource).ok_or_else(|| {
                 diagnostic_related(
                     origins,
-                    &format!("devices.{id}.wake.resource"),
+                    &format!("devices.{id}.{field}"),
                     &[&format!("resources.{resource}")],
                     &format!("references unknown IRQ resource {resource}"),
                 )
             })?;
-            let Resource::GpioInterrupt { device: path, .. } = irq else {
+            let Resource::GpioInterrupt { device: path, trigger } = irq else {
                 return Err(diagnostic_related(
                     origins,
-                    &format!("devices.{id}.wake.resource"),
+                    &format!("devices.{id}.{field}"),
                     &[&format!("resources.{resource}.kind")],
                     "IRQ reference is not a GPIO interrupt",
                 ));
             };
-            if let Some(previous_id) = irq_claims.insert(path.as_str(), id) {
+            if field == "pps" && *trigger != Trigger::Rising {
+                return Err(diagnostic(origins, &format!("devices.{id}.pps"), "requires a rising-edge GPIO"));
+            }
+            if let Some((previous_id, previous_field)) = irq_claims.insert(path.as_str(), (id, field)) {
                 return Err(diagnostic_related(
                     origins,
-                    &format!("devices.{id}.wake.resource"),
-                    &[&format!("devices.{previous_id}.wake.resource")],
+                    &format!("devices.{id}.{field}"),
+                    &[&format!("devices.{previous_id}.{previous_field}")],
                     "conflicting exclusive IRQ resource claim",
                 ));
             }
@@ -845,6 +1004,7 @@ fn validate_resource_claims(
 }
 
 fn validate_graph(
+    catalogs: &Catalogs,
     catalog: &Catalog,
     gnss_catalog: &GnssCatalog,
     resources: &BTreeMap<String, Resource>,
@@ -854,34 +1014,24 @@ fn validate_graph(
 ) -> Result<(Option<String>, Option<String>)> {
     // Validate every physical instance, including devices not selected by an alias.
     // Discovery is limited to explicit [hal] capability keys, including "none".
+    let mut imu_implementation = None;
+    let mut gnss_implementation = None;
     for (id, device) in devices {
-        if !catalog
-            .binding
-            .iter()
-            .any(|binding| binding.compatible == device.compatible)
-            && !gnss_catalog
-                .binding
-                .iter()
-                .any(|binding| binding.compatible == device.compatible)
-        {
-            return Err(diagnostic(
+        let capability = catalogs
+            .packages()
+            .map(|(capability, _)| capability)
+            .find(|capability| {
+                catalogs.values(capability).any(|binding| binding["compatible"] == device.compatible)
+            })
+            .ok_or_else(|| diagnostic(
                 origins,
                 &format!("devices.{id}.compatible"),
                 &format!(
                     "unsupported compatible/bus binding: {}; declare the owning capability in [hal] (provider may be none) and its package bindings in Cargo metadata; catalogue discovery reads local path packages, including workspace inheritance",
                     device.compatible
                 ),
-            ));
-        }
-    }
-    let mut imu_implementation = None;
-    let mut gnss_implementation = None;
-    for (id, device) in devices {
-        let is_gnss = gnss_catalog
-            .binding
-            .iter()
-            .any(|b| b.compatible == device.compatible);
-        if is_gnss {
+            ))?;
+        if capability == "gnss" {
             let binding = gnss_catalog
                 .binding
                 .iter()
@@ -949,8 +1099,15 @@ fn validate_graph(
                 ))
             }
         };
-        let binding = binding_for(catalog, &device.compatible, kind)
+        let binding = catalogs
+            .binding(capability, &device.compatible, kind)
             .map_err(|error| diagnostic(origins, &format!("devices.{id}.compatible"), &error))?;
+        let binding: CatalogBinding = decode(binding, "invalid register-bus binding")?;
+        let label = if capability == "imu" {
+            "IMU"
+        } else {
+            capability
+        };
         if kind == "i2c" {
             if device.chip_select.is_some() || device.spi_mode.is_some() {
                 return Err(diagnostic(
@@ -963,14 +1120,14 @@ fn validate_graph(
                 diagnostic(
                     origins,
                     &format!("devices.{id}.address"),
-                    "IMU device requires address",
+                    &format!("{label} device requires address"),
                 )
             })?;
             if !binding.addresses.contains(&address) {
                 return Err(diagnostic(
                     origins,
                     &format!("devices.{id}.address"),
-                    "unsupported IMU address",
+                    &format!("unsupported {label} address"),
                 ));
             }
         } else {
@@ -1003,18 +1160,25 @@ fn validate_graph(
                 ));
             }
         };
-        if device.wake.is_none() {
+        if capability == "imu" && device.wake.is_none() {
             return Err(diagnostic(
                 origins,
                 &format!("devices.{id}.wake"),
                 "IMU device requires wake configuration",
             ));
         }
+        if capability != "imu" && device.wake.is_some() {
+            return Err(diagnostic(
+                origins,
+                &format!("devices.{id}.wake"),
+                &format!("{label} device does not accept wake configuration"),
+            ));
+        }
         if !binding.frequencies.contains(frequency) {
             return Err(diagnostic(
                 origins,
                 &format!("resources.{}.frequency", device.bus),
-                "unsupported IMU bus frequency",
+                &format!("unsupported {label} bus frequency"),
             ));
         }
         if matches!(device.wake, Some(Wake::Interrupt { .. })) && !binding.interrupt {
@@ -1157,9 +1321,10 @@ fn normalize_resources(
 fn validate_map_sizes(
     resources: &BTreeMap<String, Resource>,
     devices: &BTreeMap<String, Device>,
+    native_endpoints: &BTreeMap<String, NativeEndpoint>,
     aliases: &BTreeMap<String, String>,
 ) -> Result<()> {
-    if resources.len() > 64 || devices.len() > 64 || aliases.len() > 16 {
+    if resources.len() > 64 || devices.len() + native_endpoints.len() > 64 || aliases.len() > 16 {
         return Err("composition graph exceeds bounded resource/device/alias counts".into());
     }
     Ok(())
@@ -1167,6 +1332,7 @@ fn validate_map_sizes(
 fn validate_ids(
     resources: &BTreeMap<String, Resource>,
     devices: &BTreeMap<String, Device>,
+    native_endpoints: &BTreeMap<String, NativeEndpoint>,
     aliases: &BTreeMap<String, String>,
     origins: &BTreeMap<String, PathBuf>,
 ) -> Result<()> {
@@ -1176,6 +1342,20 @@ fn validate_ids(
     for id in devices.keys() {
         valid_id(id).map_err(|error| diagnostic(origins, &format!("devices.{id}"), &error))?;
         accessor_name(id).map_err(|error| diagnostic(origins, &format!("devices.{id}"), &error))?;
+    }
+    for (id, endpoint) in native_endpoints {
+        let field = format!("{}.device", endpoint.capability);
+        valid_id(id)
+            .and_then(|()| accessor_name(id))
+            .map_err(|error| diagnostic(origins, &field, &error))?;
+        if devices.contains_key(id) {
+            return Err(diagnostic_related(
+                origins,
+                &field,
+                &[&format!("devices.{id}")],
+                "native endpoint and device cannot share an instance ID",
+            ));
+        }
     }
     for (alias, id) in aliases {
         valid_id(id).map_err(|error| diagnostic(origins, &format!("aliases.{alias}"), &error))?;
@@ -1287,7 +1467,7 @@ mod tests {
     fn fixture_catalogs() -> Catalogs {
         let sdk = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut catalogs = Catalogs::default();
-        for capability in ["imu", "gnss"] {
+        for capability in ["imu", "gnss", "led", "display", "touch", "audio", "camera"] {
             catalogs
                 .insert(
                     capability,
@@ -1304,8 +1484,7 @@ mod tests {
             "composition": {"version":1, "mode":mode},
             "resources": {"i2c": {"kind":"i2c", "device":path, "frequency":400000}},
             "devices": {"imu": {"compatible":"bosch,bmi270", "bus":"i2c", "address":address, "wake":wake}},
-            "aliases": {"imu":"imu"},
-            "imu": {"stack-bytes":16384}
+            "aliases": {"imu":"imu"}
         })
     }
 
@@ -1316,6 +1495,153 @@ mod tests {
             "devices":{"navigation":{"compatible":"u-blox,neo-m9n","bus":"uart1"}},
             "aliases":{"gnss":"navigation"}
         })
+    }
+
+    #[test]
+    fn native_endpoints_use_normalized_paths_and_shared_alias_rules() {
+        let catalogs = fixture_catalogs();
+        for (capability, path) in [
+            ("led", "/dev/userleds"),
+            ("display", "/dev/spi2"),
+            ("touch", "/dev/input0"),
+            ("audio", "/dev/audio/pcm_in0"),
+            ("camera", "/dev/video0"),
+        ] {
+            let mut data = json!({
+                "composition": {"version": 1, "mode": "hardware"},
+                "hal": {capability: "nuttx"}, "resources": {}, "devices": {},
+                capability: {"device": path.replacen("/dev/", "/dev//./", 1)},
+                "aliases": {(format!("{capability}_status")): capability},
+            });
+            let graph = resolve(&data, "none", &catalogs).unwrap().unwrap();
+            assert!(graph.devices.is_empty());
+            assert_eq!(graph.native_endpoints.len(), 1);
+            assert_eq!(graph.native_endpoints[capability].device, path);
+            assert_eq!(
+                graph.accessors(&catalogs, capability).unwrap(),
+                BTreeMap::from([
+                    (capability.into(), capability),
+                    (format!("primary_{capability}"), capability),
+                    ("status".into(), capability),
+                ])
+            );
+            let generated =
+                crate::configuration::render_instances(&graph, &catalogs, capability)
+                    .unwrap();
+            assert_eq!(
+                generated
+                    .matches(&format!("::{capability}::construction::primary as"))
+                    .count(),
+                3
+            );
+            assert!(!generated.contains("declare_device!"));
+            assert!(!generated
+                .lines()
+                .any(|line| line.trim_start().starts_with("static ")));
+            data.as_object_mut().unwrap().remove("resources");
+            data.as_object_mut().unwrap().remove("devices");
+            assert_eq!(resolve(&data, "none", &catalogs).unwrap().unwrap(), graph);
+            data.as_object_mut().unwrap().remove(capability);
+            if capability == "led" {
+                assert_eq!(resolve(&data, "none", &catalogs).unwrap().unwrap(), graph);
+            } else {
+                assert!(resolve(&data, "none", &catalogs)
+                    .unwrap_err()
+                    .contains(&format!("{capability}.device")));
+                data[capability] = json!({"device": path});
+            }
+
+            data["aliases"][format!("{capability}_status")] = json!("missing");
+            assert!(resolve(&data, "none", &catalogs)
+                .unwrap_err()
+                .contains("supported device"));
+            data["aliases"] = json!({});
+            for name in [
+                "primary",
+                &format!("primary_{capability}"),
+                "self",
+                "bad-name",
+            ] {
+                let alias = format!("{capability}_{name}");
+                data["aliases"][&alias] = json!(capability);
+                assert!(resolve(&data, "none", &catalogs).is_err(), "{alias}");
+                data["aliases"].as_object_mut().unwrap().clear();
+            }
+            data["resources"] = json!({});
+            data["devices"] = json!({});
+            data["aliases"][format!("{capability}_status")] = json!(capability);
+            data["hal"][capability] = json!("none");
+            assert!(resolve(&data, "none", &catalogs)
+                .unwrap_err()
+                .contains("nuttx provider"));
+            data["aliases"] = json!({});
+            let disabled = resolve(&data, "none", &catalogs).unwrap().unwrap();
+            assert!(disabled.native_endpoints.is_empty());
+            assert!(disabled
+                .accessors(&catalogs, capability)
+                .unwrap()
+                .is_empty());
+            data["hal"][capability] = json!("nuttx");
+            data["aliases"][format!("{capability}_status")] = json!(capability);
+            data.as_object_mut().unwrap().remove("composition");
+            assert!(resolve(&data, "none", &catalogs)
+                .unwrap_err()
+                .contains("version header"));
+        }
+    }
+
+    #[test]
+    fn native_endpoints_reject_conflicting_ids_and_normalized_paths() {
+        let catalogs = fixture_catalogs();
+        for &capability in NATIVE_CAPABILITIES {
+            let mut data = profile("hardware", "/dev/i2c0", 104, json!({"kind":"periodic"}));
+            data["hal"] = json!({capability: "nuttx"});
+            data[capability] = json!({"device": "/dev//./i2c0"});
+            let field = format!("{capability}.device");
+            let origins = BTreeMap::from([
+                (field.clone(), PathBuf::from("board.toml")),
+                ("resources.i2c.device".into(), PathBuf::from("board.toml")),
+            ]);
+            let error = resolve_with_origins(&data, "nuttx", &origins, &catalogs).unwrap_err();
+            assert!(error.contains("native endpoint conflicts"), "{error}");
+            assert!(error.contains(&field) && error.contains("resources.i2c.device"));
+            assert!(error.contains("board.toml"));
+            data[capability]["device"] = json!("/dev/native-endpoint");
+            data["devices"][capability] = data["devices"]["imu"].clone();
+            let error = resolve(&data, "nuttx", &catalogs).unwrap_err();
+            assert!(error.contains("cannot share an instance ID"), "{error}");
+            data["devices"].as_object_mut().unwrap().remove(capability);
+            data[capability]["device"] = json!("/dev/../native-endpoint");
+            assert!(resolve(&data, "nuttx", &catalogs).is_err());
+        }
+        for (first, second) in [("led", "display"), ("led", "touch"), ("display", "touch")] {
+            let data = json!({
+                "composition": {"version": 1, "mode": "hardware"},
+                "hal": {first: "nuttx", second: "nuttx"},
+                first: {"device": "/dev//./shared"},
+                second: {"device": "/dev/shared"},
+            });
+            for second_source in ["board.toml", "overlay.toml"] {
+                let first_field = format!("{first}.device");
+                let second_field = format!("{second}.device");
+                let origins = BTreeMap::from([
+                    (first_field.clone(), PathBuf::from("board.toml")),
+                    (second_field.clone(), PathBuf::from(second_source)),
+                ]);
+                for versioned in [true, false] {
+                    let mut profile = data.clone();
+                    if !versioned {
+                        profile.as_object_mut().unwrap().remove("composition");
+                    }
+                    let error =
+                        resolve_with_origins(&profile, "none", &origins, &catalogs).unwrap_err();
+                    assert!(error.contains("native endpoint conflicts"), "{error}");
+                    for expected in [&*first_field, &*second_field, "board.toml", second_source] {
+                        assert!(error.contains(expected), "{error}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1335,7 +1661,7 @@ mod tests {
         assert_eq!(names["spare"], "backup");
         assert_eq!(names["backup"], "backup");
         let generated =
-            crate::configuration::render_instances(&graph, &catalogs, "gnss", 16384).unwrap();
+            crate::configuration::render_instances(&graph, &catalogs, "gnss").unwrap();
         assert_eq!(generated.matches("declare_device!(").count(), 2);
         assert!(generated.contains("fn r#spare()"));
         let mut conflict = data.clone();
@@ -1467,7 +1793,6 @@ mod tests {
                 implementation: "NeoM9n",
                 path: "/dev/ttyS1",
                 baud: 38400,
-                stack_bytes: 16384
             }
         );
         assert_eq!(versioned.imu(), None);
@@ -1590,7 +1915,7 @@ mod tests {
             &fixture_catalogs(),
         )
         .unwrap_err()
-        .contains("Only stack-bytes"));
+        .contains("stack budgets belong to the HAL"));
     }
 
     #[test]
@@ -1668,8 +1993,7 @@ mod tests {
                 "resources": {"i2c": {"kind":"i2c", "device":"/dev/i2c0", "frequency":400000}},
                 "devices": {"imu": {"compatible":"bosch,bmi270", "bus":"i2c", "address":104, "wake":{"kind":"periodic"}}},
                 "aliases": {"imu":"imu"}
-            },
-            "imu": {"stack-bytes":16384}
+            }
         });
         assert!(resolve(&nested_legacy_shape, "nuttx", &fixture_catalogs()).is_err());
     }
@@ -1837,7 +2161,7 @@ mod tests {
             .unwrap_err()
             .contains("address"));
         let a = profile("hardware", "/dev/i2c0", 104, json!({"kind":"periodic"}));
-        let b = json!({"imu":{"stack-bytes":16384},"aliases":{"imu":"imu"},"devices":{"imu":{"wake":{"kind":"periodic"},"address":104,"bus":"i2c","compatible":"bosch,bmi270"}},"resources":{"i2c":{"frequency":400000,"device":"/dev/i2c0","kind":"i2c"}},"composition":{"mode":"hardware","version":1}});
+        let b = json!({"aliases":{"imu":"imu"},"devices":{"imu":{"wake":{"kind":"periodic"},"address":104,"bus":"i2c","compatible":"bosch,bmi270"}},"resources":{"i2c":{"frequency":400000,"device":"/dev/i2c0","kind":"i2c"}},"composition":{"mode":"hardware","version":1}});
         let a = serde_json::to_vec(&resolve(&a, "nuttx", &fixture_catalogs()).unwrap().unwrap())
             .unwrap();
         let b = serde_json::to_vec(&resolve(&b, "nuttx", &fixture_catalogs()).unwrap().unwrap())

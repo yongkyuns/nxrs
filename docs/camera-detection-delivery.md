@@ -1,9 +1,8 @@
 # Camera detection delivery
 
-The camera Rust application publishes detector observations and confirmed person
-state. The gateway authenticates publishers and viewers. The iOS view displays
-`Person detected`, `No person detected`, or `Detection unavailable` independently
-of playback status. A stale video view never displays a current person state.
+A camera viewer needs to distinguish “no person” from “no recent detection.” It also needs each detection box to describe the frame on screen. Video and inference progress independently, so a healthy video stream tells the viewer little about whether a detection is still current.
+
+The camera publishes observations and confirmed person state. The gateway authenticates publishers and viewers. The iOS view reports `Person detected`, `No person detected`, or `Detection unavailable` independently of playback. A stale video view never displays a current person state. The contract below defines how the components carry identity and freshness across that path.
 
 ## Contract and ownership
 
@@ -11,10 +10,11 @@ of playback status. A stale video view never displays a current person state.
 wire contract. [monitoring-api.json](monitoring-api.json) describes the public
 subscription. The shared golden fixture is
 `clients/ios/Tests/NxrsMonitorCoreTests/Fixtures/detection.json`; Rust, Swift and
-JSON Schema tests consume those same bytes. `service/detection-wire` owns the
-Rust wire types and bounded serializer/parser. It depends on no HAL or model.
-The application maps its typed detection snapshot into that protocol; the HAL
-continues to own only inference and its common capability API.
+JSON Schema tests consume those same bytes. `service/person-detection` owns the alert
+policy, event history and publication. Its `wire` module owns the Rust types
+and bounded JSON codec. Home-cam sends the resulting metadata, and the gateway
+validates it with inference disabled. The detector HAL owns model execution
+and its portable capability API.
 
 `Source` carries a publication ID, owner-clock emission time, confirmed presence,
 localization capability, optional latest observation, and eight retained events.
@@ -91,10 +91,16 @@ Slow readers have no application queue. Shutdown ends streaming bodies before
 HTTP listeners drain. The nginx route disables buffering and preserves
 Last-Event-ID. The optional local HTTPS fixture proxy also streams incrementally.
 
+An enrolled gateway reader with `"scope": "detections"` can subscribe only
+to detections for its configured cameras. Catalogue and playback-grant requests
+return HTTP 403. Existing viewers retain their original access when scope is
+omitted. Revocation ends an active subscription at the next gateway emission.
+
 Each `event: detection` contains a complete `Snapshot`, including confirmed
-presence, current source data, known observation age and a 1500 ms presentation
-lease. The gateway emits every 500 ms. Source updates older than 1500 ms, or
-observations older than 5000 ms, produce unavailable. Age uses source-owner time
+presence, current source data, known observation age and a presentation deadline
+in `valid_for_ms`. For fresh observations, each 500 ms heartbeat reports only the time remaining until
+either the source update reaches 1500 ms or the observation reaches 5000 ms.
+At either deadline the state becomes unavailable. Age uses source-owner time
 plus monotonic time since receipt; it is not UTC or sensor-exposure freshness.
 
 SSE IDs have the form `source_session_id:event_count`. Last-Event-ID asks for a
@@ -209,3 +215,19 @@ Its native reference alternates red/person and blue/clear pixels, independently
 checks pixel-to-metadata correspondence, then repeats after a source stall and
 restart. This qualifies delivery and clearing, not model accuracy. The pinned
 model, preprocessing and acceptance threshold remain unchanged.
+
+### Physical iPhone decoder check (2026-10-23)
+
+Two 60-second hosted XCTest runs on a physical iPhone exercised the production
+monitor view and native decoder against a single-core ESP32-S3 build
+(`83db7b80`). The tests counted decoded frames and sampled the associated
+detection metadata.
+
+| Run | Decoded frames | Decoder FPS | Sampled frames with mapped metadata |
+| --- | ---: | ---: | ---: |
+| 1 | 879 | 14.65 | 651 / 651 |
+| 2 | 909 | 15.14 | 671 / 671 |
+
+The harness exercised pause and resume through the app's lifecycle callbacks.
+Display refresh, full-screen playback, and backgrounding through the iOS Home
+gesture were outside the test scope.

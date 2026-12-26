@@ -2,9 +2,9 @@
 #![forbid(unsafe_code)]
 
 use core::fmt;
-use hal_common::BoundedBytes;
-pub use hal_common::{OperationId, RequestId, SessionId};
 pub use messaging::{DeliveryError, Rejected};
+use radio_types::BoundedBytes;
+pub use radio_types::{OperationId, RequestId, SessionId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -132,8 +132,11 @@ pub enum LinkState {
     Addressed,
 }
 
-/// Stopped guarantees callbacks are quiescent, not that a worker was joined.
-/// Failed is sticky but does NOT guarantee quiescence. Explicit stop is needed.
+/// Stopped means native session cleanup is complete and no more operation or
+/// data events will be produced. Its final status notification may still be
+/// running or about to run. Keep sink-owned resources alive until [`Wifi::finish`]
+/// succeeds; only that boundary guarantees delivery callbacks and workers have
+/// retired. Failed retains the fault but does not establish native cleanup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderStatus {
     Starting,
@@ -176,7 +179,8 @@ pub struct Event {
 }
 
 /// Provider acquisition installs the typed sink before enabling callbacks.
-/// All methods return promptly. Blocking OS calls belong to provider workers.
+/// Admission and observation return promptly. Blocking OS calls belong to
+/// provider workers; `finish` is the explicit blocking teardown exception.
 /// Link/status events are ordered within their traffic class. Scan results and
 /// their completion must share one FIFO class; priority selection must not let
 /// completion overtake results. Link snapshots remain authoritative even after
@@ -189,6 +193,10 @@ pub trait Wifi {
     /// Immutable for this object's lifetime, including stopping/failure.
     fn session(&self) -> SessionId;
     fn capabilities(&self) -> Capabilities;
+    /// OS network interface owned by this provider, when available.
+    fn interface_index(&self) -> Option<core::num::NonZeroU32> {
+        None
+    }
     /// Sticky state permits recovery when a terminal event could not be queued.
     /// Providers must arrange a wakeup or retain rejected important events;
     /// callers must not have to periodically poll this snapshot.
@@ -200,8 +208,11 @@ pub trait Wifi {
     /// Stops this session, not unrelated OS-managed radio users. It does not
     /// imply disassociation; use the explicit Disconnect command for that.
     fn request_stop(&mut self) -> Result<(), Error>;
-    /// Explicit teardown after Stopped. May block joining native workers;
-    /// never call from normal service dispatch. On error resources stay owned.
+    /// Explicit teardown after Stopped. Success guarantees that delivery
+    /// callbacks have returned, their captures have been released, and provider
+    /// workers have joined. Keep sink-owned resources alive until success.
+    /// May block; never call from normal service dispatch or from the sink.
+    /// On error the caller retains the provider and its failure for inspection.
     fn finish(&mut self) -> Result<(), Error>;
 }
 

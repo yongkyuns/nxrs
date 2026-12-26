@@ -27,15 +27,24 @@ class WorkflowTests(unittest.TestCase):
 
 """
         self.assertEqual(placement.check_nuttx_bootstrap(safe), ['mp_boot_memset', 'nx_start'])
-        for target in ('__memset_veneer', 'memset'):
+        for target in ('__memset_veneer', 'memset', '__arm_fpuconfig_veneer'):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'unsafe bootstrap'):
                 placement.check_nuttx_bootstrap(safe.replace('<mp_boot_memset>', f'<{target}>', 1))
+        with self.assertRaisesRegex(ValueError, 'unsafe bootstrap'):
+            placement.check_nuttx_bootstrap(safe.replace('10000180 <mp_boot_memset>',
+                                                        '20000000 <arm_fpuconfig>', 1))
 
     def test_native_simpleboot_parser_handles_legacy_and_digest_offsets(self):
         """Execute the actual SDK parser block before/after the carried patch."""
         name = 'arch/xtensa/src/common/espressif/esp_loader.c'
+        revision = subprocess.check_output(['git', 'rev-parse', ':external/nuttx'],
+                                           cwd=build.ROOT, text=True).strip()
+        release = json.loads((build.ROOT / 'upstream/nuttx/release.json').read_text())
+        self.assertEqual(revision, release['revision'], 'NuttX gitlink/release pin mismatch')
         source = subprocess.check_output(['git', '-C', str(build.ROOT / 'external/nuttx'),
-                                          'show', '2b5c0de5e933281c209f954a63b99cf10c132346:' + name], text=True)
+                                          'show', revision + ':' + name], text=True)
+        self.assertEqual(hashlib.sha256(source.encode()).hexdigest(),
+                         '7ac941445818043cdb5ce0f1444cb53c954a8d920139d3181c81ad20d0563ddb')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             target = root / name
@@ -102,6 +111,12 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(image), len(packed))
         self.assertEqual(image[88:], packed[88:])
         self.assertEqual(packed[48:80], hashlib.sha256(packed[:48]).digest())
+        mapped = struct.pack('<II', 0x42000050, 4) + b'TEXT'
+        compact = image[:48] + struct.pack('<II', 0, 16) + bytes(16) + mapped
+        expanded = build.pack_image(compact)
+        self.assertEqual(len(expanded), len(compact) + 0x10000)
+        self.assertEqual(expanded[48:80], hashlib.sha256(expanded[:48]).digest())
+        self.assertEqual(expanded[72 + 0x10000:], mapped)
         with self.assertRaises(ValueError):
             build.pack_image(packed)
         with self.assertRaises(ValueError):
@@ -154,6 +169,11 @@ class WorkflowTests(unittest.TestCase):
                 broken['artifacts_sha256']['../escape'] = 'bad'
                 write(broken)
                 with self.assertRaisesRegex(ValueError, 'escape'):
+                    build.receipt(root)
+                native = {**record, 'runtime': 'nuttx'}
+                native['build_id'] = build.canonical({key: native[key] for key in build.IDENTITY_FIELDS})
+                write(native)
+                with self.assertRaisesRegex(ValueError, 'unbound resource mutex policy'):
                     build.receipt(root)
 
     def test_sessions_require_verified_preparation(self):
@@ -312,6 +332,17 @@ class WorkflowTests(unittest.TestCase):
                         cpu_zephyr + 'CONFIG_SCHED_THREAD_USAGE_ALL=y\n'):
             with self.assertRaises(ValueError):
                 build.validate_config(changed, 'esp32s3', 'zephyr', 'cpu')
+
+    def test_mutex_policy_requires_the_named_historical_control(self):
+        policy = dict(version=1, mode='kernel-pi-disabled', source='qualification-control',
+                      reason=build.MUTEX_CONTROL_REASON, default_pthread_mutex_protocol='none', priority_inheritance=False,
+                      holder_tracking='disabled', kconfig={'PRIORITY_INHERITANCE': 'n',
+                      'PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT': 'n', 'PTHREAD_MUTEX_DEFAULT_PRIO_NONE': 'y'})
+        build.validate_mutex_policy({'mutex_policy': policy})
+        for changed in (None, {**policy, 'mode': 'inherit'}, {**policy, 'source': 'default'},
+                        {**policy, 'reason': ''}, {**policy, 'priority_inheritance': True}):
+            with self.subTest(policy=changed), self.assertRaises(ValueError):
+                build.validate_mutex_policy({'mutex_policy': changed})
 
     def test_archive_identity_ignores_debug_paths_but_retains_code_and_placement(self):
         with tempfile.TemporaryDirectory() as directory:
