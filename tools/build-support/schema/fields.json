@@ -232,10 +232,12 @@
       "description": "Native audio capture endpoint.",
       "properties": {
         "device": {"type": "string", "description": "Registered audio capture device.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
-        "slot": {"type": "string", "description": "I²S capture slot.", "enum": ["left", "right"]}
+        "format": {"type": "string", "description": "Native signed little-endian PCM format.", "enum": ["stereo-pcm32", "mono-pcm16"], "default": "stereo-pcm32"},
+        "slot": {"type": "string", "description": "Capture slot, required for stereo-pcm32 and omitted for mono-pcm16.", "enum": ["left", "right"]}
       },
       "additionalProperties": false,
-      "required": ["device", "slot"]
+      "required": ["device"],
+      "allOf": [{"if": {"required": ["format"], "properties": {"format": {"const": "mono-pcm16"}}}, "then": {"not": {"required": ["slot"]}}, "else": {"required": ["slot"]}}]
     },
     "watchdog": {
       "type": "object",

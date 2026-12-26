@@ -181,12 +181,58 @@ fn extracts_signed_pcm_from_only_the_selected_slot() {
         slots.copy_from_slice(&[0, 251, 0, 128, 0, 32, 255, 127]);
     }
     let mut samples = [0; SAMPLES_PER_BLOCK];
-    decode_slots(&bytes, 0, &mut samples).unwrap();
+    InputFormat::Stereo32Left
+        .decode(&bytes, &mut samples)
+        .unwrap();
     assert_eq!(samples, [i16::MIN; SAMPLES_PER_BLOCK]);
-    decode_slots(&bytes, 1, &mut samples).unwrap();
+    InputFormat::Stereo32Right
+        .decode(&bytes, &mut samples)
+        .unwrap();
     assert_eq!(samples, [i16::MAX; SAMPLES_PER_BLOCK]);
     assert_eq!(
-        decode_slots(&bytes[..bytes.len() - 1], 0, &mut samples),
+        InputFormat::Stereo32Left.decode(&bytes[..bytes.len() - 1], &mut samples),
         Err(DeviceError::InvalidData)
     );
+}
+
+#[test]
+fn native_mono_pcm16_has_exact_signed_little_endian_samples_and_length() {
+    let format = InputFormat::from_profile("mono-pcm16", None).unwrap();
+    assert_eq!(format.native(), (1, 16, 640));
+    assert_eq!(InputFormat::Stereo32Left.native(), (2, 32, 2560));
+    let patterns = [[0, 128], [255, 127], [0x34, 0xfe], [0x34, 0x12]];
+    let expected = [i16::MIN, i16::MAX, -460, 4660];
+    let mut native = [0; 641];
+    for (bytes, pair) in native[..640]
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(patterns.iter().cycle())
+    {
+        *bytes = *pair;
+    }
+    let mut samples = [7; SAMPLES_PER_BLOCK];
+    for invalid in [&native[..639], &native[..641]] {
+        assert_eq!(
+            format.decode(invalid, &mut samples),
+            Err(DeviceError::InvalidData)
+        );
+        assert_eq!(samples, [7; SAMPLES_PER_BLOCK]);
+    }
+    format.decode(&native[..640], &mut samples).unwrap();
+    assert!(samples
+        .iter()
+        .zip(expected.iter().cycle())
+        .all(|(sample, expected)| sample == expected));
+    for (format, slot) in [
+        ("mono-pcm16", Some("left")),
+        ("stereo-pcm32", None),
+        ("stereo-pcm32", Some("center")),
+        ("unknown", None),
+    ] {
+        assert_eq!(
+            InputFormat::from_profile(format, slot),
+            Err(DeviceError::Unsupported)
+        );
+    }
 }

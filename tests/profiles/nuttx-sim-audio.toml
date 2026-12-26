@@ -1,0 +1,43 @@
+# Exercise the standard NuttX capture ABI with the native fake audio device.
+board = "sim:nsh"
+target = "aarch64-nuttx-sim-darwin"
+crossdev = ""
+machine = "ARM64"
+image = "nuttx"
+requires-qemu = false
+hal = { audio = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "hardware"
+
+[build]
+size-optimized = true
+
+[audio]
+device = "/dev/audio/pcm_in0"
+format = "mono-pcm16"
+
+[kconfig.values]
+HOST_ARM64 = true
+SIM_WALLTIME_SLEEP = true
+SIM_SOUND = false
+SMP = false
+NSH_PIPELINE = false
+INIT_ENTRYPOINT = '"audio_sim_init"'
+INIT_ENTRYNAME = '"audio_sim_init"'
+AUDIO = true
+DRIVERS_AUDIO = true
+AUDIO_FAKE = true
+FAKE_AUDIO_DEVICE_PARAMS = '"{\"pcm_in0\", false, {16000}, {1, 1}, {16}, 20, 2},"'
+FAKE_AUDIO_DATA_PATH = '"/audio-fixture"'
+AUDIO_MULTI_SESSION = false
+AUDIO_EXCLUDE_STOP = false
+AUDIO_FAKE_WORKER_STACKSIZE = 8192
+PIPES = true
+PTHREAD_STACK_DEFAULT = 32768
+
+[kconfig.require]
+HOST_MACOS = true
+SMP = false

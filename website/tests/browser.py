@@ -116,6 +116,44 @@ def check_imu_demo(page, url, site, output):
 
 def check_tracker_roundtrip(page, url, output):
     page.set_viewport_size({'width': 1440, 'height': 1000})
+    # Observe real firmware frames rendered late in the recording, and compare
+    # the finished UI counters with the authoritative worker result.
+    page.add_init_script("""(() => {
+        if (!location.pathname.endsWith('/demos/motion-tracker/')) return;
+        let sequence = 0;
+        window.lastLiveMapSequence = 0;
+        window.trackerMapVisible = () => {
+            const ctx=document.querySelector('#panel').getContext('2d');
+            const tab=ctx.getImageData(159,33,1,1).data;
+            const menu=tab[0]===82 && tab[1]===255 && tab[2]===165;
+            const side=menu ? 138 : 170;
+            const d=ctx.getImageData((320-side)/2,menu ? 70 : 38,side,side).data;
+            let n=0, roads=0;
+            const colors=new Set([0xefebe6,0xb5ce9c,0x9ccade,0xb5aaa5,0xfffff7,0xffca84,0xbda694]);
+            for(let i=0;i<d.length;i+=4){const c=(d[i]<<16)|(d[i+1]<<8)|d[i+2];
+                if(colors.has(c))n++;if(c===0xffca84 || c===0xb5aaa5)roads++;}
+            return n*28900>28000*side*side && roads>100;
+        };
+        const NativeWorker = window.Worker;
+        window.Worker = class extends NativeWorker {
+            constructor(...args) {
+                super(...args);
+                this.addEventListener('message', ({data}) => {
+                    if (data.type === 'sample' && data.sample.imu[0].state === 'live') {
+                        sequence = data.sample.imu[0].seq;
+                    }
+                    if (data.type === 'complete') window.completedSensorCounts = data.sensorCounts;
+                });
+            }
+        };
+        const nativePaint = CanvasRenderingContext2D.prototype.putImageData;
+        CanvasRenderingContext2D.prototype.putImageData = function(...args) {
+            nativePaint.apply(this, args);
+            if (this.canvas.id === 'panel' && sequence >= 0.99*213790 && window.trackerMapVisible()) {
+                window.lastLiveMapSequence = sequence;
+            }
+        };
+    })()""")
     page.goto(url + 'guide/motion-tracker/')
     embed = page.locator('.tracker-demo')
     embed.locator('summary').click()
@@ -149,6 +187,7 @@ def check_tracker_roundtrip(page, url, output):
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'complete', timeout=90000)
     assert int(frame.locator('#count').get_attribute('data-samples')) >= 2100
     imu1, imu2, gnss = map(int, frame.locator('#count').get_attribute('data-sensor-counts').split(','))
+    assert [imu1, imu2, gnss] == frame.evaluate('() => window.completedSensorCounts')
     assert min(imu1, imu2) >= 0.99 * 213790 and gnss >= 0.99 * 3710
     assert int(frame.locator('#map-count').get_attribute('data-count')) >= 80
     expect(frame.locator('#replay-time')).to_have_text('35:48 / 35:48')
@@ -176,13 +215,19 @@ def check_tracker_roundtrip(page, url, output):
         }
         return fused>20 && raw>20;
     }""")
-    # Verify the final actual LCD pixels use the geographic map palette.
-    frame.wait_for_function("""() => {const d = document.querySelector('#panel').getContext('2d')
-        .getImageData(75,38,170,170).data;let n=0, roads=0;
-        const colors=new Set([0xefebe6,0xb5ce9c,0x9ccade,0xb5aaa5,0xfffff7,0xffca84,0xbda694]);
-        for(let i=0;i<d.length;i+=4){const c=(d[i]<<16)|(d[i+1]<<8)|d[i+2];
-            if(colors.has(c))n++;if(c===0xffca84 || c===0xb5aaa5)roads++;}
-        return n>28000 && roads>100;}""", timeout=6000)
+    # Require full geographic tile coverage in the last 1% of the drive.
+    # Finite playback can end with the real firmware displaying its sensor
+    # fault state after acquisition closes; keep that terminal frame truthful.
+    assert frame.evaluate('() => window.lastLiveMapSequence') >= 0.99 * 213790
+    if not frame.evaluate('() => window.trackerMapVisible()'):
+        expect(frame.locator('#serial')).to_contain_text('IMU 1 fault, IMU 2 fault, GNSS fault')
+        expect(frame.locator('#serial')).to_contain_text('MOTION_TRACKER complete ok=0')
+        assert frame.evaluate("""() => {
+            const d=document.querySelector('#panel').getContext('2d').getImageData(0,216,320,24).data;
+            let red=0;
+            for(let i=0;i<d.length;i+=4)if(d[i]===255 && d[i+1]===97 && d[i+2]===107)red++;
+            return red>20;
+        }""")
     embed.locator('iframe').screenshot(path=str(output / 'tracker-recorded-map.png'))
 
     # Exercise the instruction-emulated sensor and radio devices too.
@@ -286,21 +331,23 @@ def check_tracker_mapbox(browser, url, site, output):
             if (document.querySelector('#route').dataset.fusedMarker === 'true' &&
                 (originalMarker.hidden || !originalMarker.isConnected)) window.markerMissing = true;
         })""")
-        frame.wait_for_timeout(3000)
+        # The 100.5 ms IMU publication and 100 ms transport slots drift in
+        # and out of phase. Measure sustained cadence, real-time source
+        # progress and the delay between distinct epochs.
+        frame.wait_for_timeout(15_000)
         epochs = frame.evaluate('positionEpochs')
-        assert len(epochs) >= 24, epochs
+        assert len(epochs) >= 120, epochs
         elapsed_ms = epochs[-1][0] - epochs[0][0]
-        rate = (len(epochs)-1) / (elapsed_ms/1000)
+        rate = (len(epochs) - 1) / (elapsed_ms / 1000)
         assert 8 <= rate <= 11, rate
         assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
-        # The stream reports the latest estimate, so independent 10 Hz
-        # producer and publisher deadlines can repeat or skip an epoch.
-        # Check real-time source progress and bound gaps between fresh reports.
         source_rate = (epochs[-1][1] - epochs[0][1]) / (elapsed_ms * 1000)
         assert 0.8 <= source_rate <= 1.2, epochs
-        fresh = [epochs[0]] + [b for a,b in zip(epochs, epochs[1:]) if b[1] > a[1]]
-        gaps_ms = [b[0] - a[0] for a,b in zip(fresh, fresh[1:])]
-        gaps_ms.append(epochs[-1][0] - fresh[-1][0])
+        distinct = [point for index, point in enumerate(epochs)
+                    if index == 0 or point[1] != epochs[index - 1][1]]
+        assert len(distinct) >= 120, epochs
+        gaps_ms = [b[0] - a[0] for a,b in zip(distinct, distinct[1:])]
+        gaps_ms.append(epochs[-1][0] - distinct[-1][0])
         assert max(gaps_ms) <= 400, epochs
         assert not frame.evaluate('markerMissing')
         expect(marker).to_have_attribute('data-heading', 'true')
@@ -575,6 +622,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('h1')).to_have_text('Rust API reference')
             expect(page.locator('.api-catalog tbody tr')).to_have_count(len(libraries))
             expect(page.locator('#api-navigation_telemetry td').last).to_contain_text('collector-tls')
+            expect(page.locator('#api-telemetry td').last).to_contain_text('collector-tls')
             expect(page.locator('#api-led')).to_contain_text('nxrs-led')
             page.screenshot(path=str(output / 'api-catalog-desktop.png'), full_page=True)
             page.keyboard.press('/')

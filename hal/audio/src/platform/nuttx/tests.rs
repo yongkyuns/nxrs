@@ -10,6 +10,9 @@ use std::{
 #[derive(Default)]
 struct State {
     fail_configure: bool,
+    configured: Option<(u8, u8)>,
+    completion: Option<usize>,
+    malformed_samples: bool,
     stop_result: i32,
     reserved: bool,
     running: bool,
@@ -67,9 +70,12 @@ extern "C" fn audio_capture_release(_: i32) -> i32 {
 }
 
 #[no_mangle]
-extern "C" fn audio_capture_configure(_: i32, rate: u32) -> i32 {
+extern "C" fn audio_capture_configure(_: i32, rate: u32, channels: u8, bits: u8) -> i32 {
     assert_eq!(rate, SAMPLE_RATE_HZ);
-    if state().fail_configure {
+    assert!(matches!((channels, bits), (2, 32) | (1, 16)));
+    let mut state = state();
+    state.configured = Some((channels, bits));
+    if state.fail_configure {
         -1
     } else {
         0
@@ -117,8 +123,15 @@ extern "C" fn audio_capture_stop(_: i32) -> i32 {
 
 #[no_mangle]
 unsafe extern "C" fn audio_capture_alloc(_: i32, bytes: u16, buffer: *mut usize) -> i32 {
-    assert_eq!(bytes, STEREO_BYTES);
     let mut state = state();
+    assert_eq!(
+        bytes,
+        match state.configured {
+            Some((2, 32)) => 2560,
+            Some((1, 16)) => 640,
+            _ => panic!("allocate before configure"),
+        }
+    );
     state.buffers += 1;
     state.next_buffer += 1;
     // SAFETY: the production caller supplies a live, initialized output slot.
@@ -154,14 +167,36 @@ extern "C" fn audio_capture_submit(_: i32, _: usize) -> i32 {
 }
 
 #[no_mangle]
-extern "C" fn audio_capture_event(_: i32, _: *mut usize) -> i32 {
-    2
+unsafe extern "C" fn audio_capture_event(_: i32, buffer: *mut usize) -> i32 {
+    if let Some(token) = state().completion.take() {
+        // SAFETY: the production caller supplies a live output slot.
+        unsafe {
+            *buffer = token;
+        }
+        1
+    } else {
+        2
+    }
 }
 
 #[no_mangle]
-extern "C" fn audio_capture_samples(_: usize, _: u16) -> *const u8 {
-    static SAMPLES: [u8; STEREO_BYTES as usize] = [0; STEREO_BYTES as usize];
-    SAMPLES.as_ptr()
+extern "C" fn audio_capture_samples(_: usize, bytes: u16) -> *const u8 {
+    static SAMPLES: [u8; 640] = {
+        let mut bytes = [0; 640];
+        let mut i = 0;
+        while i < bytes.len() {
+            bytes[i] = 0x34;
+            bytes[i + 1] = 0xfe;
+            i += 2;
+        }
+        bytes
+    };
+    assert_eq!(bytes, 640);
+    if state().malformed_samples {
+        std::ptr::null()
+    } else {
+        SAMPLES.as_ptr()
+    }
 }
 
 #[test]
@@ -308,6 +343,38 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
     assert_eq!(state().buffers, 0);
     assert!(!state().reserved);
     drop(Lease::acquire().expect("completed retirement releases admission"));
+
+    // Mono capture exercises the actual shared NuttX provider, including
+    // configure/allocate/dequeue/requeue and sticky malformed-block failure.
+    let mut mono = open_configured("/dev/null", InputFormat::Mono16, None).unwrap();
+    assert_eq!(state().configured, Some((1, 16)));
+    assert_eq!(state().buffers, BUFFER_COUNT);
+    let token = state().next_buffer - 1;
+    let mut samples = [0; SAMPLES_PER_BLOCK];
+    for offset in [0, SAMPLES_PER_BLOCK as u64] {
+        state().completion = Some(token);
+        nuttx::ready_once();
+        let frame = mono
+            .read(Instant::now() + Duration::from_secs(1), &mut samples)
+            .unwrap();
+        assert_eq!(frame.first_sample, offset);
+        assert_eq!(samples, [-460; SAMPLES_PER_BLOCK]);
+    }
+    state().malformed_samples = true;
+    state().completion = Some(token);
+    nuttx::ready_once();
+    assert_eq!(
+        mono.read(Instant::now() + Duration::from_secs(1), &mut samples),
+        Err(DeviceError::InvalidData)
+    );
+    assert_eq!(
+        mono.read(Instant::now(), &mut samples),
+        Err(DeviceError::InvalidData)
+    );
+    mono.stop(Instant::now()).unwrap();
+    assert_eq!(state().buffers, 0);
+    assert!(!state().reserved);
+    drop(Lease::acquire().expect("mono cleanup releases admission"));
     #[cfg(target_os = "linux")]
     for fd in &state().descriptors {
         assert!(std::fs::read_link(format!("/proc/self/fd/{fd}")).is_err());

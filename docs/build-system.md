@@ -73,9 +73,18 @@ The application core uses tickless SysTick and its independent UART NSH
 console. The current NuttX SysTick driver implements the timer API in
 scheduler ticks. The watchdog cancellation fix uses that same API, avoiding
 an unresolved timespec cancellation symbol. This BSP's SysTick idle loop
-does not enter WFI/WFE. The RTC tickless path needs a separate review and
-qualification of its Kconfig capability selection, counter wrap and compare
-programming before it can serve a battery-powered product.
+does not enter WFI/WFE. The separate `nrf5340-dk-rtc` qualification profile
+selects RTC0 and its 32.768 kHz crystal, allowing the native idle path to
+enter WFI. The RTC driver uses absolute tick deadlines at 30.518 µs
+resolution and a bounded compare-programming path. Its 24-bit counter wraps
+every 512 seconds, so the overflow interrupt must run at least once per wrap.
+The register-model test covers long alarms, pending wrap, compare races and
+cancellation. The normal `std-demo` build with `--profile nrf5340-dk-rtc`
+links at 167,556 bytes of flash and 7,212 bytes of static SRAM, passes all
+134 target ABI checks and uses a single WFI instruction in its idle function.
+Clock accuracy, wake latency and idle current still need physical measurement
+before selecting RTC for products.
+See the [nRF5340 RTC specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/rtc.html-compare_feature).
 
 The app-core linker window is 1 MiB flash and 512 KiB SRAM. The base profile
 does not start the network core or select RPTUN; enabling the latter reserves
@@ -100,9 +109,9 @@ cargo nxrs build std_demo-nrf52840 --out target/firmware/std-demo/nrf52840-dk
 ```
 
 This initial profile uses tickless SysTick and leaves optional HALs unbound.
-The pinned native `std-demo` link used 166,700 B of flash and 6,988 B of static
-SRAM and passed 134 ABI checks. Physical boot, radio, entropy, sensor and
-power qualification remain open.
+The clean native `std-demo` link at `a625007e` used 166,708 B of flash and
+6,988 B of static SRAM and passed 134 ABI checks. Physical boot, radio,
+entropy, sensor and power qualification remain open.
 
 ## Accepted follow-up and current behavior
 

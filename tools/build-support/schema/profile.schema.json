@@ -17,6 +17,32 @@
     },
     "audio": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "required": [
+              "slot"
+            ]
+          },
+          "if": {
+            "properties": {
+              "format": {
+                "const": "mono-pcm16"
+              }
+            },
+            "required": [
+              "format"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "slot"
+              ]
+            }
+          }
+        }
+      ],
       "description": "Native audio capture endpoint.",
       "properties": {
         "device": {
@@ -24,8 +50,17 @@
           "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$",
           "type": "string"
         },
+        "format": {
+          "default": "stereo-pcm32",
+          "description": "Native signed little-endian PCM format.",
+          "enum": [
+            "stereo-pcm32",
+            "mono-pcm16"
+          ],
+          "type": "string"
+        },
         "slot": {
-          "description": "I²S capture slot.",
+          "description": "Capture slot, required for stereo-pcm32 and omitted for mono-pcm16.",
           "enum": [
             "left",
             "right"
@@ -34,8 +69,7 @@
         }
       },
       "required": [
-        "device",
-        "slot"
+        "device"
       ],
       "type": "object"
     },

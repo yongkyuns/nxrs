@@ -21,7 +21,9 @@ const PROTOBUF_WITH_RELAY: u8 = 6;
 const SYSLOG_REQUEST: u8 = 0x80;
 const POSITION_REQUEST_FLAG: u8 = 0x40;
 const GNSS_REQUEST_FLAG: u8 = 0x20;
-const REQUEST_FLAGS: u8 = SYSLOG_REQUEST | POSITION_REQUEST_FLAG | GNSS_REQUEST_FLAG;
+const TEMPERATURE_REQUEST_FLAG: u8 = 0x10;
+const REQUEST_FLAGS: u8 =
+    SYSLOG_REQUEST | POSITION_REQUEST_FLAG | GNSS_REQUEST_FLAG | TEMPERATURE_REQUEST_FLAG;
 const RECORDING_SUMMARY_INTERVAL: Duration = Duration::from_secs(1);
 const RECORDING_SUMMARY_MAX_DEFER: Duration = Duration::from_secs(1);
 // Single-byte subscription at a legacy input frame boundary. Existing map
@@ -106,6 +108,7 @@ struct Export {
     version: Option<Version>,
     syslog: bool,
     positions: bool,
+    temperatures: bool,
     pending_start: bool,
     bytes: [u8; MAX_BYTES + wire::POSITION_FRAME_BYTES],
     len: usize,
@@ -125,6 +128,7 @@ impl Default for Export {
             version: None,
             syslog: false,
             positions: false,
+            temperatures: false,
             pending_start: false,
             bytes: [0; MAX_BYTES + wire::POSITION_FRAME_BYTES],
             len: 0,
@@ -183,6 +187,15 @@ impl Export {
                     });
                     self.syslog = request & SYSLOG_REQUEST != 0;
                     self.positions = request & POSITION_REQUEST_FLAG != 0;
+                    self.temperatures = request & TEMPERATURE_REQUEST_FLAG != 0;
+                    if self.temperatures
+                        && !matches!(
+                            self.version,
+                            Some(Version::Timed | Version::Gnss | Version::Protobuf)
+                        )
+                    {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
                     self.pending_start = true;
                 }
             }
@@ -193,7 +206,10 @@ impl Export {
     }
 
     fn start(&mut self, capture: &mut Capture, now: Instant) -> io::Result<bool> {
-        if !self.pending_start || !capture.enable_version(self.version.unwrap())? {
+        if !self.pending_start
+            || !capture
+                .enable_version_with_temperatures(self.version.unwrap(), self.temperatures)?
+        {
             return Ok(false);
         }
         self.pending_start = false;
@@ -804,6 +820,37 @@ mod tests {
     use std::collections::VecDeque;
 
     #[test]
+    fn temperature_negotiation_requires_timed_export() {
+        for request in [3, 4, 5, 6] {
+            let mut export = Export::default();
+            let mut bytes = *b"NXRS\0";
+            bytes[4] = request | TEMPERATURE_REQUEST_FLAG;
+            export.read_request(&mut bytes.as_slice()).unwrap();
+            assert!(export.temperatures);
+            assert_eq!(
+                export.version,
+                Some(if request < 5 {
+                    Version::Timed
+                } else {
+                    Version::Protobuf
+                })
+            );
+        }
+        for request in [1, 2] {
+            let mut export = Export::default();
+            let mut bytes = *b"NXRS\0";
+            bytes[4] = request | TEMPERATURE_REQUEST_FLAG;
+            assert_eq!(
+                export
+                    .read_request(&mut bytes.as_slice())
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+    }
+
+    #[test]
     fn syslog_opt_in_preserves_all_legacy_sensor_versions() {
         for (request, version) in [
             (1, Version::Fixed),
@@ -845,15 +892,16 @@ mod tests {
 
     #[test]
     fn gnss_extension_negotiates_independently_of_other_flags() {
-        for request in [0x23, 0xe4] {
+        for request in [0x23, 0xe4, 0x33, 0xf4] {
             let mut export = Export::default();
             let mut bytes = *b"NXRS\0";
             bytes[4] = request;
             export.read_request(&mut bytes.as_slice()).unwrap();
             assert_eq!(export.version, Some(Version::Gnss));
-            assert_eq!(export.relay_requested(), request == 0xe4);
-            assert_eq!(export.syslog, request == 0xe4);
-            assert_eq!(export.positions, request == 0xe4);
+            assert_eq!(export.relay_requested(), request & !REQUEST_FLAGS == 4);
+            assert_eq!(export.syslog, request & SYSLOG_REQUEST != 0);
+            assert_eq!(export.positions, request & POSITION_REQUEST_FLAG != 0);
+            assert_eq!(export.temperatures, request & TEMPERATURE_REQUEST_FLAG != 0);
         }
         let mut export = Export::default();
         assert_eq!(

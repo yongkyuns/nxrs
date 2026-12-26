@@ -115,11 +115,13 @@ fn uuid(last: u8) -> Uuid {
 pub fn capture(
     scales: [Option<[u32; 2]>; 2],
     imu_rates_millihz: [Option<u32>; 2],
+    temperature_sources: [bool; 2],
     reserve_export: bool,
 ) -> CaptureConfig {
     CaptureConfig {
         scales,
         imu_rates_millihz,
+        temperature_sources,
         // The selected product profiles configure a 500 ms navigation period.
         // This is a product assumption, not a rate discovered by the GNSS HAL.
         gnss_rate_millihz: 2_000,
