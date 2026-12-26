@@ -1582,7 +1582,7 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
         Process::new(std::env::var_os("NXRS_TEST_PYTHON").unwrap())
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/ble_peer.py"))
             .arg(new_port.get().to_string())
-            .arg("handshake-only")
+            .arg("live-rate")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -1596,6 +1596,56 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
     }
     assert_ne!(reopened.authenticated_generation(), Some(generation));
     assert_eq!(attempts.get(), 2);
+    // Replay two seconds of accelerated source delivery through the renewed
+    // authenticated session. Every block carries its actual admission time;
+    // the independent peer validates sequence, IMA bytes and terminal count.
+    let mut voice = Voice::new(
+        History::open(Nor::new(64), HISTORY, Retention::Preserve).unwrap(),
+        reopened,
+        &mut batch,
+        &mut scratch,
+    )
+    .unwrap();
+    let now = audio::monotonic_us();
+    voice.input(Input::PowerAllowed(true), now).unwrap();
+    voice.input(Input::Button(false), now).unwrap();
+    let Directive::Open(id) = voice.input(Input::Button(true), now).unwrap() else {
+        panic!("no rate-test capture");
+    };
+    let started = Instant::now();
+    for index in 0..200 {
+        let now = audio::monotonic_us();
+        assert!(voice.block(id, &pcm(index, 123, now), now).admitted);
+        let next = started + Duration::from_millis(10 * (index + 1));
+        loop {
+            assert!(pump(&mut voice, until).reply.is_none());
+            if Instant::now() >= next {
+                break;
+            }
+        }
+    }
+    voice
+        .input(Input::Button(false), audio::monotonic_us())
+        .unwrap();
+    voice.capture_joined(id, Ok(()), audio::monotonic_us());
+    loop {
+        if let Some((command, reply)) = pump(&mut voice, until).reply {
+            assert_eq!(reply, Reply::Reminder(200));
+            assert!(voice.reply(command, reply, audio::monotonic_us()));
+            break;
+        }
+    }
+    let completed = voice.completion().unwrap();
+    assert_eq!(completed.accepted_samples, 64_000);
+    assert_eq!(completed.end.committed_samples, 64_000);
+    assert!(completed.terminal.is_some());
+    assert_eq!(completed.live, LiveOutcome::Replied(Reply::Reminder(200)));
+    let seconds = started.elapsed().as_secs_f64();
+    assert!(seconds < 4.0, "native peer fell below 50 blocks/s: {seconds:.3}s");
+    println!(
+        "LIVE_RATE blocks=200 samples=64000 seconds={seconds:.3} encoded_bytes_per_second={:.1}",
+        32_800.0 / seconds
+    );
     fresh_client
         .0
         .stdin

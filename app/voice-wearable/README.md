@@ -152,7 +152,13 @@ stale generation, session and clip replies, and actual retirement of queued
 controls and audio on cancellation. The same peer checks a two-block local memo
 byte-for-byte, saves a 196-byte prefix, reconnects, receives a denial until the
 owner grants the new generation, and acknowledges the resumed suffix. Recording
-revokes a pending archive before it sends. The portable policy test verifies
+revokes a pending archive before it sends. After renewing pairing, the test
+replays 200 ordered blocks at a 10 ms delivery interval and independently
+checks their encoded content, increasing timestamps and final 64,000-sample
+commit. The Mac host completed this transfer and received its reply in 2.002 s
+(16.38 kB/s of encoded audio, twice the nominal 8.2 kB/s source rate). This
+uses real TLS over a fragmented loopback stream; physical BLE throughput
+remains a separate measurement. The portable policy test verifies
 unauthorized requests perform no flash reads and ACK chunks reuse the validated
 batch buffer. The owner fixture also triggers a peer readiness callback during a
 turn with an earlier coalesced wake and verifies progress before the fallback
