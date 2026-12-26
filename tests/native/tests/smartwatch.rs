@@ -295,11 +295,32 @@ fn alert_controls_require_the_confirmed_scene_and_repaint_only_changed_region() 
     assert_eq!(tap(&mut watch, 120, 102), None);
 }
 
+fn temperature_rounding_refreshes_only_its_eight_row_strip() {
+    let mut watch = Watch::new(Panel::new(SCREEN)).unwrap();
+    let mut reading = Snapshot::default();
+    present(&mut watch, reading).unwrap();
+    watch.input(Event::Pressed(Point { x: 120, y: 222 }), false);
+    watch.input(Event::Released, false);
+    present(&mut watch, reading).unwrap();
+    let before = watch.display().bytes;
+    reading.temperature_centi_c = Some(3625);
+    present(&mut watch, reading).unwrap();
+    assert_eq!(watch.display().bytes - before, 240 * 8 * 2);
+    let before = watch.display().bytes;
+    reading.temperature_centi_c = Some(3626);
+    present(&mut watch, reading).unwrap();
+    assert_eq!(watch.display().bytes, before);
+    reading.temperature_centi_c = None;
+    present(&mut watch, reading).unwrap();
+    assert_eq!(watch.display().bytes - before, 240 * 8 * 2);
+}
+
 fn main() {
     begin_measurement();
     recorded_timeline_drives_watch_with_bounded_strips_and_accurate_damage();
     partial_display_failure_repaints_from_latest_state();
     entry_event_loop_drains_touch_and_retires_on_closed_input();
     alert_controls_require_the_confirmed_scene_and_repaint_only_changed_region();
+    temperature_rounding_refreshes_only_its_eight_row_strip();
     println!("PASS: smartwatch timeline, pixel and allocation contracts, partial display recovery");
 }

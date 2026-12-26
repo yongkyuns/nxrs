@@ -112,7 +112,7 @@ mod tests {
 
     #[test]
     fn temperature_retains_signed_centi_degrees_and_capture_expiry() {
-        let captured = acquisition::monotonic_us();
+        let captured = time::monotonic_us();
         let sample = temperature::Sample {
             temperature_c: -0.5,
             timestamp_us: captured,

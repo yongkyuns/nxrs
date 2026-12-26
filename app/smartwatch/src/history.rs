@@ -2,13 +2,15 @@
 //! Acquisition publishes latest observations; it never accesses flash or the
 //! history request/reply channels.
 use crate::Snapshot;
-use acquisition::{Wake, Worker};
 use connectivity::ble::transfer::HistoryDemand;
 use flash::Partition;
 use recording::{Cursor, Gap, History, Range, Record, RecordMeta, Retention};
 use std::{
-    io,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -187,13 +189,10 @@ pub(crate) enum Reply {
     Retired(StorageError),
 }
 
-struct Stop(messaging::Sender<Command>);
-impl Wake for Stop {
-    fn wake(&self) -> io::Result<()> {
-        // A full inbox will wake the owner; a disconnected owner has retired.
-        let _ = self.0.try_send(Command::Stop);
-        Ok(())
-    }
+#[derive(Default)]
+struct ThreadState {
+    stopping: AtomicBool,
+    closed: AtomicBool,
 }
 
 struct NotifyOnDrop<'a, F: Fn()> {
@@ -213,7 +212,9 @@ impl<F: Fn()> Drop for NotifyOnDrop<'_, F> {
 pub(crate) struct Storage {
     sender: messaging::Sender<Command>,
     replies: messaging::Inbox<Reply>,
-    worker: Worker<Stop, StorageError, AtomicBool>,
+    state: Arc<ThreadState>,
+    worker: Option<JoinHandle<Result<(), StorageError>>>,
+    result: Result<(), StorageError>,
     ready: bool,
     record_pending: bool,
     read_pending: bool,
@@ -228,13 +229,16 @@ impl Storage {
     ) -> Result<Self, StorageError> {
         let (sender, requests) = messaging::bounded(2);
         let (complete, replies) = messaging::bounded(2);
-        let worker = Worker::start(
-            "watch-history",
-            STACK_BYTES,
-            Stop(sender.clone()),
-            AtomicBool::new(false),
-            move |stop, closed| {
-                let notify = NotifyOnDrop { wake, closed };
+        let state = Arc::new(ThreadState::default());
+        let shared = state.clone();
+        let worker = thread::Builder::new()
+            .name("watch-history".into())
+            .stack_size(STACK_BYTES)
+            .spawn(move || {
+                let notify = NotifyOnDrop {
+                    wake,
+                    closed: &shared.closed,
+                };
                 let reply = |event| {
                     complete.try_send(event).map_err(|_| StorageError::Worker)?;
                     (notify.wake)();
@@ -253,9 +257,9 @@ impl Storage {
                     .map_err(|_| StorageError::Workspace)?;
                 scratch.resize(size, 0);
                 reply(Reply::Ready { range, full })?;
-                while !stop.load(Ordering::Acquire) {
+                while !shared.stopping.load(Ordering::Acquire) {
                     let command = requests.wait(None).map_err(|_| StorageError::Worker)?;
-                    if stop.load(Ordering::Acquire) {
+                    if shared.stopping.load(Ordering::Acquire) {
                         break;
                     }
                     match command {
@@ -303,13 +307,14 @@ impl Storage {
                     }
                 }
                 Ok(())
-            },
-        )
-        .map_err(|_| StorageError::Worker)?;
+            })
+            .map_err(|_| StorageError::Worker)?;
         Ok(Self {
             sender,
             replies,
-            worker,
+            state,
+            worker: Some(worker),
+            result: Ok(()),
             ready: false,
             record_pending: false,
             read_pending: false,
@@ -349,14 +354,11 @@ impl Storage {
             }
             return Some(reply);
         }
-        if !self.retired && self.worker.state().load(Ordering::Acquire) {
+        if !self.retired && self.state.closed.load(Ordering::Acquire) {
             self.retired = true;
             self.ready = false;
             return Some(Reply::Retired(
-                self.worker
-                    .join(StorageError::Worker)
-                    .err()
-                    .unwrap_or(StorageError::Worker),
+                self.join().err().unwrap_or(StorageError::Worker),
             ));
         }
         None
@@ -364,7 +366,30 @@ impl Storage {
 
     pub(crate) fn stop(&mut self) -> Result<(), StorageError> {
         self.retired = true;
-        self.worker.stop_and_join(StorageError::Worker)
+        self.request_stop();
+        self.join()
+    }
+
+    fn request_stop(&self) {
+        self.state.stopping.store(true, Ordering::Release);
+        // A full queue already wakes the worker. It sees stopping before
+        // acting on any pending command, including after a blocking operation.
+        let _ = self.sender.try_send(Command::Stop);
+    }
+
+    fn join(&mut self) -> Result<(), StorageError> {
+        if let Some(worker) = self.worker.take() {
+            self.result = worker.join().unwrap_or(Err(StorageError::Worker));
+        }
+        self.result
+    }
+}
+
+impl Drop for Storage {
+    fn drop(&mut self) {
+        // Normal exit joins explicitly. Unexpected owner drop still cancels
+        // without freeing a partition retained by a running storage thread.
+        self.request_stop();
     }
 }
 

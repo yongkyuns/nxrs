@@ -41,12 +41,16 @@ def main(image, activity, optical, history):
     if history:
         with tempfile.TemporaryDirectory(prefix="nxrs-watch-history-") as directory:
             with console(image, directory) as process:
+                command(process, b"free")
+                baseline = command(process, b"ps")
+                assert b"watch-history" not in baseline
                 output = command(process, b"smartwatch_qualification", timeout=145)
                 assert b"SMARTWATCH HISTORY PASS" in output
                 assert b"watch-test:0\n" in command(process, b"echo watch-test:$?")
                 command(process, b"dd if=/dev/watch-records of=/watch-fixture/records.bin bs=4096 count=2")
                 assert b"flash-read:0\n" in command(process, b"echo flash-read:$?")
                 verify_history(Path(directory) / "records.bin")
+                command(process, b"free")
                 tasks = command(process, b"ps")
                 assert b"watch-history" not in tasks
         return

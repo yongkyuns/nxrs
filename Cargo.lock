@@ -2716,7 +2716,6 @@ dependencies = [
 name = "nxrs-smartwatch"
 version = "0.1.0"
 dependencies = [
- "nxrs-acquisition",
  "nxrs-battery",
  "nxrs-connectivity-service",
  "nxrs-device",
@@ -2951,6 +2950,7 @@ name = "nxrs-time"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
+ "nxrs-acquisition",
  "nxrs-build-support",
 ]
 

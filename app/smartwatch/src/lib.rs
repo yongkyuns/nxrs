@@ -181,7 +181,7 @@ impl Scene {
             temperature: (page == Page::Activity)
                 .then_some(reading.temperature_centi_c)
                 .flatten()
-                .map(|centi| ((f32::from(centi) / 10.0).round()) as i16),
+                .map(|centi| ((i32::from(centi) + 5 * i32::from(centi.signum())) / 10) as i16),
             page,
         }
     }

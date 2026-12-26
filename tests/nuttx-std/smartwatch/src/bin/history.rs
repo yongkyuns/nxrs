@@ -1,6 +1,7 @@
 //! Native watch history, temperature, local alarm and reopen qualification.
 #[path = "../support.rs"]
 mod support;
+use std::fs;
 use support::*;
 
 unsafe extern "C" {
@@ -9,6 +10,43 @@ unsafe extern "C" {
     fn temperature_fixture_reset(raw: i16, ready: bool);
     fn temperature_fixture_idle() -> bool;
     fn ppg_fixture_idle() -> bool;
+}
+
+fn report_history_stack() {
+    for entry in fs::read_dir("/proc").unwrap().flatten() {
+        let path = entry.path();
+        if !path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.parse::<u32>().is_ok())
+        {
+            continue;
+        }
+        let Ok(status) = fs::read_to_string(path.join("status")) else {
+            continue;
+        };
+        if !status.lines().any(|line| {
+            line.strip_prefix("Name:")
+                .is_some_and(|name| name.trim() == "watch-history")
+        }) {
+            continue;
+        }
+        let stack = fs::read_to_string(path.join("stack")).unwrap();
+        let field = |key| {
+            stack
+                .lines()
+                .find_map(|line| line.strip_prefix(key))
+                .unwrap()
+                .trim()
+                .parse::<usize>()
+                .unwrap()
+        };
+        let (size, used) = (field("StackSize:"), field("StackUsed:"));
+        assert!(used > 0 && used < size);
+        println!("watch-history stack: used={used} reserved={size}");
+        return;
+    }
+    panic!("missing storage worker");
 }
 
 fn main() {
@@ -50,6 +88,7 @@ fn main() {
         wait_pixels_for(&[pixel(19, 159, ACCENT), pixel(21, 159, ACCENT)], 65_000);
         watch.tap_at(120, 165);
         wait_pixels(&[pixel(19, 159, CARD), pixel(21, 159, WHITE)]);
+        report_history_stack();
         watch.finish();
         assert!(unsafe { ppg_fixture_idle() && temperature_fixture_idle() });
     }
