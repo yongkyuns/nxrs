@@ -21,7 +21,8 @@ microphone, the opened LED, provisioned History, and an authenticated peer
 operation. It runs the same owner loop as the host fixture. There is one
 shared twelve-event inbox, with up to 240 ms of PCM capacity (7.5 KiB of sample
 storage) allocated during setup. Ten PCM blocks cover a 200 ms recording
-operation and leave two slots for control in the representative load test. Input overload disarms capture. Audio
+operation and leave two slots for control in the representative load test.
+Input overload disarms capture. Audio
 overload ends the ordered session at its first rejected block. Control,
 peer readiness and source blocks share this wait point. Startup and missing
 source progress have 500 ms and 200 ms deadlines; peer progress combines its
@@ -254,5 +255,5 @@ The existing authenticated peer test covers the portable protocol on the host.
 Still to qualify on the reference hardware: provisioning, input/LED, PDM,
 actual NOR operations and media latency, low-power operation, power-read
 latency, queue priority/contention, stack high-water, allocation footprint and
-capture deadlines. The eight-event inbox uses no per-message allocation and
+capture deadlines. The twelve-event inbox uses no per-message allocation and
 shares the existing messaging implementation.
