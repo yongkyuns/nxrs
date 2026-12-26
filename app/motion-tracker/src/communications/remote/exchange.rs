@@ -1,7 +1,7 @@
 //! One bounded request and reply over an already authenticated relay stream.
 use super::{Key, Query, Receiver, Reply};
+use crate::communications::aiding::source::{AssistanceDownload, AssistanceReply};
 use maps::wire::REQUEST_BYTES;
-use gnss_service::aiding::{AssistanceDownload, AssistanceReply};
 use std::io::{self, Read, Write};
 
 pub(super) enum Exchange {
@@ -60,7 +60,9 @@ impl Exchange {
                     Err(error) if retry(&error) => return Ok(None),
                     Err(error) => return Err(error),
                 }
-                receiver.poll(stream, Some(*key)).map(|r| r.map(Reply::Tile))
+                receiver
+                    .poll(stream, Some(*key))
+                    .map(|r| r.map(Reply::Tile))
             }
         }
     }

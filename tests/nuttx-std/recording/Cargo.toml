@@ -1,0 +1,17 @@
+[package]
+name = "nxrs-recording-qualification"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nxrs-flash = { path = "../../../hal/flash" }
+nxrs-recording-service = { path = "../../../service/recording" }
+
+[package.metadata.nxrs]
+qualification-only = true
+required-capabilities = ["flash"]
+
+[package.metadata.nxrs.firmware]
+command = "recording_qualification"
+stack-size = 8192

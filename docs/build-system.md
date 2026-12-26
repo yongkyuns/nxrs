@@ -21,6 +21,7 @@ The build identifier has two fields, `app-target`. Use underscores for words wit
 | `freenove_wroom` | ESP32-S3 WROOM / Freenove N16R8, NuttX | `esp32s3-camera-stream-startup` |
 | `cores3` | M5Stack CoreS3, NuttX | `m5stack-cores3-gnss` |
 | `pico2w` | Raspberry Pi Pico 2 W / RP2350, NuttX | `pico2w-radio` |
+| `nrf52840` | nRF52840 DK Cortex-M4F, NuttX (link qualification) | `nrf52840-dk` |
 | `nrf5340` | nRF5340 DK application core, NuttX (link qualification) | `nrf5340-dk` |
 | `linux` | Native Linux | `linux` |
 | `macos` | Native macOS | `macos` |
@@ -87,13 +88,30 @@ See the [nRF5340 RTC specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5
 
 The app-core linker window is 1 MiB flash and 512 KiB SRAM. The base profile
 does not start the network core or select RPTUN; enabling the latter reserves
-32 KiB of app-core SRAM. The network core needs its own controller image
-and qualification. HALs are unbound until their concrete native resources
+32 KiB of app-core SRAM. The separate [native controller link test](../tests/nuttx-std/nordic-rptun/README.md)
+builds the network-core controller and app-core Bluetooth host with NuttX
+RPMsg HCI. It verifies linking and memory placement for both images. HALs
+remain unbound until their concrete native resources
 are supported and selected. A link-checked ELF is evidence of compilation,
 ABI and memory placement. Boot, interrupt timing, RF, power and peripheral
 operation remain unqualified on Nordic hardware. Track further work in
 [#675](https://github.com/yongkyuns/nxrs/issues/675) and its
 [parent](https://github.com/yongkyuns/nxrs/issues/674).
+
+The [nRF52840 DK profile](../platform/nrf52840/profile.toml) uses the same
+ordinary ARM build and ABI checks with the existing `thumbv7em-nuttx-eabihf`
+target and Cortex-M4F. It sets the native NSH configuration's RAM size to
+256 KiB to match its linker window, and enables the single-precision FPU to
+match the hard-float ABI. The flash window is 1 MiB.
+
+```sh
+cargo nxrs build std_demo-nrf52840 --out target/firmware/std-demo/nrf52840-dk
+```
+
+This initial profile uses tickless SysTick and leaves optional HALs unbound.
+The clean native `std-demo` link at `a625007e` used 166,708 B of flash and
+6,988 B of static SRAM and passed 134 ABI checks. Physical boot, radio,
+entropy, sensor and power qualification remain open.
 
 ## Accepted follow-up and current behavior
 
@@ -703,7 +721,7 @@ The `.flash.text` section shrank by 59,596 B and `.flash.rodata` grew by
 736 B. The communications worker and tracker loop shrank by 18,796 B and
 17,580 B respectively. Those functions include inlined code from dependencies.
 In the compact build, nine sites share one 107-byte display bounds check, and
-six sites share one 119-byte telemetry cleanup function. [Display bounds check](../hal/display/src/graphics.rs) · [Telemetry cleanup](../service/navigation-telemetry/src/export.rs)
+six sites share one 119-byte telemetry cleanup function. [Display bounds check](../hal/display/src/graphics.rs) · [Telemetry cleanup](../service/navigation/src/telemetry/export.rs)
 
 The gain depends on the compiler settings and workload. A later matched
 CoreS3 + Stamp CatM comparison at `50260e5f` used `opt-level = "s"` for the
