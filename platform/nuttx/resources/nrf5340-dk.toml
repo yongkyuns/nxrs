@@ -1,0 +1,35 @@
+# Fixed Arduino I2C pins. The native nRF53 GPIO pin field is port:1/pin:5 bits.
+pin-namespace = "nrf53-gpio-port-pin"
+
+[resources.i2c1]
+kind = "i2c"
+device = "/dev/i2c1"
+reserved-pins = [34, 35] # P1.02 SDA, P1.03 SCL
+[resources.i2c1.kconfig]
+ARCH_CHIP_NRF5340_CPUAPP = "y"
+NRF53_I2C1_MASTER = "y"
+NRF53_UART1 = "n"
+NRF53_SPI1_MASTER = "n"
+I2C = "y"
+I2C_DRIVER = "y"
+I2C_POLLED = "n"
+BOARD_LATE_INITIALIZE = "y"
+
+[resources.spi2]
+kind = "spi"
+device = "/dev/spi2"
+reserved-pins = [44, 45, 46, 47] # P1.12 CS, P1.13 MOSI, P1.14 MISO, P1.15 SCK
+chip-selects = [0]
+[resources.spi2.kconfig]
+ARCH_CHIP_NRF5340_CPUAPP = "y"
+NRF53_SPI2_MASTER = "y"
+NRF53_SPI_MASTER_INTERRUPTS = "y"
+NRF53_I2C2_MASTER = "n"
+NRF53_PWM0 = "n"
+SPI = "y"
+SPI_EXCHANGE = "y"
+SPI_EXCHANGE_CHECKED = "y"
+SPI_DRIVER = "y"
+SPI_CALLBACK = "n"
+SPI_SLAVE = "n"
+BOARD_LATE_INITIALIZE = "y"

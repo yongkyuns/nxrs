@@ -233,6 +233,13 @@ Use a binding available for the selected NuttX board. Its native pin symbols ide
 | `uart1` | uart | `/dev/ttyS1` | ESP32S3_UART1_RXPIN, ESP32S3_UART1_TXPIN |  |
 | `uart2` | uart | `/dev/ttyS2` | ESP32S3_UART2_RXPIN, ESP32S3_UART2_TXPIN |  |
 
+### nrf5340-dk
+
+| Binding | Kind | Native endpoint | Pin symbols | Chip selects |
+| --- | --- | --- | --- | --- |
+| `i2c1` | i2c | `/dev/i2c1` |  |  |
+| `spi2` | spi | `/dev/spi2` |  | 0 |
+
 ### raspberrypi-pico-2
 
 | Binding | Kind | Native endpoint | Pin symbols | Chip selects |
