@@ -10,16 +10,16 @@ use std::io;
     unused_imports
 )]
 mod generated {
-    include!(concat!(env!("OUT_DIR"), "/battery.rs"));
+    include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 }
 
-use generated::fixture_::battery_::Voltage;
+use generated::fixture_::battery_::{Status, Voltage};
 
-impl delivery::collector::Report for Voltage {
-    type Frame = [u8; 5];
+impl delivery::collector::Report for Status {
+    type Frame = [u8; 7];
 
     fn encode(&self) -> io::Result<Self::Frame> {
-        let mut bytes = [0; 5];
+        let mut bytes = [0; 7];
         MessageEncode::encode(self, &mut PbEncoder::new(bytes.as_mut_slice()))
             .map_err(|_| io::ErrorKind::InvalidData)?;
         Ok(bytes)
@@ -65,13 +65,15 @@ fn main() {
         .service(&mut stream, now, || panic!("no second report is due"))
         .unwrap());
     let mut voltage =
-        delivery::collector::Reports::<Voltage>::new(Duration::from_secs(60), now).unwrap();
+        delivery::collector::Reports::<Status>::new(Duration::from_secs(60), now).unwrap();
     let mut output = Vec::new();
     assert!(voltage
-        .service(&mut output, now, || Voltage {
-            millivolts: Some(3300)
+        .service(&mut output, now, || Status {
+            voltage: Some(Voltage {
+                millivolts: Some(3300)
+            })
         })
         .unwrap());
-    assert_eq!(output, [0x0d, 0xe4, 0x0c, 0, 0]);
+    assert_eq!(output, [0x0a, 5, 0x0d, 0xe4, 0x0c, 0, 0]);
     println!("telemetry consumer: one IMU and a caller-owned collector stream; independent Protobuf voltage report");
 }

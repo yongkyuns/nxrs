@@ -5,7 +5,7 @@ Motion Tracker code. It creates exactly one IMU publication endpoint and one
 reader, adapts that observation to the fixed navigation wire format, and drives
 collector reports through a caller-owned `Write` implementation. The unused wire
 slot is represented as waiting; no second observation source is allocated.
-The same app owns an independent voltage Protobuf schema, generates its binding
+The same app owns an independent voltage Protobuf schema with an imported message, generates its binding
 through Cargo and publishes it using generic telemetry.
 
 The navigation telemetry dependency disables default features. The test also

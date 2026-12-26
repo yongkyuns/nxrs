@@ -3,7 +3,7 @@
 #[rustfmt::skip]
 #[allow(dead_code, non_snake_case, non_camel_case_types, unused_parens, unused_variables, unused_imports)]
 mod generated {
-    include!(concat!(env!("OUT_DIR"), "/sensor.rs"));
+    include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 }
 
 use super::{Sample, ACCURACY_BITS, ALTITUDE, CAPTURE_TIME, VELOCITY};

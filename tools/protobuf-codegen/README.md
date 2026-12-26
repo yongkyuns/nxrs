@@ -42,9 +42,11 @@ build = "../../tools/protobuf-codegen/cargo/encode.rs"
 nxrs-protobuf-codegen = { path = "../../tools/protobuf-codegen" }
 ```
 
-The adapter generates each `proto/*.proto` into `OUT_DIR/<name>.rs`. Include it
-with `include!(concat!(env!("OUT_DIR"), "/message.rs"))`. Cargo tracks changes to
-the schema directory and compiler override. Generated firmware Rust belongs in
+The adapter compiles the capability’s `proto/*.proto` files together into
+`OUT_DIR/messages.rs`. This supports imports between the capability’s schema
+files. Include the generated module with
+`include!(concat!(env!("OUT_DIR"), "/messages.rs"))`. Cargo tracks changes to
+the schema directory and compiler override, and fails when no schema remains. Generated firmware Rust belongs in
 build output. The host compiler and generator never enter the target binary.
 
 [Motion Tracker sensor export](../../service/navigation-telemetry/README.md#protobuf-sensor-export)

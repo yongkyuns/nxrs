@@ -1,0 +1,8 @@
+syntax = "proto2";
+package fixture.battery;
+
+import "battery.proto";
+
+message Status {
+  required Voltage voltage = 1;
+}

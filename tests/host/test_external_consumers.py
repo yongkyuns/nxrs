@@ -178,6 +178,16 @@ class ExternalConsumerTests(unittest.TestCase):
         self.assertIn("one IMU and a caller-owned collector stream", run.stdout)
         self.assertEqual((directory / "Cargo.lock").read_bytes(), lock)
 
+        # Removing the source schemas must fail even with previously generated
+        # bindings still present in Cargo's output directory.
+        for schema in (directory / "proto").glob("*.proto"):
+            schema.unlink()
+        stale = subprocess.run(["cargo", "build", "--offline", "--locked"],
+                               cwd=directory, env=environment, capture_output=True,
+                               text=True, timeout=180)
+        self.assertNotEqual(stale.returncode, 0, stale.stdout + stale.stderr)
+        self.assertIn("no Protobuf schema files in proto directory", stale.stderr)
+
     def test_isolated_hal_packages_do_not_require_sibling_sensor_catalogs(self):
         for capability in ("imu", "gnss", "camera"):
             with self.subTest(capability=capability):
