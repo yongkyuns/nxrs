@@ -204,6 +204,68 @@ class CoreS3MicrophoneTests(unittest.TestCase):
         finally:
             (self.root / "nuttx/config.h").write_text(CONFIG)
 
+    def test_second_capture_reservation_reaches_lower_half(self):
+        source = ROOT / "external/nuttx/audio/audio.c"
+        if not source.is_file():
+            if os.environ.get("NXRS_REQUIRE_ES7210_SOURCE") == "1":
+                self.fail("pinned audio upper-half source is absent")
+            self.skipTest("initialize external/nuttx")
+        native = self.root / "audio" / "audio.c"
+        native.parent.mkdir(exist_ok=True)
+        shutil.copy2(source, native)
+        patch = ROOT / "upstream/nuttx/patches/0213-audio-input-reservation.patch"
+        subprocess.run(["git", "apply", str(patch)], cwd=self.root,
+                       check=True, capture_output=True, timeout=10)
+        text = native.read_text()
+        start = text.index("      case AUDIOIOC_RESERVE:")
+        end = text.index("      case AUDIOIOC_RELEASE:", start)
+        case = text[start:end]
+        fixture = r'''
+#include <assert.h>
+#include <errno.h>
+#include <stddef.h>
+#define AUDIOIOC_RESERVE 1
+#define AUDIO_TYPE_INPUT 2
+#define AUDIO_TYPE_OUTPUT 4
+#define DEBUGASSERT assert
+#define audinfo(...) ((void)0)
+struct lower;
+struct operations { int (*reserve)(struct lower *); };
+struct lower { const struct operations *ops; };
+struct opened { struct opened *flink; };
+struct upper { struct opened *head; struct { int type; } info; };
+static int calls;
+static int lower_reserve(struct lower *lower) {
+  (void)lower; ++calls; return -EBUSY;
+}
+static int reserve(int type, int multiple) {
+  const struct operations ops = { .reserve = lower_reserve };
+  struct lower device = { .ops = &ops }, *lower = &device;
+  struct opened other = {0}, head = { .flink = multiple ? &other : NULL };
+  struct upper device_upper = { .head = &head, .info = {type} };
+  struct upper *upper = &device_upper;
+  int ret = 0;
+  switch (AUDIOIOC_RESERVE) {
+@@CASE@@
+  }
+  return ret;
+}
+int main(void) {
+  assert(reserve(AUDIO_TYPE_INPUT, 1) == -EBUSY && calls == 1);
+  assert(reserve(0, 1) == -EBUSY && calls == 2);
+  assert(reserve(AUDIO_TYPE_OUTPUT, 1) == 0 && calls == 2);
+  assert(reserve(AUDIO_TYPE_INPUT, 0) == -EBUSY && calls == 3);
+  return 0;
+}
+'''
+        cfile = self.root / "reservation.c"
+        binary = self.root / "reservation"
+        cfile.write_text(fixture.replace("@@CASE@@", case))
+        subprocess.run(self.compiler + ["-std=c11", "-Wall", "-Wextra", "-Werror",
+                                        str(cfile), "-o", str(binary)],
+                       check=True, capture_output=True, timeout=30)
+        subprocess.run([str(binary)], check=True, capture_output=True, timeout=5)
+
     def test_qualification_profile_pins_are_required_and_capture_only(self):
         profile = tomllib.loads((ROOT / "tests/profiles/cores3-microphone.toml").read_text())
         self.assertEqual(profile["hal"], {})

@@ -158,46 +158,50 @@ microphone/ES7210 initialization symbols.
 Artifacts retain the effective `.config` (including hidden files), firmware,
 map, test/build logs, tool archive hashes and an `audio-build-evidence.json`
 record tied to the checked-out source SHA. The record hashes the four native
-artifacts and explicitly reports `physical_capture_verified: false`. Missing
+artifacts and the patch application record and explicitly reports `physical_capture_verified: false`. Missing
 artifacts or contradictory configuration fail validation; a queued workflow is
 not a successful firmware build.
 
-## Remaining qualification gates
+## Physical qualification
 
-The board host test compiles the actual board source using mock native
-declarations. It exercises 11 bring-up scenarios and 14 I2C
-failure cases, including writes which reach the PMIC but return an error. It
-also checks profile constraints and rejects a wrong MCLK pin or enabled TX.
-Neither board nor codec host tests validate the NuttX ABI, Kconfig resolution,
-DMA, physical power, acoustic response or long-running recording.
+A CoreS3 K128 was tested with build `e06dfa68` on December 26, 2026.
+The verified backup was restored after each trial; the full 16 MiB flash
+digest matched the original after the final restore.
 
-Before promoting this path from draft/bring-up support, retain evidence for:
+| Check | Observed result |
+| --- | --- |
+| Boot and endpoint | Repeated USB reset and boot; `/dev/audio/pcm_in0` registered. |
+| Competing recorder | A second native recorder returned Busy while the first was recording. |
+| Stop and reopen | Four successful stop operations, 3.6–3.7 ms each. |
+| PCM duration | 29,696 stereo frames in each of two captures (1.856 s at 16 kHz); host recording waits 1.93 and 1.92 s, including startup. |
+| Acoustic response | Both channels responded to the Mac's 700 Hz, 1.7 kHz and 5.3 kHz test tones. Steady-state 1.7 kHz amplitudes were at least 60 times the quiet control. |
+| Frame duplication | Identical adjacent stereo frames below 0.05% in both steady-state samples; the original uncorrected codec repeatedly output the same frame twice. |
+| Steady-state clipping | Zero samples clipped after the first 0.512 s in either capture. |
+| Free internal heap | 348,752 bytes before, 348,352 after recording and mounting the RAM filesystem. |
 
-1. Both exact-head firmware jobs, their resolved configurations, maps, images
-   and post-link evidence. Merely adding the workflow does not satisfy this gate.
-2. Cold boot and warm reset on CoreS3, with microphone endpoint registration,
-   correct power and I2S clocks, and no speaker output.
-3. Real PCM with frame-aligned length, meaningful per-channel level changes,
-   no all-zero/stuck data, acceptable clipping, and independent stimulus near
-   each microphone. Keep the actual recording and measured duration.
-4. Repeated record/stop and restart, bounded stop latency, stable free memory,
-   and timeout/fault behavior. Test a second attempted recorder session.
+The first capture with the original codec sequence contained repeated adjacent
+frames. The codec's analog and ADC power-down settings and ADC clock multiplier
+were incorrect for the CoreS3. Correcting those eliminated the systematic
+duplicates. Applying the SDK patches through the tracked patch manifest is
+required; the independent build inspection checks each patch hash in the
+actual SDK receipt.
 
-The startup patch corrects codec power and clock settings and returns startup
-errors. I2S receive failure reporting, asynchronous DMA error
-delivery, stop/callback quiescence and broader channel/format capability claims
-still need qualification or correction before a production Rust audio HAL.
+The first 0.15 s of each recording still included clipped samples during
+codec startup. For qualification, keep the raw file and evaluate a window
+after 0.5 s. A product capture implementation needs an explicit settling
+period before admitting samples to a recording or stream. The native I2S
+driver has not been qualified for lossless continuous capture during CPU
+or radio overload. Physical cold-power-cycle, separate near-field stimulus
+for each microphone and independent electrical clock/supply measurements
+remain open. The Mac-only trial verifies acoustic response on both channels.
 
-### Evidence
-
-The board rollback, codec startup and post-link validator tests are run by the
-qualification workflow. The complete ES7210 source is unchanged between the
-original NuttX pin and the current 13.1.1 pin. The host tests require its exact
-blob and use its real register definitions.
-
-Target images must pass the post-link checks above before flashing. Physical
-capture, channel independence, and bounded retirement still require the
-hardware checks in this guide.
+The board host test compiles the actual board source with mock native
+declarations. It exercises 11 bring-up scenarios and 14 I2C failure cases,
+including writes which reach the PMIC but return an error. The codec host
+test covers every startup write and I2S setup failure. Broader format
+admission, asynchronous DMA fault delivery, and stop/callback quiescence under
+faults need separate qualification before enabling the portable audio HAL
+on this board.
 
 ### Primary references
 
