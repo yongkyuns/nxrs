@@ -138,7 +138,7 @@ mod ffi {
     pub enum Readiness { Device, Cancelled, Timeout }
     pub fn poll(_: i32, _: Option<i32>, _: i32) -> std::io::Result<Readiness> { panic!("unexpected I/O") }
     pub fn tick(_: i32, _: i32) -> std::io::Result<bool> { panic!("unexpected I/O") }
-    pub fn irq_check(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
+    pub fn irq_check(_: i32, _: gpio::Edge) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_register(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_unregister(_: i32) -> std::io::Result<()> { panic!("unexpected I/O") }
     pub fn irq_read(_: i32) -> std::io::Result<bool> { panic!("unexpected I/O") }
