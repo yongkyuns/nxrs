@@ -201,6 +201,69 @@ mod tests {
         .unwrap()
     }
     #[test]
+    fn authenticated_upload_stages_before_separate_trial_admission() {
+        use std::io::{self, Read, Write};
+
+        struct Upload<'a> {
+            input: &'a [u8],
+            output: [u8; 12],
+            sent: usize,
+        }
+        impl Read for Upload<'_> {
+            fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+                self.input.read(bytes)
+            }
+        }
+        impl Write for Upload<'_> {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                let count = (&mut self.output[self.sent..]).write(bytes)?;
+                self.sent += count;
+                Ok(count)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        for commit in [*firmware_update::COMMIT, *b"FAIL"] {
+            let mut control = owner(State::Stable);
+            let capacity = control.update_capacity().unwrap();
+            let mut input = [0x39; 269];
+            input[..4].copy_from_slice(&257u32.to_be_bytes());
+            input[261..265].copy_from_slice(firmware_update::END);
+            input[265..].copy_from_slice(&commit);
+            let mut transport = Upload {
+                input: &input,
+                output: [0; 12],
+                sent: 0,
+            };
+            let result = firmware_update::receive_staged(
+                &mut transport,
+                capacity,
+                |_| Ok(()),
+                |reader, length| {
+                    control
+                        .stage_update(reader, length)
+                        .map_err(|_| io::ErrorKind::Other.into())
+                },
+            );
+            assert_eq!(transport.sent, 12);
+            assert!(transport.input.is_empty());
+            assert_eq!(&transport.output[8..], firmware_update::RECEIVED);
+            if &commit == firmware_update::COMMIT {
+                result.unwrap();
+                assert_eq!(control.state(), Ok(State::Stable));
+                control.request_trial().unwrap();
+                assert_eq!(control.state(), Ok(State::Pending));
+            } else {
+                assert!(result.is_err());
+                assert_eq!(control.request_trial(), Err(DeviceError::Io));
+                let mut reopened = Owner::new(control.backend).unwrap();
+                assert_eq!(reopened.request_trial(), Err(DeviceError::InvalidState));
+            }
+        }
+    }
+    #[test]
     fn reopening_requires_a_fresh_successful_stage() {
         let mut control = owner(State::Stable);
         assert_eq!(control.request_trial(), Err(DeviceError::InvalidState));
