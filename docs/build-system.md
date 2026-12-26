@@ -109,9 +109,9 @@ cargo nxrs build std_demo-nrf52840 --out target/firmware/std-demo/nrf52840-dk
 ```
 
 This initial profile uses tickless SysTick and leaves optional HALs unbound.
-The pinned native `std-demo` link used 166,700 B of flash and 6,988 B of static
-SRAM and passed 134 ABI checks. Physical boot, radio, entropy, sensor and
-power qualification remain open.
+The clean native `std-demo` link at `a625007e` used 166,708 B of flash and
+6,988 B of static SRAM and passed 134 ABI checks. Physical boot, radio,
+entropy, sensor and power qualification remain open.
 
 ## Accepted follow-up and current behavior
 
