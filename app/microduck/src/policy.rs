@@ -6,7 +6,7 @@
 //! memory regions at startup. Inference never allocates or decodes weights.
 
 use crate::ControlError;
-use execution::memory::{self, HeapCopy, Region};
+use os::execution::memory::{self, HeapCopy, Region};
 
 pub const OBSERVATION_LEN: usize = 61;
 pub const ACTION_LEN: usize = 14;

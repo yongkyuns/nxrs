@@ -88,12 +88,11 @@ implementation module and named factory exports, not implementation code or
 wildcard re-exports. An unbound acquisition must fail explicitly.
 
 Explicit file replay and recording use the nondefault `replay` and `recording`
-Cargo features on `camera::replay` and `storage::recording`. TCP and UDP use
+Cargo features on `camera::replay` and `media_recording::recording`. TCP and UDP use
 `std::net`. The camera
 [fixed replay aliases](camera/README.md) retain the same software meaning under
 every profile. Synchronous record-file acquisition is the fixed
-`storage::create_record_file(path, max_records, max_frame_bytes)` operation; it
-returns `Unsupported` when unavailable and never substitutes queued recording.
+`media_recording::recording::record_file(file, max_records, max_frame_bytes)` operation, which takes an exclusively created empty file.
 Camera frame history and stop belong to `camera::capture::Session`. Station retry
 and rejoin belong to `wifi::Reconnector`. Cargo determines which crates
 are built; profiles select physical resource bindings and NuttX configuration.

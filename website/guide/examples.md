@@ -98,11 +98,11 @@ Run these commands from the NXRS checkout. The camera and storage tests enable s
 
 ```sh
 cargo test --locked -p nxrs-camera --features replay
-cargo test --locked -p nxrs-storage --features recording
+cargo test --locked -p nxrs-media-recording --features recording
 cargo run --locked -p nxrs-std-udp -- pass
 ```
 
-For file input and output, use the [camera replay](../../hal/camera/README.md) and [recording](../../hal/storage/README.md) guides. They explain setup, what success means, and how to stop cleanly. The [UDP fixture](../../tests/nuttx-std/udp/README.md) includes the separate NuttX socket test.
+For file input and output, use the [camera replay](../../hal/camera/README.md) and [recording](../../service/media-recording/README.md) guides. They explain setup, what success means, and how to stop cleanly. The [UDP fixture](../../tests/nuttx-std/udp/README.md) includes the separate NuttX socket test.
 
 ## IoT application structure
 
@@ -200,13 +200,13 @@ esptool.py -c esp32s3 -p PORT write_flash -fs detect -fm dio -ff 40m 0x0000 targ
 Reset the board and open NSH over USB serial. With the M135 fitted,
 use `ls /dev` to check for `i2c0`, then run `dual_imu_demo`. It reports
 `DUAL_IMU PASS` after sampling both devices and checking that one keeps
-producing output while the other sensor's service is paused. See the
+producing output while the other sensor's stream is paused. See the
 [demo source](../../app/dual-imu-demo/src/main.rs).
 
 An app with an optional IMU can use `device::imu()` on a
 profile without an IMU binding. Keep the `imu` Cargo feature enabled and
 handle `imu::DeviceError::Unsupported` from
-`ImuService::start_on()`.
+`imu::stream::start()`.
 The dual-IMU demo declares IMU as required, so the build rejects an unbound
 profile. See [Required and optional devices](profiles.md#required-and-optional-devices).
 

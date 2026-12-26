@@ -14,8 +14,8 @@ use connectivity::ble::{BleServices, BleStatus, BleView, Service, Uuid};
 use connectivity::{Endpoint, Route, RoutePolicy, Session as _, WifiAuth};
 use maps::wire::Response;
 use maps::{Key, Tile};
-use navigation_telemetry::observations::ObservationReader;
-use navigation_telemetry::{
+use navigation::observations::ObservationReader;
+use navigation::telemetry::{
     radio, Capture, CaptureBudget, CaptureConfig, CaptureView, Position, Snapshot,
 };
 pub(super) use remote::Relays;
@@ -458,8 +458,8 @@ fn run(
 ) -> Result<(), Error> {
     // Pairing from the display can spawn this worker after the display has
     // taken its fixed background priority.
-    match execution::configure_current(execution::Priority::Normal) {
-        Ok(()) | Err(execution::Error::Unsupported) => {}
+    match os::execution::configure_current(os::execution::Priority::Normal) {
+        Ok(()) | Err(os::execution::Error::Unsupported) => {}
         Err(error) => return Err(Error::Priority(error)),
     }
     telemetry.capture.register_owner();

@@ -2,10 +2,10 @@
   "title": "Rust API reference",
   "features": [
     "nxrs-camera/replay",
-    "nxrs-detection-service/wire",
-    "nxrs-storage/recording",
-    "nxrs-navigation-telemetry/ble",
-    "nxrs-navigation-telemetry/collector-tls",
+    "nxrs-person-detection-service/wire",
+    "nxrs-media-recording/recording",
+    "nxrs-navigation-services/ble",
+    "nxrs-telemetry-service/collector-tls",
     "nxrs-device/imu",
     "nxrs-device/gnss",
     "nxrs-device/battery",
@@ -23,8 +23,6 @@
         {"package": "nxrs-led", "crate": "led", "path": "hal/led", "summary": "Synchronous LED controls, supported indices, and configured acquisition."},
         {"package": "nxrs-pulse", "crate": "pulse", "path": "hal/pulse", "summary": "Configured PWM output with bounded task-context GPIO observations and joined acquisition shutdown."},
         {"package": "nxrs-console", "crate": "console", "path": "hal/console", "summary": "An exclusively owned commissioning byte stream."},
-        {"package": "nxrs-syslog", "crate": "syslog", "path": "hal/syslog", "summary": "A bounded native system-log sink and an exclusively owned nonblocking RAM-log reader."},
-        {"package": "nxrs-storage", "crate": "storage", "path": "hal/storage", "summary": "Frame storage, explicit file recording, and configured record-file acquisition."},
         {"package": "nxrs-wifi", "crate": "wifi", "path": "hal/wifi", "summary": "Wi-Fi commands, link events, station lifecycle, and reconnection."},
         {"package": "nxrs-ble", "crate": "ble", "path": "hal/ble", "summary": "BLE commands, GATT operations, events, and lifecycle control."},
         {"package": "nxrs-camera", "crate": "camera", "path": "hal/camera", "summary": "Named camera acquisition, bounded frame history, and explicit file replay."},
@@ -33,40 +31,40 @@
         {"package": "nxrs-imu", "crate": "imu", "path": "hal/imu", "summary": "IMU device configuration, samples, and acquisition sessions."},
         {"package": "nxrs-gnss", "crate": "gnss", "path": "hal/gnss", "summary": "GNSS devices, fixes, events, and acquisition sessions."},
         {"package": "nxrs-battery", "crate": "battery", "path": "hal/battery", "summary": "Battery charge and power source snapshots."},
-        {"package": "nxrs-tls", "crate": "tls", "path": "hal/tls", "summary": "Device TLS identity, certificates, time leases, and connection ownership."},
         {"package": "nxrs-settings", "crate": "settings", "path": "hal/settings", "summary": "Settings storage for small persistent records, such as Wi-Fi settings and device enrollment."},
         {"package": "nxrs-boot", "crate": "boot", "path": "hal/boot", "summary": "Reset diagnostics, image staging, trial requests, confirmation, and reboot control."},
         {"package": "nxrs-watchdog", "crate": "watchdog", "path": "hal/watchdog", "summary": "Inherited watchdog cancellation and explicit runtime watchdog control."},
         {"package": "nxrs-display", "crate": "display", "path": "hal/display", "summary": "Exclusive display ownership and synchronous RGB565 rectangle output."},
-        {"package": "nxrs-touch", "crate": "touch", "path": "hal/touch", "summary": "Named touchscreen access, exclusive event acquisition, and joined shutdown."},
-        {"package": "nxrs-execution", "crate": "execution", "path": "hal/execution", "summary": "Configured scheduling policy for the calling thread."}
+        {"package": "nxrs-touch", "crate": "touch", "path": "hal/touch", "summary": "Named touchscreen access, exclusive event acquisition, and joined shutdown."}
       ]
     },
     {
       "id": "services",
       "title": "Reusable services",
       "packages": [
-        {"package": "nxrs-stream-service", "crate": "stream_service", "path": "service/stream", "summary": "Bounded multipart streaming, HTTP sessions, and the versioned A/V contract."},
-        {"package": "nxrs-detection-service", "crate": "detection_service", "path": "service/detection", "summary": "Bounded inference sessions, alert policy, and versioned detection metadata."},
-        {"package": "nxrs-imu-service", "crate": "imu_service", "path": "service/imu", "summary": "IMU processing, publication and acquisition lifetime."},
-        {"package": "nxrs-gnss-service", "crate": "gnss_service", "path": "service/gnss", "summary": "GNSS publication, assistance and acquisition lifetime."},
-        {"package": "nxrs-navigation-services", "crate": "navigation", "path": "service/navigation", "summary": "Sensor fusion, estimation and health."},
+        {"package": "nxrs-media-stream-service", "crate": "media_stream", "path": "service/media-stream", "summary": "Bounded multipart media streaming, HTTP sessions, and the versioned A/V contract."},
+        {"package": "nxrs-person-detection-service", "crate": "person_detection", "path": "service/person-detection", "summary": "Bounded person inference sessions, presence policy, and versioned detection metadata."},
+        {"package": "nxrs-navigation-services", "crate": "navigation", "path": "service/navigation", "summary": "Navigation observations, sensor fusion, estimation and optional bounded telemetry."},
         {"package": "nxrs-telemetry-service", "crate": "telemetry", "path": "service/telemetry", "summary": "Bounded typed publication, report cadence and optional TLS delivery."},
-        {"package": "nxrs-navigation-telemetry", "crate": "navigation_telemetry", "path": "service/navigation-telemetry", "summary": "Navigation wire formats, bounded high-rate capture, and paired BLE protocol over generic telemetry delivery."},
-        {"package": "nxrs-ui-service", "crate": "ui", "path": "service/ui", "summary": "Synchronous strip rendering, bitmap text, gestures and bounded chart history."}
+        {"package": "nxrs-ui-service", "crate": "ui", "path": "service/ui", "summary": "Synchronous strip rendering, bitmap text, gestures and bounded chart history."},
+        {"package": "nxrs-media-recording", "crate": "media_recording", "path": "service/media-recording", "summary": "Bounded frame recording, synchronous append and rollback, and queued file publication."},
+        {"package": "nxrs-log-router", "crate": "logging", "path": "service/logging", "summary": "Diagnostic routing, bounded log archiving and native system-log access."}
       ]
     },
     {
       "id": "contracts",
-      "title": "Contracts and delivery",
+      "title": "Shared libraries and contracts",
       "packages": [
         {"package": "nxrs-messaging", "crate": "messaging", "path": "shared/messaging", "summary": "Typed delivery results and bounded task-context channels."},
         {"package": "nxrs-enrollment", "crate": "enrollment", "path": "shared/enrollment", "summary": "Bounded commissioning, discovery and enrollment records."},
         {"package": "nxrs-firmware-update", "crate": "firmware_update", "path": "shared/firmware-update", "summary": "Bounded firmware upload over an authenticated byte stream."},
         {"package": "nxrs-map-service", "crate": "maps", "path": "shared/map", "summary": "Bounded tile decoding, map projection, viewport selection and tile ownership."},
         {"package": "nxrs-text", "crate": "text", "path": "shared/text", "summary": "Allocation-free, fixed-capacity UTF-8 formatting for frames and labels."},
-        {"package": "nxrs-radio-types", "crate": "radio_types", "path": "hal/radio-types", "summary": "Supporting radio request identities and bounded payload types."},
-        {"package": "nxrs-peripheral", "crate": "peripheral", "path": "driver/peripheral", "summary": "Synchronous IMU, GNSS and battery contracts shared by chip drivers and consumers."}
+        {"package": "nxrs-radio-types", "crate": "radio_types", "path": "shared/radio-types", "summary": "Supporting radio request identities and bounded payload types."},
+        {"package": "nxrs-peripheral", "crate": "peripheral", "path": "driver/peripheral", "summary": "Synchronous IMU, GNSS and battery contracts shared by chip drivers and consumers."},
+        {"package": "nxrs-tls", "crate": "tls", "path": "shared/tls", "summary": "Device TLS identity, certificates, time leases, and connection ownership."},
+        {"package": "nxrs-os", "crate": "os", "path": "os", "summary": "OS clock control, native diagnostic logging, scheduling and memory placement."},
+        {"package": "nxrs-ssh", "crate": "ssh", "path": "shared/ssh", "summary": "Selected native SSH maintenance access."}
       ]
     },
     {

@@ -516,7 +516,7 @@ impl Catalogs {
                     package.manifest.path = directory.join("Cargo.toml");
                     package
                 }
-                _ => Package::load(&root.join("hal").join(capability))?,
+                _ => Package::load(&crate::profile::capability_directory(root, capability)?)?,
             };
             catalogs.insert(capability, package)?;
         }

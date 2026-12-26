@@ -1,13 +1,12 @@
-//! Multi-instance proof using two independent service-owned IMU resources.
+//! Multi-instance proof using two independent IMU acquisition sessions.
 //!
-//! The app selects logical devices through the portable device catalogue. Each service
-//! acquires its selected device independently at start_on().
+//! The app selects logical devices through the portable device catalogue. Each session
+//! acquires its selected device independently.
 #![forbid(unsafe_code)]
 
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
-use imu_service::ImuService;
 use messaging::control::Control;
 use navigation::{FusionConfig, FusionHandle, FusionService, NavState};
 
@@ -68,32 +67,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (fusion_a, inputs_a) = FusionService::with_config(fusion_config);
     let (fusion_b, inputs_b) = FusionService::with_config(fusion_config);
 
-    let imu_a = ImuService::new();
-    let imu_b = ImuService::new();
-
     let caller = thread::current();
     let wake = move || caller.unpark();
     let mut fusion_a = fusion_a.start_with_wake(wake.clone())?;
     let mut fusion_b = fusion_b.start_with_wake(wake)?;
-    let (mut handle_a, imu_a) = imu_a
-        .start_controlled_on(
-            device::imu(),
-            move |event| inputs_a.imu.accept(event),
-            || {},
-        )
-        .map_err(|error| io::Error::other(format!("IMU A: {error:?}")))?;
-    let (mut handle_b, imu_b) = imu_b
-        .start_controlled_on(
-            device::imu::secondary(),
-            move |event| inputs_b.imu.accept(event),
-            || {},
-        )
-        .map_err(|error| io::Error::other(format!("IMU B: {error:?}")))?;
+    let (mut handle_a, imu_a) = imu::stream::start_controlled(
+        device::imu(),
+        move |event| inputs_a.imu.accept(event),
+        || {},
+    )
+    .map_err(|error| io::Error::other(format!("IMU A: {error:?}")))?;
+    let (mut handle_b, imu_b) = imu::stream::start_controlled(
+        device::imu::secondary(),
+        move |event| inputs_b.imu.accept(event),
+        || {},
+    )
+    .map_err(|error| io::Error::other(format!("IMU B: {error:?}")))?;
 
     println!("DUAL_IMU topology:");
     println!("  app owns two independent FusionService instances");
-    println!("  app owns two independent ImuService instances");
-    println!("  each ImuService acquires a distinct named IMU device at start_on()");
+    println!("  app owns two independent IMU acquisition sessions");
+    println!("  each session acquires a distinct named IMU device");
     println!("  portable device references hide provider, bus and chip details");
 
     let first_a = first_state(&mut fusion_a, "pipeline A")?;

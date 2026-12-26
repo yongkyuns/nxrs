@@ -5,7 +5,7 @@ use std::{
     io::{self, Read, Write},
     rc::Rc,
 };
-use stream_service::{HttpSession, Options, ServerStats};
+use media_stream::{HttpSession, Options, ServerStats};
 
 struct Transport<'a> {
     bytes: &'a [u8],

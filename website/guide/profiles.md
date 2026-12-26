@@ -557,17 +557,17 @@ check. Opening a physical device verifies that acquisition can start.
 
 ## Portable development with Cargo
 
-For host code using profile-selected HALs, `NXRS_PLATFORM` selects the profile. For example, check the storage package with the Linux host integration:
+For host code using profile-selected HALs, `NXRS_PLATFORM` selects the profile. For example, check the LED HAL with the Linux host integration:
 
 ```sh
-NXRS_PLATFORM=linux cargo check --locked -p nxrs-storage
+NXRS_PLATFORM=linux cargo check --locked -p nxrs-led
 ```
 
 On Windows, PowerShell uses an environment assignment before the command and removes it afterward:
 
 ```powershell
 $env:NXRS_PLATFORM = "windows"
-cargo check --locked -p nxrs-storage
+cargo check --locked -p nxrs-led
 Remove-Item Env:NXRS_PLATFORM
 ```
 

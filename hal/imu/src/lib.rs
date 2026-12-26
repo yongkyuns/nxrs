@@ -17,6 +17,7 @@ pub mod probe;
     platform = "simulation"
 ))]
 mod session;
+pub mod stream;
 #[cfg(test)]
 mod test_support;
 pub use api::{AppliedConfig, Config, Device, DeviceError, Event, ImuSample, Session};

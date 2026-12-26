@@ -13,10 +13,10 @@ use connectivity::Endpoint;
 use display::Device as _;
 use maps::Zoom;
 use messaging::{bounded, Sender};
-use navigation_telemetry::observations::{
+use navigation::observations::{
     publication, Observation, ObservationPublishers, ObservationReader,
 };
-use navigation_telemetry::{Capture, CapturePublisher, CaptureView};
+use navigation::telemetry::{Capture, CapturePublisher, CaptureView};
 use screen::{Action, Screen};
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
@@ -373,7 +373,7 @@ fn start_sensors(
     events: &Sender<Event>,
     reserve_export: bool,
     quiescent: &mut bool,
-) -> Result<StartedSensors<impl time::Control>, Error> {
+) -> Result<StartedSensors<impl os::clock::Control>, Error> {
     use imu::Device as _;
     let primary = device::imu();
     let secondary = device::imu::secondary();
@@ -611,9 +611,9 @@ fn track(
         // fixed priority. Acquisition and transport have their own deadlines.
         match screen
             .as_ref()
-            .map(|_| execution::configure_current(execution::Priority::Background))
+            .map(|_| os::execution::configure_current(os::execution::Priority::Background))
         {
-            None | Some(Ok(()) | Err(execution::Error::Unsupported)) => {}
+            None | Some(Ok(()) | Err(os::execution::Error::Unsupported)) => {}
             Some(Err(error)) => {
                 log::warn!("motion-tracker display disabled; priority setup: {error:?}");
                 screen = None;

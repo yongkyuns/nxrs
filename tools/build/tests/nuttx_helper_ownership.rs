@@ -86,7 +86,7 @@ fn only_consumed_helpers_compile_and_cargo_revisits_changed_native_inputs() {
         let path = root.join(directory);
         fs::create_dir_all(path.join("src/platform/nuttx/ffi")).unwrap();
         let metadata = if directory == "selected" {
-            "[features]\nhelper=[]\n[package.metadata.nxrs]\nkind=\"hal-capability\"\n[package.metadata.nxrs.platform.nuttx]\nrequired-features=[\"helper\"]\n"
+            "[features]\nhelper=[]\n[package.metadata.nxrs]\nkind=\"capability\"\n[package.metadata.nxrs.platform.nuttx]\nrequired-features=[\"helper\"]\n"
         } else {
             "[package.metadata.nxrs]\nkind=\"native-resource\"\n"
         };
@@ -99,7 +99,7 @@ fn main() {
     env::set_var("CARGO_CFG_TARGET_OS", "nuttx");
     env::set_var("TARGET", "xtensa-esp32s3-nuttx");
     if env::var("CARGO_PKG_NAME").unwrap() == "nxrs-gnss" {
-        nxrs_build_support::configure_hal().unwrap();
+        nxrs_build_support::configure_capability().unwrap();
     } else {
         nxrs_build_support::configure_resource().unwrap();
     }

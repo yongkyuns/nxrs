@@ -249,22 +249,22 @@ mod tests {
             }
         }
     }
-    struct Output(Trace, stream_service::ServerStats, Option<crate::TlsStats>);
+    struct Output(Trace, media_stream::ServerStats, Option<crate::TlsStats>);
     impl StreamOutput for Output {
         fn poll(
             &mut self,
             _: u64,
             _: bool,
             _: Option<camera::Frame<'_>>,
-            _: Option<stream_service::Metadata<'_>>,
-        ) -> Result<stream_service::Progress, crate::Error> {
+            _: Option<media_stream::Metadata<'_>>,
+        ) -> Result<media_stream::Progress, crate::Error> {
             Ok(Default::default())
         }
         fn stop(&mut self) -> Result<(), crate::Error> {
             self.0.call("output");
             Ok(())
         }
-        fn stats(&self) -> (stream_service::ServerStats, Option<crate::TlsStats>) {
+        fn stats(&self) -> (media_stream::ServerStats, Option<crate::TlsStats>) {
             (self.1, self.2)
         }
         fn stopped(&self) -> bool {
@@ -281,8 +281,8 @@ mod tests {
             .unwrap(),
             server: Output(
                 trace,
-                stream_service::ServerStats {
-                    latest_completed: Some(stream_service::CompletedFrame {
+                media_stream::ServerStats {
+                    latest_completed: Some(media_stream::CompletedFrame {
                         sequence: 1,
                         captured_ms: 100,
                         completed_ms: 101,
@@ -354,13 +354,13 @@ mod tests {
                 )?))
             }
         }
-        let detection = detection_service::Session::start(
-            detection_service::WorkerOptions {
+        let detection = person_detection::Session::start(
+            person_detection::WorkerOptions {
                 frame_capacity: 4,
                 sample_interval_ms: 1,
                 stack_bytes: 65536,
             },
-            detection_service::Policy::default(),
+            person_detection::Policy::default(),
             || Ok(Detector),
         )
         .unwrap();

@@ -4,7 +4,7 @@ This HAL manages acquisition over `peripheral::imu::Imu`. It has no production
 sensor-driver or I²C/SPI adapter dependency. Concrete selection and resource
 construction live in the [platform composition crate](../../platform/README.md).
 
-Applications select a named device and pass it to a service, or use the HAL API:
+Applications select a named device and open it through the HAL API:
 
 ```rust,ignore
 use imu::{Device, Session};
@@ -15,8 +15,14 @@ session.join()?;
 ```
 
 `Device` describes permanent identity; `Session` describes exclusive active use.
-`ImuService::start_on(device)` accepts the selected reference. Services do not
-look up profiles or choose concrete devices. Unbound acquisition returns
+For ordered events with their callback receipt time, use `imu::stream::start`.
+For independent latest-value readers, create `imu::stream::publication::<READERS>(fresh_for)`
+and call `imu::stream::start_published(device, publisher, sink)`. Latest readers
+coalesce samples, expire stale values and retain terminal faults. The ordered
+sink still receives every admitted event. Optional `start_controlled` pauses
+delivery through a bounded gate. Both use the acquisition task; the returned
+handle retains one session, with one existing setup allocation for type erasure.
+Services receive selected device references from callers. Unbound acquisition returns
 `Unsupported`; mocks and coordinated simulation require explicit profiles.
 
 Drivers resolve `Config` into supported settings and SI measurements. The HAL

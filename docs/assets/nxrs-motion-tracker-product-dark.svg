@@ -67,7 +67,7 @@
   <g id="node-sensors" data-panel="true">
     <rect x="44" y="498" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
     <rect x="59" y="518" width="4" height="64" rx="2" fill="#83C5EA"/>
-    <text x="156" y="530" text-anchor="middle" class="label" font-size="22">Sensor services</text>
+    <text x="156" y="530" text-anchor="middle" class="label" font-size="22">Sensor streams</text>
     <text x="156" y="557" text-anchor="middle" class="subtitle">IMU / GNSS handles</text>
     <text x="156" y="582" text-anchor="middle" class="subtitle">Fusion inputs</text>
   </g>
@@ -107,7 +107,7 @@
   <g id="node-radio-hal" data-panel="true">
     <rect x="532" y="634" width="224" height="144" rx="15" class="card" filter="url(#shadow)"/>
 
-    <text x="644" y="666" text-anchor="middle" class="label" font-size="22">BLE / TLS HALs</text>
+    <text x="644" y="666" text-anchor="middle" class="label" font-size="22">BLE / TLS librarys</text>
     <text x="644" y="693" text-anchor="middle" class="subtitle">GATT service</text>
     <text x="644" y="718" text-anchor="middle" class="subtitle">PSK TLS session</text>
     <text x="644" y="743" text-anchor="middle" class="subtitle">Native radio provider</text>

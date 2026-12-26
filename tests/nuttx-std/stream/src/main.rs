@@ -346,7 +346,7 @@ pub(crate) mod device {
         let (width, height, port) = (options.width, options.height, options.port);
         let result: Result<(), String> = (|| {
             if detection_enabled {
-                use detection_service::{Error, Policy, Session, WorkerOptions};
+                use person_detection::{Error, Policy, Session, WorkerOptions};
                 stage("detection_spawn");
                 let detection = Session::start(
                     WorkerOptions {
@@ -357,7 +357,7 @@ pub(crate) mod device {
                     Policy::default(),
                     || {
                         // Match the product: inference and media delivery use normal priority.
-                        execution::configure_current(execution::Priority::Normal)
+                        os::execution::configure_current(os::execution::Priority::Normal)
                             .map_err(|_| Error::Worker)?;
                         stage("detection_worker");
                         report_model_stack();
@@ -869,14 +869,14 @@ pub(crate) mod device {
                                 .try_clone()
                                 .map_err(|error| format!("listener clone {error:?}"))?,
                             std::array::from_fn(|_| vec![0; BYTES]),
-                            stream_service::Options::default(),
+                            media_stream::Options::default(),
                             TlsOptions {
                                 stack_bytes: 64 * 1024,
                                 poll_interval: Duration::from_millis(2),
                             },
                             move || {
                                 // Match the product: TLS media delivery runs at normal priority.
-                                execution::configure_current(execution::Priority::Normal)
+                                os::execution::configure_current(os::execution::Priority::Normal)
                                     .map_err(|_| home_cam::Error::Worker)?;
                                 super::console::initialize(stop)
                             },
@@ -946,7 +946,7 @@ pub(crate) mod device {
                         vec![0; BYTES],
                         vec![0; BYTES],
                         vec![0; BYTES],
-                        stream_service::Options::default(),
+                        media_stream::Options::default(),
                     )
                     .map_err(|error| format!("composition {error:?}"))?;
                     run_live(live, &mut network, &receiver, &options, None, origin, false)?;

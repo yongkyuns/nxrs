@@ -63,14 +63,16 @@ fn main() {
     });
     let mut fusion = service.start().unwrap();
     let imu_failure = inputs.imu.clone();
-    let (imu_publisher, _imu_readers) = imu_service::publication::<2>(freshness);
-    let (gnss_publisher, _gnss_readers) = gnss_service::publication::<2>(Duration::from_secs(2));
-    let mut imu = imu_service::ImuService::new()
-        .start_published_on(&IMU, imu_publisher, move |event| inputs.imu.accept(event.value))
-        .unwrap();
-    let mut gnss = gnss_service::GnssService::new()
-        .start_published_on(&GNSS, gnss_publisher, move |event| inputs.gnss.accept(event.value))
-        .unwrap();
+    let (imu_publisher, _imu_readers) = imu::stream::publication::<2>(freshness);
+    let (gnss_publisher, _gnss_readers) = gnss::stream::publication::<2>(Duration::from_secs(2));
+    let mut imu = imu::stream::start_published(&IMU, imu_publisher, move |event| {
+        inputs.imu.accept(event.value)
+    })
+    .unwrap();
+    let mut gnss = gnss::stream::start_published(&GNSS, gnss_publisher, move |event| {
+        inputs.gnss.accept(event.value)
+    })
+    .unwrap();
     let origin = Instant::now();
     let duration = Duration::from_micros(header.duration_us.into());
     println!(

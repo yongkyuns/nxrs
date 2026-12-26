@@ -5,11 +5,11 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-nxrs-tls = { path = "../../../hal/tls" }
+nxrs-tls = { path = "../../../shared/tls" }
 nxrs-camera = { path = "../../../hal/camera" }
-nxrs-stream-service = { path = "../../../service/stream" }
+nxrs-media-stream-service = { path = "../../../service/media-stream" }
 nxrs-home-cam = { path = "../../../app/home-cam" }
-nxrs-detection-service = { path = "../../../service/detection" }
+nxrs-person-detection-service = { path = "../../../service/person-detection" }
 nxrs-detector = { path = "../../../hal/detector" }
 
 [package.metadata.nxrs]

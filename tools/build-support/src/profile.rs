@@ -21,7 +21,6 @@ pub const CAPABILITIES: &[&str] = &[
     "camera",
     "audio",
     "settings",
-    "storage",
     "led",
     "pulse",
     "imu",
@@ -39,6 +38,35 @@ pub const CAPABILITIES: &[&str] = &[
     "display",
     "touch",
 ];
+/// Independent product admissions owned by the one OS support package.
+pub const OS_CAPABILITIES: &[&str] = &["execution", "syslog", "time"];
+
+pub(crate) fn package_capabilities(package: &str) -> Result<Vec<&str>> {
+    let name = package.strip_prefix("nxrs-").ok_or("capability package name")?;
+    Ok(if name == "os" { OS_CAPABILITIES.to_vec() } else { vec![name] })
+}
+
+/// Resolve a named provider without exposing its directory layout to profiles.
+pub(crate) fn capability_directory(root: &Path, capability: &str) -> Result<PathBuf> {
+    let hal = root.join("hal").join(capability);
+    let shared = root.join("shared").join(capability);
+    let os = root.join("os");
+    if OS_CAPABILITIES.contains(&capability) {
+        if hal.join("Cargo.toml").is_file() || shared.join("Cargo.toml").is_file() {
+            return Err(format!("duplicate provider package: {capability}"));
+        }
+        return Ok(os);
+    }
+    if shared.join("Cargo.toml").is_file() {
+        if hal.join("Cargo.toml").is_file() {
+            return Err(format!("duplicate provider package: {capability}"));
+        }
+        Ok(shared)
+    } else {
+        Ok(hal)
+    }
+}
+
 pub const HOST_OS: &[&str] = &["linux", "macos", "windows"];
 
 /// Bounded recording storage, selected only for an instrumented product build.
@@ -1173,7 +1201,7 @@ impl Profile {
                 return Err(format!("unknown capability: {capability}"));
             }
             let provider = provider.as_str().ok_or("invalid HAL binding")?;
-            let m = manifest(&root.join("hal").join(capability).join("Cargo.toml"))?;
+            let m = manifest(&capability_directory(root, capability)?.join("Cargo.toml"))?;
             let declared = m.pointer("/package/metadata/nxrs/platforms");
             if matches!(provider, "std" | "native")
                 || (provider == "simulation" && !["imu", "gnss"].contains(&capability.as_str()))
@@ -1814,9 +1842,9 @@ impl Profile {
             .as_object()
             .unwrap()
             .keys()
-            .map(|name| root.join("hal").join(name).join("Cargo.toml"))
-            .collect();
-        manifests.insert(root.join("hal").join(capability).join("Cargo.toml"));
+            .map(|name| capability_directory(root, name).map(|path| path.join("Cargo.toml")))
+            .collect::<Result<_>>()?;
+        manifests.insert(capability_directory(root, capability)?.join("Cargo.toml"));
         output.extend(
             manifests
                 .iter()

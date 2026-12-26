@@ -5,10 +5,12 @@ use exchange::Exchange;
 use maps::wire::{Key, Receiver, Response};
 
 use super::{
-    aiding::{ARTIFACT_EXCHANGE_LIMIT, EXCHANGE_LIMIT},
+    aiding::{
+        source::{ArtifactRequest, DownloadedAssistance},
+        ARTIFACT_EXCHANGE_LIMIT, EXCHANGE_LIMIT,
+    },
     Endpoint, Error,
 };
-use gnss_service::aiding::{ArtifactRequest, DownloadedAssistance};
 use std::{
     io::{self, Read, Write},
     net::TcpStream,
@@ -188,7 +190,7 @@ impl<'a> Requests<'a> {
             phone,
             time_at,
             now,
-            None::<fn(Endpoint) -> io::Result<navigation_telemetry::radio::RelayStream>>,
+            None::<fn(Endpoint) -> io::Result<connectivity::ble::relay::RelayStream>>,
         )
     }
 
@@ -200,7 +202,7 @@ impl<'a> Requests<'a> {
         time_at: Option<Instant>,
         now: Instant,
         open_phone: Option<
-            impl FnOnce(Endpoint) -> io::Result<navigation_telemetry::radio::RelayStream>,
+            impl FnOnce(Endpoint) -> io::Result<connectivity::ble::relay::RelayStream>,
         >,
     ) -> Option<Reply> {
         let same_phone = self.phone_peer == phone_peer;
@@ -358,7 +360,7 @@ enum Relay<'a> {
 // certificate pin, deadline and exchange state.
 enum Transport {
     Socket(TcpStream),
-    Phone(navigation_telemetry::radio::RelayStream),
+    Phone(connectivity::ble::relay::RelayStream),
 }
 
 impl Read for Transport {
@@ -592,7 +594,7 @@ mod tests {
                     Some(tile_reply(key())),
                     None,
                     now + elapsed,
-                    None::<fn(Endpoint) -> io::Result<navigation_telemetry::radio::RelayStream>>,
+                    None::<fn(Endpoint) -> io::Result<connectivity::ble::relay::RelayStream>>,
                 )
                 .is_none());
             assert!(requests.phone_request().is_none());
@@ -623,7 +625,7 @@ mod tests {
                 None,
                 Some(now),
                 now,
-                None::<fn(Endpoint) -> io::Result<navigation_telemetry::radio::RelayStream>>,
+                None::<fn(Endpoint) -> io::Result<connectivity::ble::relay::RelayStream>>,
             ),
             Some(Reply::AidingUnavailable)
         ));

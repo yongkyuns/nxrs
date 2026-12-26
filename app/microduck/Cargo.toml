@@ -19,7 +19,7 @@ stack-size = 16384
 probe = []
 
 [dependencies]
-execution = { package = "nxrs-execution", path = "../../hal/execution", features = ["probe"] }
+nxrs-os = { path = "../../os", features = ["probe"] }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }

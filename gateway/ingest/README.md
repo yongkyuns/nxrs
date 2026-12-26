@@ -6,7 +6,7 @@ thread and at most one blocking worker. FFmpeg caps MJPEG decoding, H.264 encodi
 and filtering at two workers each. Media libraries can retain additional helper
 threads, so these pool limits are distinct from a whole-process thread census.
 
-This separate Rust process consumes the **existing** `service/stream` one-viewer
+This separate Rust process consumes the **existing** `service/media-stream` one-viewer
 `GET /stream` feed, validates its bounded frame envelope, and sends JPEGs to a
 supervised FFmpeg H.264 encoder and SDK publisher sending to local MediaMTX. The control API
 never carries pixels. No camera HAL, acquisition owner or frame ABI is changed.
@@ -217,7 +217,7 @@ encoder rather than assuming all reconnect attempts are immediately admitted.
 ## Actual-source interoperability test
 
 `tests/build_camera_source.py` compiles the actual camera contract and
-`service/stream` sources into a native fixture supplying synthetic JPEGs. There
+`service/media-stream` sources into a native fixture supplying synthetic JPEGs. There
 is no duplicate Python HTTP writer and no fallback when actual sources fail to
 compile. Use a PR merge/current-main tree, or `--source-root` for a separate main
 worktree when running an older feature-only checkout.

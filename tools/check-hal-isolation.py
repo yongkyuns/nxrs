@@ -11,8 +11,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST_PLATFORM = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
-CAPABILITIES = ("camera", "storage", "led", "imu", "gnss", "wifi", "ble")
-EXAMPLE_FEATURES = {"camera": "replay", "storage": "recording"}
+CAPABILITIES = ("camera", "media-recording", "led", "imu", "gnss", "wifi", "ble")
+EXAMPLE_FEATURES = {"camera": "replay", "media-recording": "recording"}
 
 
 def host_dependencies(metadata, target_packages):
@@ -171,7 +171,7 @@ def run(out, capabilities=CAPABILITIES):
             expected.add("nxrs-messaging")
             if capability in {"wifi", "ble"}:
                 expected.add("nxrs-radio-types")
-        if capability == "storage":
+        if capability == "media-recording":
             expected.add("nxrs-camera")
         if capability == "imu":
             expected.add("nxrs-peripheral")
@@ -185,8 +185,8 @@ def run(out, capabilities=CAPABILITIES):
             cases.append(("mock-wasm", "mock", "mock", "wasm32-unknown-unknown", None))
         if capability in {"imu", "gnss"}:
             cases.append(("simulation-host", "simulation", "simulation", None, None))
-        if capability in {"camera", "storage"}:
-            example = {"camera": "native_replay", "storage": "native_record"}[capability]
+        if capability in {"camera", "media-recording"}:
+            example = {"camera": "native_replay", "media-recording": "native_record"}[capability]
             cases.append((HOST_PLATFORM, HOST_PLATFORM, "none", None, example))
         for label, profile, provider, target, example in cases:
             expected = set(base_expected)
@@ -219,7 +219,7 @@ def run(out, capabilities=CAPABILITIES):
                 (out / (label + ".stderr")).write_text(result.stderr)
                 assert result.returncode == 0, result.stderr
                 compiled = check(result.stdout, names, expected, host, directory, target)
-                check_selection(result.stdout, names, package, provider)
+                check_selection(result.stdout, names, "nxrs-camera" if capability == "media-recording" else package, provider)
                 records = [json.loads(line) for line in result.stdout.splitlines()]
                 assert not any(r.get("fresh", False) for r in records if r.get("reason") == "compiler-artifact"), "cached evidence"
                 if example:
@@ -227,8 +227,8 @@ def run(out, capabilities=CAPABILITIES):
                     assert len(executables) == 1
                     destination = source if capability == "camera" else out / "records"
                     execution = subprocess.run([executables[0], str(destination)], check=True, capture_output=True, text=True, timeout=15)
-                    assert execution.stdout.strip() == capability.upper() + "_ONLY_PASS"
-                    if capability == "storage":
+                    assert execution.stdout.strip() == ("STORAGE" if capability == "media-recording" else capability.upper()) + "_ONLY_PASS"
+                    if capability == "media-recording":
                         oracle("storage").check_records(destination)
                 report.append({"case": label, "platform": profile, "provider": provider, "target": target,
                                "features": [EXAMPLE_FEATURES[capability]] if example else [],

@@ -1122,10 +1122,10 @@ dependencies = [
  "getrandom 0.3.4",
  "libc",
  "nxrs-camera",
- "nxrs-detection-service",
  "nxrs-enrollment",
  "nxrs-firmware-update",
- "nxrs-stream-service",
+ "nxrs-media-stream-service",
+ "nxrs-person-detection-service",
  "rcgen",
  "rustls",
  "serde",
@@ -1137,14 +1137,6 @@ dependencies = [
  "tokio-rustls",
  "x509-parser",
  "zeroize",
-]
-
-[[package]]
-name = "nxrs-detection-service"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -1167,7 +1159,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
- "nxrs-detection-service",
+ "nxrs-person-detection-service",
  "serde",
  "serde_json",
  "sha2",
@@ -1190,7 +1182,7 @@ dependencies = [
  "if-addrs",
  "libc",
  "nix",
- "nxrs-detection-service",
+ "nxrs-person-detection-service",
  "rcgen",
  "retina",
  "ring",
@@ -1206,13 +1198,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-media-stream-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-camera",
+]
+
+[[package]]
 name = "nxrs-parser-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "nxrs-camera-ingest",
- "nxrs-stream-service",
+ "nxrs-media-stream-service",
  "tokio",
+]
+
+[[package]]
+name = "nxrs-person-detection-service"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1220,15 +1227,8 @@ name = "nxrs-rtsp-publisher"
 version = "0.1.0"
 dependencies = [
  "ffmpeg-sys-next",
- "nxrs-detection-service",
+ "nxrs-person-detection-service",
  "zeroize",
-]
-
-[[package]]
-name = "nxrs-stream-service"
-version = "0.1.0"
-dependencies = [
- "nxrs-camera",
 ]
 
 [[package]]

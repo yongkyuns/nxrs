@@ -150,6 +150,7 @@ jobs:
         run: |
           cargo test --locked
           cargo test --locked -p nxrs-connectivity-service --all-features
+          cargo test --locked -p nxrs-log-router --lib wire::tests
           cargo test --locked -p nxrs-cellular -p nxrs-ssh --lib
       - name: Tracker settings failure allocation and policy controls
         run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
@@ -163,7 +164,7 @@ jobs:
         run: cargo test --locked --manifest-path gateway/Cargo.toml -p nxrs-gateway-matter --lib
       - name: Real shared file and UDP APIs without hardware admission
         run: |
-          cargo test --locked -p nxrs-storage --features recording --test std_recording
+          cargo test --locked -p nxrs-media-recording --features recording --test std_recording
           cargo run --locked -p nxrs-std-udp -- pass
       - name: Native HAL integration under unset, mock and host profiles
         run: python tests/native/qualify.py
@@ -217,8 +218,10 @@ jobs:
           NXRS_PLATFORM: mock
         run: |
           cargo test --locked -p nxrs-simulator
-          cargo test --locked -p nxrs-imu-service -p nxrs-gnss-service --lib
-          cargo test --locked -p nxrs-navigation-services --lib --test active --test estimator_allocations
+          cargo test --locked -p nxrs-imu -p nxrs-gnss --lib
+          cargo test --locked -p nxrs-navigation-services --features ble --lib \
+            --test active --test estimator_allocations --test collector \
+            --test public_contract --test syslog_allocation
           cargo test --locked -p nxrs-native-integration --test device_playback
           cargo test --locked -p nxrs-acquisition --features playback --lib
           python -m unittest discover -s tools/tests -p test_prepare_sensor_playback.py -v
@@ -236,7 +239,7 @@ jobs:
       - name: Lint capability APIs, services and test composition
         env:
           NXRS_PLATFORM: ${{ matrix.platform }}
-        run: cargo clippy --locked -p nxrs-camera -p nxrs-storage -p nxrs-camera-test-support -p nxrs-native-integration --lib -- -D warnings
+        run: cargo clippy --locked -p nxrs-camera -p nxrs-media-recording -p nxrs-camera-test-support -p nxrs-native-integration --lib -- -D warnings
 
   no-std:
     name: No-std Cortex-M0 compile

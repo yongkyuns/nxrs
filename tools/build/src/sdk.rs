@@ -7,6 +7,8 @@ use std::{
     process::Command,
 };
 const LIBRARY: &str = "lib/rustlib/src/rust/library";
+const LIBC_POSIX_PATCH: &str = "libc-nuttx-posix.patch";
+const LIBC_POSIX_DIFF: &[u8] = include_bytes!("../../../upstream/libc/patches/0008-nuttx-posix-clock-scheduler-syslog.patch");
 const CHANNEL_BRIDGE: &str = "lib/rustlib/src/rust/library/std/src/sys/sync/mpmc/nuttx/ffi/lock.c";
 const BACKTRACE: &str = "std/src/sys/backtrace.rs";
 const BACKTRACE_ORIGINAL: &str = "858a95882b39f5ded076135e54f7731a34b428e8";
@@ -345,6 +347,7 @@ pub fn prepare(root: &Path, source: &Path, out: &Path, sdk: &str) -> Result<Path
                 "libc-nuttx-directory.patch",
             ),
             ("0007-nuttx-xtensa-wchar.patch", "libc-nuttx-wchar.patch"),
+            ("0008-nuttx-posix-clock-scheduler-syslog.patch", LIBC_POSIX_PATCH),
         ]);
     } else {
         libc_patches.extend([
@@ -509,6 +512,15 @@ pub fn validate_application(
             allocation_blobs(sdk),
             (ALLOC_FAILURE_PATCH, ALLOC_FAILURE_DIFF),
         )?;
+        let expected = crate::hash_bytes(LIBC_POSIX_DIFF);
+        let patch = receipt.parent().ok_or("SDK receipt parent")?.join(LIBC_POSIX_PATCH);
+        if ledger["patchset_sha256"][LIBC_POSIX_PATCH] != expected || hash(&patch)? != expected {
+            return Err("stale or unverified NuttX libc POSIX patch; prepare a fresh private SDK".into());
+        }
+        let libc = sysroot.join(LIBRARY).join("libc-nuttx");
+        expect(&libc.join("src/unix/nuttx/mod.rs"), ledger["libc"]["patched_blob"].as_str().ok_or("missing NuttX libc source hash")?)?;
+        let unix = ledger["libc"]["poll_sources"].as_array().and_then(|sources| sources.iter().find(|source| source["path"] == "src/unix/mod.rs")).and_then(|source| source["patched_blob"].as_str()).ok_or("missing Unix libc source hash")?;
+        expect(&libc.join("src/unix/mod.rs"), unix)?;
     }
     let marker = sysroot.join("nxrs-std-comparison.json");
     let Some(comparison) = ledger.get("comparison") else {

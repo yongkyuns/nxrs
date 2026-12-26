@@ -2,13 +2,13 @@
 name = "nxrs-settings"
 version.workspace = true
 edition.workspace = true
-build = "../../tools/build-support/cargo/hal.rs"
+build = "../../tools/build-support/cargo/capability.rs"
 
 [lib]
 name = "settings"
 
 [package.metadata.nxrs]
-kind = "hal-capability"
+kind = "capability"
 platforms = ["nuttx", "macos"]
 
 [build-dependencies]

@@ -7,10 +7,10 @@ use crate::{
     protocol::{Frame, Packet, Reader},
     runner, Error, Result,
 };
-use detection_service::wire::{Version, VideoFrame};
+use person_detection::wire::{Version, VideoFrame};
 use serde::Deserialize;
 use std::time::Duration;
-use stream_service::wire::{
+use media_stream::wire::{
     AudioStamp, MicrophoneState, BLOCK_BYTES, BLOCK_SAMPLES, SAMPLE_RATE_HZ,
 };
 use tokio::{

@@ -47,7 +47,7 @@ class TlsSdkTests(unittest.TestCase):
                                   + str(int(is_qemu)) + '; }\n')
                 chip = next((chip for chip in ('rp23xx', 'esp32s3')
                              if f'ARCH_CHIP_{chip.upper()}' in config), 'unbound')
-                ffi = ROOT/'hal/tls/src/platform/nuttx/ffi'
+                ffi = ROOT/'shared/tls/src/platform/nuttx/ffi'
                 subprocess.run(['cc', '-shared', '-fPIC', '-Wall', '-Wextra', '-Werror',
                                 '-I'+str(work), str(ffi/'rng.c'), str(ffi/'chips'/chip/'rng.c'),
                                 str(marker), '-o', str(library)], check=True, capture_output=True)

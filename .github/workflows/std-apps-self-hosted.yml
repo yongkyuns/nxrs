@@ -169,7 +169,7 @@ jobs:
           python3 tests/native/qualify.py
           export NXRS_PLATFORM=linux
           cargo +1.100.0 clippy --locked \
-            -p nxrs-camera -p nxrs-storage \
+            -p nxrs-camera -p nxrs-media-recording \
             -p nxrs-camera-test-support -p nxrs-native-integration \
             --lib -- -D warnings
           unset NXRS_PLATFORM
@@ -187,7 +187,7 @@ jobs:
               cargo +1.100.0 nxrs build "${app//-/_}-profile_${platform//-/_}" --dry-run
             done
             cargo +1.100.0 tree --locked -p "nxrs-$app" > "/tmp/$app-tree.txt"
-            ! grep -E 'nxrs-(imu|gnss|camera|storage)' "/tmp/$app-tree.txt"
+            ! grep -E 'nxrs-(imu|gnss|camera|media-recording)' "/tmp/$app-tree.txt"
           done
       - name: Record release behavior
         shell: bash
@@ -315,9 +315,9 @@ jobs:
           NXRS_SHARED_CARGO_TARGET_DIR: ${{ github.workspace }}/target/time-sync-cargo
         run: |
           fixture=tests/nuttx-std/time-sync
-          cargo +1.100.0 test --locked -p nxrs-time
+          cargo +1.100.0 test --locked -p nxrs-os
           cargo +1.100.0 test --locked --manifest-path "$fixture/Cargo.toml" --features controller --lib
-          python3 -m unittest discover -s tests/host -p test_time_hal_native.py -v
+          cargo +1.100.0 test --locked -p nxrs-build-support os_config::tests
           python3 -m unittest discover -s tests/nuttx-std/time-sync -p 'test_*.py' -v
           output=target/time-sync/std-demo
           export MAKEFLAGS=EXTRALINKCMDS=--wrap=systick_initialize

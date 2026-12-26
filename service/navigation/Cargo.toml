@@ -2,26 +2,44 @@
 name = "nxrs-navigation-services"
 version.workspace = true
 edition.workspace = true
+build = "../../tools/protobuf-codegen/cargo/encode_telemetry.rs"
 
 [lib]
 name = "navigation"
 
 [features]
-probe = ["dep:log"]
+default = ["fusion"]
+fusion = ["dep:sensor_fusion", "dep:stack-algebra"]
+telemetry = ["dep:nxrs-protobuf-codegen", "dep:nxrs-telemetry-service", "dep:micropb", "dep:arrayvec", "dep:nxrs-map-service", "dep:nxrs-text", "dep:ryu", "nxrs-messaging/pooled"]
+ble = ["telemetry", "dep:nxrs-connectivity-service", "nxrs-connectivity-service/ble", "dep:nxrs-tls", "nxrs-tls/pairing", "dep:log", "dep:nxrs-log-router"]
+probe = ["dep:log", "nxrs-messaging/probe", "nxrs-connectivity-service?/probe"]
 # Explicit fallback for runtimes without system math, such as bare WebAssembly.
-portable-math = ["sensor_fusion/portable-math"]
+portable-math = ["fusion", "sensor_fusion/portable-math"]
 
 [dependencies]
 log = { version = "0.4", optional = true }
 nxrs-messaging = { path = "../../shared/messaging", features = ["latest"] }
 nxrs-imu = { path = "../../hal/imu" }
 nxrs-gnss = { path = "../../hal/gnss" }
-sensor_fusion = { git = "https://github.com/yongkyuns/imu_gnss_fusion", rev = "7364032eed356d4c6953dcae43f2687229f41feb", default-features = false, features = ["std"] }
-stack-algebra = { git = "https://github.com/yongkyuns/stack-algebra", rev = "1b56af6c405ebca63554683be78f2456662e61bf", default-features = false, features = ["robotics"] }
+sensor_fusion = { git = "https://github.com/yongkyuns/imu_gnss_fusion", rev = "7364032eed356d4c6953dcae43f2687229f41feb", default-features = false, features = ["std"], optional = true }
+stack-algebra = { git = "https://github.com/yongkyuns/stack-algebra", rev = "1b56af6c405ebca63554683be78f2456662e61bf", default-features = false, features = ["robotics"], optional = true }
+
+nxrs-telemetry-service = { path = "../telemetry", optional = true }
+micropb = { version = "=0.8.0", default-features = false, features = ["encode", "enable-64bit", "container-arrayvec-0-7"], optional = true }
+arrayvec = { version = "0.7", default-features = false, optional = true }
+nxrs-connectivity-service = { path = "../connectivity", default-features = false, optional = true }
+nxrs-tls = { path = "../../shared/tls", optional = true }
+nxrs-map-service = { path = "../../shared/map", optional = true }
+nxrs-text = { path = "../../shared/text", optional = true }
+nxrs-log-router = { path = "../logging", optional = true }
+ryu = { version = "1", features = ["small"], optional = true }
+
+[build-dependencies]
+nxrs-protobuf-codegen = { path = "../../tools/protobuf-codegen", optional = true }
 
 [dev-dependencies]
-nxrs-imu-service = { path = "../imu" }
-nxrs-gnss-service = { path = "../gnss" }
+nxrs-messaging = { path = "../../shared/messaging", features = ["probe"] }
+nxrs-log-router = { path = "../logging" }
 nxrs-device = { path = "../../platform", features = ["imu", "gnss"] }
 nxrs-simulation = { path = "../../shared/simulation" }
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
@@ -29,3 +47,25 @@ nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
 [[test]]
 name = "estimator_allocations"
 harness = false
+required-features = ["fusion"]
+
+[[test]]
+name = "active"
+required-features = ["fusion"]
+
+[[test]]
+name = "unconfigured"
+required-features = ["fusion"]
+
+[[test]]
+name = "collector"
+required-features = ["telemetry"]
+
+[[test]]
+name = "public_contract"
+required-features = ["telemetry"]
+
+[[test]]
+name = "syslog_allocation"
+harness = false
+required-features = ["telemetry"]

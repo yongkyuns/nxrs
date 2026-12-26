@@ -34,7 +34,7 @@ remain decoder-owned. Providers report their model dimensions and localization
 support. Requesting localization from a presence-only provider is unsupported.
 This input-safety limit is separate from a platform's qualified real-time profile.
 
-`service/detection` supplies one owned image, a lower-priority worker, a sampling
+`service/person-detection` supplies one owned image, a lower-priority worker, a sampling
 budget and temporal alert policy. Model execution cannot queue camera frames or
 block the capture loop. The image format and source-frame identity travel with
 the existing bounded buffer. The service joins the worker before releasing the HAL.
@@ -137,7 +137,7 @@ license/exception requirements.
 python3 upstream/esp-dl/prepare.py
 python3 tests/detection/check_product_composition.py
 NXRS_PLATFORM=linux cargo test --locked -p nxrs-detector --features pico-model,person-model
-NXRS_PLATFORM=linux cargo clippy --locked -p nxrs-detector -p nxrs-detection-service \
+NXRS_PLATFORM=linux cargo clippy --locked -p nxrs-detector -p nxrs-person-detection-service \
   -p nxrs-home-cam --all-targets \
   --features nxrs-detector/pico-model,nxrs-detector/person-model -- -D warnings
 python3 tools/check-architecture.py

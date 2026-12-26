@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="1260" viewBox="0 0 800 1260" role="img" aria-labelledby="title description">
   <title id="title">Home Cam capture and stream ownership across profiles</title>
-  <desc id="description">The ESP32-S3 camera qualification profile chooses a compact software JPEG camera configuration and native TCP loopback; the physical WROOM profile chooses its camera controller, Wi-Fi and detector. Profile resolution supplies Rust camera settings and NuttX configuration. Home Cam LiveCamera owns the capture session and stream output. Capture owns its history and staging storage, and the stream service owns its outgoing frame. The browser firmware injects a borrowed YUYV recording at the Camera trait and the software encoder produces JPEG. The firmware streams that image over an actual NuttX TCP loopback socket to a test peer, which exposes the received bytes over UART to the browser. On hardware the camera HAL opens the video character device, whose native lower half owns sensor and DMA capture. Production output uses the TLS worker and TCP over the native Wi-Fi station; optional detection receives an independent bounded copy. The browser preview covers only the capture and cleartext loopback qualification path.</desc>
+  <desc id="description">The ESP32-S3 camera qualification profile chooses a compact software JPEG camera configuration and native TCP loopback; the physical WROOM profile chooses its camera controller, Wi-Fi and detector. Profile resolution supplies Rust camera settings and NuttX configuration. Home Cam LiveCamera owns the capture session and stream output. Capture owns its history and staging storage, and the media-stream service owns its outgoing frame. The browser firmware injects a borrowed YUYV recording at the Camera trait and the software encoder produces JPEG. The firmware streams that image over an actual NuttX TCP loopback socket to a test peer, which exposes the received bytes over UART to the browser. On hardware the camera HAL opens the video character device, whose native lower half owns sensor and DMA capture. Production output uses the TLS worker and TCP over the native Wi-Fi station; optional detection receives an independent bounded copy. The browser preview covers only the capture and cleartext loopback qualification path.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8199B1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -77,7 +77,7 @@
   <g id="node-stream" data-panel="true">
     <rect x="412" y="498" width="344" height="144" rx="15" class="card" filter="url(#shadow)"/>
     <rect x="427" y="518" width="4" height="104" rx="2" fill="#83C5EA"/>
-    <text x="584" y="530" text-anchor="middle" class="label" font-size="22">Stream service</text>
+    <text x="584" y="530" text-anchor="middle" class="label" font-size="22">Media stream</text>
     <text x="584" y="557" text-anchor="middle" class="subtitle">MJPEG server</text>
     <text x="584" y="582" text-anchor="middle" class="subtitle">Outgoing frame buffer</text>
     <text x="584" y="607" text-anchor="middle" class="subtitle">std::net socket</text>

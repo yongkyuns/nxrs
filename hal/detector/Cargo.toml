@@ -30,7 +30,7 @@ name = "evaluate-pico"
 required-features = ["pico-model"]
 
 [package.metadata.nxrs]
-kind = "hal-capability"
+kind = "capability"
 platforms = ["linux", "macos", "windows", "nuttx"]
 
 [package.metadata.nxrs.platform.nuttx]
@@ -38,7 +38,7 @@ platforms = ["linux", "macos", "windows", "nuttx"]
 required-features = ["pico-model"]
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
-nxrs-execution = { path = "../execution" }
+nxrs-os = { path = "../../os" }
 
 [build-dependencies]
 nxrs-detector-build-support = { path = "../../tools/detector-build-support" }

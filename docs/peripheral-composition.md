@@ -540,7 +540,7 @@ deterministic. The event-demo supplies monotonic elapsed time to its pause,
 resume and stop schedule. A focused test supplies logical times and compares
 the ordered control decisions across different wake sequences. A test-only
 harness also advances the seeded source, injects normalized device messages
-through the IMU/GNSS service handlers, exercises pause/resume, and compares
+through the IMU/GNSS stream inputs, exercises pause/resume, and compares
 FusionService transcripts and loss counters under reversed producer wake
 orders. Its bounded sequencer admits messages in canonical EventKey order and
 acknowledges each service result. Production service inboxes follow arrival

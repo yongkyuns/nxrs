@@ -6,7 +6,7 @@ on:
       - 'refactor/**'
     paths:
       - 'hal/camera/**'
-      - 'hal/storage/**'
+      - 'service/media-recording/**'
       - 'tools/build-support/**'
       - 'platform/*/profile.toml'
       - 'platform/*/profiles/**'

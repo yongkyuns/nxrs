@@ -20,16 +20,16 @@ pub use tls::{RefreshStep, TimeChannel, TlsIdentity, TlsOptions, TlsStats, Worke
 
 use camera::capture::{Frames, Progress as CaptureProgress, Session as CaptureSession};
 use camera::{Camera, Format, PixelFormat};
-use detection_service::{Input as DetectionInput, Session as DetectionSession};
+use person_detection::{Input as DetectionInput, Session as DetectionSession};
 use std::io;
 use std::net::TcpListener;
-use stream_service::{Options, Progress, Server, ServerStats};
+use media_stream::{Options, Progress, Server, ServerStats};
 
 #[derive(Debug)]
 pub enum Error {
     Camera(camera::capture::Error),
     Network(io::Error),
-    Detection(detection_service::Error),
+    Detection(person_detection::Error),
     Tls(::tls::Error),
     Worker,
 }
@@ -66,7 +66,7 @@ pub trait StreamOutput {
         now: u64,
         online: bool,
         frame: Option<camera::Frame<'_>>,
-        metadata: Option<stream_service::Metadata<'_>>,
+        metadata: Option<media_stream::Metadata<'_>>,
     ) -> Result<Progress, Error>;
     fn stop(&mut self) -> Result<(), Error>;
     fn stats(&self) -> (ServerStats, Option<TlsStats>);
@@ -78,7 +78,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> StreamOutput for Server<B> {
         now: u64,
         online: bool,
         frame: Option<camera::Frame<'_>>,
-        metadata: Option<stream_service::Metadata<'_>>,
+        metadata: Option<media_stream::Metadata<'_>>,
     ) -> Result<Progress, Error> {
         if online {
             self.poll_with_metadata(now, frame, metadata)
@@ -105,7 +105,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> StreamOutput for TlsOutput<B> {
         now: u64,
         online: bool,
         frame: Option<camera::Frame<'_>>,
-        metadata: Option<stream_service::Metadata<'_>>,
+        metadata: Option<media_stream::Metadata<'_>>,
     ) -> Result<Progress, Error> {
         self.poll(now, online, frame, metadata)
     }
@@ -217,7 +217,7 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
             .as_ref()
             .is_some_and(DetectionSession::stopped)
         {
-            return Err(Error::Detection(detection_service::Error::Stopped));
+            return Err(Error::Detection(person_detection::Error::Stopped));
         }
         let actual = self
             .capture
@@ -305,9 +305,9 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, O: StreamOutpu
             .detection
             .as_ref()
             .and_then(DetectionSession::publication)
-            .map(|(revision, bytes)| stream_service::Metadata {
+            .map(|(revision, bytes)| media_stream::Metadata {
                 revision,
-                content_type: detection_service::wire::METADATA_TYPE,
+                content_type: person_detection::wire::METADATA_TYPE,
                 bytes,
             });
         self.server.poll(now_ms, online, latest, metadata)
@@ -371,7 +371,7 @@ mod tests {
                 _: u64,
                 online: bool,
                 _: Option<camera::Frame<'_>>,
-                _: Option<stream_service::Metadata<'_>>,
+                _: Option<media_stream::Metadata<'_>>,
             ) -> Result<Progress, Error> {
                 self.0.set(!online);
                 Ok(Progress::default())

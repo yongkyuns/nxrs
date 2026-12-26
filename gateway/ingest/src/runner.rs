@@ -186,7 +186,7 @@ pub(crate) async fn camera_source(config:&Config, policy:&Prepared, stop:&mut wa
             let socket=TcpStream::connect(config.camera).await?;
             socket.set_nodelay(true)?;
             let mut socket=policy.connect(socket).await?;
-            let path=if config.camera_audio { stream_service::wire::CONTROLLED_AV_PATH } else if config.detections.is_some() { "/stream?metadata=1" } else { "/stream" };
+            let path=if config.camera_audio { media_stream::wire::CONTROLLED_AV_PATH } else if config.detections.is_some() { "/stream?metadata=1" } else { "/stream" };
             let request=format!("GET {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",config.camera);
             socket.write_all(request.as_bytes()).await?;
             if config.camera_audio {

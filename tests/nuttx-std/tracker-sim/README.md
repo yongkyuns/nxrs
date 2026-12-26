@@ -111,7 +111,7 @@ shell-based restart heap check on one core.
 ## Headless one-IMU tracker
 
 The acquisition fixture registers one modeled BMI270 on NuttX's I²C driver
-and exposes NSH over UART0. It exercises the same IMU service used in
+and exposes NSH over UART0. It exercises the same IMU HAL used in
 the tracker. The verifier checks live readings, a clean exit and reacquisition
 in the same boot.
 
@@ -147,7 +147,7 @@ The archive keeps `/logs/system.log` and one rotated `system.log.1`, up to 512
 bytes each. Rotation preserves byte order and can split a log line. TMPFS is
 volatile, and the kernel RAMLOG can overwrite unread data during a burst.
 The verifier checks the boot SYSLOG marker before the tracker runs, the
-modeled driver’s SYSLOG markers, the IMU service's Rust log records
+modeled driver’s SYSLOG markers, the IMU HAL's Rust log records
 during two tracker runs, and retention after repeated rotations. Tracker
 measurements use the typed snapshot stream. [Desktop and browser qualification](../../logging/README.md)
 
@@ -314,8 +314,8 @@ service schema before running the fixture:
 ```sh
 mkdir -p target/tracker-proto
 target/tracker-peer/bin/pip install grpcio-tools==1.76.0 protobuf==6.33.6
-target/tracker-peer/bin/python -m grpc_tools.protoc -I service/navigation-telemetry/proto \
-  --python_out=target/tracker-proto service/navigation-telemetry/proto/sensor.proto
+target/tracker-peer/bin/python -m grpc_tools.protoc -I service/navigation/proto \
+  --python_out=target/tracker-proto service/navigation/proto/sensor.proto
 PYTHONPATH=target/tracker-proto target/tracker-peer/bin/python \
   tests/nuttx-std/tracker-sim/coexist.py target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
   --export --protobuf --acl-payload 251 --export-seconds 60 --ppp-reconnects 1 --timeout 480

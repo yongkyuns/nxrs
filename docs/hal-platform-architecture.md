@@ -1,6 +1,6 @@
 # HAL and platform architecture
 
-A reusable application should be able to request a capability without knowing which OS function or chip supplies it. A HAL owns that capability’s Rust contract, including the resource lifetime. Each capability lives in one crate. Applications use library names such as `wifi`, `ble`, `imu`, and `storage`. Their Cargo package names use the `nxrs-` prefix.
+A reusable application should be able to request a capability without knowing which OS function or chip supplies it. A HAL owns that capability’s Rust contract, including the resource lifetime. Each capability lives in one crate. Applications use library names such as `wifi`, `ble`, `imu`, and `camera`. Their Cargo package names use the `nxrs-` prefix.
 
 Start with [Drivers and HALs](../website/guide/hardware.md) if you are choosing an interface for an application. This reference defines the ownership and implementation rules for contributors.
 
@@ -13,8 +13,10 @@ may use their native OS or SDK. Native code does not all belong in `driver/`.
 | Responsibility | Owner |
 | --- | --- |
 | Ordinary files, sockets, threads, synchronization, time reads and waits | Rust `std`, used directly |
-| System wall-clock mutation | [`hal/time`](../hal/time/README.md) |
-| Native system diagnostics and bounded RAM-log acquisition | [`hal/syslog`](../hal/syslog/README.md) |
+| System wall-clock mutation using qualified libc bindings | [`os::clock`](../os/docs/clock.md) |
+| Native system diagnostics and bounded RAM-log acquisition | `service/logging`, using [`os::syslog`](../os/docs/syslog.md) |
+| Scheduling, authenticated transport and maintenance access | `os::execution`, `shared/tls`, `shared/ssh` |
+| Bounded media recording and file publication | [`service/media-recording`](../service/media-recording/README.md) |
 | Direct retained hardware-clock access | `hal/rtc` |
 | Reusable chip protocols and hardware-resource adapters | `driver/<device-or-resource>` |
 | Managed capability behavior and private OS/SDK adapters | Owning `hal/<capability>` |
@@ -282,10 +284,10 @@ the stream. The provider uses native readiness with ordinary `File` I/O and
 adds no worker. A profile must reserve receive space for the largest peer burst;
 a stream interface alone does not guarantee lossless native buffering.
 
-`hal/syslog` owns the native diagnostic sink and one nonblocking RAM-log reader.
+`os::syslog` owns the native diagnostic sink and one nonblocking RAM-log reader.
 It uses ordinary Rust file ownership for reads and a private native binding for
 NuttX's raw syslog channel entry point and configured device name. Formatting
-stays in `service/logging`; telemetry encoding stays in `service/navigation-telemetry`;
+and diagnostic wire encoding stay in `service/logging`; navigation-specific encoding stays in `service/navigation`;
 drain cadence and destination selection belong to the product's existing
 communications owner. This boundary supplies neither a second log store nor a
 panic/OOM/ISR reporting API.
@@ -325,10 +327,10 @@ A build without `NXRS_PLATFORM`
 compiles portable contracts/common code, with no implicit hardware or mock.
 Explicit software functionality, such as camera file replay, may be requested
 through Cargo without hardware admission; it does not select a physical backend.
-The additive `recording` Cargo feature exposes `storage::recording`
-without selecting a hardware provider. Synchronous NuttX record files use
-`storage::create_record_file(path, max_records, max_frame_bytes)`, which returns
-`Unsupported` when acquisition is unbound. IP sockets use `std::net` directly.
+The additive `recording` Cargo feature exposes `media_recording::recording`
+without selecting a hardware provider. Synchronous record files use
+`media_recording::recording::record_file(file, max_records, max_frame_bytes)` with an
+exclusively created empty `std::fs::File`. IP sockets use `std::net` directly.
 
 `NXRS_PLATFORM=macos` selects desktop Wi-Fi, BLE scanning and GATT. The radio
 providers reuse their capability's controller
@@ -399,7 +401,7 @@ A profile's `[hal]` values name actual OS implementations:
 explicit fixture/unbound states. There is no `std` or `native` platform/profile.
 
 Shared code lives outside `src/platform/`. Examples include camera capture
-and replay, `storage::recording`, the Wi-Fi controller and reconnect policy,
+and replay, `media_recording::recording`, the Wi-Fi controller and reconnect policy,
 and detector models in `detector/src/model/`.
 An OS factory may directly reuse these modules; do not copy them into each OS
 folder or invent a shared platform. Private, platform-independent ESP-DL SDK
@@ -424,7 +426,7 @@ dependencies. Capability errors and delivery decisions stay local.
 
 Private FFI is owned by the provider that consumes it and lives beside that
 provider's Rust implementation. Keep Rust foreign declarations in the same
-`ffi/` directory as the native glue. `hal/radio-types` supplies request
+`ffi/` directory as the native glue. `shared/radio-types` supplies request
 identities and bounded payloads to Wi-Fi and BLE. Each HAL owns its errors.
 These are implementation details, not a second cross-platform HAL: CoreBluetooth,
 GLib and NuttX bindings may expose different operations. Share contracts and
@@ -876,7 +878,7 @@ its implementation. Compile requested SDK/model code independently of profile
 admission. Acquisition remains platform-factory wiring and returns `Unsupported`
 when unbound. Requesting unavailable localization also returns `Unsupported`.
 
-`service/detection` owns its bounded worker, frame-copy admission, timeouts,
+`service/person-detection` owns its bounded worker, frame-copy admission, timeouts,
 failure/expiry state and temporal alert policy. It consumes the detector's common
 API. The camera HAL and capture loop do not know which detector executes the
 work. Platform identities and SDK layouts never enter those shared algorithms.

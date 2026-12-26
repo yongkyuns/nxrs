@@ -1,6 +1,6 @@
 //! Frame recording adapter for the camera qualification.
 
-use storage::{DeviceError, Frame, Storage};
+use media_recording::{DeviceError, Frame, Storage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

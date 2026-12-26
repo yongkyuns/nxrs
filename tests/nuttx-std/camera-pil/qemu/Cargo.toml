@@ -12,7 +12,7 @@ bench = false
 [dependencies]
 nxrs-home-cam = { path = "../../../../app/home-cam" }
 nxrs-camera = { path = "../../../../hal/camera", features = ["software-jpeg"] }
-nxrs-stream-service = { path = "../../../../service/stream" }
+nxrs-media-stream-service = { path = "../../../../service/media-stream" }
 
 [package.metadata.nxrs]
 required-capabilities = ["camera"]

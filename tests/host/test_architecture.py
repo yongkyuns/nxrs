@@ -21,8 +21,8 @@ class ArchitectureTests(unittest.TestCase):
         self.root = Path(self.tmp.name).resolve()
         self.packages = {}
         for name, location in [('app', 'app/demo'), ('service', 'service/demo'),
-                               ('camera', 'hal/camera'), ('storage', 'hal/storage'),
-                               ('radio-types', 'hal/radio-types'), ('support', 'tests/nuttx/support'),
+                               ('camera', 'hal/camera'), ('storage', 'service/media-recording'),
+                               ('radio-types', 'shared/radio-types'), ('support', 'tests/nuttx/support'),
                                ('messaging', 'shared/messaging'),
                                ('acquisition', 'shared/acquisition'),
                                ('driver', 'driver/demo'), ('platform', 'tools/build'),
@@ -40,7 +40,7 @@ class ArchitectureTests(unittest.TestCase):
         directory = self.root / location
         (directory / 'src').mkdir(parents=True)
         (directory / 'Cargo.toml').write_text(f'[package]\nname="{name}"\n')
-        marker = 'deny' if location in ('hal/camera', 'hal/storage', 'hal/wifi', 'hal/ble', 'hal/detector', 'hal/imu') else 'forbid'
+        marker = 'deny' if location in ('hal/camera', 'hal/wifi', 'hal/ble', 'hal/detector', 'hal/imu') else 'forbid'
         (directory / 'src/lib.rs').write_text(f'#![no_std]\n#![{marker}(unsafe_code)]\n')
         if location.startswith('app/'):
             (directory / 'src/main.rs').write_text('#![forbid(unsafe_code)]\nfn main() {}\n')
@@ -55,6 +55,20 @@ class ArchitectureTests(unittest.TestCase):
     def violations(self):
         return CHECK.inspect(self.metadata, self.root) + CHECK.inspect_sources(self.metadata, self.root)
 
+    def test_native_support_uses_shared_dependencies_and_declared_build_tooling(self):
+        package = self.package('clock', 'shared/clock')
+        self.metadata['packages'].append(package)
+        self.metadata['workspace_members'].append('clock')
+        manifest = Path(package['manifest_path'])
+        original = manifest.read_text()
+        manifest.write_text(original + '[package.metadata.nxrs]\nkind="capability"\nplatforms=["nuttx"]\n')
+        (manifest.parent / 'src/lib.rs').write_text('#![deny(unsafe_code)]\nmod platform;\n')
+        self.add('clock', 'build-support', kind='build')
+        self.add('service', 'clock')
+        self.assertEqual(self.violations(), [])
+        self.add('clock', 'camera')
+        self.assertTrue(any('forbidden shared -> hal edge' in error for error in self.violations()))
+
     def test_acquisition_is_internal_support(self):
         self.add('imu', 'acquisition')
         self.add('devices', 'acquisition')
@@ -66,7 +80,7 @@ class ArchitectureTests(unittest.TestCase):
                                 for error in self.violations()))
 
     def test_detection_owns_only_the_optional_detector_hal(self):
-        for name, path in [('detection', 'service/detection'), ('detector', 'hal/detector')]:
+        for name, path in [('detection', 'service/person-detection'), ('detector', 'hal/detector')]:
             self.metadata['packages'].append(self.package(name, path))
             self.metadata['workspace_members'].append(name)
         self.add('detection', 'detector', optional=True)
@@ -487,7 +501,7 @@ class ArchitectureTests(unittest.TestCase):
         self.add('app', 'storage', optional=True)
         path = Path(self.packages['app']['manifest_path'])
         path.write_text(path.read_text() + '[dependencies]\n'
-                        'storage={path="../../hal/storage",optional=true}\n'
+                        'storage={path="../../service/media-recording",optional=true}\n'
                         '[features]\nrecording=["dep:storage", "storage?/compression"]\n')
         storage = Path(self.packages['storage']['manifest_path'])
         storage.write_text(storage.read_text() + '[features]\ncompression=[]\n')

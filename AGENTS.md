@@ -127,6 +127,11 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   and GNSS only through a distinct simulation profile. `mock` is an explicit
   test fixture. Rust `std` is an available
   environment, never a platform, provider choice, profile, or Cargo feature.
+  OS support lives in `os/`, using std and qualified libc operations before native
+  ABI bindings. Existing profile bindings admit clock control, scheduling and
+  RAM syslog independently. The logging service exposes system-log access. TLS
+  and SSH remain shared protocol libraries. Media recording uses ordinary Rust files in
+  `service/media-recording`, independent of a hardware binding.
   Shared Rust behavior belongs in ordinary modules outside `src/platform/`;
   OS-specific code stays under its actual OS directory. Do not copy std code
   into OS folders or reintroduce `std`/`native` pseudo-platforms.
@@ -261,13 +266,13 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   hardware or product build dependencies. Do not maintain a global feature-name
   allowlist. Keep optional instrumentation under `probe`. The detector
   product/model rules below still apply.
-- Use one `cfg_if::cfg_if!` block for provider selection in each HAL's
+- Use one `cfg_if::cfg_if!` block for provider selection in each HAL or profile-selected shared native library's
   `src/platform/mod.rs`. Declare named provider modules and alias the active
   module as `selected`. Keep local providers, including mock and simulation,
   under `src/platform/<binding>/mod.rs` and the unavailable fallback in
   `src/platform/unbound.rs`.
   BLE and Wi-Fi keep every `platform` condition in that selector, including the
-  admission of shared Rust support modules. `hal/radio-types` is dependency-free
+  admission of shared Rust support modules. `shared/radio-types` is dependency-free
   and used directly only by BLE and Wi-Fi.
   Keep constructors and unavailable stubs in those implementations. Keep host tests
   that inject provider source in separate test wiring. Prefer fixed named exports.
@@ -278,10 +283,10 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   implementation and constructor. All HAL selectors must name their exports;
   wildcard re-exports in selectors or crate roots are forbidden by the audit.
   Use `std::net` directly for TCP and UDP. Keep packet adapters used only by
-  qualification in its fixtures. Storage recording is `storage::recording`
+  qualification in its fixtures. Storage recording is `media_recording::recording`
   through the additive, nondefault `recording` Cargo feature, independent of
-  hardware admission. The distinct synchronous `create_record_file` acquisition
-  keeps one signature and an explicit unavailable result.
+  hardware admission. The synchronous `recording::record_file` operation takes an exclusively
+  created empty `std::fs::File`.
   Shared file replay is explicit functionality, not a platform backend:
   `nxrs-camera` exposes it through its additive `replay` Cargo feature, with no
   default and no hardware-profile requirement. Native qualification enables it

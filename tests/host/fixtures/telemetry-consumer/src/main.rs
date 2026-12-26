@@ -26,7 +26,8 @@ impl delivery::collector::Report for Status {
     }
 }
 
-use reports::observations::publication;
+use navigation::observations::publication;
+use navigation::telemetry as reports;
 use reports::{collector::Reports, Reading, Snapshot};
 use std::time::{Duration, Instant};
 

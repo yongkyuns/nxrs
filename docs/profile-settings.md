@@ -71,7 +71,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `extends` | string | Parent profile name. Child settings override inherited settings. |
 | `flash` | object. Required fields device | Flash storage. |
 | `flash.device` | string | Registered NuttX device path. |
-| `hal` | object | Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability. |
+| `hal` | object | Device and native support provider bindings. Available implementations come from the owning package. An overlay may add an unbound capability. |
 | `hal.audio` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.battery` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.ble` | string. Allowed none, nuttx, linux, macos | Provider name. The value none leaves a capability unbound. |
@@ -90,7 +90,6 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `hal.rtc` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.settings` | string. Allowed none, nuttx, macos | Provider name. The value none leaves a capability unbound. |
 | `hal.ssh` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
-| `hal.storage` | string. Allowed none, mock, linux, macos, windows, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.syslog` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.time` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.tls` | string. Allowed none, linux, macos, nuttx | Provider name. The value none leaves a capability unbound. |
@@ -183,7 +182,7 @@ These top-level fields are admitted by an overlay, subject to the merge and owne
 - `cargo` — Additive ordinary Cargo feature requests.
 - `console` — Console endpoint.
 - `devices` — Product-defined physical device IDs. Each device claims its endpoint once.
-- `hal` — Capability name to implementation binding. Available implementations come from each HAL package. An overlay may add an unbound capability.
+- `hal` — Device and native support provider bindings. Available implementations come from the owning package. An overlay may add an unbound capability.
 - `kconfig` — Native Kconfig requests and assertions. Symbols omit the CONFIG_ prefix.
 - `playback` — Recorded IMU and GNSS device inputs for firmware qualification.
 - `remove-aliases` — Remove inherited aliases by ID.

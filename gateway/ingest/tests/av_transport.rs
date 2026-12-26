@@ -1,6 +1,6 @@
 //! Exercise the actual camera multipart writer and gateway reader together.
 use camera::{Capture, Format, Frame, PixelFormat};
-use stream_service::wire::{
+use media_stream::wire::{
     AudioBlock, AudioStamp, MicrophoneState, AUDIO_TYPE, AV_PATH, BLOCK_BYTES, CONTROLLED_AV_PATH,
 };
 use nxrs_camera_ingest::{
@@ -14,7 +14,7 @@ use std::{
     process::Stdio,
     time::Duration,
 };
-use stream_service::{HttpSession, Metadata, Options};
+use media_stream::{HttpSession, Metadata, Options};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 const JPEG: &[u8] = &[
@@ -249,7 +249,7 @@ fn controlled_audio_requires_admission_and_cannot_downgrade() {
         assert!(http.transport_mut().is_none());
         assert_eq!(
             http.stats().last_failure,
-            Some(stream_service::Failure::InvalidRequest)
+            Some(media_stream::Failure::InvalidRequest)
         );
     }
 }
@@ -273,7 +273,7 @@ fn fragmented_microphone_command_has_one_deadline() {
     assert!(!http.poll(2100, None).active);
     assert_eq!(
         http.stats().last_failure,
-        Some(stream_service::Failure::RequestDeadline)
+        Some(media_stream::Failure::RequestDeadline)
     );
 }
 
@@ -294,7 +294,7 @@ async fn controlled_reader_refuses_audio_before_an_exact_acknowledgement() {
             write!(
                 reply,
                 "--nxrs-frame\r\nContent-Type: {}\r\nContent-Length: {}\r\n\r\n",
-                stream_service::wire::MICROPHONE_STATE_TYPE,
+                media_stream::wire::MICROPHONE_STATE_TYPE,
                 wrong.len()
             )
             .unwrap();
@@ -315,7 +315,7 @@ async fn negotiated_audio_and_annotated_video_survive_short_writes_and_reads() {
     let metadata = Some(Metadata {
         revision: 3,
         bytes: METADATA,
-        content_type: detection_service::wire::METADATA_TYPE,
+        content_type: person_detection::wire::METADATA_TYPE,
     });
 
     let progress = http.poll_media(100, Some(frame(8, 100)), metadata, Some(audio(0, 100)));
@@ -464,7 +464,7 @@ fn write_microphone_ack(output: &mut Vec<u8>, state: MicrophoneState) {
     write!(
         output,
         "--nxrs-frame\r\nContent-Type: {}\r\nContent-Length: {}\r\n\r\n",
-        stream_service::wire::MICROPHONE_STATE_TYPE,
+        media_stream::wire::MICROPHONE_STATE_TYPE,
         MicrophoneState::BYTES
     )
     .unwrap();

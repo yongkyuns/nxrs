@@ -52,7 +52,7 @@ fn report(name: &str, status: Status) {
 }
 
 pub fn run() {
-    let clock = time::open().unwrap();
+    let clock = os::clock::open().unwrap();
     let policy = Policy {
         accuracy: Duration::from_millis(1),
         refresh_interval: Duration::from_secs(6),

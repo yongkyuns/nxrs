@@ -367,7 +367,9 @@ fn output_directory(root: &Path, out: &Path, prepare: bool) -> Result<PathBuf> {
         || resolved.starts_with(repo.join("external"))
         || resolved.starts_with(repo.join("platform"))
         || resolved.starts_with(repo.join("hal"))
-        || resolved.starts_with(repo.join("shared/acquisition"))
+        || resolved.starts_with(repo.join("shared"))
+        || resolved.starts_with(repo.join("os"))
+        || resolved.starts_with(repo.join("service"))
         || resolved.starts_with(repo.join("app"))
         || resolved.starts_with(repo.join(".git"))
     {

@@ -1,12 +1,12 @@
 //! Runtime failures retain their causes without allocating diagnostic strings.
-use navigation_telemetry::observations::SensorFault;
+use navigation::observations::SensorFault;
 use std::{fmt, io};
 
 #[derive(Debug)]
 pub(super) enum Error {
     Io(io::Error),
     Fusion(io::Error),
-    Capture(navigation_telemetry::CaptureSetupError),
+    Capture(navigation::telemetry::CaptureSetupError),
     Battery(battery::Error),
     WatchdogArm(watchdog::DeviceError),
     WatchdogFeed(watchdog::DeviceError),
@@ -16,7 +16,7 @@ pub(super) enum Error {
     SensorStop(SensorFault),
     SensorsUnavailable,
     InboxClosed,
-    ClockStop(time::Error),
+    ClockStop(os::clock::Error),
     TouchStop(touch::Error),
     TouchJoin(touch::Error),
     CommunicationsStop(CommunicationsError),
@@ -92,7 +92,7 @@ pub(super) enum CommunicationsError {
     Tls(tls::Error),
     Pairing(connectivity::ble::PairingError),
     Connectivity(connectivity::Error),
-    Priority(execution::Error),
+    Priority(os::execution::Error),
     InvalidInterval(&'static str),
     ReaderInUse,
     TlsUnavailable(&'static str),

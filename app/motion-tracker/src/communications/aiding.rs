@@ -1,8 +1,8 @@
 //! Optional assistance for the lifetime of the active GNSS session.
-use gnss::aiding::{Aid, Artifact, Outcome, Product, SubmitError, TimeAid};
-use gnss_service::aiding::{
-    ArtifactCache, ArtifactRequest, DownloadedAssistance, TimeSample, MAX_ARTIFACT_BYTES,
-};
+pub(super) mod source;
+
+use gnss::aiding::{Aid, Artifact, Outcome, Product, SubmitError, TimeAid, TimeSample};
+use source::{ArtifactCache, ArtifactRequest, DownloadedAssistance, MAX_ARTIFACT_BYTES};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

@@ -1,10 +1,10 @@
 #![deny(unsafe_code)]
 
-/// Instantiate the production services that emit diagnostics through the log facade.
+/// Emit known records through the production log facade.
 pub fn configure(with_gnss: bool) {
-    let _ = imu_service::ImuService::new();
+    log::info!(target: "logging-test", "IMU diagnostic sample");
     if with_gnss {
-        let _ = gnss_service::GnssService::new();
+        log::info!(target: "logging-test", "GNSS diagnostic sample");
     }
 }
 
