@@ -25,7 +25,8 @@ unsafe extern "C" {
 pub const BACKGROUND: u16 = 0x0841;
 pub const CARD: u16 = 0x1924;
 pub const WHITE: u16 = 0xffff;
-const ACCENT: u16 = 0x4f5a;
+pub const MUTED: u16 = 0x9cf3;
+pub const ACCENT: u16 = 0x4f5a;
 
 pub fn pixel(x: u16, y: u16, value: u16) -> Pixel {
     Pixel { x, y, value }
@@ -102,14 +103,18 @@ impl WatchFixture {
     }
 
     pub fn tap(&self, x: i16) {
+        self.tap_at(x, 222);
+    }
+
+    pub fn tap_at(&self, x: i16, y: i16) {
         // SAFETY: The fixture retains its valid UINPUT writer descriptor through both writes.
         unsafe {
             assert_eq!(
-                smartwatch_lab_touch(self.input.as_raw_fd(), true, x, 222),
+                smartwatch_lab_touch(self.input.as_raw_fd(), true, x, y),
                 0
             );
             assert_eq!(
-                smartwatch_lab_touch(self.input.as_raw_fd(), false, x, 222),
+                smartwatch_lab_touch(self.input.as_raw_fd(), false, x, y),
                 0
             );
         }
