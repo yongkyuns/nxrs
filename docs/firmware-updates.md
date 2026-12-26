@@ -48,7 +48,14 @@ not the release artifact. Signing keys remain operator-owned inputs; no key is
 generated, embedded in source or included in the firmware. Update images contain
 only the signed container, without slot padding or boot-state trailers. The
 updater must bound writes before the trailer and request a trial through MCUboot
-after staging completes. The standalone `tools/mcuboot_image.py` supports
+after staging completes. The shared `firmware_update::receive_staged` path
+feeds a bounded reader to the boot HAL's existing `stage_update` operation.
+After the slot writes are verified, the boot HAL probes the reader for EOF.
+The reader completes the receipt and commit handshake at that point, so an
+interrupted upload fails staging before trial admission. The application must
+qualify simultaneous flash and authenticated transport progress on its target.
+Home Cam uses the established RAM-delivery path and stages after media/radio
+shutdown. The standalone `tools/mcuboot_image.py` supports
 `--confirm` to pad an initial factory image and initialize its confirmed trailer.
 Product profiles supply a stable `image-class` UUID, independent of release
 version. Signing places it in MCUboot's protected class-ID TLV; the loader uses
