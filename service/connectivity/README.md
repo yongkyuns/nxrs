@@ -95,6 +95,12 @@ session heap, queue or worker.
 
 ## BLE
 
+`ble::relay::Relay` supplies one bounded, caller-polled byte tunnel over an
+admitted authenticated connection. Product code approves the destination and
+multiplexes message tags with its own protocol; the relay preserves partial
+writes and retires old streams on connection loss. It owns no worker or route
+selection. Navigation telemetry uses this tunnel for phone-assisted requests.
+
 Supply a legacy byte-stream service, optional notification service, a TLS
 identity and an expiry deadline. `ble::listen` accepts a wake endpoint,
 including a parked thread without an additional allocation.

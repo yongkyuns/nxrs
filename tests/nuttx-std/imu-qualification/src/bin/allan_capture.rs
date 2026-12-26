@@ -1,6 +1,6 @@
 //! Physical qualification fixture. Read both selected IMUs without fusion or BLE.
 #![forbid(unsafe_code)]
-use imu::{Device, Event, Session, probe::TemperatureReading};
+use imu::{Device, Event, Session};
 use messaging::{DeliveryError, DeliveryResult, Rejected, Sender};
 use std::io::{self, BufWriter, Write};
 use std::sync::{
@@ -10,36 +10,24 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-enum Reading {
-    Motion(Event),
-    Temperature(TemperatureReading),
-}
-
-fn deliver(queue: &Sender<(u8, Reading)>, lane: u8, event: Event) -> DeliveryResult<Event> {
-    queue
-        .try_send((lane, Reading::Motion(event)))
-        .map_err(|error| Rejected {
+fn deliver(
+    queue: &Sender<(u8, Event)>,
+    lane: u8,
+    event: Event,
+    temperature_dropped: &AtomicU32,
+) -> DeliveryResult<Event> {
+    queue.try_send((lane, event)).map_err(|error| {
+        if matches!(event, Event::Temperature(_)) {
+            temperature_dropped.fetch_add(1, Ordering::Relaxed);
+        }
+        Rejected {
             value: event,
             error: match error {
                 TrySendError::Full(_) => DeliveryError::Full,
                 TrySendError::Disconnected(_) => DeliveryError::Closed,
             },
-        })
-}
-
-fn temperature_sink(
-    queue: Sender<(u8, Reading)>,
-    lane: u8,
-    dropped: Arc<AtomicU32>,
-) -> impl FnMut(TemperatureReading) {
-    move |reading| {
-        if queue
-            .try_send((lane, Reading::Temperature(reading)))
-            .is_err()
-        {
-            dropped.fetch_add(1, Ordering::Relaxed);
         }
-    }
+    })
 }
 
 fn run() -> Result<(), String> {
@@ -57,21 +45,19 @@ fn run() -> Result<(), String> {
         .default_config()
         .map_err(|e| format!("secondary: {e:?}"))?;
     let (tx, rx) = messaging::bounded(1024);
-    let first_tx = tx.clone();
-    let second_tx = tx.clone();
     let temperature_dropped = Arc::new(AtomicU32::new(0));
+    let first_dropped = temperature_dropped.clone();
+    let second_dropped = temperature_dropped.clone();
+    let first_tx = tx.clone();
+    let second_tx = tx;
     let (mut one, c1) = first
-        .open_with_temperature(
-            first_config,
-            move |e| deliver(&first_tx, 1, e),
-            temperature_sink(tx.clone(), 1, temperature_dropped.clone()),
-        )
+        .open_with_temperature(first_config, move |e| {
+            deliver(&first_tx, 1, e, &first_dropped)
+        })
         .map_err(|e| format!("primary: {e:?}"))?;
-    let (mut two, c2) = match second.open_with_temperature(
-        second_config,
-        move |e| deliver(&second_tx, 2, e),
-        temperature_sink(tx, 2, temperature_dropped.clone()),
-    ) {
+    let (mut two, c2) = match second.open_with_temperature(second_config, move |e| {
+        deliver(&second_tx, 2, e, &second_dropped)
+    }) {
         Ok(opened) => opened,
         Err(e) => {
             let _ = one.request_stop();
@@ -102,7 +88,7 @@ fn run() -> Result<(), String> {
         out.flush()?;
         while Instant::now() < end {
             match rx.wait(Some(Duration::from_millis(250))) {
-                Ok((lane, Reading::Motion(Event::Sample(s)))) => {
+                Ok((lane, Event::Sample(s))) => {
                     let [ax, ay, az] = s.accel_mps2.map(f32::to_bits);
                     let [gx, gy, gz] = s.gyro_rps.map(f32::to_bits);
                     writeln!(
@@ -115,11 +101,11 @@ fn run() -> Result<(), String> {
                     )?;
                     counts[usize::from(lane - 1)] += 1;
                 }
-                Ok((lane, Reading::Motion(Event::Failed(e)))) => {
+                Ok((lane, Event::Failed(e))) => {
                     failure = Some(format!("sensor {lane} failed: {e:?}"));
                     break;
                 }
-                Ok((lane, Reading::Temperature(reading))) => {
+                Ok((lane, Event::Temperature(reading))) => {
                     let value = match reading.temperature_c {
                         Ok(value) => value,
                         Err(error) => {

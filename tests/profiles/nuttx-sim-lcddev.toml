@@ -1,0 +1,28 @@
+# Headless native LCDDEV qualification. The test supplies the LCD lower half.
+board = "sim:nsh"
+target = "aarch64-nuttx-sim-darwin"
+crossdev = ""
+machine = "ARM64"
+image = "nuttx"
+requires-qemu = false
+hal = { display = "nuttx" }
+
+[display]
+device = "/dev/lcd0"
+interface = "lcddev"
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "hardware"
+
+[build]
+size-optimized = true
+
+[kconfig.values]
+HOST_ARM64 = true
+SIM_WALLTIME_SLEEP = true
+NSH_PIPELINE = false
+LCD = true
+LCD_DEV = true
+SIM_X11FB = false
