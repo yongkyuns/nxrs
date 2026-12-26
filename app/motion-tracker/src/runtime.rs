@@ -387,11 +387,13 @@ fn start_sensors(
     // clock/fault state and do not reserve the full-rate export pool.
     let rates = [&primary_scale, &secondary_scale]
         .map(|applied| applied.as_ref().ok().map(|config| config.rate_millihz));
+    let temperature_sources = [primary.supports_temperature(), secondary.supports_temperature()];
     let (capture, [primary_capture, secondary_capture, gnss_capture]) =
         Capture::new(communications::capture(
             [primary_scale, secondary_scale]
                 .map(|applied| applied.ok().and_then(|config| config.counts_scale)),
             rates,
+            temperature_sources,
             reserve_export,
         ))
         .map_err(Error::Capture)?;
@@ -415,6 +417,7 @@ fn start_sensors(
     for result in [
         sensors.start_imu(
             0,
+            reserve_export && temperature_sources[0],
             primary,
             primary_publisher,
             events.clone(),
@@ -441,6 +444,7 @@ fn start_sensors(
     if required.is_ok() && secondary_present {
         if let Err(fault) = sensors.start_imu(
             1,
+            reserve_export && temperature_sources[1],
             secondary,
             secondary_publisher,
             events.clone(),

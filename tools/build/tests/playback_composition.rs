@@ -1,7 +1,7 @@
 //! Compile generated catalogues against the real portable HAL constructors.
 //! The host fixture includes the production catalogue modules explicitly; it
 //! does not select a NuttX provider or qualify native execution.
-use nxrs_build::{profile::Profile, TempDir};
+use nxrs_build::{TempDir, profile::Profile};
 use nxrs_build_support::preparation;
 use std::{fs, path::Path, process::Command};
 
@@ -147,6 +147,7 @@ fn main() {{
     let (mut primary_session, _) = primary.open(primary.default_config().unwrap(), move |event| {{
         match event {{
             imu::Event::Sample(sample) => primary_send.send((0, sample.sequence, sample.timestamp_us, sample.is_capture_time)).unwrap(),
+            imu::Event::Temperature(_) => panic!("unexpected temperature"),
             imu::Event::Failed(error) => panic!("primary failed: {{error:?}}"),
         }}
         Ok(())
@@ -158,6 +159,7 @@ fn main() {{
         Some(secondary.open(secondary.default_config().unwrap(), move |event| {{
             match event {{
                 imu::Event::Sample(sample) => secondary_send.send((1, sample.sequence, sample.timestamp_us, sample.is_capture_time)).unwrap(),
+                imu::Event::Temperature(_) => panic!("unexpected temperature"),
                 imu::Event::Failed(error) => panic!("secondary failed: {{error:?}}"),
             }}
             Ok(())

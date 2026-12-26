@@ -23,6 +23,7 @@ impl<T: Registers, D: DelayNs> imu::Imu for Device<T, D> {
         max_delivery_interval_us: 1_000_000_000u32.div_ceil(Rate::Hz100.milli_hz()),
     };
     const BUFFERING: imu::Buffering = imu::Buffering::Fifo;
+    const TEMPERATURE_SUPPORTED: bool = true;
     type Settings = Config;
 
     fn resolve(config: imu::Config) -> Result<(Self::Settings, imu::AppliedConfig), imu::Error> {

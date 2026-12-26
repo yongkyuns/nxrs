@@ -154,7 +154,10 @@ checks rate changes against the firmware's IMU sequence and verifies full
 sensor delivery after switching to maximum speed.
 
 The compact position stream targets 10 Hz of firmware time and skips slots
-if the shared BLE stream is backpressured. On the Mac, the complete SIM run
+if the shared BLE stream is backpressured. The recorded IMU period is 10.05 ms,
+so estimator publications every ten samples drift relative to the 100 ms radio
+slots. The browser measures sustained distinct position updates over 15 seconds
+with the same 8 Hz floor and a 400 ms maximum gap between distinct epochs. On the Mac, the complete SIM run
 with the fused device map and position stream processed all 431,290 fusion
 inputs with zero continuity resets or sensor queue drops. Two real-time
 measurement windows received 9.11 and 8.79 compact frames per second while

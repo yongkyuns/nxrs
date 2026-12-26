@@ -38,6 +38,15 @@ message GnssFix {
   optional float speed_accuracy_mps = 12;
 }
 
+// One die-temperature read on the shared monotonic clock. The Celsius
+// field is absent when the sensor read fails.
+message Temperature {
+  required uint32 imu = 1;
+  required uint32 sequence = 2;
+  required uint64 timestamp_us = 3;
+  optional float celsius = 4;
+}
+
 message Overflow {
   required uint32 source = 1;
   required uint32 sequence = 2;
@@ -51,4 +60,5 @@ message SensorBatch {
   repeated GnssFix gnss = 3;
   optional Clock clock = 4;
   optional Overflow overflow = 5;
+  repeated Temperature temperature = 6;
 }

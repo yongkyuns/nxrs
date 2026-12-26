@@ -2,9 +2,9 @@
 #![forbid(unsafe_code)]
 use imu::{Device, DeviceError, Event, ImuSample, Session};
 use messaging::{
+    DeliveryResult, Rejected,
     control::{self, Control},
     reading::{self, Reading, Received, SourceState},
-    DeliveryResult, Rejected,
 };
 use std::time::{Duration, Instant};
 
@@ -42,6 +42,7 @@ impl<const READERS: usize> Publisher<READERS> {
                 false
             }
             Event::Failed(_) => self.0.fail(),
+            Event::Temperature(_) => false,
         }
     }
     pub fn state(&self) -> SourceState {
@@ -88,7 +89,7 @@ impl ImuService {
         device: &'static impl Device,
         sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
     ) -> Result<ImuHandle, DeviceError> {
-        self.open(device, None, sink)
+        self.open(device, None, false, sink)
     }
     /// Optional pause/status control of the same direct acquisition. No second
     /// worker or message inbox is created. The control owner receives a retained
@@ -114,7 +115,20 @@ impl ImuService {
         mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
     ) -> Result<ImuHandle, DeviceError> {
         let fault = publisher.state();
-        self.open(device, Some(fault), move |event| {
+        self.open(device, Some(fault), false, move |event| {
+            publisher.record(event);
+            sink(event)
+        })
+    }
+    /// Publish motion as usual and retain temperature events in the ordered sink.
+    pub fn start_with_temperature_on<const READERS: usize>(
+        self,
+        device: &'static impl Device,
+        mut publisher: Publisher<READERS>,
+        mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
+    ) -> Result<ImuHandle, DeviceError> {
+        let fault = publisher.state();
+        self.open(device, Some(fault), true, move |event| {
             publisher.record(event);
             sink(event)
         })
@@ -123,9 +137,10 @@ impl ImuService {
         mut self,
         device: &'static impl Device,
         fault: Option<SourceState>,
+        recording: bool,
         mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
     ) -> Result<ImuHandle, DeviceError> {
-        let result = device.open_default(move |mut event| {
+        let callback = move |mut event| {
             let original = event;
             if let (Some(processor), Event::Sample(sample)) = (&mut self.processor, &mut event) {
                 *sample = processor.process(*sample);
@@ -138,10 +153,20 @@ impl ImuService {
                 value: original,
                 error: error.error,
             })
-        });
+        };
+        let result = if recording {
+            device
+                .default_config()
+                .and_then(|config| device.open_with_temperature(config, callback))
+                .map(|(session, _)| Box::new(session) as Box<dyn Session + Send>)
+        } else {
+            device
+                .open_default(callback)
+                .map(|session| Box::new(session) as Box<dyn Session + Send>)
+        };
         match result {
             Ok(session) => Ok(ImuHandle {
-                session: Some(Box::new(session)),
+                session: Some(session),
                 fault,
             }),
             Err(error) => {
@@ -206,8 +231,8 @@ impl ImuHandle {
 mod tests {
     use super::*;
     use std::sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     };
 
     struct Completed(Arc<AtomicBool>, Arc<AtomicUsize>);

@@ -1,6 +1,6 @@
 //! Optional instrumentation of the actual capture publication boundary.
 //! Test orchestration belongs to the consumer; normal record calls are unchanged.
-use super::{offer_measurement, Capture, CapturePublisher};
+use super::{Capture, CapturePublisher, Version, offer_measurement};
 use crate::observations::Measurement;
 pub use messaging::pooled::{Rejected, Stage};
 
@@ -20,6 +20,9 @@ pub fn record_with_hooks(
             index
         }
         Measurement::Gnss(_) => 2,
+        Measurement::Temperature(_, _) => {
+            panic!("raw-motion publication probe expects a motion or GNSS record")
+        }
     };
     assert_eq!(
         source,
@@ -48,4 +51,12 @@ pub fn record_with_hooks(
 /// Number of published slots awaiting the encoder.
 pub fn ready_slots(capture: &Capture) -> usize {
     capture.ready_slots()
+}
+
+/// Exercise negotiated temperature recording in host allocation qualification.
+pub fn enable_temperature_capture(
+    capture: &mut Capture,
+    version: Version,
+) -> std::io::Result<bool> {
+    capture.enable_version_with_temperatures(version, true)
 }
