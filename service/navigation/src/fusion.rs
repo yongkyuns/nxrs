@@ -388,6 +388,7 @@ impl ImuInput {
     pub fn accept(&self, event: imu::Event) -> messaging::DeliveryResult<imu::Event> {
         let result = match event {
             imu::Event::Sample(sample) => self.submit(sample),
+            imu::Event::Temperature(_) => return Ok(()),
             imu::Event::Failed(_) => {
                 self.fail();
                 return Ok(());

@@ -77,6 +77,9 @@ fn expected(
                 .map(|value| u64::from(value.to_bits()))
                 .collect(),
         ),
+        Measurement::Temperature(..) => {
+            panic!("legacy peer fixture does not negotiate temperature records")
+        }
         Measurement::Gnss(sample) => (
             3,
             sample.sequence as u32,
