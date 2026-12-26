@@ -14,6 +14,7 @@ PINS = {
     "ESPRESSIF_I2S0_WSPIN": "33", "ESPRESSIF_I2S0_DINPIN": "14",
 }
 SYMBOLS = {"cores3_microphone_initialize", "es7210_initialize"}
+REQUIRED_PATCH = "0211-es7210-startup-errors.patch"
 
 
 def configuration(text):
@@ -35,12 +36,21 @@ def verify(out, profile, nm_output):
         raise ValueError(f"unknown qualification profile: {profile}")
     nuttx = Path(out) / "nuttx"
     paths = [nuttx / name for name in (".config", "nuttx", "nuttx.bin", "nuttx.map")]
+    receipt = Path(out) / "nuttx-patches.json"
+    paths.append(receipt)
     for path in paths:
         if not path.is_file() or path.stat().st_size == 0:
             raise ValueError(f"missing or empty target artifact: {path}")
     with (nuttx / "nuttx").open("rb") as stream:
         if stream.read(4) != b"\x7fELF":
             raise ValueError("nuttx is not an ELF file")
+    applied = json.loads(receipt.read_text())["patches"]
+    expected_patch_hash = hashlib.sha256(
+        (ROOT / "upstream/nuttx/patches" / REQUIRED_PATCH).read_bytes()
+    ).hexdigest()
+    matches = [entry for entry in applied if entry["name"] == REQUIRED_PATCH]
+    if len(matches) != 1 or matches[0]["sha256"] != expected_patch_hash:
+        raise ValueError("ES7210 startup patch missing from prepared SDK or different")
     config = configuration((nuttx / ".config").read_text())
     required = {"ARCH_BOARD_CUSTOM": "y", "ARCH_BOARD_CUSTOM_NAME": '"esp32s3-m5-cores3"', "ESP32S3_FLASH_16M": "y",
                 "BUILD_FLAT": "y", "DEBUG_LINK_MAP": "y"}

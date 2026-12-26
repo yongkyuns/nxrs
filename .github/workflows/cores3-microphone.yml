@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/cores3-microphone.yml'
       - '.github/scripts/install-ubuntu-packages.sh'
+      - 'upstream/build-patches.json'
       - 'upstream/nuttx/**'
       - 'upstream/nuttx-apps/**'
       - 'external/nuttx'
@@ -30,6 +31,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/cores3-microphone.yml'
+      - 'upstream/build-patches.json'
       - 'upstream/nuttx/**'
       - 'upstream/nuttx-apps/**'
       - 'external/nuttx'

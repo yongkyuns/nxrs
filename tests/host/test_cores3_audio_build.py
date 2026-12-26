@@ -1,5 +1,7 @@
 """Negative controls for post-link audio qualification evidence."""
 import importlib.util
+import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -17,6 +19,12 @@ class AudioBuildEvidenceTests(unittest.TestCase):
         self.out = Path(self.temp.name)
         self.native = self.out / "nuttx"
         self.native.mkdir()
+        self.receipt = self.out / "nuttx-patches.json"
+        patch = CHECK.ROOT / "upstream/nuttx/patches" / CHECK.REQUIRED_PATCH
+        self.receipt.write_text(json.dumps({"patches": [
+            {"name": patch.name, "sha256": hashlib.sha256(patch.read_bytes()).hexdigest()}
+        ]}))
+
         # Synthetic artifacts exercise the evidence validator, not a compiler.
         for name, data in (("nuttx", b"\x7fELFfixture"), ("nuttx.bin", b"image"), ("nuttx.map", b"map")):
             (self.native / name).write_bytes(data)
@@ -41,7 +49,7 @@ class AudioBuildEvidenceTests(unittest.TestCase):
             with self.subTest(profile=profile):
                 self.config(config)
                 record = CHECK.verify(self.out, profile, symbols)
-                self.assertEqual(len(record["sha256"]), 4)
+                self.assertEqual(len(record["sha256"]), 5)
                 self.assertFalse(record["physical_capture_verified"])
                 self.assertEqual(record["microphone_linked"], profile == "cores3-microphone")
 
@@ -75,6 +83,14 @@ class AudioBuildEvidenceTests(unittest.TestCase):
             self.config(dict(self.base, **{key: "y"}))
             with self.assertRaisesRegex(ValueError, "unexpected enabled"):
                 CHECK.verify(self.out, "m5stack-cores3-gnss", "")
+
+    def test_unapplied_or_wrong_codec_patch_is_rejected(self):
+        self.config(self.mic)
+        for entries in ([], [{"name": CHECK.REQUIRED_PATCH, "sha256": "0" * 64}]):
+            with self.subTest(entries=entries):
+                self.receipt.write_text(json.dumps({"patches": entries}))
+                with self.assertRaisesRegex(ValueError, "patch missing"):
+                    CHECK.verify(self.out, "cores3-microphone", self.symbols)
 
     def test_missing_linked_microphone_symbol_is_rejected(self):
         self.config(self.mic)
