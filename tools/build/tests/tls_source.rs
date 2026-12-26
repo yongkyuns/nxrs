@@ -8,7 +8,7 @@ fn verified_source_precedes_sdk_work() {
     let out = temp.0.join("out");
     let previous = std::env::var_os("NXRS_TLS_ARCHIVE");
     std::env::set_var("NXRS_TLS_ARCHIVE", &archive);
-    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hal/tls");
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/tls");
     for content in [None, Some(b"corrupt release".as_slice())] {
         if let Some(bytes) = content {
             std::fs::write(&archive, bytes).unwrap();

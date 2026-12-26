@@ -129,10 +129,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-time"
+name = "nxrs-os"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
+ "libc",
  "nxrs-build-support",
 ]
 
@@ -140,7 +141,7 @@ dependencies = [
 name = "nxrs-time-sync-contract"
 version = "0.1.0"
 dependencies = [
- "nxrs-time",
+ "nxrs-os",
 ]
 
 [[package]]
