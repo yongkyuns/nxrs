@@ -27,6 +27,7 @@ FIRMWARE_APPS = {
     "home-cam": ("nxrs-home-cam", "home-cam", "home_cam"),
     "motion-tracker": ("nxrs-motion-tracker", "motion-tracker", "motion_tracker"),
     "microduck": ("nxrs-microduck", "microduck", "microduck"),
+    "smartwatch": ("nxrs-smartwatch", "smartwatch", "smartwatch"),
     "event-demo": ("nxrs-event-demo", "event-demo", "event_demo"),
     "dual-imu-demo": ("nxrs-dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
     "std-demo": ("nxrs-std-demo", "std-demo", "std_demo"),
@@ -639,6 +640,8 @@ class FirmwareFrontendTests(unittest.TestCase):
         profiles = {
             "home-cam": "esp32s3-camera-stream-startup",
             "motion-tracker": "m5stack-cores3-dual-imu",
+            # Capability admission for the frontend dry run; watch display geometry is tested by its host fixture.
+            "smartwatch": "m5stack-cores3-dual-imu",
         }
         for app,(package,binary,command) in FIRMWARE_APPS.items():
             output = json.loads(self.cargo_firmware(
