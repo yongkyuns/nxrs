@@ -1,9 +1,11 @@
-# Actual DK reference watch: native LCD, IMU and optical sensor; no touch wire.
+# DK reference watch: external sensors, native panel and onboard NOR; no touch wire.
 extends = "nrf5340-dk-lcd"
+overlays = ["qspi-storage.overlay.toml"]
 
 [hal]
 imu = "nuttx"
 ppg = "nuttx"
+battery = "nuttx"
 
 [composition]
 version = 1
@@ -19,6 +21,11 @@ bus = "sensor_bus"
 address = 0x68
 wake = { kind = "periodic" }
 
+[devices.pmic]
+compatible = "nordic,npm1300"
+bus = "sensor_bus"
+address = 0x6b
+
 [resources.optical_spi]
 binding = "spi2"
 frequency = 2000000
@@ -33,6 +40,10 @@ ppg = { led = 1, current-code = 32, sample-rate-hz = 50, adc-range-ua = 16, capa
 
 [aliases]
 ppg = "optical"
+battery = "pmic"
+
+[flash]
+device = "/dev/mtdqspi0"
 
 [kconfig.values]
 PIPES = true

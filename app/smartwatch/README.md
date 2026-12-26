@@ -93,21 +93,25 @@ cargo nxrs build --app smartwatch --profile smartwatch-nrf5340
 This hardware profile inherits the DK's native tickless RTC and LCD
 configuration. It selects a GC9A01 display at 8 MHz on SPIM3, a BMI270 at
 400 kHz on I2C1 (address 0x68), and a MAX86141 at 2 MHz on SPIM2 (mode 0).
+An nPM1300 shares the I2C bus at address 0x6b. Its read-only status indicates
+input and charger state but does not provide a battery percentage.
 The [display wiring](../../hal/display/README.md#nrf5340-dk-physical-panel-qualification)
 and [DK bus bindings](../../platform/nuttx/resources/nrf5340-dk.toml) specify
 the connections. IMU and optical
 acquisition use periodic FIFO readiness because no sensor interrupt pins
-are selected. Touch, battery and BLE are optional and unbound in this
-reference.
+are selected. Touch and BLE are optional and unbound in this reference.
+The selected onboard QSPI NOR overlay shares an 8 KiB NVS partition and
+separate raw history partition configuration with the voice recorder.
 
-The complete Cortex-M33 Rust/NuttX image linked with 191,208 bytes of flash
+The display/IMU/optical Cortex-M33 Rust/NuttX baseline linked with 191,208 bytes of flash
 and 9,416 bytes of static SRAM; all 134 ABI checks and the target math check
 passed. The ELF contains the actual native sensor/device implementations and
 the RTC idle path executes WFI. The two SPI masters reserve 512 bytes each
 for DMA, and the I2C master reserves 128 bytes; these buffers are included
-in the static SRAM total. This verifies the build and native link only.
-Runtime heap, stack high-water, sensor timing, physical panel output and
-power consumption still require physical qualification.
+in the static SRAM total. These measurements precede the PMIC and history
+addition. The combined storage/PMIC build, runtime heap, stack high-water,
+sensor timing, physical panel output and power consumption still require
+qualification.
 
 ## Resource and lifecycle contract
 
