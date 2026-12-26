@@ -64,6 +64,7 @@ struct pm_callback_s
 static uint32_t regs[0x600 / 4];
 static uint32_t interrupt_mask;
 static unsigned critical, starts, stops, posts, waits, pins;
+static uint32_t pin_mask, fail_pin;
 static unsigned select_edges, deselect_edges, delays;
 static bool dma_active, irq_enabled, in_irq, selected, fail_irq;
 static int (*irqhandler)(int, void *, void *);
@@ -128,8 +129,18 @@ static int nxsem_post(sem_t *sem)
 { assert(in_irq && *sem == 0); (*sem)++; posts++; return 0; }
 static int nxsem_tickwait_uninterruptible(sem_t *, uint32_t);
 static void nrf53_clrpend(int irq) { assert(irq == NRF53_IRQ_SERIAL2); }
-static void nrf53_gpio_config(uint32_t pin) { assert(pin >= 13 && pin <= 15); pins++; }
-static void nrf53_gpio_unconfig(uint32_t pin) { assert(pins && pin >= 13 && pin <= 15); pins--; }
+static int nrf53_gpio_config(uint32_t pin)
+{
+  assert(pin >= 13 && pin <= 15 && !(pin_mask & (1u << pin)));
+  pin_mask |= 1u << pin; pins++;
+  return pin == fail_pin ? -EINVAL : 0;
+}
+static int nrf53_gpio_unconfig(uint32_t pin)
+{
+  assert(pins && pin >= 13 && pin <= 15 && (pin_mask & (1u << pin)));
+  pin_mask &= ~(1u << pin); pins--;
+  return 0;
+}
 static void nrf53_gpio_write(uint32_t pin, bool value) { assert(pin == 13 || pin == 15); (void)value; }
 static int irq_attach(int irq, int (*handler)(int, void *, void *), void *arg)
 {
@@ -304,8 +315,16 @@ static void cancellation_and_quarantine(struct spi_dev_s *dev)
   assert(g_pm_callbacks.prepare(&g_pm_callbacks, 0, PM_SLEEP) == 0);
   g_pm_callbacks.notify(&g_pm_callbacks, 0, PM_SLEEP);
   assert(pins == 0 && REG(NRF53_SPIM_ENABLE_OFFSET) == SPIM_ENABLE_DIS);
+  fail_pin = BOARD_SPI2_MOSI_PIN;
+  g_pm_callbacks.notify(&g_pm_callbacks, 0, PM_NORMAL);
+  assert(pins == 0 && REG(NRF53_SPIM_ENABLE_OFFSET) == SPIM_ENABLE_DIS);
+  assert(transfer(dev, &trans, 1) == -ENODEV);
+  assert(nrf53_spibus_initialize(2) == NULL);
+  fail_pin = 0;
   g_pm_callbacks.notify(&g_pm_callbacks, 0, PM_NORMAL);
   assert(pins == 3 && REG(NRF53_SPIM_ENABLE_OFFSET) == SPIM_ENABLE_EN);
+  prepare(END_OK, END_OK, 1);
+  assert(transfer(dev, &trans, 1) == 0);
 }
 
 /* A controller which implements only the old void exchange is unchanged. */
@@ -341,6 +360,10 @@ static void legacy_fallback(void)
 }
 int main(void)
 {
+  fail_pin = BOARD_SPI2_MISO_PIN;
+  assert(nrf53_spibus_initialize(2) == NULL && pins == 0 && !irqhandler);
+  assert(REG(NRF53_SPIM_ENABLE_OFFSET) == SPIM_ENABLE_DIS);
+  fail_pin = 0;
   fail_irq = true;
   assert(nrf53_spibus_initialize(2) == NULL && pins == 0 && !irq_enabled);
   fail_irq = false;
