@@ -15,21 +15,21 @@ NXRS_PLATFORM=host-imu cargo run --locked -p nxrs-dual-imu-demo
 <figure class="architecture-art">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-navigation-dataflow-dark.svg">
-    <img src="assets/nxrs-navigation-dataflow.svg" alt="Separate IMU and GNSS acquisition tasks deliver typed events through independent sensor services to one fusion inbox. Optional control adjusts the sensor stream gates." loading="lazy">
+    <img src="assets/nxrs-navigation-dataflow.svg" alt="Separate IMU and GNSS acquisition tasks deliver typed events directly to one fusion inbox. Optional control adjusts the sensor stream gates." loading="lazy">
   </picture>
-  <figcaption>Each sensor service uses its HAL acquisition task. Fusion has an independent worker for ordered estimation. Interrupts only notify acquisition. <a href="assets/nxrs-navigation-dataflow.svg">Open SVG</a>.</figcaption>
+  <figcaption>Each sensor HAL owns an acquisition task. Fusion has an independent worker for ordered estimation. Interrupts only notify acquisition. <a href="assets/nxrs-navigation-dataflow.svg">Open SVG</a>.</figcaption>
 </figure>
 
-The [IMU service](../service/imu/README.md) and [GNSS service](../service/gnss/README.md)
-can be used separately. They own bounded local processing and acquisition
-sessions. The HAL owns readiness, normalization, cancellation and device cleanup.
+The [IMU HAL](../hal/imu/README.md) and [GNSS HAL](../hal/gnss/README.md)
+can be used independently. Each owns readiness, normalization, publication,
+cancellation and device cleanup.
 Sensor callbacks submit directly to a consumer's typed input. The full demo has
 two acquisition workers and one fusion worker, excluding OS tasks. The dual-IMU
 app opens independent devices bound to the primary and secondary aliases.
 
 ## Control without suspending observation
 
-The demo uses `start_controlled_on` to request an optional pause/status gate.
+The demo uses `stream::start_controlled` to request an optional pause/status gate.
 Pause suppresses processing while acquisition continues; suppressed samples
 count as drops. The app uses one `park_timeout` wait for fusion output, retained
 control completions and deadlines. `try_request` uses a nonblocking lock attempt
@@ -37,7 +37,7 @@ and retains one completion for `try_completion`. Busy, full, closed and exhauste
 request states are explicit. Completion is stored before waking the caller.
 The gate has fixed startup storage and creates no thread or per-command channel.
 A sample contending with control is rejected and counted. Uncontrolled streams
-use `start_on` or `start_published_on` without a gate.
+use `stream::start` or `stream::start_published` without a gate.
 
 ## Lifetime and overload
 

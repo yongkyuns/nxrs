@@ -1,11 +1,9 @@
-use gnss_service::GnssService;
 use imu::{Device, Session};
-use imu_service::ImuService;
 use messaging::{
     control::{Control, ControlRequest, RequestError},
     reading::Reading,
 };
-use navigation::{FusionConfig, FusionHandle, FusionService, FusionSnapshot, HealthService};
+use navigation::{FusionConfig, FusionHandle, FusionService, FusionSnapshot};
 use std::time::{Duration, Instant};
 
 // These cases share the profile's canonical sensors and must join before reuse.
@@ -16,11 +14,9 @@ fn publication_open_failure_remains_terminal_after_the_callback_is_dropped() {
     let _primary = PRIMARY.lock().unwrap();
     let device = device::imu();
     let mut occupied = device.open_default(|_| Ok(())).unwrap();
-    let (publisher, [mut owner, mut other]) = imu_service::publication::<2>(Duration::from_secs(1));
+    let (publisher, [mut owner, mut other]) = imu::stream::publication::<2>(Duration::from_secs(1));
     assert_eq!(
-        ImuService::new()
-            .start_published_on(device, publisher, |_| Ok(()))
-            .err(),
+        imu::stream::start_published(device, publisher, |_| Ok(())).err(),
         Some(imu::DeviceError::Busy)
     );
     occupied.request_stop().unwrap();
@@ -30,12 +26,10 @@ fn publication_open_failure_remains_terminal_after_the_callback_is_dropped() {
 }
 
 #[test]
-fn sensor_services_publish_independently_without_navigation() {
+fn sensor_hals_publish_independently_without_navigation() {
     let _primary = PRIMARY.lock().unwrap();
-    let (publisher, [mut reader]) = imu_service::publication::<1>(Duration::from_secs(1));
-    let mut imu = ImuService::new()
-        .start_published_on(device::imu(), publisher, |_| Ok(()))
-        .unwrap();
+    let (publisher, [mut reader]) = imu::stream::publication::<1>(Duration::from_secs(1));
+    let mut imu = imu::stream::start_published(device::imu(), publisher, |_| Ok(())).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         if matches!(reader.reading(Instant::now()), Reading::Live(_)) {
@@ -46,10 +40,10 @@ fn sensor_services_publish_independently_without_navigation() {
     }
     imu.stop().unwrap();
     assert!(imu.is_quiescent());
-    let (publisher, [mut reader]) = gnss_service::publication::<1>(Duration::from_secs(1));
+    let (publisher, [mut reader]) = gnss::stream::publication::<1>(Duration::from_secs(1));
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    let mut gnss = GnssService::new()
-        .start_published_on(device::gnss::primary_gnss(), publisher, move |event| {
+    let mut gnss =
+        gnss::stream::start_published(device::gnss::primary_gnss(), publisher, move |event| {
             if matches!(event.value, gnss::Event::Fix(_) | gnss::Event::NoFix) {
                 let _ = tx.try_send(());
             }
@@ -103,21 +97,19 @@ fn retained_commands_and_ordered_navigation_share_existing_wait_points() {
     });
     let mut fusion = start_waking(fusion);
     let wake = std::thread::current();
-    let (mut imu, mut imu_control) = ImuService::new()
-        .start_controlled_on(
-            device::imu(),
-            move |event| inputs.imu.accept(event),
-            move || wake.unpark(),
-        )
-        .unwrap();
+    let (mut imu, mut imu_control) = imu::stream::start_controlled(
+        device::imu(),
+        move |event| inputs.imu.accept(event),
+        move || wake.unpark(),
+    )
+    .unwrap();
     let wake = std::thread::current();
-    let (mut gnss, mut gnss_control) = GnssService::new()
-        .start_controlled_on(
-            device::gnss::primary_gnss(),
-            move |event| inputs.gnss.accept(event),
-            move || wake.unpark(),
-        )
-        .unwrap();
+    let (mut gnss, mut gnss_control) = gnss::stream::start_controlled(
+        device::gnss::primary_gnss(),
+        move |event| inputs.gnss.accept(event),
+        move || wake.unpark(),
+    )
+    .unwrap();
     assert_eq!(
         device::imu().open_default(|_| Ok(())).err(),
         Some(imu::DeviceError::Busy)
@@ -132,18 +124,16 @@ fn retained_commands_and_ordered_navigation_share_existing_wait_points() {
         }
         assert!(Instant::now() < deadline);
     };
-    assert!(HealthService::default().observe(state).observations > 0);
     assert!(!state.navigation_usable);
     // A second independent IMU retains its own lifecycle and control.
     let (other_fusion, other_inputs) = FusionService::new();
     let mut other_fusion = start_waking(other_fusion);
-    let (mut other, other_control) = ImuService::new()
-        .start_controlled_on(
-            device::imu::secondary(),
-            move |event| other_inputs.imu.accept(event),
-            || {},
-        )
-        .unwrap();
+    let (mut other, other_control) = imu::stream::start_controlled(
+        device::imu::secondary(),
+        move |event| other_inputs.imu.accept(event),
+        || {},
+    )
+    .unwrap();
     assert!(
         next_snapshot(&mut other_fusion, Instant::now() + Duration::from_secs(2)).estimates[0]
             .unwrap()
