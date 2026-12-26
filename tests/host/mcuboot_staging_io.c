@@ -41,7 +41,9 @@ int main(void)
   }
   if (flash_area_get_sector(&area, 4097, &sector) || sector.fs_off != 4096 || sector.fs_size != 4096 ||
       flash_area_get_sector(&area, -1, &sector) != -1 || flash_area_get_sector(&area, 8192, &sector) != -1) return 1;
-#ifdef CONFIG_ESP32S3_OTA_PARTITION_ENCRYPT
+#ifdef CONFIG_MCUBOOT_FLASH_WRITE_ALIGN
+  if (flash_area_align(&area) != CONFIG_MCUBOOT_FLASH_WRITE_ALIGN) return 1;
+#elif defined(CONFIG_ESP32S3_OTA_PARTITION_ENCRYPT)
   if (flash_area_align(&area) != 32) return 1;
 #elif defined(CONFIG_ESP32S3_APP_FORMAT_MCUBOOT)
   if (flash_area_align(&area) != 4) return 1;

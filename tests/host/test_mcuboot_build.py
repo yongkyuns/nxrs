@@ -364,16 +364,19 @@ int main(void) {
         header = "boot/nuttx/include/mcuboot_config/mcuboot_config.h"
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            for name in (relative, header):
+            for name in (relative, header, "boot/nuttx/main.c"):
                 path = directory / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes((Path(os.environ["NXRS_MCUBOOT_SOURCE"]) / name).read_bytes())
             for patch in ("0001-nuttx-direct-trailer-writes.patch", "0004-nuttx-encrypted-metadata-alignment.patch"):
                 subprocess.run(["patch", "--batch", "-p1", "-i", str(ROOT / "upstream/mcuboot/patches" / patch)],
                                cwd=directory, check=True, capture_output=True)
-            for patched in (False, True):
-                if patched:
+            for stage in (0, 1, 2):
+                if stage == 1:
                     subprocess.run(["patch", "--batch", "-p1", "-i", str(ROOT / "upstream/mcuboot/patches/0005-nuttx-bounded-image-io.patch")],
+                                   cwd=directory, check=True, capture_output=True)
+                if stage == 2:
+                    subprocess.run(["patch", "--batch", "-p1", "-i", str(ROOT / "upstream/mcuboot/patches/0006-nuttx-loader-ecdsa-and-geometry.patch")],
                                    cwd=directory, check=True, capture_output=True)
                 source = (directory / relative).read_text()
                 functions = []
@@ -382,11 +385,18 @@ int main(void) {
                     function = source[match.start():]
                     functions.append(function[:function.index("\n}\n") + 3])
                 (directory / "io.inc").write_text("\n".join(functions))
-                for flags in ([], ["-DCONFIG_ESP32S3_APP_FORMAT_MCUBOOT"], ["-DCONFIG_ESP32S3_OTA_PARTITION_ENCRYPT"]):
+                configurations = ([], ["-DCONFIG_ESP32S3_APP_FORMAT_MCUBOOT"],
+                                  ["-DCONFIG_ESP32S3_OTA_PARTITION_ENCRYPT"])
+                if stage == 2:
+                    configurations += tuple(
+                        [f"-DCONFIG_MCUBOOT_FLASH_WRITE_ALIGN={align}", f"-DBOOT_MAX_ALIGN={maximum}"]
+                        for align, maximum in ((1, 8), (4, 8), (32, 32))
+                    )
+                for flags in configurations:
                     executable = directory / "io"
                     subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-Wno-unused-variable", "-I", str(directory),
                                     *flags, str(ROOT / "tests/host/mcuboot_staging_io.c"), "-o", str(executable)], check=True)
-                    self.assertEqual(subprocess.run([str(executable)], timeout=5).returncode, 0 if patched else 1)
+                    self.assertEqual(subprocess.run([str(executable)], timeout=5).returncode, 0 if stage else 1)
 
     @unittest.skipUnless(os.environ.get("NXRS_MCUBOOT_SOURCE"), "set pinned SDK source for encrypted trailer regression")
     def test_protected_native_trailer_fields_use_independent_program_units(self):
