@@ -2694,6 +2694,7 @@ dependencies = [
 name = "nxrs-smartwatch-qualification"
 version = "0.1.0"
 dependencies = [
+ "nxrs-device",
  "nxrs-display",
  "nxrs-smartwatch",
  "nxrs-touch",
