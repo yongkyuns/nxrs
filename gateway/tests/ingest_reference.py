@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual Rust service/stream + synthetic JPEGs -> ingest -> FFmpeg -> two WebRTC readers.
+"""Actual Rust service/media-stream + synthetic JPEGs -> ingest -> FFmpeg -> two WebRTC readers.
 
 No camera HAL provider/hardware is used. Optional hosted systemd mode executes the
 generated ingest unit and proves whole-cgroup cleanup after abrupt main-process death.
@@ -170,7 +170,7 @@ async def exercise(gateway, ingest, mediamtx, camera_source, managed=False, dete
                 if service:
                     service.assert_sandbox()
                     print('PASS: generated ingest and encoder share an unprivileged bounded service cgroup', flush=True)
-                print('PASS: actual Rust service/stream serves two advancing 320x240 WebRTC readers through one ingest connection', flush=True)
+                print('PASS: actual Rust service/media-stream serves two advancing 320x240 WebRTC readers through one ingest connection', flush=True)
                 await source.command('pause')
                 async def retired(): return child_before.isdisjoint(children(adapter)) and not await publishing()
                 await until(retired, 'source stall retires encoder/publication', seconds=10)

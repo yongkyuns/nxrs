@@ -3,7 +3,7 @@
 #[cfg(not(any(target_os = "nuttx", target_os = "none")))]
 compile_error!("NuttX storage requires NuttX or an explicit core-only target fixture");
 use crate::record::encode_header;
-use ::storage::{DeviceError, Frame, Storage};
+use ::media_recording::{DeviceError, Frame, Storage};
 use core::ffi::{c_char, c_int, CStr};
 use crate::{status, OwnedFd};
 extern "C" {

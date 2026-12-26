@@ -1,9 +1,9 @@
 //! Build admission and evidence for an application descriptor and resolved profile.
 use crate::{
-    profile::{manifest, Profile, CAPABILITIES},
     Result,
+    profile::{CAPABILITIES, Profile, manifest},
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Validate application metadata before optional fields can silently fall back.
@@ -75,6 +75,15 @@ pub fn validate(root: &Path, path: &Path, profile: &Profile, os: &str) -> Result
                     ));
                 }
             }
+            let native_support = target == hal.with_file_name("os") || target
+                .strip_prefix(hal.with_file_name("shared"))
+                .ok()
+                .is_some_and(|relative| {
+                    relative.components().count() == 1
+                        && relative
+                            .to_str()
+                            .is_some_and(|name| CAPABILITIES.contains(&name))
+                });
             let internal = target.starts_with(&acquisition);
             // Runtime witnesses exercise the shared worker directly.
             if internal && !(qualification_only && qualification && target == acquisition) {
@@ -82,7 +91,7 @@ pub fn validate(root: &Path, path: &Path, profile: &Profile, os: &str) -> Result
                     "application dependency {alias} selects a concrete HAL implementation"
                 ));
             }
-            if (hal_package.is_some() || internal)
+            if (hal_package.is_some() || native_support || internal)
                 && dep["features"].as_array().is_some_and(|v| {
                     v.iter().any(|v| {
                         v.as_str().is_some_and(|s| {
