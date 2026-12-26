@@ -126,46 +126,6 @@ class PatchSeriesTests(unittest.TestCase):
                     str(ROOT / "tests/nuttx-std/mx25rxx.c"), "-o", str(binary),
                 ], check=True)
                 subprocess.run([str(binary)], check=True, timeout=10)
-
-    def test_mtd_partitions_keep_native_storage_disjoint(self):
-        mtd = "include/nuttx/mtd/mtd.h"
-        ioctl = "include/nuttx/fs/ioctl.h"
-        source, _, _, _ = self.fixture("nuttx", (mtd, ioctl))
-        applied = self.apply("nuttx", source)
-        self.assertEqual(applied.returncode, 0, applied.stderr)
-        code = (source / "drivers/mtd/mtd_partition.c").read_text()
-        board = (source / "boards/arm/nrf53/nrf5340-dk/src/nrf53_mx25.c").read_text()
-        types = (source / mtd).read_text()
-        ioctls = (source / ioctl).read_text()
-        (self.base / "partition-implementation.h").write_text(
-            code[code.index("#define PART_NAME_MAX"):])
-        (self.base / "partition-board.h").write_text(
-            board[board.index("#ifdef HAVE_QSPI_CONFIG_PARTITION"):])
-        (self.base / "partition-mtd.h").write_text(
-            types[types.index("struct mtd_geometry_s\n{"):
-                  types.index("\n};", types.index("struct mtd_dev_s\n{")) + 3])
-        (self.base / "partition-info.h").write_text(
-            ioctls[ioctls.index("struct partition_info_s\n{"):
-                   ioctls.index("\n};", ioctls.index("struct partition_info_s\n{")) + 3])
-        cases = ("valid", "geometry", "alignment", "small", "division", "overflow",
-                 "alloc1", "alloc2", "raw", "settings", "rollback")
-        common = ["-DHAVE_QSPI_CONFIG_PARTITION", "-DCONFIG_NRF5340_DK_QSPI_CONFIG_SIZE=8192"]
-        for flags, scenarios in ((common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=1"], cases),
-                                 (common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=1", "-DTEST_LARGEFILE"], cases),
-                                 (common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=2"], ("nvs-multiple",)),
-                                 ([], ("valid",))):
-            binary = self.base / "mtd-partition"
-            subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-sign-compare",
-                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                *flags, "-I", str(self.base), str(ROOT / "tests/nuttx-std/mtd-partition.c"),
-                "-o", str(binary),
-            ], check=True)
-            for case in scenarios:
-                with self.subTest(flags=flags, case=case):
-                    subprocess.run([str(binary), case], check=True, timeout=10)
-
     def test_nrf53_twim_dma_completion(self):
         relative = Path("arch/arm/src/nrf53/nrf53_i2c.c")
         source = self.base / "nuttx"
@@ -196,6 +156,59 @@ class PatchSeriesTests(unittest.TestCase):
                     "-o", str(executable),
                 ], check=True, timeout=30)
                 subprocess.run([str(executable)], check=True, timeout=10)
+    def mtd_partition_model(self):
+        mtd = "include/nuttx/mtd/mtd.h"
+        ioctl = "include/nuttx/fs/ioctl.h"
+        source, _, _, _ = self.fixture("nuttx", (mtd, ioctl))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        code = (source / "drivers/mtd/mtd_partition.c").read_text()
+        types = (source / mtd).read_text()
+        ioctls = (source / ioctl).read_text()
+        (self.base / "partition-implementation.h").write_text(
+            code[code.index("#define PART_NAME_MAX"):])
+        (self.base / "partition-mtd.h").write_text(
+            types[types.index("struct mtd_geometry_s\n{"):
+                  types.index("\n};", types.index("struct mtd_dev_s\n{")) + 3])
+        (self.base / "partition-info.h").write_text(
+            ioctls[ioctls.index("struct partition_info_s\n{"):
+                   ioctls.index("\n};", ioctls.index("struct partition_info_s\n{")) + 3])
+        return source
+
+    def compile_mtd_partition_model(self, filename, flags=()):
+        binary = self.base / "mtd-partition"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-sign-compare",
+            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+            *flags, "-I", str(self.base), str(ROOT / "tests/nuttx-std" / filename),
+            "-o", str(binary),
+        ], check=True)
+        return binary
+
+    def test_mtd_partition_ranges(self):
+        self.mtd_partition_model()
+        for flags in ([], ["-DTEST_LARGEFILE"]):
+            with self.subTest(flags=flags):
+                binary = self.compile_mtd_partition_model("mtd-partition.c", flags)
+                subprocess.run([str(binary)], check=True, timeout=10)
+
+    def test_nrf5340_dk_qspi_partitions(self):
+        source = self.mtd_partition_model()
+        board = (source / "boards/arm/nrf53/nrf5340-dk/src/nrf53_mx25.c").read_text()
+        (self.base / "partition-board.h").write_text(
+            board[board.index("#ifdef HAVE_QSPI_CONFIG_PARTITION"):])
+        cases = ("valid", "geometry", "alignment", "small", "division", "overflow",
+                 "alloc1", "alloc2", "raw", "settings", "rollback")
+        common = ["-DTEST_LARGEFILE", "-DHAVE_QSPI_CONFIG_PARTITION",
+                  "-DCONFIG_NRF5340_DK_QSPI_CONFIG_SIZE=8192"]
+        for flags, scenarios in ((common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=1"], cases),
+                                 (common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=2"], ("nvs-multiple",)),
+                                 (["-DTEST_LARGEFILE"], ("valid",))):
+            binary = self.compile_mtd_partition_model("nrf5340-dk-qspi-partitions.c", flags)
+            for case in scenarios:
+                with self.subTest(flags=flags, case=case):
+                    subprocess.run([str(binary), case], check=True, timeout=10)
 
     def test_xtensa_wchar_limits_match_compiler_type_and_old_fallbacks(self):
         source, upstream, _, _ = self.fixture("nuttx")
