@@ -68,7 +68,9 @@ import NxrsTrackerCore
                 TrackerLive(tracker: tracker, location: location,
                             pair: connectOrPair, devices: { tab = 2 }, preview: isPreview, replay: isReplay)
             }.tabItem { Label("Live", systemImage: "location.fill") }.tag(0)
-            TrackerLibrary(recording: tracker.recording, directory: libraryDirectory)
+            TrackerLibrary(recording: tracker.recording, directory: libraryDirectory,
+                           preparing: isPreview && libraryDirectory == nil)
+                .id(libraryDirectory)
                 .tabItem { Label("Recordings", systemImage: "waveform.path") }.tag(1)
             NavigationStack { devices }
                 .tabItem { Label("Device", systemImage: "sensor.tag.radiowaves.forward") }.tag(2)
@@ -116,7 +118,6 @@ import NxrsTrackerCore
     #if DEBUG
     private func preparePreviewArchive() async {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MotionDesignPreview")
-        libraryDirectory = directory
         let history = tracker.history
         let fused = tracker.fusedRoute
         try? FileManager.default.removeItem(at: directory)
@@ -139,6 +140,8 @@ import NxrsTrackerCore
             let destination = directory.appendingPathComponent("Sample journey.ndjson")
             try? FileManager.default.moveItem(at: file.url, to: destination)
         }
+        // Expose the isolated library only after its archive has been published.
+        libraryDirectory = directory
     }
     #endif
 

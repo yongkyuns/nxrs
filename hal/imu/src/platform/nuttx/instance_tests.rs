@@ -7,7 +7,7 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct Control {
@@ -97,27 +97,52 @@ fn temperature_recording_uses_the_same_exclusive_acquisition() {
     let _serial = test_support::periodic_fixture();
     static CONTROL: Control = Control::new();
     static DEVICE: Instance<2> = Instance::new("temperature", None, |_| Ok(&CONTROL), construct);
-    let (send, receive) = mpsc::sync_channel(2);
-    let (mut session, _) = DEVICE
+    let (send, receive) = mpsc::channel();
+    let (mut session, applied) = DEVICE
         .open_with_temperature(DEVICE.default_config().unwrap(), move |event| {
-            if let Event::Temperature(reading) = event {
-                send.try_send(reading).unwrap();
-            }
+            send.send(event).unwrap();
             Ok(())
         })
         .unwrap();
+    assert_eq!(applied.rate_millihz, 100_000);
     assert_eq!(
         DEVICE.open_default(|_| Ok(())).err(),
         Some(DeviceError::Busy)
     );
-    let first = receive.recv_timeout(Duration::from_secs(3)).unwrap();
-    let second = receive.recv_timeout(Duration::from_secs(3)).unwrap();
+    // The fake FIFO emits one sample per host wake, so scheduler delays do
+    // not model the hardware's sample rate. Check delivered motion continuity
+    // and interleaving independently of the temperature deadline.
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let mut motion = 0;
+    let mut temperatures = Vec::with_capacity(2);
+    while motion < 100 || temperatures.len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "acquisition made insufficient progress"
+        );
+        match receive
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap()
+        {
+            Event::Sample(sample) => {
+                motion += 1;
+                assert_eq!(sample.sequence, motion);
+            }
+            Event::Temperature(reading) if temperatures.len() < 2 => {
+                temperatures.push((reading, motion));
+            }
+            Event::Temperature(_) => {}
+            Event::Failed(error) => panic!("acquisition failed: {error:?}"),
+        }
+    }
+    let (first, first_motion) = temperatures[0];
+    let (second, second_motion) = temperatures[1];
     assert_eq!(first.sequence, 1);
     assert_eq!(second.sequence, 2);
     assert_eq!(first.temperature_c, Ok(25.0));
     assert_eq!(second.temperature_c, Ok(25.0));
     assert!((950_000..=1_050_000).contains(&(second.timestamp_us - first.timestamp_us)));
-    assert!(CONTROL.calls.load(Ordering::Acquire) >= 100);
+    assert!(first_motion > 0 && second_motion > first_motion);
     session.join().unwrap();
     DEVICE.open_default(|_| Ok(())).unwrap().join().unwrap();
 }
