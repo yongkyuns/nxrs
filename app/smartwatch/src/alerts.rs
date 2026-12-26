@@ -64,6 +64,7 @@ pub enum Alarm {
 pub enum Action {
     Dismiss(NoticeKey),
     Alarm(Alarm),
+    History { peer: NonZeroU32, granted: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

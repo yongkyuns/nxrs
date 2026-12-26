@@ -770,11 +770,11 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
     }
     let external = Ok(battery::Status {
         external_power: true,
-        battery: None,
+        battery: battery::BatteryPresence::Unknown,
     });
     let unknown = Ok(battery::Status {
         external_power: false,
-        battery: None,
+        battery: battery::BatteryPresence::Unknown,
     });
     let gauge = Gauge {
         first: external,
@@ -925,10 +925,21 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
     // stale local power event was queued before the deliberate start.
     for status in [
         unknown,
+        Ok(battery::Status {
+            external_power: false,
+            battery: battery::BatteryPresence::Absent,
+        }),
+        Ok(battery::Status {
+            external_power: false,
+            battery: battery::BatteryPresence::Present(battery::Battery {
+                percent: None,
+                charge_state: battery::ChargeState::Unknown,
+            }),
+        }),
         Err(battery::Error::Io),
         Ok(battery::Status {
             external_power: false,
-            battery: Some(battery::Battery {
+            battery: battery::BatteryPresence::Present(battery::Battery {
                 percent: Some(9),
                 charge_state: battery::ChargeState::Discharging,
             }),
@@ -970,7 +981,7 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
     let gauge = Gauge {
         first: Ok(battery::Status {
             external_power: false,
-            battery: Some(battery::Battery {
+            battery: battery::BatteryPresence::Present(battery::Battery {
                 percent: Some(10),
                 charge_state: battery::ChargeState::Discharging,
             }),

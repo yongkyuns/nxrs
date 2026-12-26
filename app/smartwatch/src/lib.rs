@@ -4,8 +4,10 @@
 mod activity;
 mod alerts;
 mod history;
+mod peer;
 mod runtime;
 pub use alerts::{Action, Alarm, Notice, NoticeKey};
+pub use history::{HistoryState, HistoryView};
 pub use runtime::run;
 
 use display::graphics::{Area, Raster};
@@ -99,6 +101,7 @@ pub struct Snapshot {
     pub unread_notifications: Option<u16>,
     pub notice: Option<Notice>,
     pub alarm: Alarm,
+    pub history: HistoryView,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -111,7 +114,7 @@ struct Header {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Body {
     Home(Option<u64>),
-    Activity,
+    Activity(HistoryView),
     Alerts {
         count: Option<u16>,
         connected: bool,
@@ -149,7 +152,7 @@ impl Scene {
             },
             body: match page {
                 Page::Home => Body::Home(reading.utc_minute.map(|minute| minute % 1440)),
-                Page::Activity => Body::Activity,
+                Page::Activity => Body::Activity(reading.history),
                 Page::Alerts => Body::Alerts {
                     count: reading.unread_notifications.filter(|_| reading.connected),
                     connected: reading.connected,
@@ -246,10 +249,22 @@ impl<D: Display> Watch<D> {
 
     fn action_at(&self, point: touch::Point) -> Option<Action> {
         let scene = self.presented?;
-        if scene.page != Page::Alerts || self.page != Page::Alerts {
+        if scene.page != self.page {
             return None;
         }
         let (x, y) = (i32::from(point.x), i32::from(point.y));
+        if let Body::Activity(history) = scene.body {
+            if (90..132).contains(&y) && BODY.contains(x, y) {
+                return history.peer.map(|peer| Action::History {
+                    peer,
+                    granted: history.granted,
+                });
+            }
+            return None;
+        }
+        if scene.page != Page::Alerts {
+            return None;
+        }
         if BODY.contains(x, y) {
             if let Body::Alerts {
                 notice: Some(notice),
@@ -420,10 +435,29 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
             }
             canvas.text(30, 55, time.bytes(), 6, WHITE);
         }
-        Body::Activity => {
+        Body::Activity(history) => {
             centered(canvas, 48, b"ACTIVITY", 3, WHITE);
-            centered(canvas, 80, b"LATEST WELLNESS READINGS", 1, MUTED);
-            centered(canvas, 105, b"-- MEANS UNAVAILABLE", 1, MUTED);
+            let status = match history.state {
+                HistoryState::Unavailable => b"LATEST WELLNESS READINGS".as_slice(),
+                HistoryState::Starting => b"HISTORY STARTING".as_slice(),
+                HistoryState::Ready => b"HISTORY READY".as_slice(),
+                HistoryState::Full => b"HISTORY FULL".as_slice(),
+                HistoryState::Failed => b"HISTORY ERROR".as_slice(),
+            };
+            centered(canvas, 80, status, 1, MUTED);
+            let (hint, color) = if history.peer.is_some() {
+                (
+                    if history.granted {
+                        b"TAP TO STOP SYNC".as_slice()
+                    } else {
+                        b"TAP TO SYNC HISTORY".as_slice()
+                    },
+                    ACCENT,
+                )
+            } else {
+                (b"-- MEANS UNAVAILABLE".as_slice(), MUTED)
+            };
+            centered(canvas, 105, hint, 1, color);
         }
         Body::Alerts {
             count,

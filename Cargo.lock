@@ -2709,8 +2709,10 @@ dependencies = [
  "nxrs-imu-service",
  "nxrs-messaging",
  "nxrs-recording-service",
+ "nxrs-settings",
  "nxrs-text",
  "nxrs-time",
+ "nxrs-tls",
  "nxrs-touch",
  "nxrs-ui-service",
 ]

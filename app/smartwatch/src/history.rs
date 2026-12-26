@@ -12,6 +12,24 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HistoryState {
+    #[default]
+    Unavailable,
+    Starting,
+    Ready,
+    Full,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HistoryView {
+    pub state: HistoryState,
+    /// Set only when a committed range can be offered to this current peer.
+    pub peer: Option<connectivity::ble::transfer::Peer>,
+    pub granted: bool,
+}
+
 const SUMMARY_INTERVAL: Duration = Duration::from_secs(60);
 const PAYLOAD_FORMAT: u16 = 3;
 const PAYLOAD_VERSION: u16 = 1;
