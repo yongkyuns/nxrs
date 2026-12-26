@@ -1,0 +1,232 @@
+# Nordic wearable firmware qualification
+
+The Nordic reference products extend the ordinary NXRS Rust/NuttX build to a
+watch and a button-controlled voice recorder. This evaluation establishes
+which device paths run in native fixtures and which cross-link for the
+nRF5340 and nRF52840. It measures compiled image and static memory costs,
+checks outputs and failure behavior, and isolates one equivalent Zephyr
+workload. Physical device execution, radio throughput and battery life remain
+for [the bench qualification follow-up](https://github.com/yongkyuns/nxrs/issues/718).
+
+## Build and ownership
+
+Both applications use the normal `cargo nxrs build` entry point and portable
+capability APIs. Profiles select concrete sensors, buses, native board
+configuration and resources. Native NuttX owns registration and interrupts;
+Rust drivers own chip protocols; HALs own acquisition and retirement. The
+watch consumes the IMU and optical streams in their existing acquisition
+owners, publishes bounded latest health state and renders damaged strips.
+Temperature conversion contributes a deadline to the same display owner's
+wait. Health history uses an independent bounded storage owner. Voice uses
+one ordered acquisition session and one product owner with a shared bounded
+inbox. Both use the same recording service and authenticated connectivity
+operation. The controlled peer runs independently, with no new runtime or
+cloud service.
+
+From the repository root, the ordinary firmware builds are:
+
+```sh
+cargo nxrs build smartwatch-nrf5340
+cargo nxrs build voice_wearable-nrf5340
+cargo nxrs build std_demo-nrf5340
+cargo nxrs build std_demo-nrf52840
+```
+
+The [watch](../../app/smartwatch/README.md) and [voice](../../app/voice-wearable/README.md)
+readmes specify provisioning, the named profiles `nrf5340-dk-smartwatch` and
+`nrf5340-dk-voice-offline`, and matching host and NuttX SIM tests. The DK
+profiles use real selected providers. The voice profile is local recording;
+watch touch and authenticated wireless remain unbound on the DK until their
+native prerequisites are qualified. The native tests use explicit fixture
+profiles with emulated devices. Voice launches the ordinary `voice_wearable`
+command; the watch fixture calls the same `nxrs_smartwatch::run()` on a test
+owner thread. NuttX SIM exercises the OS/device path; the independent
+host TLS peer exercises the actual authentication and application protocol
+with a fragmented loopback transport in place of RF. Both are separate from
+cross-link qualification.
+
+## Nordic image sizes
+
+The native links use the pinned NuttX revision `4268617f28ad`, NuttX Apps
+`3c772ea35b92`, prepared NXRS Rust 1.102.0-nightly (`6c709eb42`) and Arm GNU
+14.3.Rel1. Each image uses its declared profile and corresponding source
+revision. Values are bytes of linked flash payload and static SRAM through
+BSS. They include native DMA storage where selected. Allocated worker stacks,
+heap, peak usage and physical cycles are separate from these figures.
+
+| Artifact | Flash (B) | Static SRAM (B) | Evidence |
+| --- | ---: | ---: | --- |
+| nRF5340 std (SysTick) | 168,236 | 7,144 | [#687](https://github.com/yongkyuns/nxrs/pull/687) |
+| nRF5340 std (RTC) | 167,556 | 7,212 | [#703](https://github.com/yongkyuns/nxrs/pull/703) |
+| nRF52840 std | 166,708 | 6,988 | [#694](https://github.com/yongkyuns/nxrs/pull/694) (`a625007e`, clean) |
+| nRF5340 PDM ordered audio | 170,748 | 8,116 | [#697](https://github.com/yongkyuns/nxrs/pull/697) |
+| nRF5340 external NOR recording | 137,172 | 7,704 | [#711](https://github.com/yongkyuns/nxrs/pull/711) |
+| nRF5340 app-core GATT fixture | 274,952 | 18,604 | [#694](https://github.com/yongkyuns/nxrs/pull/694) |
+| nRF5340 app-core BLE/TLS fixture | 482,420 | 22,220 | [#694](https://github.com/yongkyuns/nxrs/pull/694) |
+| nRF5340 network-core native controller | 223,392 | 18,152 | [#694](https://github.com/yongkyuns/nxrs/pull/694) |
+| nRF5340 MCUboot loader | 62,112 | 10,244 | [#715](https://github.com/yongkyuns/nxrs/pull/715) |
+| Smartwatch with panel, IMU, PPG, temperature, PMIC and history | 231,484 | 10,124 | [#726](https://github.com/yongkyuns/nxrs/pull/726) (`70fb177f`, clean) |
+| Offline voice recorder | 204,920 | 9,936 | [#724](https://github.com/yongkyuns/nxrs/pull/724) (`b872b93b`) |
+
+The ordinary product binary SHA-256 hashes are
+`8a9958bb2df74af684dab5616be32d74532ac23a9c1265c3430bf835606d4d2c` (watch) and
+`31e2221aaf73a129a78f67cf78f6f636da1879529546662e053360b7fa273aa8` (voice).
+Their checked native configurations use the actual DK peripherals, with all 134
+ABI and target math checks passing on both. The watch uses 22.08% of flash
+and 1.93% of SRAM at link time; the voice uses 19.54% and 1.90%. The linked
+watch image includes 512 B DMA buffer storage for each native SPI master and
+128 B for the I²C master, plus 512 B for QSPI. The native link figures do
+not include dynamic stack/heap use.
+
+The app core has 1 MiB internal flash and 512 KiB SRAM. The network core has
+256 KiB flash and 64 KiB SRAM. The native GATT and BLE/TLS fixtures also reserve
+32 KiB of application-core SRAM for RPTUN (272 linked bytes used). This is a
+separate controller image with its own RAM budget. The nRF52840 has 1 MiB flash
+and 256 KiB RAM. The paired radio build and native TLS link establish footprint;
+actual entropy and protected credentials remain unavailable in the selected
+Nordic configuration. See [radio qualification](../nuttx-std/nordic-rptun/README.md).
+
+The [signed boot fixture](../nuttx-std/nordic-boot/README.md) verifies a test
+ECDSA root, rejects a wrong root and a modified image, and uses two 456 KiB
+slots, a 96 KiB loader and 16 KiB scratch. The native example application links
+at 102,716 B and its signed update is 103,391 B. Both pinned nRF52840 MCUboot
+simulator flash models pass interrupted swap and recovery tests. The
+482,420-byte connected link already exceeds the internal-only slot size.
+Production layout, external storage and application/network-core update
+compatibility require further qualification. The test boot image and keys are
+isolated from application builds.
+
+## Runtime evidence and cost
+
+- Voice captures 16 kHz mono, 320 samples per 20 ms block, 32 kB/s PCM or
+  8.2 kB/s in 164-byte IMA blocks. The native PDM lower-half model passes
+  over 214,000 frame transitions, including timer wrap, starvation and
+  retirement. The 1.28 MHz PDM clock with ratio 80 matches a possible
+  IM72D128V01 reference microphone; the original T5838's specified modes
+  exclude that frequency. See the [audio guide](../../hal/audio/README.md).
+  Actual NuttX SIM voice runs verify ordered bytes/CRCs and terminal counts
+  for PTT, memo and extended recording. The two extended clips contain
+  50,240/49,920 samples at 49.745–49.751 blocks/s. Mean block intervals
+  between adjacent durable batch starts are 20,099.5–20,118.5 µs. The old
+  10 ms fixture tick rounded a 20 ms relative sleep to 30 ms (33.37 blocks/s);
+  the new test profile validates tickless 100 µs resolution. These timestamps
+  observe completed source blocks before encoding or storage.
+- The SIM voice entry/button/microphone/fake-audio stack high-water is
+  13,840/1,824/3,600/1,216 B with host-padded reservations. Both audio tasks
+  disappear during retirement. Whole SIM heap use is 1,570,800 B initially,
+  1,783,088 B active and 1,852,360 B at peak, returning to 1,571,480 B after
+  every clip. The 12-event inbox reserves up to 7.5 KiB of PCM plus metadata;
+  it added 2,688 B to the matched old-clock SIM heap. Ten blocks cover 200 ms
+  and leave two control slots in the test. A 22-block batch covers 440 ms
+  and contains 3,608 encoded bytes. Sixteen NOR page programs can take 160 ms
+  at the reference part's low-power maximum; erase can take 240 ms. History
+  verifies the whole unused sector before skipping erase. A delayed dirty
+  sector can still cause an explicit terminal gap. The existing 1,482
+  modeled byte-cut prefixes and additional dirty-sector/read-failure cases
+  preserve the known committed records; ambiguous identity denies writes.
+  The reusable History state measures 56 B on the host, with zero allocator
+  calls on first and repeated recording operations. The 8 MiB DK NOR has
+  8 KiB NVS and 2,046 raw 4 KiB sectors, about 15 minutes of full-batch
+  voice recording or 34 hours of one-minute watch summaries before overhead.
+  The parent reference 32/64 MiB storage sizes remain planning targets.
+  Raw local records use CRCs for corruption detection and have no encryption
+  at rest; storage protection and protected key custody are tracked in #718.
+- The actual native host TLS peer independently verifies 200 encoded blocks,
+  exact sample offsets and a 64,000-sample local commit and reply after
+  lease renewal. Accelerated delivery at 10 ms finishes in 2.002 s, or
+  16.38 kB/s encoded audio versus 8.2 kB/s at the intended capture rate.
+  The native test also covers disconnect, stale generations, slow partial
+  frames, denied archive access, explicit resume and cancellation. The
+  fixed transfer state is 944 B on the host with 680 B frame storage and no
+  per-frame allocation. These host results exclude the physical BLE stack.
+- The watch's 240×240 RGB565 frame is 115,200 B, while its reusable eight-row
+  buffer is 3,840 B. Host allocation instrumentation verifies no allocation
+  during presentation or after a partial display fault. Minute updates draw
+  46,080 B; unchanged scenes send zero bytes. At the real profile's 8 MHz
+  SPI setting, the wire floor for the full frame is 115.2 ms and for an
+  eight-row strip 3.84 ms. NuttX SIM checks real LCDDEV/UINPUT and IMU/PPG
+  register-model paths, pulse glyph and motion invalidation, touch progress
+  and joined retirement. The cooperative MAX30208 fixture verifies signed
+  Celsius, independent conversion timestamp interval, no earlier bus access
+  and sticky timeout, with reported uncertainty 15,883–16,001 µs. Refer to the owning app and sensor docs for exact
+  commands, observed timing and region checks. The host UI oracle reports
+  535,680 B transferred across a modeled 60 s scene.
+  The final native SIM run (`d5192618`, including #724) independently checks
+  both minute summaries (steps 0/pulse 60/36.25 °C, then steps 1/pulse
+  unavailable/36.25 °C), their record CRCs and distinct stream IDs, full
+  reopen and the saved activity rows. The history subview uses a fixed
+  four-position window (48 host bytes) and the same single NOR worker.
+  Entering and leaving it took 480 and 472 µs from native UINPUT tap to the
+  expected in-memory LCDDEV pixels. These times exclude physical panel wire
+  transfer. The storage task used 2,680 B of its host-padded stack; its
+  requested embedded reservation is 4 KiB. Whole SIM heap use was 1,397,536 B
+  initially and 1,962,832 B peak, returning to 1,398,048 B after each of
+  the three runs with all workers joined. The actual host TLS watch peer
+  verifies authenticated notifications, time/alarm and history grant/resume,
+  including revoked access on replacement (1.02–1.03 s in final host runs).
+- The [PPG-DaLiA replay](../../service/health/README.md) evaluates one recorded
+  subject (S10) with 681,472 optical and 340,736 acceleration samples. Of
+  5,321 eight-second ECG-reference windows, 1,114 (20.94%) have valid pulse
+  estimates, with 1.24 bpm mean absolute error in those admitted windows.
+  Sitting availability is 79.39% with 0.94 bpm error; stairs/cycling are
+  unavailable. Movement and invalid capture produce explicit unavailable
+  state. These numbers are conditional on the dataset and quality gates.
+- The native RTC configuration uses RTC0 on the 32.768 kHz LFXO (30.518 µs
+  ticks), and its idle path executes WFI. A matched register model checks
+  compare, pending interrupts and wake behavior. The voice owner has no idle
+  battery polling. The watch wakes for actual input or known deadlines;
+  temporary device configuration and active sensor timers are explicit.
+  At 80% usable capacity for seven days, the planning-only average current
+  budgets for 200/150/20 mAh cells are 0.952/0.714/0.095 mA respectively.
+  The selected nPM1300 reports unknown battery presence and charge estimate;
+  local DK voice recording requires valid external power. Measured Nordic
+  current, timing, charge and wake behavior remain for physical testing.
+
+## Equal-work Zephyr comparison
+
+The [wearable codec fixture](wearable-codec/README.md) compiles identical
+size-optimized IMA Rust computation with the exact same output test on nRF5340.
+It pins Zephyr `41d10b5973`, uses the same Rust and GNU Arm toolchains, checks
+one second of source data (50 blocks, 8,200 encoded bytes, independently derived
+FNV-1a `c5523ff48f73901d`), and excludes the radio and microphone. The checked
+host digest passes and both target images cross-link.
+
+| | NuttX + Rust std | Zephyr + bare Rust |
+| --- | ---: | ---: |
+| Linked flash | 74,324 B | 28,124 B |
+| Static SRAM | 6,980 B | 7,592 B |
+| Known SRAM including explicit main, idle and interrupt stack reservations | ≥12,100 B | 7,592 B |
+| Normal quantizer instruction slots per code | 55 | 58 |
+
+The retained Rust/std and native execution environment dominates the flash
+comparison. NuttX includes additional startup allocations outside the known
+SRAM subtotal. Zephyr in this fixture has no general heap. The compiled
+quantizer accounts for approximately 0.88/0.93 million instruction slots per
+second of source audio respectively, excluding other encoder work and RTOS
+activity. Neither count measures Nordic cycles or establishes latency.
+
+## Combined source verification
+
+The integrated source review `535320d3` includes the exact reviewed PR heads.
+It passes the architecture check (126 packages), 35 profile/frontend tests,
+82 architecture and HAL regression controls, 120 portable package tests and
+all 67 native patch/model tests. The three explicit replay/native TLS tests
+were run separately on the same source and passed. The pinned MCUboot source,
+imgtool and ROM-signing checks passed 19 tests with three Espressif vendor
+SDK-specific tests skipped. The native I²C/SPI ABI regression checks passed as
+well. The combined health replay reproduces the same 1,114 admitted windows
+and 1.24 bpm conditional MAE. The combined actual TLS peer repeats the checked
+voice transfer in 2.002 s.
+
+The updated integration source `c289d140` includes the detached catalogue
+fixture and typed GPIO test fixes. The same-output IMU/GNSS profile test,
+30 GPIO/IMU/PPG tests, all 33 HAL boundary tests and the 126-package
+architecture audit passed again on the Mac. The dataset extractor also rejects
+an output path that aliases its input. The target image measurements above
+remain tied to their recorded build revisions.
+
+The independent fixtures, profile inspection and normal builds establish
+portable application behavior and target resource placement. Hardware
+validation priorities are the production wireless/boot providers and measured
+acquisition, communication, storage and idle resource costs under combined
+load. Follow [#718](https://github.com/yongkyuns/nxrs/issues/718) for that work.
