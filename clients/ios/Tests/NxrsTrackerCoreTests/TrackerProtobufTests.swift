@@ -6,7 +6,7 @@ final class TrackerProtobufTests: XCTestCase {
     private func fixture() throws -> (Data, [String: Any]) {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let path = root.appendingPathComponent("service/navigation-telemetry/proto/sensor-batch-fixture.json")
+        let path = root.appendingPathComponent("service/navigation/proto/sensor-batch-fixture.json")
         let value = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any])
         let summary = try JSONSerialization.data(withJSONObject: XCTUnwrap(value["summary"])) + Data([10])
         return (summary, value)
@@ -17,6 +17,28 @@ final class TrackerProtobufTests: XCTestCase {
         return try Data(stride(from: 0, to: hex.count, by: 2).map {
             try XCTUnwrap(UInt8(String(hex[$0...($0 + 1)]), radix: 16))
         })
+    }
+
+    func testProtobufTemperatureOptInAndMixedBatch() throws {
+        let (_, fixture) = try fixture()
+        var summary = try XCTUnwrap(fixture["summary"] as? [String: Any])
+        let frame = try bytes(fixture, "temperature_batch")
+        let legacy = try JSONSerialization.data(withJSONObject: summary) + Data([10])
+        var old = TrackerExportFrames()
+        XCTAssertThrowsError(try old.receive(legacy + frame, snapshot: { _ in }, measurement: { _ in XCTFail() }))
+        summary["temperature_version"] = 1
+        let advertisement = try JSONSerialization.data(withJSONObject: summary) + Data([10])
+        var parser = TrackerExportFrames()
+        var samples: [TrackerMeasurement] = []
+        try parser.receive(advertisement + frame, snapshot: { telemetry in
+            XCTAssertEqual(TrackerExportFrames.negotiatedRequest(telemetry: telemetry, relay: false).last, 0xd5)
+            XCTAssertEqual(TrackerExportFrames.negotiatedRequest(telemetry: telemetry, relay: true).last, 0xd6)
+        }, measurement: { samples.append($0) })
+        XCTAssertEqual(samples.count, 4)
+        XCTAssertEqual(Array(samples.suffix(2)), [
+            .temperature(index: 0, sequence: 7, receivedMS: 1234, timestampUS: 1_234_567, celsius: 32, utcMS: 1_767_225_601_234),
+            .temperature(index: 1, sequence: 8, receivedMS: 2234, timestampUS: 2_234_999, celsius: nil, utcMS: 1_767_225_602_234)
+        ])
     }
 
     func testProtobufNegotiationAndSharedSchemaFixture() throws {

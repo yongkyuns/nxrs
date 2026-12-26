@@ -1,12 +1,22 @@
 //! Ordinary-std target probe of the production Rust record writer.
-use storage::{Capture, DeviceError, Format, Frame, PixelFormat, Storage};
+use media_recording::{Capture, Format, Frame, PixelFormat, Storage};
 
 pub fn run() {
     let path = "/rcam/std-storage.rcam";
-    let mut writer = storage::create_record_file(path, 2, 4).expect("std storage create");
+    use std::os::unix::fs::OpenOptionsExt;
+    let create = || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+    };
+    let mut writer = media_recording::recording::record_file(create().unwrap(), 2, 4)
+        .expect("std storage create");
     assert!(matches!(
-        storage::create_record_file(path, 2, 4),
-        Err(DeviceError::Busy)
+        create(),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists
     ));
     for sequence in 1..=2 {
         writer

@@ -2,4 +2,3 @@
 execution = "nuttx"
 
 [hal]
-storage = "nuttx"

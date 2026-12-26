@@ -565,6 +565,14 @@ impl Configuration {
             })
             .collect::<Result<BTreeMap<_, _>>>()?;
         let mut requirements: Vec<_> = profile_requirements.iter().map(|(key, value)| line(key, value)).collect();
+        if p.binding("display") == "nuttx" {
+            let symbols: &[&str] = match p.display_interface() {
+                "lcddev" => &["LCD", "LCD_DEV"],
+                "ili9342c-spi" => &["SPI_DRIVER", "SPI_EXCHANGE", "SPI_CMDDATA"],
+                interface => return Err(format!("unknown display interface: {interface}")),
+            };
+            requirements.extend(symbols.iter().map(|symbol| line(symbol, "y")));
+        }
         if let Some(settings) = p.data.pointer("/resolved-nuttx-resources/kconfig").and_then(Value::as_object) {
             for (key, value) in settings {
                 values.insert(key.clone(), value.as_str().ok_or("invalid BSP setting")?.into());
@@ -1050,6 +1058,32 @@ impl Finalized {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_display_interface_requires_the_native_endpoint_contract() {
+        let app = App {
+            manifest: PathBuf::new(),
+            package: "fixture".into(),
+            bin: "fixture".into(),
+            command: "fixture".into(),
+            priority: 100,
+            stack: 8192,
+        };
+        for (interface, expected) in [
+            ("lcddev", vec!["CONFIG_LCD=y", "CONFIG_LCD_DEV=y"]),
+            ("ili9342c-spi", vec!["CONFIG_SPI_DRIVER=y", "CONFIG_SPI_EXCHANGE=y", "CONFIG_SPI_CMDDATA=y"]),
+        ] {
+            let profile = Profile::from_data(json!({
+                "target": "aarch64-nuttx-sim-darwin", "hal": {"display": "nuttx"},
+                "display": {"interface":interface}, "kconfig": {},
+                "math": {"library":"toolchain", "f32":"hardware", "f64":"hardware"},
+            }), vec![]);
+            let configuration = Configuration::assemble(&profile, &app, false, &Options::default()).unwrap();
+            for requirement in expected {
+                assert!(configuration.requirements.iter().any(|value| value == requirement));
+            }
+        }
+    }
 
     #[test]
     fn expanded_board_overrides_keep_native_assignment_order() {
