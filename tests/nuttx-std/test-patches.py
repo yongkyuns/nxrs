@@ -1402,6 +1402,7 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         fb = (source / "include/nuttx/video/fb.h").read_text()
         lcddev = (source / "include/nuttx/lcd/lcd_dev.h").read_text()
         registers = (source / "drivers/lcd/gc9a01.h").read_text()
+        public = (source / "include/nuttx/lcd/gc9a01.h").read_text()
         panel = (source / "drivers/lcd/gc9a01.c").read_text()
         upper = (source / "drivers/lcd/lcd_dev.c").read_text()
 
@@ -1412,6 +1413,8 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         # Keep the actual LCD and SPI contracts and execute the exact
         # native lower half and write-only read cases.
         generated = {
+            "gc9a01-public-contract.h": public[public.index("struct lcd_dev_s;"):
+                                                public.rindex("#ifdef __cplusplus")],
             "lcd-spi-contract.h": spi[spi.index("#define SPI_LOCK"):spi.index("#undef EXTERN")],
             "lcd-contract.h": "\n".join([
                 *[line for line in fb.splitlines() if line.startswith((

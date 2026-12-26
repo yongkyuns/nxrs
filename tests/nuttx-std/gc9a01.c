@@ -37,6 +37,7 @@ typedef uint32_t useconds_t;
 #endif
 #define CONFIG_LCD_PORTRAIT 1
 
+#include "gc9a01-public-contract.h"
 #include "lcd-spi-contract.h"
 #include "lcd-contract.h"
 #include "gc9a01-registers.h"

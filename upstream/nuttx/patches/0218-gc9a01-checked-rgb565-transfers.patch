@@ -1020,10 +1020,28 @@ index c1d39ca..eccfe3d 100644
        break;
      case LCDDEVIO_PUTAREA:
 diff --git a/include/nuttx/lcd/gc9a01.h b/include/nuttx/lcd/gc9a01.h
-index d97afea..bfd94d3 100644
+index d97afea..556ae9e 100644
 --- a/include/nuttx/lcd/gc9a01.h
 +++ b/include/nuttx/lcd/gc9a01.h
-@@ -55,8 +55,8 @@ extern "C"
+@@ -28,6 +28,7 @@
+  ****************************************************************************/
+ 
+ #include <stdbool.h>
++#include <nuttx/compiler.h>
+ 
+ /****************************************************************************
+  * Pre-processor Definitions
+@@ -37,6 +38,9 @@
+  * Public Types
+  ****************************************************************************/
+ 
++struct lcd_dev_s;
++struct spi_dev_s;
++
+ /****************************************************************************
+  * Public Data
+  ****************************************************************************/
+@@ -55,8 +59,8 @@ extern "C"
   *
   * Description:
   *   Initialize the GC9A01 video hardware.  The initial state of the
