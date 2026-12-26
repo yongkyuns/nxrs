@@ -468,8 +468,11 @@ scheduler timers between busy-status reads. At 8 MHz quad I/O, transferring
 programming and 240 ms sector erase in low-power operation. Recording must
 budget that media stall explicitly. The existing patch-series tests exercise
 native register and status models, including late DMA, failed media operations
-and recovery; physical flash timing and larger address modes remain separate
-qualification. See the [Nordic QSPI specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/qspi.html)
+and recovery. The same nRF5340 recording lab profile and effective native
+configuration linked with 137,172 bytes of flash and 7,704 bytes of static RAM,
+an increase of 1,136 flash bytes and 512 bytes of reserved DMA RAM from its
+previous link. All 134 ABI checks passed. Physical flash timing and larger
+address modes remain separate qualification. See the [Nordic QSPI specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/qspi.html)
 and [MX25R6435F datasheet](https://www.macronix.com/Lists/Datasheet/Attachments/8868/MX25R6435F%2C%20Wide%20Range%2C%2064Mb%2C%20v1.6.pdf).
 
 The [peripheral fixture](../tests/nuttx-std/peripherals/README.md) uses
