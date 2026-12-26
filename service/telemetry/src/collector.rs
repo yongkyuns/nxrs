@@ -1,9 +1,8 @@
 //! Bounded summary delivery on a caller-supplied nonblocking stream.
 //! The caller owns connecting, waiting, reconnecting and the next service turn.
-use crate::{publication::Publisher, wire, Snapshot};
+use crate::publication::Publisher;
 use std::io;
 use std::time::{Duration, Instant};
-use text::Text;
 
 #[cfg(feature = "collector-tls")]
 mod tls;
@@ -14,15 +13,22 @@ pub use tls::{Upload, UploadError};
 pub const MAX_REPORT_INTERVAL: Duration = Duration::from_secs(86_400);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// One bounded summary frame and its reporting allowance, independent of the
-/// transport lifecycle. Keep this value across failed connection attempts.
-pub struct Reports {
-    interval: Duration,
-    next: Instant,
-    publication: Publisher<Snapshot, Text<{ wire::CELLULAR_FRAME_BYTES }>>,
+/// A capability-defined report with an owned, bounded wire representation.
+pub trait Report {
+    type Frame: AsRef<[u8]>;
+
+    fn encode(&self) -> io::Result<Self::Frame>;
 }
 
-impl Reports {
+/// One bounded summary frame and its reporting allowance, independent of the
+/// transport lifecycle. Keep this value across failed connection attempts.
+pub struct Reports<Sample: Report> {
+    interval: Duration,
+    next: Instant,
+    publication: Publisher<Sample, Sample::Frame>,
+}
+
+impl<Sample: Report> Reports<Sample> {
     /// Start with one report due immediately. Zero, intervals longer than a day,
     /// and unrepresentable deadlines are rejected before the snapshot is read.
     pub fn new(interval: Duration, now: Instant) -> io::Result<Self> {
@@ -59,36 +65,30 @@ impl Reports {
         self.publication.in_flight()
     }
 
-    /// Offer one diagnostic byte chunk only between summaries. A due summary
-    /// or pending frame prevents the read. The caller owns source lifetime,
-    /// sequence, destination selection and rate limiting; a true result means
-    /// the chunk is now owned by this stream's existing pending-frame storage.
-    /// A partially written chunk finishes before the next summary. On stream
-    /// failure, reset_stream discards it rather than replaying its suffix.
-    pub fn offer_syslog(
+    /// Admit a capability-encoded ancillary frame between reports. The encoder
+    /// runs only when no report is due and the sole frame slot is idle.
+    pub fn offer_frame(
         &mut self,
         now: Instant,
-        sequence: u64,
-        read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
+        encode: impl FnOnce() -> io::Result<Option<Sample::Frame>>,
     ) -> io::Result<bool> {
         if now >= self.next {
             return Ok(false);
         }
-        self.publication
-            .try_frame(now + WRITE_TIMEOUT, || wire::syslog_frame(sequence, read))
+        self.publication.try_frame(now + WRITE_TIMEOUT, encode)
     }
 
     /// Perform at most one write and one flush. Snapshot production runs only
     /// when a new report is due. Missed intervals do not accumulate a burst.
     /// The stream must be nonblocking; a frame expires after three seconds.
     /// On error discard the stream, then call `reset_stream` before replacement.
-    /// Returns true only when a whole summary or syslog frame and its flush
-    /// have completed. Diagnostics do not spend or refresh summary cadence.
+    /// Returns true only when a whole summary or ancillary frame and its flush
+    /// have completed. Ancillary frames do not spend or refresh summary cadence.
     pub fn service(
         &mut self,
         output: &mut impl io::Write,
         now: Instant,
-        snapshot: impl FnOnce() -> Snapshot,
+        snapshot: impl FnOnce() -> Sample,
     ) -> io::Result<bool> {
         if !self.publication.in_flight() && now >= self.next {
             // A failed or partial attempt spends this interval too. Replacing
@@ -97,6 +97,6 @@ impl Reports {
             self.publication.offer(snapshot());
         }
         self.publication
-            .service(output, now, now + WRITE_TIMEOUT, wire::cellular_frame)
+            .service(output, now, now + WRITE_TIMEOUT, Sample::encode)
     }
 }

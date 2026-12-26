@@ -24,7 +24,7 @@ actions and redraw deadlines.
 | --- | --- | --- |
 | [Navigation](../../service/navigation/src/lib.rs) | One complete `imu_gnss_fusion` estimator per configured IMU, shared GNSS input, readiness and selected output | One computation worker for one or two estimators |
 | [Connectivity](../../service/connectivity/README.md) | Selected IP session, link recovery and authenticated BLE pairing | Existing HAL workers and communications worker |
-| [Telemetry](../../service/telemetry/README.md) | Fixed-schema snapshots, capture/export, bounded publication, optional paired BLE and collector TLS operations | Synchronous calls on the application's communications worker |
+| [Navigation telemetry](../../service/navigation-telemetry/README.md) | Fixed-schema snapshots, capture/export and paired BLE protocol, using [generic telemetry](../../service/telemetry/README.md) for bounded publication and collector delivery | Synchronous calls on the application's communications worker |
 | [Maps](../../shared/map/README.md) | Tile protocol, Mercator projection, viewport selection and bounded cache | Synchronous calls by the communications and presentation owners |
 | [UI](../../service/ui/README.md) | Reusable strip buffer, bitmap text, gesture recognition, bounded history and chart damage | Synchronous calls on the application's event loop |
 | [Fixed text](../../shared/text/src/lib.rs) | Inline formatting for wire frames and display labels | No allocation or worker |
@@ -288,7 +288,7 @@ covered by separate TLS checks.
 
 ```sh
 cargo test --locked -p nxrs-motion-tracker --test failure_paths
-cargo test --locked -p nxrs-telemetry-service --features collector-tls
+cargo test --locked -p nxrs-navigation-telemetry --features collector-tls
 ```
 
 This covers the stated error paths, not an allocation-free or panic-safe app.
@@ -358,7 +358,7 @@ sending logs. Existing BLE requests and polling clients continue to receive
 their established sensor protocol. The iOS client negotiates logs only when
 advertised and includes received chunks in its existing recording output.
 Collector readers accept `kind:"syslog"` alongside `kind:"summary"`; see the
-[telemetry wire contract](../../service/telemetry/README.md#diagnostic-byte-stream).
+[telemetry wire contract](../../service/navigation-telemetry/README.md#diagnostic-byte-stream).
 Logs never update sensor timestamps, freshness or sample counts.
 
 RAMLOG retention is best effort. When producers outrun the reader, old **bytes**
@@ -889,7 +889,7 @@ deadline of at most 40 ms or 75 ms depending on the wire version, and any
 required transport retry. The telemetry service uses the negotiated BLE
 payload size to pack timed exports into fewer notifications. This keeps the
 existing wire format and capture pool. See [packet-aware sensor
-export](../../service/telemetry/README.md#packet-aware-sensor-export). Providers or pending
+export](../../service/navigation-telemetry/README.md#packet-aware-sensor-export). Providers or pending
 operations that need polling retain the 15 ms retry. Sensor faults and capture
 lifecycle changes attempt an immediate wake. Export preserves per-source order.
 
@@ -899,7 +899,7 @@ ceiling for this pool is 44 KiB, including pool control storage. Its separate
 clock/wake state, allocator overhead, transport buffers and task stacks have
 their own costs. A headless run without `--ble` reserves no export pool; a run
 with a display reserves one so **Pair** can start export later. The
-[capture policy](../../service/telemetry/src/export/policy.rs) rejects resolved IMU rates
+[capture policy](../../service/navigation-telemetry/src/export/policy.rs) rejects resolved IMU rates
 that cannot fit a 4.5-second stall plus 64 burst records. At two 100 Hz IMUs
 and the current 2 Hz GNSS profile rate, the pool reserves 982 slots (two slots per full GNSS fix). This
 budget accounts for the measured radio-credit stalls during combined BLE and
@@ -1001,7 +1001,7 @@ continues to describe the receiver. The communications owner reads the latest
 position when encoding a summary and omits it when unavailable or when
 the optional field would exceed the existing 768-byte frame. A compatible
 read/write BLE client can subscribe to compact 10 Hz position frames using the
-[telemetry protocol](../../service/telemetry/README.md#compact-position-stream).
+[telemetry protocol](../../service/navigation-telemetry/README.md#compact-position-stream).
 Each 100 Hz IMU lane publishes its estimate every ten samples. The display
 reads the existing freshness-checked navigation snapshot, with no added worker
 or reader buffers. Binary sensor
@@ -1039,7 +1039,7 @@ sequence of the first missing sample. Multibyte values are little-endian.
 
 A notification peer may request `NXRS 05` after the dashboard advertises
 `export_version:5` to receive the schema-defined Protobuf sensor batches,
-including complete GNSS fixes. See the [Protobuf sensor export](../../service/telemetry/README.md#protobuf-sensor-export)
+including complete GNSS fixes. See the [Protobuf sensor export](../../service/navigation-telemetry/README.md#protobuf-sensor-export)
 contract and generation workflow. Current phone and browser clients continue
 to negotiate their supported protocol versions.
 

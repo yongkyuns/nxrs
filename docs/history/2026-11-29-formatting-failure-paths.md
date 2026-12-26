@@ -338,7 +338,7 @@ channel for the full CoreS3 product and drains it through the existing
 communications owner. The current contract is owned by
 [Motion Tracker](../../app/motion-tracker/README.md#system-logs-through-telemetry),
 the [syslog HAL](../../hal/syslog/README.md), and the
-[telemetry wire format](../../service/telemetry/README.md#diagnostic-byte-stream).
+[telemetry wire format](../../service/navigation-telemetry/README.md#diagnostic-byte-stream).
 The earlier measurements above remain historical evidence for their stated
 configurations.
 
