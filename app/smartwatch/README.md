@@ -233,7 +233,10 @@ NXRS_PLATFORM=macos-tls NXRS_TEST_PYTHON=/path/to/python3.14 \
 ```
 
 Native SIM exercises actual LCDDEV, UINPUT, BMI270, MAX30208 and RAMMTD/NVS
-I/O. The reused optical FIFO model supplies a stationary 60 BPM pulse for the
+I/O. The history fixture uses periodic FIFO acquisition and the optical model
+creates conversions from elapsed device time, independent of task scheduling.
+The separate optical fixture checks GPIO interrupt delivery. The history model
+supplies a stationary 60 BPM pulse for the
 first summary and motion-invalidated pulse for the second. The test uses two
 real one-minute observations with a local alarm in each run, reopens full storage and
 independently checks the raw NOR records and checksums. It also verifies joined

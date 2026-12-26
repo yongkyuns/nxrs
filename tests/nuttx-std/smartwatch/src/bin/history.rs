@@ -1,12 +1,8 @@
 //! Native watch history, temperature, local alarm and reopen qualification.
-#[path = "../optical_input.rs"]
-mod optical_input;
 #[path = "../support.rs"]
 mod support;
 use std::{
-    fs,
-    sync::atomic::Ordering,
-    thread,
+    fs, thread,
     time::{Duration, Instant},
 };
 use support::*;
@@ -64,7 +60,6 @@ fn main() {
         temperature_fixture_reset(7250, true); // 36.25°C
     }
     if mode == "full" {
-        let (stop, injector) = optical_input::start();
         let watch = WatchFixture::start();
         watch.tap(120);
         check_page(120, activity_content());
@@ -92,15 +87,12 @@ fn main() {
             "watch history touch-to-pixel: enter_us={enter_us} return_us={}",
             start.elapsed().as_micros()
         );
-        stop.store(true, Ordering::Release);
-        injector.join().unwrap();
         watch.finish();
         assert!(unsafe { ppg_fixture_idle() && temperature_fixture_idle() });
         println!("SMARTWATCH HISTORY FULL PASS");
         return;
     }
     assert!(matches!(mode.as_str(), "first" | "second"));
-    let (stop, injector) = optical_input::start();
     let watch = WatchFixture::start();
     wait_pixels(&[pixel(21, 165, WHITE), pixel(23, 165, WHITE)]);
     watch.tap(120);
@@ -148,8 +140,6 @@ fn main() {
     watch.tap_at(120, 165);
     wait_pixels(&[pixel(19, 159, CARD), pixel(21, 159, WHITE)]);
     report_history_stack();
-    stop.store(true, Ordering::Release);
-    injector.join().unwrap();
     watch.finish();
     assert!(unsafe { ppg_fixture_idle() && temperature_fixture_idle() });
     println!("SMARTWATCH SUMMARY PASS {mode}");
