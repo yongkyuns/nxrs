@@ -56,6 +56,12 @@ the actual touch worker's terminal result and joined release of both device
 leases. The console runner repeats the scenario without a reboot and bounds
 each command.
 
+Both runs passed on native NuttX SIM, including the terminal touch error and
+reopen. The normal `smartwatch` command also linked with all 134 ABI checks
+and math-provider checks passing. To build that entry directly, use
+`--app smartwatch` in place of the qualification manifest and omit the
+test-only `touch_input.c` source.
+
 ## Resource and lifecycle contract
 
 A 240×240 full RGB565 frame would require 115,200 payload bytes. The application's
@@ -75,7 +81,8 @@ acquisition owner. It waits on either touch or the next clock/display retry
 deadline. A lost touch invalidates the gesture before the next admitted event.
 A partial display error invalidates the scene, retries at one-second intervals,
 and exits with the last display error after three consecutive failures.
-Touch acquisition is explicitly stopped and joined on exit. The entry task
+Touch acquisition is explicitly stopped and joined on exit; a worker failure
+retains its typed touch error. The entry task
 has a provisional 12 KiB reservation; native stack high-water, actual
 display bus timing and whole-image SRAM are to be qualified on the selected
 Nordic target.
