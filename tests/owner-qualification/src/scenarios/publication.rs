@@ -6,15 +6,15 @@ use super::{join, observe_wait, spawn, until};
 use crate::{platform, Outcome, ALLOCATOR};
 use allocation_probe::Snapshot as AllocationSnapshot;
 use messaging::reading::Received;
+use navigation_telemetry::observations::{
+    publication, ObservationPublishers, ObservationReader, Reading, Snapshot,
+};
 use serde::Serialize;
 use std::hint::black_box;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
-use telemetry::observations::{
-    publication, ObservationPublishers, ObservationReader, Reading, Snapshot,
-};
 
 const READS: usize = 64;
 const ADVANCES: usize = 64;

@@ -287,7 +287,7 @@ pub const SYSLOG_CHUNK_BYTES: usize = 96;
 /// Read once after transport admission and encode arbitrary native log bytes.
 /// `sequence` identifies admitted telemetry chunks; it cannot count RAM-log
 /// overruns. `lost: null` deliberately makes no lossless-retention claim.
-pub(crate) fn syslog_frame<const N: usize>(
+pub fn syslog_frame<const N: usize>(
     sequence: u64,
     read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
 ) -> io::Result<Option<Text<N>>> {

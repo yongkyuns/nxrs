@@ -5,6 +5,10 @@
 pub mod ble;
 
 #[cfg(feature = "ip")]
+mod endpoint;
+#[cfg(feature = "ip")]
+pub use endpoint::Endpoint;
+#[cfg(feature = "ip")]
 mod error;
 #[cfg(feature = "ip")]
 mod ip;
