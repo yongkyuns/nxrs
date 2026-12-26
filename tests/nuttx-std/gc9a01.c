@@ -177,8 +177,10 @@ static void nxsched_usleep(useconds_t us)
 
 #include "gc9a01-implementation.h"
 
+#ifndef MODEL_READABLE
 static void check_read_only_ioctls(struct lcd_dev_s *dev,
                                     struct lcd_planeinfo_s plane);
+#endif
 
 int main(void)
 {
@@ -206,8 +208,16 @@ int main(void)
   assert(video.xres == 240 && video.yres == 240 && video.nplanes == 1);
   assert(video.fmt == FB_FMT_RGB16_565);
   assert(dev->getplaneinfo(dev, 0, &plane) == 0 && plane.bpp == 16);
-  assert(!plane.getrun && dev->getpower(dev) == LCD_FULL_ON);
+  assert(dev->getpower(dev) == LCD_FULL_ON);
+#ifdef MODEL_READABLE
+  uint16_t aligned[2];
+  unsigned prior = exchanges;
+  assert(plane.getrun(dev, 0, 0, (uint8_t *)aligned + 1, 1) == -EINVAL);
+  assert(exchanges == prior);
+#else
+  assert(!plane.getrun);
   check_read_only_ioctls(dev, plane);
+#endif
 
   const uint16_t run[] = {0xf800, 0x07e0, 0x001f};
   unsigned before = locks;
@@ -262,7 +272,13 @@ int main(void)
 #ifndef LEGACY_SPI
   fail_at = exchanges + 1;
   assert(dev->setpower(dev, 0) == -ETIMEDOUT);
+  assert(dev->getpower(dev) == -EIO);
+  fail_at = 0;
+  assert(dev->setpower(dev, LCD_FULL_ON) == 0);
   assert(dev->getpower(dev) == LCD_FULL_ON);
+  fail_at = exchanges + 2;
+  assert(dev->setpower(dev, 0) == -ETIMEDOUT);
+  assert(dev->getpower(dev) == -EIO);
   fail_at = 0;
 #endif
   assert(dev->setpower(dev, 0) == 0 && dev->getpower(dev) == 0);
@@ -271,6 +287,7 @@ int main(void)
   return 0;
 }
 
+#ifndef MODEL_READABLE
 #define LCDDEVIO_GETRUN 1
 #define LCDDEVIO_GETAREA 2
 struct lcddev_dev_s
@@ -301,3 +318,4 @@ static void check_read_only_ioctls(struct lcd_dev_s *dev,
   assert(model_read_ioctl(&priv, LCDDEVIO_GETRUN, (unsigned long)&run) == -ENOSYS);
   assert(model_read_ioctl(&priv, LCDDEVIO_GETAREA, (unsigned long)&area) == -ENOSYS);
 }
+#endif

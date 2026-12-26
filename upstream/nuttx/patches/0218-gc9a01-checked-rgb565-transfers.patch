@@ -1,5 +1,5 @@
 diff --git a/drivers/lcd/gc9a01.c b/drivers/lcd/gc9a01.c
-index f3b2b21..db22f01 100644
+index f3b2b21..f464c94 100644
 --- a/drivers/lcd/gc9a01.c
 +++ b/drivers/lcd/gc9a01.c
 @@ -35,6 +35,7 @@
@@ -29,6 +29,15 @@ index f3b2b21..db22f01 100644
  /* Color depth and format */
  
  #ifdef CONFIG_LCD_GC9A01_BPP
+@@ -153,7 +155,7 @@ struct gc9a01_dev_s
+ 
+   FAR struct spi_dev_s *spi;  /* SPI device */
+   uint8_t bpp;                /* Selected color depth */
+-  uint8_t power;              /* Current power setting */
++  int16_t power;              /* Current power setting or error */
+ 
+   /* This is working memory allocated by the LCD driver for each LCD device
+    * and for each color plane. This memory will hold one raster line of data.
 @@ -176,28 +178,28 @@ struct gc9a01_dev_s
  
  /* Misc. Helpers */
@@ -182,13 +191,7 @@ index f3b2b21..db22f01 100644
 -                                      const uint8_t *data, int len)
 +static int gc9a01_cmddata_locked(FAR struct spi_dev_s *spi, uint8_t cmd,
 +                                 FAR const uint8_t *data, size_t len)
- {
--  gc9a01_select(dev->spi, 8);
--  SPI_CMDDATA(dev->spi, SPIDEV_DISPLAY(0), true);
--  SPI_SEND(dev->spi, cmd);
--  SPI_CMDDATA(dev->spi, SPIDEV_DISPLAY(0), false);
--  SPI_SNDBLOCK(dev->spi, data, len);
--  gc9a01_deselect(dev->spi);
++{
 +  int ret = SPI_CMDDATA(spi, SPIDEV_DISPLAY(0), true);
 +
 +  if (ret == OK)
@@ -211,7 +214,13 @@ index f3b2b21..db22f01 100644
 +
 +static int gc9a01_cmddata(FAR struct gc9a01_dev_s *dev, uint8_t cmd,
 +                          const uint8_t *data, size_t len)
-+{
+ {
+-  gc9a01_select(dev->spi, 8);
+-  SPI_CMDDATA(dev->spi, SPIDEV_DISPLAY(0), true);
+-  SPI_SEND(dev->spi, cmd);
+-  SPI_CMDDATA(dev->spi, SPIDEV_DISPLAY(0), false);
+-  SPI_SNDBLOCK(dev->spi, data, len);
+-  gc9a01_deselect(dev->spi);
 +  FAR struct spi_dev_s *spi = dev->spi;
 +  int ret = gc9a01_select(spi, 8);
 +
@@ -415,11 +424,11 @@ index f3b2b21..db22f01 100644
 +      ret = gc9a01_cmddata_locked(spi, GC9A01_INVON, NULL, 0);
 +    }
 +
-+  if (ret == OK)
-+    {
-+      dev->power = power;
-+    }
++  /* A failed command may have reached the panel.  Only a successful
++   * power transaction establishes a new known state.
++   */
 +
++  dev->power = ret == OK ? power : -EIO;
 +  return gc9a01_deselect(spi, ret);
  }
  
@@ -800,7 +809,7 @@ index f3b2b21..db22f01 100644
  }
  
  /****************************************************************************
-@@ -717,15 +908,27 @@ static int gc9a01_getrun(FAR struct lcd_dev_s *dev,
+@@ -717,15 +908,28 @@ static int gc9a01_getrun(FAR struct lcd_dev_s *dev,
                           FAR uint8_t *buffer, size_t npixels)
  {
    FAR struct gc9a01_dev_s *priv = (FAR struct gc9a01_dev_s *)dev;
@@ -809,7 +818,8 @@ index f3b2b21..db22f01 100644
  
 -  ginfo("row: %d col: %d npixels: %d\n", row, col, npixels);
 -  DEBUGASSERT(buffer && ((uintptr_t)buffer & 1) == 0);
-+  if (buffer == NULL || row >= GC9A01_YRES || col >= GC9A01_XRES ||
++  if (buffer == NULL || ((uintptr_t)buffer & 1) != 0 ||
++      row >= GC9A01_YRES || col >= GC9A01_XRES ||
 +      npixels == 0 || npixels > (size_t)(GC9A01_XRES - col))
 +    {
 +      return -EINVAL;
@@ -834,7 +844,7 @@ index f3b2b21..db22f01 100644
  }
  #endif
  
-@@ -772,6 +975,8 @@ static int gc9a01_getplaneinfo(FAR struct lcd_dev_s *dev,
+@@ -772,6 +976,8 @@ static int gc9a01_getplaneinfo(FAR struct lcd_dev_s *dev,
    pinfo->putarea = gc9a01_putarea;                /* Put an area into LCD */
  #ifndef CONFIG_LCD_NOGETRUN
    pinfo->getrun = gc9a01_getrun;                  /* Get a run from LCD memory */
@@ -843,7 +853,7 @@ index f3b2b21..db22f01 100644
  #endif
    pinfo->buffer = (FAR uint8_t *)priv->runbuffer; /* Run scratch buffer */
    pinfo->bpp    = priv->bpp;                      /* Bits-per-pixel */
-@@ -786,9 +991,17 @@ static int gc9a01_getplaneinfo(FAR struct lcd_dev_s *dev,
+@@ -786,9 +992,17 @@ static int gc9a01_getplaneinfo(FAR struct lcd_dev_s *dev,
  static int gc9a01_getpower(FAR struct lcd_dev_s *dev)
  {
    FAR struct gc9a01_dev_s *priv = (FAR struct gc9a01_dev_s *)dev;
@@ -863,7 +873,7 @@ index f3b2b21..db22f01 100644
  }
  
  /****************************************************************************
-@@ -799,33 +1012,12 @@ static int gc9a01_setpower(FAR struct lcd_dev_s *dev, int power)
+@@ -799,33 +1013,12 @@ static int gc9a01_setpower(FAR struct lcd_dev_s *dev, int power)
  {
    FAR struct gc9a01_dev_s *priv = (FAR struct gc9a01_dev_s *)dev;
  
@@ -900,7 +910,7 @@ index f3b2b21..db22f01 100644
  }
  
  /****************************************************************************
-@@ -866,8 +1058,8 @@ static int gc9a01_setcontrast(FAR struct lcd_dev_s *dev,
+@@ -866,8 +1059,8 @@ static int gc9a01_setcontrast(FAR struct lcd_dev_s *dev,
   *
   * Description:
   *   Initialize the GC9A01 video hardware.  The initial state of the
@@ -911,7 +921,7 @@ index f3b2b21..db22f01 100644
   *
   * Returned Value:
   *
-@@ -879,8 +1071,12 @@ static int gc9a01_setcontrast(FAR struct lcd_dev_s *dev,
+@@ -879,8 +1072,12 @@ static int gc9a01_setcontrast(FAR struct lcd_dev_s *dev,
  FAR struct lcd_dev_s *gc9a01_lcdinitialize(FAR struct spi_dev_s *spi)
  {
    FAR struct gc9a01_dev_s *priv = &g_lcddev;
@@ -925,12 +935,12 @@ index f3b2b21..db22f01 100644
  
    priv->dev.getvideoinfo = gc9a01_getvideoinfo;
    priv->dev.getplaneinfo = gc9a01_getplaneinfo;
-@@ -889,15 +1085,39 @@ FAR struct lcd_dev_s *gc9a01_lcdinitialize(FAR struct spi_dev_s *spi)
+@@ -889,15 +1086,39 @@ FAR struct lcd_dev_s *gc9a01_lcdinitialize(FAR struct spi_dev_s *spi)
    priv->dev.getcontrast  = gc9a01_getcontrast;
    priv->dev.setcontrast  = gc9a01_setcontrast;
    priv->spi              = spi;
 +  priv->bpp              = 0;
-+  priv->power            = 0;
++  priv->power            = -EIO;
  
 -  /* Init the hardware and clear the display */
 +  ret = gc9a01_init(priv);

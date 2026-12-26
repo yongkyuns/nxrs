@@ -1405,7 +1405,8 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         command = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                    "-Wno-unused-parameter", "-I", str(self.base),
                    str(ROOT / "tests/nuttx-std/gc9a01.c")]
-        for name, defines in (("checked", []), ("legacy", ["-DLEGACY_SPI"])):
+        for name, defines in (("checked", []), ("legacy", ["-DLEGACY_SPI"]),
+                              ("readable", ["-DMODEL_READABLE"])):
             with self.subTest(mode=name):
                 binary = self.base / f"gc9a01-{name}"
                 subprocess.run([*command, *defines,
