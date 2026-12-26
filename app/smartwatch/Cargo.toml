@@ -26,7 +26,6 @@ nxrs-messaging = { path = "../../shared/messaging", features = ["latest"] }
 nxrs-ui-service = { path = "../../service/ui" }
 nxrs-text = { path = "../../shared/text" }
 nxrs-time = { path = "../../hal/time" }
-nxrs-acquisition = { path = "../../shared/acquisition" }
 nxrs-connectivity-service = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
 nxrs-flash = { path = "../../hal/flash" }
 nxrs-recording-service = { path = "../../service/recording" }

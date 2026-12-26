@@ -363,7 +363,7 @@ pub fn run_with_pairing<L: Listener>(
             granted,
         };
         if let (Some(schedule), Some(storage)) = (&mut schedule, &mut storage) {
-            if let Some(summary) = schedule.due(now, acquisition::monotonic_us(), reading) {
+            if let Some(summary) = schedule.due(now, time::monotonic_us(), reading) {
                 let _ = storage.commit(summary);
             }
         }
@@ -433,7 +433,6 @@ mod tests {
     fn activity_updates_do_not_refresh_clock_or_battery_early() {
         let start = Instant::now();
         let reads = Cell::new(0);
-        let mut thermal = thermal::start(device::temperature());
         let mut clock = ClockCache {
             reading: Snapshot::default(),
             next: start,
