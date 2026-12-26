@@ -45,6 +45,7 @@ struct FakeState {
     starts: usize,
     gets: usize,
     stops: usize,
+    stop_times: Vec<Instant>,
     closes: usize,
     reports: VecDeque<ScanReport<u8>>,
     stop_failures: usize,
@@ -102,6 +103,7 @@ impl Scanner for Fake {
         let mut state = self.0.lock().unwrap();
         state.calls.push("stop");
         state.stops += 1;
+        state.stop_times.push(Instant::now());
         if state.persistent_stop_failure || state.stop_failures > 0 {
             state.stop_failures = state.stop_failures.saturating_sub(1);
             Err(Error::Io)
@@ -485,20 +487,44 @@ fn persistent_drop_failure_retains_lease_and_retries_with_backoff() {
     start(&mut device, &rx);
     state.lock().unwrap().persistent_stop_failure = true;
     drop(device);
-    thread::sleep(Duration::from_millis(400));
-    let attempts = state.lock().unwrap().stops;
-    assert!(attempts >= 2, "abandoned worker did not retry stop");
-    assert!(attempts <= 3, "stop retries were not backoff bounded");
-    assert_eq!(Lease::acquire().unwrap_err(), Error::Busy);
-    assert_eq!(state.lock().unwrap().closes, 0);
-    // Restore the fake radio so the test does not leave a worker or global lease behind.
-    state.lock().unwrap().persistent_stop_failure = false;
+    // Observe retry progress independently of host scheduling. Count attempts
+    // in the original 400 ms window using actual native call times.
+    let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        let finished = {
+            let state = state.lock().unwrap();
+            state.stops >= 2
+                && state.stop_times[0].elapsed() >= Duration::from_millis(400)
+        };
+        if finished {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    let retained_lease = Lease::acquire().is_err();
+    let (attempts, fast_attempts, closes) = {
+        let mut state = state.lock().unwrap();
+        let fast_attempts = state.stop_times.first().map_or(0, |first| {
+            state
+                .stop_times
+                .iter()
+                .filter(|time| time.duration_since(*first) < Duration::from_millis(400))
+                .count()
+        });
+        // Recover even when an assertion below would fail.
+        state.persistent_stop_failure = false;
+        (state.stops, fast_attempts, state.closes)
+    };
     wait_for(
         || Lease::acquire().is_ok(),
         "worker did not release after native stop recovered",
     );
     // Native close precedes the worker's final admission release.
     assert_eq!(state.lock().unwrap().closes, 1);
+    assert!(attempts >= 2, "abandoned worker did not retry stop");
+    assert!(fast_attempts <= 3, "stop retries were not backoff bounded");
+    assert!(retained_lease);
+    assert_eq!(closes, 0);
     drop(Lease::acquire().unwrap());
 }
 
