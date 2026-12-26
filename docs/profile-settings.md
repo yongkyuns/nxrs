@@ -62,11 +62,17 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `devices.*.address` | integer. Allowed 52, 104, 105, 106, 107. Minimum 0. Maximum 127 | I²C seven-bit device address. |
 | `devices.*.bus` | string | ID of the resource used by this device. |
 | `devices.*.chip-select` | integer. Minimum 0. Maximum 65535 | SPI chip-select ID as defined by the board binding. |
-| `devices.*.compatible` | string. Allowed bosch,bmi270, nordic,npm1300, st,lsm6dso, u-blox,neo-m9n, x-powers,axp2101-fuel-gauge | Driver-compatible identifier declared by a device package. |
+| `devices.*.compatible` | string. Allowed adi,max86141, bosch,bmi270, nordic,npm1300, st,lsm6dso, u-blox,neo-m9n, x-powers,axp2101-fuel-gauge | Driver-compatible identifier declared by a device package. |
 | `devices.*.navigation-period-ms` | integer. Minimum 40. Maximum 10000 | GNSS navigation period in milliseconds. |
+| `devices.*.ppg` | object. Required fields led, current-code, sample-rate-hz, adc-range-ua, capacitance-pf | Optical exposure and sampling settings for the PPG device. |
+| `devices.*.ppg.adc-range-ua` | integer. Allowed 4, 8, 16, 32 | Photodiode ADC full-scale range in microamps. |
+| `devices.*.ppg.capacitance-pf` | integer. Allowed 65, 130, 260, 520 | Upper photodiode capacitance range in picofarads. |
+| `devices.*.ppg.current-code` | integer. Minimum 1. Maximum 255 | LED drive code within the reference 31 mA range. Qualify current for the actual optics. |
+| `devices.*.ppg.led` | integer. Allowed 1, 2, 3 | Selected board-wired LED output, numbered from one. |
+| `devices.*.ppg.sample-rate-hz` | integer. Allowed 25, 50 | Nominal optical sample rate. |
 | `devices.*.pps` | string | Optional GNSS pulse-per-second GPIO interrupt resource ID. |
 | `devices.*.spi-mode` | integer. Allowed 0, 3. Minimum 0. Maximum 3 | SPI clock polarity and phase mode. |
-| `devices.*.wake` | object. Required fields kind | IMU FIFO readiness. Omit when the device has no wake configuration. |
+| `devices.*.wake` | object. Required fields kind | FIFO readiness for a sampled device. Omit when the device has no wake configuration. |
 | `devices.*.wake.kind` | string. Allowed periodic, interrupt | Readiness source. Periodic sampling follows the accepted ODR. |
 | `devices.*.wake.resource` | string | GPIO interrupt resource ID for interrupt wake. |
 | `display` | object. Required fields device | Display endpoint. |
@@ -92,6 +98,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `hal.gnss` | string. Allowed none, mock, nuttx, simulation | Provider name. The value none leaves a capability unbound. |
 | `hal.imu` | string. Allowed none, mock, nuttx, simulation | Provider name. The value none leaves a capability unbound. |
 | `hal.led` | string. Allowed none, mock, nuttx | Provider name. The value none leaves a capability unbound. |
+| `hal.ppg` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.pulse` | string. Allowed none, mock, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.rtc` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.settings` | string. Allowed none, nuttx, macos | Provider name. The value none leaves a capability unbound. |
@@ -153,8 +160,8 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `resources` | object | Product-defined resource IDs. Multiple devices may share a controller. |
 | `resources.*` | object | Named physical controller or signal. Its ID is chosen by the product. |
 | `resources.*.baud` | integer. Minimum 1. Maximum 4294967295. Examples 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600 | UART line speed in bits per second. Device bindings constrain the allowed values. |
-| `resources.*.binding` | string. Allowed gpio10, gpio_irq, i2c0, i2c1, qemu_i2c, qemu_imu_irq, qemu_spi, spi2, tracker_i2c, uart0, uart1, uart2 | Board resource binding. The BSP supplies its controller kind and registered path. |
-| `resources.*.frequency` | integer. Minimum 1. Maximum 4294967295. Examples 100000, 400000, 1000000, 4000000, 8000000 | I²C or SPI bus frequency in Hz. The connected device driver constrains allowed values. |
+| `resources.*.binding` | string. Allowed gpio10, gpio_irq, gpio_ppg_falling, i2c0, i2c1, qemu_i2c, qemu_imu_irq, qemu_spi, spi0, spi2, tracker_i2c, uart0, uart1, uart2 | Board resource binding. The BSP supplies its controller kind and registered path. |
+| `resources.*.frequency` | integer. Minimum 1. Maximum 4294967295. Examples 100000, 400000, 1000000, 2000000, 4000000, 8000000 | I²C or SPI bus frequency in Hz. The connected device driver constrains allowed values. |
 | `resources.*.kconfig` | object | Native pin symbol values, in the BSP pin numbering namespace. A changed table replaces the entire inherited pin assignment. |
 | `resources.*.kconfig.*` | integer. Minimum 0 | Native pin number. |
 | `rtc` | object. Required fields device | Real-time clock. |
@@ -210,6 +217,7 @@ The selected product catalogue determines the available drivers. The SDK catalog
 | imu | `bosch,bmi270` | spi | 0, 3 | 1000000, 4000000, 8000000 | true |
 | imu | `st,lsm6dso` | i2c | 0x6a, 0x6b | 100000, 400000 | false |
 | imu | `st,lsm6dso` | spi | 0, 3 | 1000000, 4000000, 8000000 | false |
+| ppg | `adi,max86141` | spi | 0 | 1000000, 2000000, 4000000 | true |
 
 ## Board resource bindings
 
@@ -250,5 +258,7 @@ Use a binding available for the selected NuttX board. Its native pin symbols ide
 
 | Binding | Kind | Native endpoint | Pin symbols | Chip selects |
 | --- | --- | --- | --- | --- |
+| `gpio_ppg_falling` | gpio-interrupt | `/dev/gpio-sim-ppg` |  |  |
+| `spi0` | spi | `/dev/spi0` |  | 0 |
 | `tracker_i2c` | i2c | `/dev/i2c0` |  |  |
 | `uart0` | uart | `/dev/ttySIM0` |  |  |

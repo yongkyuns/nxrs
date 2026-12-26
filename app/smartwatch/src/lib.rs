@@ -5,6 +5,7 @@ mod activity;
 mod alerts;
 mod history;
 mod peer;
+mod optical;
 mod runtime;
 pub use alerts::{Action, Alarm, Notice, NoticeKey};
 pub use history::{HistoryState, HistoryView};

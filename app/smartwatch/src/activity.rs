@@ -1,5 +1,5 @@
 //! Ordered health processing on the selected IMU's acquisition task.
-use health_service::{Health, ACTIVITY_MAX_AGE_US};
+use health_service::{ActivityTracker, MotionWindow, ACTIVITY_MAX_AGE_US};
 use imu::{Device, DeviceError, Event, ImuSample};
 use imu_service::{ImuHandle, ImuService};
 use messaging::latest;
@@ -12,13 +12,30 @@ pub(super) enum View {
     Missing,
     Unavailable,
     Fault(DeviceError),
-    Current { steps: u32, expires: Instant },
+    Current {
+        steps: u32,
+        moving: bool,
+        stationary_since_us: Option<u64>,
+        expires: Instant,
+    },
 }
 
 impl View {
     pub(super) fn steps(self, now: Instant) -> Option<u32> {
         match self {
-            Self::Current { steps, expires } if now < expires => Some(steps),
+            Self::Current { steps, expires, .. } if now < expires => Some(steps),
+            _ => None,
+        }
+    }
+
+    pub(super) fn stationary_segment(self, now: Instant) -> Option<u64> {
+        match self {
+            Self::Current {
+                moving: false,
+                stationary_since_us,
+                expires,
+                ..
+            } if now < expires => stationary_since_us,
             _ => None,
         }
     }
@@ -32,9 +49,10 @@ impl View {
 }
 
 struct Processor {
-    health: Health,
+    health: ActivityTracker,
     publisher: latest::Publisher<View, 1>,
     previous: View,
+    motion: Option<(latest::Publisher<MotionWindow, 1>, MotionWindow)>,
 }
 
 impl Processor {
@@ -47,28 +65,53 @@ impl Processor {
         if matches!(self.previous, View::Fault(_)) {
             return false;
         }
-        let view = match event {
-            Event::Sample(sample) => self
-                .health
-                .imu(sample)
-                .value
-                .ok()
-                .and_then(|activity| {
-                    let (captured, uncertainty) = capture(sample)?;
-                    let expires = captured
-                        .checked_sub(uncertainty)?
-                        .checked_add(Duration::from_micros(ACTIVITY_MAX_AGE_US))?;
-                    Some(View::Current {
-                        steps: activity.observed_steps,
-                        expires,
+        let (mut view, observation) = match event {
+            Event::Sample(sample) => {
+                let observation = self.health.sample(sample);
+                let view = observation
+                    .value
+                    .ok()
+                    .and_then(|activity| {
+                        let (captured, uncertainty) = capture(sample)?;
+                        let expires = captured
+                            .checked_sub(uncertainty)?
+                            .checked_add(Duration::from_micros(ACTIVITY_MAX_AGE_US))?;
+                        Some(View::Current {
+                            steps: activity.observed_steps,
+                            moving: activity.moving,
+                            stationary_since_us: None,
+                            expires,
+                        })
                     })
-                })
-                .unwrap_or(View::Unavailable),
-            Event::Failed(error) => View::Fault(error),
+                    .unwrap_or(View::Unavailable);
+                (
+                    view,
+                    matches!(view, View::Current { .. }).then_some(observation),
+                )
+            }
+            Event::Failed(error) => (View::Fault(error), None),
         };
-        // Publish freshness on each admitted sample. An unchanged visible
-        // value needs no wake; the owner's existing expiry deadline observes it.
-        let changed = self.previous.steps(now) != view.steps(now) || matches!(view, View::Fault(_));
+        // Publish freshness on each admitted sample. Optical processing reads
+        // the motion evidence directly; the display wakes only for a visible
+        // value or motion validity change (which may hide pulse immediately).
+        if let Some((publisher, motion)) = &mut self.motion {
+            if let Some(observation) = observation {
+                motion.observe(observation);
+            } else {
+                motion.clear();
+            }
+            publisher.publish(*motion);
+            if let View::Current {
+                stationary_since_us,
+                ..
+            } = &mut view
+            {
+                *stationary_since_us = motion.stationary_since_us();
+            }
+        }
+        let changed = self.previous.steps(now) != view.steps(now)
+            || self.previous.stationary_segment(now) != view.stationary_segment(now)
+            || matches!(view, View::Fault(_));
         self.publisher.publish(view);
         self.previous = view;
         changed
@@ -86,6 +129,7 @@ pub(super) enum Activity {
 impl Activity {
     pub(super) fn start(
         device: &'static impl Device,
+        motion: Option<latest::Publisher<MotionWindow, 1>>,
         mut wake: impl FnMut() + Send + 'static,
     ) -> Self {
         let config = match device.default_config() {
@@ -100,9 +144,10 @@ impl Activity {
         };
         let (publisher, [reader]) = latest::channel(View::Unavailable);
         let mut processor = Processor {
-            health: Health::default(),
+            health: ActivityTracker::default(),
             publisher,
             previous: View::Unavailable,
+            motion: motion.map(|publisher| (publisher, MotionWindow::default())),
         };
         match ImuService::new()
             .with_config(config)
@@ -177,9 +222,10 @@ mod tests {
     fn ordered_samples_publish_freshness_without_waking_for_each_sample() {
         let (publisher, [mut reader]) = latest::channel(View::Unavailable);
         let mut processor = Processor {
-            health: Health::default(),
+            health: ActivityTracker::default(),
             publisher,
             previous: View::Unavailable,
+            motion: None,
         };
         let start = Instant::now();
         let mut wakes = 0;
@@ -243,8 +289,9 @@ mod tests {
         } else {
             View::Missing
         };
-        let mut activity =
-            Activity::start(device, || panic!("an unsupported source woke the owner"));
+        let mut activity = Activity::start(device, None, || {
+            panic!("an unsupported source woke the owner")
+        });
         assert_eq!(activity.reading(Instant::now()), (expected, None));
         assert!(activity.is_quiescent());
     }

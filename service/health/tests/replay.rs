@@ -1,6 +1,6 @@
 //! Generated inputs have independent step and optical pulse timing references.
 use health_service::{Health, PulseInput, Unavailable};
-use nxrs_allocation_probe::{Tracking, begin_measurement};
+use nxrs_allocation_probe::{begin_measurement, Tracking};
 use std::{alloc::System, hint::black_box};
 
 #[global_allocator]
@@ -87,6 +87,7 @@ fn exercise() {
     // Reference sample rates plus PPG-DaLiA native 32/64 Hz input cadences.
     pulse(20_000, 20_000, 500_000, 120);
     pulse(40_000, 40_000, 1_000_000, 60);
+    pulse(40_000, 40_009, 1_000_000, 60);
     let (mut health, imu_sequence, ppg_sequence, time) = pulse(31_250, 15_625, 1_000_000, 60);
     assert_eq!(health.latest(time).pulse_bpm.unwrap().value, Ok(60));
     let moving = health.imu(imu(imu_sequence, time, 31_250, 12.0));
@@ -173,11 +174,9 @@ fn main() {
     println!("HOST_HEALTH_BYTES {}", std::mem::size_of::<Health>());
     let before_control = ALLOCATOR.snapshot();
     let control = black_box(Box::new(black_box([1u8; 8])));
-    assert!(
-        ALLOCATOR
-            .snapshot()
-            .no_allocator_calls_since(before_control)
-            .is_err()
-    );
+    assert!(ALLOCATOR
+        .snapshot()
+        .no_allocator_calls_since(before_control)
+        .is_err());
     drop(control);
 }

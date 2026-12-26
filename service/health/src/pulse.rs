@@ -1,10 +1,10 @@
-use super::{Cadence, Observation, PulseInput, Unavailable};
+use super::{Cadence, MotionState, Observation, PulseInput, Unavailable};
 
 const MIN_BEAT_US: u64 = 300_000;
 const MAX_BEAT_US: u64 = 1_500_000;
 
 #[derive(Default)]
-pub(super) struct Estimator {
+pub struct Pulse {
     cadence: Cadence,
     started_us: Option<u64>,
     baseline: f32,
@@ -17,8 +17,8 @@ pub(super) struct Estimator {
     intervals_count: usize,
 }
 
-impl Estimator {
-    pub(super) fn clear_estimate(&mut self) {
+impl Pulse {
+    pub(crate) fn clear_estimate(&mut self) {
         let cadence = std::mem::take(&mut self.cadence);
         *self = Self {
             cadence,
@@ -26,8 +26,9 @@ impl Estimator {
         };
     }
 
-    pub(super) fn update(&mut self, sample: PulseInput, moving: Option<bool>) -> Observation<u16> {
-        let value = self.process(sample, moving);
+    /// Process one ordered optical sample using qualified motion evidence.
+    pub fn sample(&mut self, sample: PulseInput, motion: MotionState) -> Observation<u16> {
+        let value = self.process(sample, motion);
         if matches!(
             value,
             Err(Unavailable::Gap
@@ -44,17 +45,19 @@ impl Estimator {
         }
     }
 
-    fn process(&mut self, sample: PulseInput, moving: Option<bool>) -> Result<u16, Unavailable> {
+    fn process(&mut self, sample: PulseInput, motion: MotionState) -> Result<u16, Unavailable> {
         let period = sample.sample_interval_us;
-        if !(15_625..=40_000).contains(&period) {
+        // A nominal 25 Hz divider may produce a slightly longer period
+        // (for example 1,311 cycles of a 32,768 Hz clock).
+        if !(15_625..=40_010).contains(&period) {
             return Err(Unavailable::Invalid);
         }
         self.cadence
             .observe(sample.sequence, sample.timestamp_us, period)?;
-        match moving {
-            Some(true) => return Err(Unavailable::Motion),
-            None => return Err(Unavailable::MotionUnknown),
-            Some(false) => {}
+        match motion {
+            MotionState::Moving => return Err(Unavailable::Motion),
+            MotionState::Unknown => return Err(Unavailable::MotionUnknown),
+            MotionState::Stationary => {}
         }
         let value = sample
             .value

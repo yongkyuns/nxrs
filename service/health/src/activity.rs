@@ -1,7 +1,7 @@
 use super::{Activity, Cadence, Observation, Unavailable};
 
 #[derive(Default)]
-pub(super) struct Estimator {
+pub struct ActivityTracker {
     cadence: Cadence,
     last_acceleration: Option<[f32; 3]>,
     energy: f32,
@@ -11,13 +11,13 @@ pub(super) struct Estimator {
     gaps: u32,
 }
 
-impl Estimator {
+impl ActivityTracker {
     pub(super) fn interrupt(&mut self) {
         self.cadence = Cadence::default();
         self.clear_segment();
     }
 
-    pub(super) fn update(&mut self, sample: imu::ImuSample) -> Observation<Activity> {
+    pub fn sample(&mut self, sample: imu::ImuSample) -> Observation<Activity> {
         let value = self.process(sample);
         if value.is_err() {
             self.clear_segment();

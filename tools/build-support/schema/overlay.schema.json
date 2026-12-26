@@ -58,6 +58,29 @@
               "additionalProperties": true,
               "properties": {
                 "compatible": {
+                  "const": "adi,max86141"
+                }
+              },
+              "required": [
+                "compatible"
+              ]
+            },
+            "then": {
+              "additionalProperties": true,
+              "properties": {
+                "spi-mode": {
+                  "enum": [
+                    0
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "additionalProperties": true,
+              "properties": {
+                "compatible": {
                   "const": "bosch,bmi270"
                 }
               },
@@ -206,6 +229,7 @@
           "compatible": {
             "description": "Driver-compatible identifier declared by a device package.",
             "enum": [
+              "adi,max86141",
               "bosch,bmi270",
               "nordic,npm1300",
               "st,lsm6dso",
@@ -220,6 +244,63 @@
             "maximum": 10000,
             "minimum": 40,
             "type": "integer"
+          },
+          "ppg": {
+            "additionalProperties": false,
+            "description": "Optical exposure and sampling settings for the PPG device.",
+            "properties": {
+              "adc-range-ua": {
+                "description": "Photodiode ADC full-scale range in microamps.",
+                "enum": [
+                  4,
+                  8,
+                  16,
+                  32
+                ],
+                "type": "integer"
+              },
+              "capacitance-pf": {
+                "description": "Upper photodiode capacitance range in picofarads.",
+                "enum": [
+                  65,
+                  130,
+                  260,
+                  520
+                ],
+                "type": "integer"
+              },
+              "current-code": {
+                "description": "LED drive code within the reference 31 mA range. Qualify current for the actual optics.",
+                "maximum": 255,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "led": {
+                "description": "Selected board-wired LED output, numbered from one.",
+                "enum": [
+                  1,
+                  2,
+                  3
+                ],
+                "type": "integer"
+              },
+              "sample-rate-hz": {
+                "description": "Nominal optical sample rate.",
+                "enum": [
+                  25,
+                  50
+                ],
+                "type": "integer"
+              }
+            },
+            "required": [
+              "led",
+              "current-code",
+              "sample-rate-hz",
+              "adc-range-ua",
+              "capacitance-pf"
+            ],
+            "type": "object"
           },
           "pps": {
             "description": "Optional GNSS pulse-per-second GPIO interrupt resource ID.",
@@ -238,7 +319,7 @@
           },
           "wake": {
             "additionalProperties": false,
-            "description": "IMU FIFO readiness. Omit when the device has no wake configuration.",
+            "description": "FIFO readiness for a sampled device. Omit when the device has no wake configuration.",
             "properties": {
               "kind": {
                 "description": "Readiness source. Periodic sampling follows the accepted ODR.",
@@ -394,6 +475,14 @@
           "enum": [
             "none",
             "mock",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "ppg": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
             "nuttx"
           ],
           "type": "string"
@@ -607,11 +696,13 @@
             "enum": [
               "gpio10",
               "gpio_irq",
+              "gpio_ppg_falling",
               "i2c0",
               "i2c1",
               "qemu_i2c",
               "qemu_imu_irq",
               "qemu_spi",
+              "spi0",
               "spi2",
               "tracker_i2c",
               "uart0",
@@ -627,6 +718,7 @@
               100000,
               400000,
               1000000,
+              2000000,
               4000000,
               8000000
             ],

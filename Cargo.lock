@@ -2114,9 +2114,11 @@ dependencies = [
  "nxrs-imu",
  "nxrs-led",
  "nxrs-lsm6dso",
+ "nxrs-max86141",
  "nxrs-messaging",
  "nxrs-npm1300",
  "nxrs-peripheral",
+ "nxrs-ppg",
  "nxrs-spi",
  "nxrs-touch",
  "nxrs-ubx-driver",
@@ -2410,6 +2412,7 @@ name = "nxrs-max86141"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
+ "nxrs-peripheral",
 ]
 
 [[package]]
@@ -2609,6 +2612,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-ppg"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-acquisition",
+ "nxrs-build-support",
+ "nxrs-gpio",
+ "nxrs-messaging",
+ "nxrs-peripheral",
+]
+
+[[package]]
 name = "nxrs-protected-runtime-witness"
 version = "0.1.0"
 dependencies = [
@@ -2708,6 +2723,7 @@ dependencies = [
  "nxrs-imu",
  "nxrs-imu-service",
  "nxrs-messaging",
+ "nxrs-ppg",
  "nxrs-recording-service",
  "nxrs-settings",
  "nxrs-text",
@@ -2782,6 +2798,15 @@ name = "nxrs-std-demo"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
+]
+
+[[package]]
+name = "nxrs-std-ppg"
+version = "0.1.0"
+dependencies = [
+ "nxrs-device",
+ "nxrs-messaging",
+ "nxrs-ppg",
 ]
 
 [[package]]

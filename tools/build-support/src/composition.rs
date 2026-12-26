@@ -347,6 +347,7 @@ impl Resource {
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Trigger {
     Rising,
+    Falling,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -368,6 +369,8 @@ pub(crate) struct Device {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) wake: Option<Wake>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) ppg: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) pps: Option<String>,
     #[serde(
@@ -419,6 +422,10 @@ struct CatalogBinding {
     modes: Vec<u8>,
     frequencies: Vec<u32>,
     interrupt: bool,
+    #[serde(default, rename = "interrupt-trigger")]
+    interrupt_trigger: Option<Trigger>,
+    #[serde(default, rename = "settings-type")]
+    settings_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1032,6 +1039,26 @@ fn validate_graph(
                     device.compatible
                 ),
             ))?;
+        match (&device.ppg, capability) {
+            (Some(settings), "ppg") => {
+                crate::schema::validate_field(&format!("devices.{id}.ppg"), settings)?;
+            }
+            (None, "ppg") => {
+                return Err(diagnostic(
+                    origins,
+                    &format!("devices.{id}.ppg"),
+                    "PPG device requires optical configuration",
+                ))
+            }
+            (Some(_), _) => {
+                return Err(diagnostic(
+                    origins,
+                    &format!("devices.{id}.ppg"),
+                    "device does not accept optical configuration",
+                ))
+            }
+            _ => {}
+        }
         if capability == "gnss" {
             let binding = gnss_catalog
                 .binding
@@ -1104,6 +1131,12 @@ fn validate_graph(
             .binding(capability, &device.compatible, kind)
             .map_err(|error| diagnostic(origins, &format!("devices.{id}.compatible"), &error))?;
         let binding: CatalogBinding = decode(binding, "invalid register-bus binding")?;
+        if device.ppg.is_some() {
+            let settings_type = binding.settings_type.as_deref().ok_or_else(|| {
+                diagnostic(origins, &format!("devices.{id}.ppg"), "driver must declare a settings type")
+            })?;
+            crate::bindings::validate_implementation(settings_type)?;
+        }
         let label = if capability == "imu" {
             "IMU"
         } else {
@@ -1161,14 +1194,15 @@ fn validate_graph(
                 ));
             }
         };
-        if capability == "imu" && device.wake.is_none() {
+        let fifo = matches!(capability, "imu" | "ppg");
+        if fifo && device.wake.is_none() {
             return Err(diagnostic(
                 origins,
                 &format!("devices.{id}.wake"),
-                "IMU device requires wake configuration",
+                &format!("{label} device requires wake configuration"),
             ));
         }
-        if capability != "imu" && device.wake.is_some() {
+        if !fifo && device.wake.is_some() {
             return Err(diagnostic(
                 origins,
                 &format!("devices.{id}.wake"),
@@ -1182,12 +1216,23 @@ fn validate_graph(
                 &format!("unsupported {label} bus frequency"),
             ));
         }
-        if matches!(device.wake, Some(Wake::Interrupt { .. })) && !binding.interrupt {
-            return Err(diagnostic(
-                origins,
-                &format!("devices.{id}.wake.kind"),
-                &format!("{} does not support interrupt wake", device.compatible),
-            ));
+        if let Some(Wake::Interrupt { resource }) = &device.wake {
+            if !binding.interrupt {
+                return Err(diagnostic(
+                    origins,
+                    &format!("devices.{id}.wake.kind"),
+                    &format!("{} does not support interrupt wake", device.compatible),
+                ));
+            }
+            if let Some(Resource::GpioInterrupt { trigger, .. }) = resources.get(resource) {
+                if *trigger != binding.interrupt_trigger.unwrap_or(Trigger::Rising) {
+                    return Err(diagnostic(
+                        origins,
+                        &format!("devices.{id}.wake.resource"),
+                        "GPIO edge does not match the driver interrupt polarity",
+                    ));
+                }
+            }
         }
     }
     for (alias, alias_device) in aliases
@@ -1469,7 +1514,7 @@ mod tests {
         let sdk = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut catalogs = Catalogs::default();
         for capability in [
-            "imu", "gnss", "led", "display", "touch", "button", "audio", "camera",
+            "imu", "gnss", "led", "display", "touch", "button", "audio", "camera", "ppg",
         ] {
             catalogs
                 .insert(
@@ -1498,6 +1543,48 @@ mod tests {
             "devices":{"navigation":{"compatible":"u-blox,neo-m9n","bus":"uart1"}},
             "aliases":{"gnss":"navigation"}
         })
+    }
+
+    #[test]
+    fn optical_settings_and_wake_match_the_selected_driver() {
+        let catalogs = fixture_catalogs();
+        let data = json!({
+            "composition":{"version":1,"mode":"hardware"},
+            "hal":{"ppg":"nuttx"},
+            "resources":{
+                "spi":{"kind":"spi","device":"/dev/spi0","frequency":2000000},
+                "irq":{"kind":"gpio-interrupt","device":"/dev/gpio0","trigger":"falling"}
+            },
+            "devices":{"optical":{
+                "compatible":"adi,max86141","bus":"spi","chip-select":0,"spi-mode":0,
+                "wake":{"kind":"interrupt","resource":"irq"},
+                "ppg":{"led":1,"current-code":32,"sample-rate-hz":50,"adc-range-ua":16,"capacitance-pf":65}
+            }},
+            "aliases":{"ppg":"optical"}
+        });
+        let graph = resolve(&data, "none", &catalogs).unwrap().unwrap();
+        let source = crate::configuration::render_instances(&graph, &catalogs, "ppg").unwrap();
+        let settings = "ppg = ::r#max86141::ProfileSettings { r#adc_range_ua: 16, r#capacitance_pf: 65, r#current_code: 32, r#led: 1, r#sample_rate_hz: 50 }";
+        assert!(source.contains(settings));
+        assert!(source.contains("Some(\"/dev/gpio0\")"));
+        let mut wrong_edge = data.clone();
+        wrong_edge["resources"]["irq"]["trigger"] = json!("rising");
+        assert!(resolve(&wrong_edge, "none", &catalogs).unwrap_err().contains("interrupt polarity"));
+        let mut missing = data.clone();
+        missing["devices"]["optical"]["ppg"].as_object_mut().unwrap().remove("led");
+        assert!(resolve(&missing, "none", &catalogs).unwrap_err().contains("ppg.led"));
+        let mut bad_rate = data.clone();
+        bad_rate["devices"]["optical"]["ppg"]["sample-rate-hz"] = json!(100);
+        assert!(resolve(&bad_rate, "none", &catalogs).unwrap_err().contains("sample-rate-hz"));
+        let mut unknown = data.clone();
+        unknown["devices"]["optical"]["ppg"]["unexpected"] = json!(1);
+        assert!(resolve(&unknown, "none", &catalogs).unwrap_err().contains("ppg.unexpected"));
+        let mut periodic = data;
+        periodic["devices"]["optical"]["wake"] = json!({"kind":"periodic"});
+        periodic["resources"].as_object_mut().unwrap().remove("irq");
+        let graph = resolve(&periodic, "none", &catalogs).unwrap().unwrap();
+        let source = crate::configuration::render_instances(&graph, &catalogs, "ppg").unwrap();
+        assert!(source.contains(&format!("None, false, {settings}")));
     }
 
     #[test]
