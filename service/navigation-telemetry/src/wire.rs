@@ -1,5 +1,5 @@
 //! Transport-independent snapshots.
-use crate::{reading_status, Position, Reading, Snapshot};
+use crate::{Position, Reading, Snapshot, reading_status};
 use maps::Key;
 use std::fmt::{self, Write};
 use std::io;
@@ -229,6 +229,10 @@ fn encode(
     }
     if after_position && out.bytes().len() + capability.len() + end.len() <= 768 {
         out.write_str(capability)?;
+    }
+    const TEMPERATURE: &str = ",\"temperature_version\":1";
+    if scales.is_some() && out.bytes().len() + TEMPERATURE.len() + end.len() <= 768 {
+        out.write_str(TEMPERATURE)?;
     }
     out.write_str(end)
 }
@@ -464,9 +468,11 @@ mod tests {
     fn syslog_empty_interrupted_and_hard_read_failure_are_distinct() {
         assert!(syslog_frame::<288>(0, |_| Ok(0)).unwrap().is_none());
         for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
-            assert!(syslog_frame::<288>(0, |_| Err(kind.into()))
-                .unwrap()
-                .is_none());
+            assert!(
+                syslog_frame::<288>(0, |_| Err(kind.into()))
+                    .unwrap()
+                    .is_none()
+            );
         }
         let cause = syslog_frame::<288>(0, |_| Err(io::Error::from_raw_os_error(5)))
             .err()
@@ -594,6 +600,7 @@ mod tests {
             export_frame(&snapshot, [Some([0x3c23_d70a, 0x3c23_d70a]); 2], Some(tile)).unwrap();
         let json = std::str::from_utf8(ble.bytes()).unwrap();
         assert!(json.contains("\"syslog_version\":1}"));
+        assert!(json.contains("\"temperature_version\":1"));
         assert!(json.contains("\"tile\":[18,123456,234567]"));
         assert!(json.contains("\"received_ms\":120014"));
         assert!(!json.contains("time_source"));
@@ -653,9 +660,11 @@ mod tests {
             ..position
         };
         let with_heading = ble_frame_with_position(&snapshot, None, Some(heading), false).unwrap();
-        assert!(std::str::from_utf8(with_heading.bytes())
-            .unwrap()
-            .contains("\"heading_deg\":359"));
+        assert!(
+            std::str::from_utf8(with_heading.bytes())
+                .unwrap()
+                .contains("\"heading_deg\":359")
+        );
         let invalid_heading = Position {
             heading_deg: Some(360),
             ..position
@@ -743,9 +752,11 @@ mod tests {
         assert!(line.contains("\"position_version\":1"));
         assert!(!line.contains("\"position\":"));
         let frame = ble_frame_with_position(&snapshot, None, None, true).unwrap();
-        assert!(std::str::from_utf8(frame.bytes())
-            .unwrap()
-            .contains("\"position_stream\":10"));
+        assert!(
+            std::str::from_utf8(frame.bytes())
+                .unwrap()
+                .contains("\"position_stream\":10")
+        );
         assert!(
             !std::str::from_utf8(ble_frame(&snapshot, None).unwrap().bytes())
                 .unwrap()
@@ -843,6 +854,9 @@ mod tests {
         assert_eq!(&limited.bytes()[exact.len()..], frame.bytes());
 
         let body = line.strip_suffix(",\"syslog_version\":1}\n").unwrap();
+        let body = body
+            .strip_suffix(",\"temperature_version\":1")
+            .unwrap_or(body);
         let prefix = " ".repeat(768 - body.len() - 2);
         let mut limited = Text::<768>::new();
         limited.write_str(&prefix).unwrap();
