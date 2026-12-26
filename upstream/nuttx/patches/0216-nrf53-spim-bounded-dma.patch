@@ -1,0 +1,1069 @@
+diff --git a/arch/arm/src/nrf53/Kconfig b/arch/arm/src/nrf53/Kconfig
+index 501bb2d..4e9f91e 100644
+--- a/arch/arm/src/nrf53/Kconfig
++++ b/arch/arm/src/nrf53/Kconfig
+@@ -667,6 +667,17 @@ if NRF53_SPI_MASTER
+ config NRF53_SPI_MASTER_INTERRUPTS
+ 	bool "SPI Master interrupts support"
+ 	default n
++	select SPI_EXCHANGE_CHECKED if SPI_EXCHANGE
++
++config NRF53_SPI_MASTER_TIMEOUT_MS
++	int "SPI transfer and stop timeout margin (milliseconds)"
++	depends on NRF53_SPI_MASTER_INTERRUPTS
++	default 10
++	range 1 10000
++	---help---
++		Additional time allowed beyond the calculated wire time for
++		interrupt delivery and STOP. If STOPPED is missing, retain the
++		controller's EasyDMA storage and reject subsequent transfers.
+ 
+ endif # NRF53_SPI_MASTER
+ 
+diff --git a/arch/arm/src/nrf53/nrf53_spi.c b/arch/arm/src/nrf53/nrf53_spi.c
+index 6d9e7f4..b83e0fa 100644
+--- a/arch/arm/src/nrf53/nrf53_spi.c
++++ b/arch/arm/src/nrf53/nrf53_spi.c
+@@ -30,9 +30,12 @@
+ #include <errno.h>
+ #include <nuttx/debug.h>
+ #include <inttypes.h>
++#include <string.h>
+ 
+ #include <nuttx/irq.h>
+ #include <nuttx/arch.h>
++#include <nuttx/clock.h>
++#include <nuttx/semaphore.h>
+ #include <nuttx/mutex.h>
+ #include <arch/barriers.h>
+ #include <arch/board/board.h>
+@@ -50,6 +53,34 @@
+  * Private Types
+  ****************************************************************************/
+ 
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++
++/* In interrupt mode EasyDMA never accesses a caller-provided buffer.  One
++ * fixed-size TX/RX pair per bus remains owned even after an abort timeout.
++ */
++
++#define SPIM_DMA_CHUNK  256
++#define SPIM_XFER_INTS  (SPIM_INT_END | SPIM_INT_STOPPED)
++
++enum nrf53_spim_state_e
++{
++  SPIM_IDLE = 0,
++  SPIM_ACTIVE,
++  SPIM_STOPPING,
++  SPIM_ENDED,
++  SPIM_STOPPED
++};
++
++struct nrf53_spim_dma_s
++{
++  uint8_t tx[SPIM_DMA_CHUNK];
++  uint8_t rx[SPIM_DMA_CHUNK];
++};
++
++#endif
++
++#define SPIM_PIN_UNUSED UINT32_MAX
++
+ struct nrf53_spidev_s
+ {
+   struct spi_dev_s spidev;     /* Externally visible part of the SPI interface */
+@@ -58,6 +89,8 @@ struct nrf53_spidev_s
+   uint32_t         irq;        /* SPI IRQ number */
+ #endif
+   nrf53_pinset_t   sck_pin;    /* SCK pin configuration */
++  nrf53_pinset_t   miso_pin;
++  nrf53_pinset_t   mosi_pin;
+   uint32_t         frequency;  /* Requested clock frequency */
+   uint8_t          mode;       /* Mode 0,1,2,3 */
+ 
+@@ -66,8 +99,11 @@ struct nrf53_spidev_s
+                                 */
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+   sem_t            sem_isr;    /* Interrupt wait semaphore */
++  enum nrf53_spim_state_e state;
++  struct nrf53_spim_dma_s *dma;
+ #endif
+   bool             initialized;
++  bool             enabled;
+ };
+ 
+ /****************************************************************************
+@@ -107,6 +143,9 @@ static void nrf53_spi_recvblock(struct spi_dev_s *dev,
+ 
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+ static int nrf53_spi_isr(int irq, void *context, void *arg);
++static int nrf53_spi_exchange_checked(struct spi_dev_s *dev,
++                                      const void *txbuffer,
++                                      void *rxbuffer, size_t nwords);
+ #endif
+ 
+ /* Initialization */
+@@ -114,11 +153,13 @@ static int nrf53_spi_isr(int irq, void *context, void *arg);
+ static int nrf53_spi_init(struct nrf53_spidev_s *priv);
+ static void nrf53_spi_pselinit(struct nrf53_spidev_s *priv,
+                                uint32_t offset, nrf53_pinset_t pinset);
+-static void nrf53_spi_gpioinit(struct nrf53_spidev_s *priv);
++static int nrf53_spi_gpioinit(struct nrf53_spidev_s *priv);
++#if defined(CONFIG_PM) || defined(CONFIG_NRF53_SPI_MASTER_INTERRUPTS)
++static void nrf53_spi_gpiodeinit(struct nrf53_spidev_s *priv);
++#endif
+ 
+ #ifdef CONFIG_PM
+ static int nrf53_spi_deinit(struct nrf53_spidev_s *priv);
+-static void nrf53_spi_gpiodeinit(struct nrf53_spidev_s *priv);
+ 
+ static int nrf53_spi_pm_prepare(struct pm_callback_s *cb, int domain,
+                                 enum pm_state_e pmstate);
+@@ -141,6 +182,10 @@ struct pm_callback_s g_pm_callbacks =
+ /* SPI0 */
+ 
+ #ifdef CONFIG_NRF53_SPI0_MASTER
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++static struct nrf53_spim_dma_s g_spi0_dma aligned_data(4);
++#endif
++
+ static const struct spi_ops_s g_spi0ops =
+ {
+   .lock              = nrf53_spi_lock,
+@@ -170,6 +215,10 @@ static const struct spi_ops_s g_spi0ops =
+ #else
+   .registercallback  = NULL,                /* Not implemented */
+ #endif
++#if defined(CONFIG_SPI_EXCHANGE_CHECKED) && \
++    defined(CONFIG_NRF53_SPI_MASTER_INTERRUPTS)
++  .exchange_checked  = nrf53_spi_exchange_checked,
++#endif
+ };
+ 
+ static struct nrf53_spidev_s g_spi0dev =
+@@ -183,9 +232,20 @@ static struct nrf53_spidev_s g_spi0dev =
+   .lock      = NXMUTEX_INITIALIZER,
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+   .sem_isr   = SEM_INITIALIZER(0),
++  .dma       = &g_spi0_dma,
+   .irq       = NRF53_IRQ_SERIAL0,
+ #endif
+   .sck_pin   = BOARD_SPI0_SCK_PIN,
++#ifdef BOARD_SPI0_MISO_PIN
++  .miso_pin  = BOARD_SPI0_MISO_PIN,
++#else
++  .miso_pin  = SPIM_PIN_UNUSED,
++#endif
++#ifdef BOARD_SPI0_MOSI_PIN
++  .mosi_pin  = BOARD_SPI0_MOSI_PIN,
++#else
++  .mosi_pin  = SPIM_PIN_UNUSED,
++#endif
+   .frequency = 0,
+   .mode      = 0
+ };
+@@ -194,6 +254,10 @@ static struct nrf53_spidev_s g_spi0dev =
+ /* SPI1 */
+ 
+ #ifdef CONFIG_NRF53_SPI1_MASTER
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++static struct nrf53_spim_dma_s g_spi1_dma aligned_data(4);
++#endif
++
+ static const struct spi_ops_s g_spi1ops =
+ {
+   .lock              = nrf53_spi_lock,
+@@ -223,6 +287,10 @@ static const struct spi_ops_s g_spi1ops =
+ #else
+   .registercallback  = NULL,                /* Not implemented */
+ #endif
++#if defined(CONFIG_SPI_EXCHANGE_CHECKED) && \
++    defined(CONFIG_NRF53_SPI_MASTER_INTERRUPTS)
++  .exchange_checked  = nrf53_spi_exchange_checked,
++#endif
+ };
+ 
+ static struct nrf53_spidev_s g_spi1dev =
+@@ -236,9 +304,20 @@ static struct nrf53_spidev_s g_spi1dev =
+   .lock      = NXMUTEX_INITIALIZER,
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+   .sem_isr   = SEM_INITIALIZER(0),
++  .dma       = &g_spi1_dma,
+   .irq       = NRF53_IRQ_SERIAL1,
+ #endif
+   .sck_pin   = BOARD_SPI1_SCK_PIN,
++#ifdef BOARD_SPI1_MISO_PIN
++  .miso_pin  = BOARD_SPI1_MISO_PIN,
++#else
++  .miso_pin  = SPIM_PIN_UNUSED,
++#endif
++#ifdef BOARD_SPI1_MOSI_PIN
++  .mosi_pin  = BOARD_SPI1_MOSI_PIN,
++#else
++  .mosi_pin  = SPIM_PIN_UNUSED,
++#endif
+   .frequency = 0,
+   .mode      = 0
+ };
+@@ -247,6 +326,10 @@ static struct nrf53_spidev_s g_spi1dev =
+ /* SPI2 */
+ 
+ #ifdef CONFIG_NRF53_SPI2_MASTER
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++static struct nrf53_spim_dma_s g_spi2_dma aligned_data(4);
++#endif
++
+ static const struct spi_ops_s g_spi2ops =
+ {
+   .lock              = nrf53_spi_lock,
+@@ -276,6 +359,10 @@ static const struct spi_ops_s g_spi2ops =
+ #else
+   .registercallback  = NULL,                /* Not implemented */
+ #endif
++#if defined(CONFIG_SPI_EXCHANGE_CHECKED) && \
++    defined(CONFIG_NRF53_SPI_MASTER_INTERRUPTS)
++  .exchange_checked  = nrf53_spi_exchange_checked,
++#endif
+ };
+ 
+ static struct nrf53_spidev_s g_spi2dev =
+@@ -289,9 +376,20 @@ static struct nrf53_spidev_s g_spi2dev =
+   .lock      = NXMUTEX_INITIALIZER,
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+   .sem_isr   = SEM_INITIALIZER(0),
++  .dma       = &g_spi2_dma,
+   .irq       = NRF53_IRQ_SERIAL2,
+ #endif
+   .sck_pin   = BOARD_SPI2_SCK_PIN,
++#ifdef BOARD_SPI2_MISO_PIN
++  .miso_pin  = BOARD_SPI2_MISO_PIN,
++#else
++  .miso_pin  = SPIM_PIN_UNUSED,
++#endif
++#ifdef BOARD_SPI2_MOSI_PIN
++  .mosi_pin  = BOARD_SPI2_MOSI_PIN,
++#else
++  .mosi_pin  = SPIM_PIN_UNUSED,
++#endif
+   .frequency = 0,
+   .mode      = 0
+ };
+@@ -300,6 +398,10 @@ static struct nrf53_spidev_s g_spi2dev =
+ /* SPI3 */
+ 
+ #ifdef CONFIG_NRF53_SPI3_MASTER
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++static struct nrf53_spim_dma_s g_spi3_dma aligned_data(4);
++#endif
++
+ static const struct spi_ops_s g_spi3ops =
+ {
+   .lock              = nrf53_spi_lock,
+@@ -329,6 +431,10 @@ static const struct spi_ops_s g_spi3ops =
+ #else
+   .registercallback  = NULL,                /* Not implemented */
+ #endif
++#if defined(CONFIG_SPI_EXCHANGE_CHECKED) && \
++    defined(CONFIG_NRF53_SPI_MASTER_INTERRUPTS)
++  .exchange_checked  = nrf53_spi_exchange_checked,
++#endif
+ };
+ 
+ static struct nrf53_spidev_s g_spi3dev =
+@@ -342,9 +448,20 @@ static struct nrf53_spidev_s g_spi3dev =
+   .lock      = NXMUTEX_INITIALIZER,
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+   .sem_isr   = SEM_INITIALIZER(0),
++  .dma       = &g_spi3_dma,
+   .irq       = NRF53_IRQ_SERIAL3,
+ #endif
+   .sck_pin   = BOARD_SPI3_SCK_PIN,
++#ifdef BOARD_SPI3_MISO_PIN
++  .miso_pin  = BOARD_SPI3_MISO_PIN,
++#else
++  .miso_pin  = SPIM_PIN_UNUSED,
++#endif
++#ifdef BOARD_SPI3_MOSI_PIN
++  .mosi_pin  = BOARD_SPI3_MOSI_PIN,
++#else
++  .mosi_pin  = SPIM_PIN_UNUSED,
++#endif
+   .frequency = 0,
+   .mode      = 0
+ };
+@@ -353,6 +470,10 @@ static struct nrf53_spidev_s g_spi3dev =
+ /* SPI4 */
+ 
+ #ifdef CONFIG_NRF53_SPI4_MASTER
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++static struct nrf53_spim_dma_s g_spi4_dma aligned_data(4);
++#endif
++
+ static const struct spi_ops_s g_spi4ops =
+ {
+   .lock              = nrf53_spi_lock,
+@@ -382,6 +503,10 @@ static const struct spi_ops_s g_spi4ops =
+ #else
+   .registercallback  = NULL,                /* Not implemented */
+ #endif
++#if defined(CONFIG_SPI_EXCHANGE_CHECKED) && \
++    defined(CONFIG_NRF53_SPI_MASTER_INTERRUPTS)
++  .exchange_checked  = nrf53_spi_exchange_checked,
++#endif
+ };
+ 
+ static struct nrf53_spidev_s g_spi4dev =
+@@ -395,9 +520,20 @@ static struct nrf53_spidev_s g_spi4dev =
+   .lock      = NXMUTEX_INITIALIZER,
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+   .sem_isr   = SEM_INITIALIZER(0),
++  .dma       = &g_spi4_dma,
+   .irq       = NRF53_IRQ_SPI4,
+ #endif
+   .sck_pin   = BOARD_SPI4_SCK_PIN,
++#ifdef BOARD_SPI4_MISO_PIN
++  .miso_pin  = BOARD_SPI4_MISO_PIN,
++#else
++  .miso_pin  = SPIM_PIN_UNUSED,
++#endif
++#ifdef BOARD_SPI4_MOSI_PIN
++  .mosi_pin  = BOARD_SPI4_MOSI_PIN,
++#else
++  .mosi_pin  = SPIM_PIN_UNUSED,
++#endif
+   .frequency = 0,
+   .mode      = 0
+ };
+@@ -445,24 +581,83 @@ static inline uint32_t nrf53_spi_getreg(struct nrf53_spidev_s *priv,
+  ****************************************************************************/
+ 
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++static void nrf53_spi_ack(struct nrf53_spidev_s *priv, uint32_t offset)
++{
++  nrf53_spi_putreg(priv, offset, 0);
++  (void)nrf53_spi_getreg(priv, offset);
++}
++
+ static int nrf53_spi_isr(int irq, void *context, void *arg)
+ {
+-  struct nrf53_spidev_s *priv = (struct nrf53_spidev_s *)arg;
++  struct nrf53_spidev_s *priv = arg;
++  bool stopped = nrf53_spi_getreg(priv,
++                   NRF53_SPIM_EVENTS_STOPPED_OFFSET) != 0;
++  bool ended = nrf53_spi_getreg(priv, NRF53_SPIM_EVENTS_END_OFFSET) != 0;
++  bool complete = false;
+ 
+-  /* Get interrupt event */
++  if (ended)
++    {
++      nrf53_spi_ack(priv, NRF53_SPIM_EVENTS_END_OFFSET);
++    }
+ 
+-  if (nrf53_spi_getreg(priv, NRF53_SPIM_EVENTS_END_OFFSET) == 1)
++  if (stopped)
+     {
+-      /* Transfer is complete */
++      nrf53_spi_ack(priv, NRF53_SPIM_EVENTS_STOPPED_OFFSET);
++      if (priv->state == SPIM_ACTIVE || priv->state == SPIM_STOPPING)
++        {
++          priv->state = SPIM_STOPPED;
++          complete = true;
++        }
++    }
++  else if (ended && priv->state == SPIM_ACTIVE)
++    {
++      /* END proves both EasyDMA channels have retired the buffers.  After
++       * a STOP request, however, END may describe a partial transfer.
++       */
+ 
++      priv->state = SPIM_ENDED;
++      complete = true;
++    }
++
++  if (complete)
++    {
++      nrf53_spi_putreg(priv, NRF53_SPIM_INTENCLR_OFFSET, SPIM_XFER_INTS);
+       nxsem_post(&priv->sem_isr);
++    }
+ 
+-      /* Clear event */
++  return OK;
++}
+ 
+-      nrf53_spi_putreg(priv, NRF53_SPIM_EVENTS_END_OFFSET, 0);
++static int nrf53_spi_reap(struct nrf53_spidev_s *priv)
++{
++  irqstate_t flags = enter_critical_section();
++  int ret = OK;
++
++  if (priv->state == SPIM_ACTIVE || priv->state == SPIM_STOPPING)
++    {
++      ret = -EBUSY;
++    }
++  else
++    {
++      priv->state = SPIM_IDLE;
+     }
+ 
+-  return OK;
++  leave_critical_section(flags);
++  return ret;
++}
++#endif
++
++#ifdef CONFIG_PM
++static bool nrf53_spi_busy(struct nrf53_spidev_s *priv)
++{
++  irqstate_t flags = enter_critical_section();
++  bool busy = nxmutex_is_locked(&priv->lock);
++
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++  busy |= priv->state == SPIM_ACTIVE || priv->state == SPIM_STOPPING;
++#endif
++  leave_critical_section(flags);
++  return busy;
+ }
+ #endif
+ 
+@@ -476,25 +671,47 @@ static int nrf53_spi_isr(int irq, void *context, void *arg)
+ 
+ static int nrf53_spi_init(struct nrf53_spidev_s *priv)
+ {
++  int ret;
++
++  if (priv->enabled)
++    {
++      return OK;
++    }
++
++#ifdef CONFIG_PM
++  if (priv->initialized && nrf53_spi_busy(priv))
++    {
++      return -EBUSY;
++    }
++#endif
++
+   /* Disable SPI */
+ 
+   nrf53_spi_putreg(priv, NRF53_SPIM_ENABLE_OFFSET, SPIM_ENABLE_DIS);
++  priv->enabled = false;
+ 
+   /* Configure SPI pins */
+ 
+-  nrf53_spi_gpioinit(priv);
++  ret = nrf53_spi_gpioinit(priv);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+   /* NOTE: Chip select pin must be configured by board-specific logic */
+ 
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+-  /* Enable interrupts for RX and TX done */
+-
+-  nrf53_spi_putreg(priv, NRF53_SPIM_INTENSET_OFFSET, SPIM_INT_END);
++  nrf53_spi_putreg(priv, NRF53_SPIM_INTENCLR_OFFSET, SPIM_XFER_INTS);
++  nrf53_spi_putreg(priv, NRF53_SPIM_RXDLIST_OFFSET, 0);
++  nrf53_spi_putreg(priv, NRF53_SPIM_TXDLIST_OFFSET, 0);
++  nrf53_spi_ack(priv, NRF53_SPIM_EVENTS_END_OFFSET);
++  nrf53_spi_ack(priv, NRF53_SPIM_EVENTS_STOPPED_OFFSET);
+ #endif
+ 
+   /* Enable SPI */
+ 
+   nrf53_spi_putreg(priv, NRF53_SPIM_ENABLE_OFFSET, SPIM_ENABLE_EN);
++  priv->enabled = true;
+ 
+   return OK;
+ }
+@@ -510,9 +727,20 @@ static int nrf53_spi_init(struct nrf53_spidev_s *priv)
+ 
+ static int nrf53_spi_deinit(struct nrf53_spidev_s *priv)
+ {
++  if (!priv->enabled)
++    {
++      return OK;
++    }
++
++  if (nrf53_spi_busy(priv))
++    {
++      return -EBUSY;
++    }
++
+   /* Disable SPI */
+ 
+   nrf53_spi_putreg(priv, NRF53_SPIM_ENABLE_OFFSET, SPIM_ENABLE_DIS);
++  priv->enabled = false;
+ 
+   /* Unconfigure SPI pins */
+ 
+@@ -550,169 +778,82 @@ static void nrf53_spi_pselinit(struct nrf53_spidev_s *priv,
+  *
+  ****************************************************************************/
+ 
+-static void nrf53_spi_gpioinit(struct nrf53_spidev_s *priv)
++static int nrf53_spi_gpioinit(struct nrf53_spidev_s *priv)
+ {
+-  nrf53_gpio_config(priv->sck_pin);
+-  nrf53_spi_pselinit(priv, NRF53_SPIM_PSELSCK_OFFSET, priv->sck_pin);
+-
+-#ifdef CONFIG_NRF53_SPI0_MASTER
+-  if (priv == &g_spi0dev)
++  const nrf53_pinset_t pins[] =
+     {
+-#ifdef BOARD_SPI0_MISO_PIN
+-      nrf53_gpio_config(BOARD_SPI0_MISO_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMISO_OFFSET,
+-                         BOARD_SPI0_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI0_MOSI_PIN
+-      nrf53_gpio_config(BOARD_SPI0_MOSI_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMOSI_OFFSET,
+-                         BOARD_SPI0_MOSI_PIN);
+-      nrf53_gpio_write(BOARD_SPI0_MOSI_PIN, false);
+-#endif
+-    }
+-#endif
++      priv->sck_pin, priv->miso_pin, priv->mosi_pin
++    };
+ 
+-#ifdef CONFIG_NRF53_SPI1_MASTER
+-  if (priv == &g_spi1dev)
++  const uint16_t offsets[] =
+     {
+-#ifdef BOARD_SPI1_MISO_PIN
+-      nrf53_gpio_config(BOARD_SPI1_MISO_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMISO_OFFSET,
+-                         BOARD_SPI1_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI1_MOSI_PIN
+-      nrf53_gpio_config(BOARD_SPI1_MOSI_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMOSI_OFFSET,
+-                         BOARD_SPI1_MOSI_PIN);
+-      nrf53_gpio_write(BOARD_SPI1_MOSI_PIN, false);
+-#endif
+-    }
+-#endif
++      NRF53_SPIM_PSELSCK_OFFSET, NRF53_SPIM_PSELMISO_OFFSET,
++      NRF53_SPIM_PSELMOSI_OFFSET
++    };
+ 
+-#ifdef CONFIG_NRF53_SPI2_MASTER
+-  if (priv == &g_spi2dev)
+-    {
+-#ifdef BOARD_SPI2_MISO_PIN
+-      nrf53_gpio_config(BOARD_SPI2_MISO_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMISO_OFFSET,
+-                         BOARD_SPI2_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI2_MOSI_PIN
+-      nrf53_gpio_config(BOARD_SPI2_MOSI_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMOSI_OFFSET,
+-                         BOARD_SPI2_MOSI_PIN);
+-      nrf53_gpio_write(BOARD_SPI2_MOSI_PIN, false);
+-#endif
+-    }
+-#endif
++  int i;
++  int ret;
+ 
+-#ifdef CONFIG_NRF53_SPI3_MASTER
+-  if (priv == &g_spi3dev)
++  for (i = 0; i < 3; i++)
+     {
+-#ifdef BOARD_SPI3_MISO_PIN
+-      nrf53_gpio_config(BOARD_SPI3_MISO_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMISO_OFFSET,
+-                         BOARD_SPI3_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI3_MOSI_PIN
+-      nrf53_gpio_config(BOARD_SPI3_MOSI_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMOSI_OFFSET,
+-                         BOARD_SPI3_MOSI_PIN);
+-      nrf53_gpio_write(BOARD_SPI3_MOSI_PIN, false);
+-#endif
++      if (pins[i] == SPIM_PIN_UNUSED)
++        {
++          nrf53_spi_putreg(priv, offsets[i], SPIM_PSEL_RESET);
++          continue;
++        }
++
++      ret = nrf53_gpio_config(pins[i]);
++      if (ret < 0)
++        {
++          /* The GPIO API may already have changed the failing pin. */
++
++          for (; i >= 0; i--)
++            {
++              if (pins[i] != SPIM_PIN_UNUSED)
++                {
++                  nrf53_gpio_unconfig(pins[i]);
++                  nrf53_spi_putreg(priv, offsets[i], SPIM_PSEL_RESET);
++                }
++            }
++
++          return ret;
++        }
++
++      nrf53_spi_pselinit(priv, offsets[i], pins[i]);
+     }
+-#endif
+ 
+-#ifdef CONFIG_NRF53_SPI4_MASTER
+-  if (priv == &g_spi4dev)
++  if (priv->mosi_pin != SPIM_PIN_UNUSED)
+     {
+-#ifdef BOARD_SPI4_MISO_PIN
+-      nrf53_gpio_config(BOARD_SPI4_MISO_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMISO_OFFSET,
+-                         BOARD_SPI4_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI4_MOSI_PIN
+-      nrf53_gpio_config(BOARD_SPI4_MOSI_PIN);
+-      nrf53_spi_pselinit(priv, NRF53_SPIM_PSELMOSI_OFFSET,
+-                         BOARD_SPI4_MOSI_PIN);
+-      nrf53_gpio_write(BOARD_SPI4_MOSI_PIN, false);
+-#endif
++      nrf53_gpio_write(priv->mosi_pin, false);
+     }
+-#endif
++
++  return OK;
+ }
+ 
+-#ifdef CONFIG_PM
++#if defined(CONFIG_PM) || defined(CONFIG_NRF53_SPI_MASTER_INTERRUPTS)
+ /****************************************************************************
+- * Name: nrf53_spi_gpioinit
++ * Name: nrf53_spi_gpiodeinit
+  *
+  * Description:
+- *   Configure GPIO for SPI pins
++ *   Release SPI pins with the controller disabled.
+  *
+  ****************************************************************************/
+ 
+ static void nrf53_spi_gpiodeinit(struct nrf53_spidev_s *priv)
+ {
++  nrf53_spi_putreg(priv, NRF53_SPIM_PSELSCK_OFFSET, SPIM_PSEL_RESET);
++  nrf53_spi_putreg(priv, NRF53_SPIM_PSELMISO_OFFSET, SPIM_PSEL_RESET);
++  nrf53_spi_putreg(priv, NRF53_SPIM_PSELMOSI_OFFSET, SPIM_PSEL_RESET);
+   nrf53_gpio_unconfig(priv->sck_pin);
+-
+-#ifdef CONFIG_NRF53_SPI0_MASTER
+-  if (priv == &g_spi0dev)
++  if (priv->miso_pin != SPIM_PIN_UNUSED)
+     {
+-#ifdef BOARD_SPI0_MISO_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI0_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI0_MOSI_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI0_MOSI_PIN);
+-#endif
++      nrf53_gpio_unconfig(priv->miso_pin);
+     }
+-#endif
+ 
+-#ifdef CONFIG_NRF53_SPI1_MASTER
+-  if (priv == &g_spi1dev)
++  if (priv->mosi_pin != SPIM_PIN_UNUSED)
+     {
+-#ifdef BOARD_SPI1_MISO_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI1_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI1_MOSI_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI1_MOSI_PIN);
+-#endif
++      nrf53_gpio_unconfig(priv->mosi_pin);
+     }
+-#endif
+-
+-#ifdef CONFIG_NRF53_SPI2_MASTER
+-  if (priv == &g_spi2dev)
+-    {
+-#ifdef BOARD_SPI2_MISO_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI2_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI2_MOSI_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI2_MOSI_PIN);
+-#endif
+-    }
+-#endif
+-
+-#ifdef CONFIG_NRF53_SPI3_MASTER
+-  if (priv == &g_spi3dev)
+-    {
+-#ifdef BOARD_SPI3_MISO_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI3_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI3_MOSI_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI3_MOSI_PIN);
+-#endif
+-    }
+-#endif
+-
+-#ifdef CONFIG_NRF53_SPI4_MASTER
+-  if (priv == &g_spi4dev)
+-    {
+-#ifdef BOARD_SPI4_MISO_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI4_MISO_PIN);
+-#endif
+-#ifdef BOARD_SPI4_MOSI_PIN
+-      nrf53_gpio_unconfig(BOARD_SPI4_MOSI_PIN);
+-#endif
+-    }
+-#endif
+ }
+ #endif
+ 
+@@ -745,6 +886,21 @@ static int nrf53_spi_lock(struct spi_dev_s *dev, bool lock)
+   if (lock)
+     {
+       ret = nxmutex_lock(&priv->lock);
++      if (ret == OK)
++        {
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++          ret = nrf53_spi_reap(priv);
++#endif
++          if (ret == OK && !priv->enabled)
++            {
++              ret = -ENODEV;
++            }
++
++          if (ret < 0)
++            {
++              nxmutex_unlock(&priv->lock);
++            }
++        }
+     }
+   else
+     {
+@@ -1073,6 +1229,186 @@ static uint32_t nrf53_spi_send(struct spi_dev_s *dev, uint32_t wd)
+  *
+  ****************************************************************************/
+ 
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++
++static int nrf53_spi_chunk(struct nrf53_spidev_s *priv,
++                           const uint8_t *tx, uint8_t *rx, size_t len)
++{
++  uint32_t timeout = MSEC2TICK(CONFIG_NRF53_SPI_MASTER_TIMEOUT_MS);
++  uint32_t wire_us = (8 * len * USEC_PER_SEC + priv->frequency - 1) /
++                     priv->frequency;
++  enum nrf53_spim_state_e state;
++  irqstate_t flags;
++  int ret;
++
++  if (tx != NULL)
++    {
++      memcpy(priv->dma->tx, tx, len);
++    }
++
++  nrf53_spi_putreg(priv, NRF53_SPIM_TXDPTR_OFFSET,
++                    (uintptr_t)priv->dma->tx);
++  nrf53_spi_putreg(priv, NRF53_SPIM_TXDMAXCNT_OFFSET, tx ? len : 0);
++  nrf53_spi_putreg(priv, NRF53_SPIM_RXDPTR_OFFSET,
++                    (uintptr_t)priv->dma->rx);
++  nrf53_spi_putreg(priv, NRF53_SPIM_RXDMAXCNT_OFFSET, rx ? len : 0);
++
++  flags = enter_critical_section();
++
++  /* A late STOPPED may have left a single completion notification. */
++
++  ret = nxsem_trywait(&priv->sem_isr);
++  if (ret < 0 && ret != -EAGAIN)
++    {
++      leave_critical_section(flags);
++      return ret;
++    }
++
++  nrf53_spi_ack(priv, NRF53_SPIM_EVENTS_END_OFFSET);
++  nrf53_spi_ack(priv, NRF53_SPIM_EVENTS_STOPPED_OFFSET);
++  nrf53_clrpend(priv->irq);
++  priv->state = SPIM_ACTIVE;
++  nrf53_spi_putreg(priv, NRF53_SPIM_INTENSET_OFFSET, SPIM_XFER_INTS);
++  UP_DMB();
++  nrf53_spi_putreg(priv, NRF53_SPIM_TASK_START_OFFSET, SPIM_TASKS_START);
++  leave_critical_section(flags);
++
++  ret = nxsem_tickwait_uninterruptible(&priv->sem_isr,
++                                      USEC2TICK(wire_us) + timeout);
++  flags = enter_critical_section();
++  state = priv->state;
++  if (state == SPIM_ACTIVE)
++    {
++      if (ret >= 0)
++        {
++          ret = -EIO;
++        }
++
++      /* Normal END releases both DMA buffers.  On timeout/cancellation,
++       * request STOP once and require STOPPED because END can be partial.
++       */
++
++      priv->state = SPIM_STOPPING;
++      nrf53_spi_putreg(priv, NRF53_SPIM_INTENCLR_OFFSET, SPIM_INT_END);
++      if (!nrf53_spi_getreg(priv, NRF53_SPIM_EVENTS_STOPPED_OFFSET))
++        {
++          nrf53_spi_putreg(priv, NRF53_SPIM_TASK_STOP_OFFSET,
++                            SPIM_TASKS_STOP);
++        }
++    }
++
++  leave_critical_section(flags);
++  if (state == SPIM_ACTIVE)
++    {
++      int cleanup = nxsem_tickwait_uninterruptible(&priv->sem_isr, timeout);
++
++      if (cleanup == -ECANCELED)
++        {
++          ret = cleanup;
++        }
++
++      flags = enter_critical_section();
++      state = priv->state;
++      leave_critical_section(flags);
++      if (state != SPIM_STOPPED)
++        {
++          /* The driver owns the DMA storage.  Keep the peripheral
++           * quarantined, without releasing or reprogramming that storage.
++           */
++
++          return ret;
++        }
++    }
++
++  if (ret >= 0)
++    {
++      if (state != SPIM_ENDED ||
++          nrf53_spi_getreg(priv, NRF53_SPIM_TXDAMOUNT_OFFSET) !=
++          (tx ? len : 0) ||
++          nrf53_spi_getreg(priv, NRF53_SPIM_RXDMAMOUNT_OFFSET) !=
++          (rx ? len : 0))
++        {
++          ret = -EIO;
++        }
++    }
++
++  if (ret == OK && rx != NULL)
++    {
++      UP_DMB();
++      memcpy(rx, priv->dma->rx, len);
++    }
++
++  nrf53_spi_reap(priv);
++  return ret;
++}
++
++static int nrf53_spi_exchange_checked(struct spi_dev_s *dev,
++                                      const void *txbuffer,
++                                      void *rxbuffer, size_t nwords)
++{
++  struct nrf53_spidev_s *priv = (struct nrf53_spidev_s *)dev;
++  const uint8_t *tx = txbuffer;
++  uint8_t *rx = rxbuffer;
++  size_t len;
++  int ret;
++
++  if (nwords == 0)
++    {
++      return OK;
++    }
++
++  if (priv->frequency == 0 || (tx == NULL && rx == NULL))
++    {
++      return -EINVAL;
++    }
++
++  ret = nrf53_spi_reap(priv);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  /* Maintain the caller's chip select and bus lock across larger native
++   * requests.  The ordinary descriptor path is at most one 256-byte chunk.
++   */
++
++  while (nwords > 0)
++    {
++      len = nwords > SPIM_DMA_CHUNK ? SPIM_DMA_CHUNK : nwords;
++      ret = nrf53_spi_chunk(priv, tx, rx, len);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      if (tx != NULL)
++        {
++          tx += len;
++        }
++
++      if (rx != NULL)
++        {
++          rx += len;
++        }
++
++      nwords -= len;
++    }
++
++  return OK;
++}
++
++static void nrf53_spi_exchange(struct spi_dev_s *dev,
++                               const void *txbuffer,
++                               void *rxbuffer, size_t nwords)
++{
++  /* The standard legacy callback is void.  Checked transactions use the
++   * optional exchange_checked operation to receive the transfer error.
++   */
++
++  (void)nrf53_spi_exchange_checked(dev, txbuffer, rxbuffer, nwords);
++}
++
++#else
+ static void nrf53_spi_exchange(struct spi_dev_s *dev,
+                                const void *txbuffer,
+                                void *rxbuffer, size_t nwords)
+@@ -1146,7 +1482,6 @@ static void nrf53_spi_exchange(struct spi_dev_s *dev,
+ 
+       nrf53_spi_putreg(priv, NRF53_SPIM_TASK_START_OFFSET, SPIM_TASKS_START);
+ 
+-#ifndef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+       /* Wait for RX done and TX done */
+ 
+       while (nrf53_spi_getreg(priv, NRF53_SPIM_EVENTS_END_OFFSET) != 1);
+@@ -1154,11 +1489,6 @@ static void nrf53_spi_exchange(struct spi_dev_s *dev,
+       /* Clear event */
+ 
+       nrf53_spi_putreg(priv, NRF53_SPIM_EVENTS_END_OFFSET, 0);
+-#else
+-      /* Wait for transfer complete */
+-
+-      nxsem_wait_uninterruptible(&priv->sem_isr);
+-#endif
+ 
+       regval = nrf53_spi_getreg(priv, NRF53_SPIM_TXDAMOUNT_OFFSET);
+       if (regval != transfer_size)
+@@ -1198,6 +1528,8 @@ static void nrf53_spi_exchange(struct spi_dev_s *dev,
+     }
+ }
+ 
++#endif
++
+ #ifndef CONFIG_SPI_EXCHANGE
+ 
+ /****************************************************************************
+@@ -1284,31 +1616,35 @@ static int nrf53_spi_trigger(struct spi_dev_s *dev)
+ static int nrf53_spi_pm_prepare(struct pm_callback_s *cb, int domain,
+                                 enum pm_state_e pmstate)
+ {
++  /* PM holds the domain IRQ lock through prepare and notify.  This
++   * controller's application core executes on one CPU.
++   */
++
+   if (pmstate == PM_STANDBY || pmstate == PM_SLEEP)
+     {
+       bool active = false;
+ 
+ #ifdef CONFIG_NRF53_SPI0_MASTER
+-      active |= nrf53_spi_getreg(&g_spi0dev, SPIM_EVENTS_STARTED);
++      active |= nrf53_spi_busy(&g_spi0dev);
+ #endif
+ #ifdef CONFIG_NRF53_SPI1_MASTER
+-      active |= nrf53_spi_getreg(&g_spi1dev, SPIM_EVENTS_STARTED);
++      active |= nrf53_spi_busy(&g_spi1dev);
+ #endif
+ #ifdef CONFIG_NRF53_SPI2_MASTER
+-      active |= nrf53_spi_getreg(&g_spi2dev, SPIM_EVENTS_STARTED);
++      active |= nrf53_spi_busy(&g_spi2dev);
+ #endif
+ #ifdef CONFIG_NRF53_SPI3_MASTER
+-      active |= nrf53_spi_getreg(&g_spi3dev, SPIM_EVENTS_STARTED);
++      active |= nrf53_spi_busy(&g_spi3dev);
+ #endif
+ #ifdef CONFIG_NRF53_SPI4_MASTER
+-      active |= nrf53_spi_getreg(&g_spi4dev, SPIM_EVENTS_STARTED);
++      active |= nrf53_spi_busy(&g_spi4dev);
+ #endif
+ 
+       if (active)
+         {
+           /* SPI is being used, cannot disable */
+ 
+-          return -1;
++          return -EBUSY;
+         }
+       else
+         {
+@@ -1434,6 +1770,7 @@ static void nrf53_spi_pm_notify(struct pm_callback_s *cb, int domain,
+ struct spi_dev_s *nrf53_spibus_initialize(int port)
+ {
+   struct nrf53_spidev_s *priv = NULL;
++  int ret;
+ 
+   /* Get SPI driver data */
+ 
+@@ -1485,20 +1822,55 @@ struct spi_dev_s *nrf53_spibus_initialize(int port)
+         }
+     }
+ 
+-  /* Initialize the SPI */
++  ret = nxmutex_lock(&priv->lock);
++  if (ret < 0)
++    {
++      return NULL;
++    }
++
++  if (priv->initialized)
++    {
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++      ret = nrf53_spi_reap(priv);
++#endif
++      nxmutex_unlock(&priv->lock);
++      return ret == OK && priv->enabled ? &priv->spidev : NULL;
++    }
+ 
+-  nrf53_spi_init(priv);
++#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
++  /* The IRQ signals completion; the waiter never owns this semaphore. */
+ 
+-  /* Mark device as initialized */
++  ret = nxsem_set_protocol(&priv->sem_isr, SEM_PRIO_NONE);
++  if (ret < 0)
++    {
++      nxmutex_unlock(&priv->lock);
++      return NULL;
++    }
++#endif
+ 
+-  priv->initialized = true;
++  ret = nrf53_spi_init(priv);
++  if (ret < 0)
++    {
++      nxmutex_unlock(&priv->lock);
++      return NULL;
++    }
+ 
+ #ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS
+-  /* Attach SPI interrupt */
++  ret = irq_attach(priv->irq, nrf53_spi_isr, priv);
++  if (ret < 0)
++    {
++      nrf53_spi_putreg(priv, NRF53_SPIM_ENABLE_OFFSET, SPIM_ENABLE_DIS);
++      priv->enabled = false;
++      nrf53_spi_gpiodeinit(priv);
++      nxmutex_unlock(&priv->lock);
++      return NULL;
++    }
+ 
+-  irq_attach(priv->irq, nrf53_spi_isr, priv);
++  nrf53_clrpend(priv->irq);
+   up_enable_irq(priv->irq);
+ #endif
++  priv->initialized = true;
++  nxmutex_unlock(&priv->lock);
+ 
+ errout:
+   return (struct spi_dev_s *)priv;

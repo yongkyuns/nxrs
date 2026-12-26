@@ -1,0 +1,100 @@
+diff --git a/drivers/spi/Kconfig b/drivers/spi/Kconfig
+index e9bb16a..de1780d 100644
+--- a/drivers/spi/Kconfig
++++ b/drivers/spi/Kconfig
+@@ -117,6 +117,15 @@ config SPI_EXCHANGE
+ 		Driver supports a single exchange method (vs a recvblock() and
+ 		sndblock() methods).
+ 
++config SPI_EXCHANGE_CHECKED
++	bool
++	depends on SPI_EXCHANGE
++	default n
++	---help---
++		Selected by controllers that can report transfer errors through
++		the optional checked exchange operation. The legacy exchange
++		interface remains available for existing clients.
++
+ config SPI_CMDDATA
+ 	bool "SPI CMD/DATA"
+ 	default n
+diff --git a/drivers/spi/spi_transfer.c b/drivers/spi/spi_transfer.c
+index cb38c37..58283a5 100644
+--- a/drivers/spi/spi_transfer.c
++++ b/drivers/spi/spi_transfer.c
+@@ -59,14 +59,19 @@
+ int spi_transfer(FAR struct spi_dev_s *spi, FAR struct spi_sequence_s *seq)
+ {
+   FAR struct spi_trans_s *trans;
+-  int ret = OK;
++  int ret;
++  int unlock;
+   int i;
+ 
+   DEBUGASSERT(spi != NULL && seq != NULL && seq->trans != NULL);
+ 
+   /* Get exclusive access to the SPI bus */
+ 
+-  SPI_LOCK(spi, true);
++  ret = SPI_LOCK(spi, true);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+   /* Establish the fixed SPI attributes for all transfers in the sequence */
+ 
+@@ -121,7 +126,21 @@ int spi_transfer(FAR struct spi_dev_s *spi, FAR struct spi_sequence_s *seq)
+ 
+       /* Perform the transfer */
+ 
+-      SPI_EXCHANGE(spi, trans->txbuffer, trans->rxbuffer, trans->nwords);
++#ifdef CONFIG_SPI_EXCHANGE_CHECKED
++      if (spi->ops->exchange_checked != NULL)
++        {
++          ret = spi->ops->exchange_checked(spi, trans->txbuffer,
++                                           trans->rxbuffer, trans->nwords);
++          if (ret < 0)
++            {
++              break;
++            }
++        }
++      else
++#endif
++        {
++          SPI_EXCHANGE(spi, trans->txbuffer, trans->rxbuffer, trans->nwords);
++        }
+ 
+       /* Possibly de-select the SPI device after the transfer */
+ 
+@@ -139,7 +158,7 @@ int spi_transfer(FAR struct spi_dev_s *spi, FAR struct spi_sequence_s *seq)
+     }
+ 
+   SPI_SELECT(spi, seq->dev, false);
+-  SPI_LOCK(spi, false);
+-  return ret;
++  unlock = SPI_LOCK(spi, false);
++  return ret >= 0 && unlock < 0 ? unlock : ret;
+ }
+ 
+diff --git a/include/nuttx/spi/spi.h b/include/nuttx/spi/spi.h
+index 574d733..ef51558 100644
+--- a/include/nuttx/spi/spi.h
++++ b/include/nuttx/spi/spi.h
+@@ -583,6 +583,16 @@ struct spi_ops_s
+ #endif
+   CODE int      (*registercallback)(FAR struct spi_dev_s *dev,
+                   spi_mediachange_t callback, void *arg);
++#ifdef CONFIG_SPI_EXCHANGE_CHECKED
++  /* Optional checked exchange.  The caller holds the bus lock, as with
++   * exchange().  Return zero or a negated errno.  On every return DMA must
++   * have retired access to the caller's buffers.
++   */
++
++  CODE int      (*exchange_checked)(FAR struct spi_dev_s *dev,
++                  FAR const void *txbuffer, FAR void *rxbuffer,
++                  size_t nwords);
++#endif
+ };
+ 
+ /* SPI private data.  This structure only defines the initial fields of the
