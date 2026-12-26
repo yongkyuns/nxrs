@@ -1,0 +1,27 @@
+["ImuBlock.sequence_deltas"]
+max_len = 15
+
+["ImuBlock.elapsed_ms"]
+max_len = 15
+
+["ImuBlock.counts"]
+max_len = 96
+int_size = "S16"
+
+["ImuBlock.values"]
+max_len = 96
+
+["GnssFix.velocity_ned_mps"]
+max_len = 3
+
+["SensorBatch.imu1"]
+max_len = 1
+
+["SensorBatch.imu2"]
+max_len = 1
+
+["SensorBatch.gnss"]
+max_len = 8
+
+["SensorBatch.temperature"]
+max_len = 16

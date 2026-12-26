@@ -1,0 +1,27 @@
+[package]
+name = "nxrs-os"
+version.workspace = true
+edition.workspace = true
+build = "../tools/build-support/cargo/capability.rs"
+
+[lib]
+name = "os"
+
+[package.metadata.nxrs]
+kind = "capability"
+platforms = ["nuttx"]
+
+[features]
+probe = []
+
+[dependencies]
+cfg-if = "=1.0.5"
+
+[target.'cfg(target_os = "nuttx")'.dependencies]
+libc = { version = "=0.2.191", default-features = false }
+
+[build-dependencies]
+nxrs-build-support = { path = "../tools/build-support" }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
+libc = { version = "=0.2.191", default-features = false }

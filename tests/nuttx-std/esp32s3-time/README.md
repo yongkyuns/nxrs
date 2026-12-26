@@ -3,7 +3,7 @@
 NuttX patch 0153 supplies scheduler ticks from the existing 16 MHz SYSTIMER.
 The isolated profile uses a 1 ms scheduler tick and enables software
 timekeeping and adjustment through the `slew.overlay.toml` overlay. The Rust witness
-uses the public `hal/time` controls, ordinary `SystemTime` and `Instant`, and
+uses the public `os::clock` controls, ordinary `SystemTime` and `Instant`, and
 an independent TIMG1 timer as the reference. It checks signed adjustment,
 readback, cancellation, monotonic continuity, and waits across wall-clock
 changes. The new hooks cover one continuous pre-wrap SYSTIMER lifetime.
