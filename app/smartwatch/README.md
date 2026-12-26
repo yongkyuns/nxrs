@@ -35,6 +35,33 @@ shared [scenario and panel model](../../tests/native/tests/support/wearable.rs)
 uses explicit event IDs and monotonic simulated microseconds; host elapsed
 time describes only the native fixture.
 
+## Run the watch on native NuttX SIM
+
+On Apple Silicon, build the qualification with the normal NuttX SIM tools:
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
+  --profile nuttx-sim-smartwatch \
+  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
+  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
+  --out target/nuttx-sim-smartwatch
+python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-smartwatch/nuttx/nuttx
+```
+
+The qualification calls the same portable runtime as the smartwatch entry.
+NuttX registers its normal LCD character device and UINPUT touchscreen. The
+fixture supplies the headless panel and native touch reports, including a
+malformed coordinate. It checks independent expected pixels after page changes,
+the actual touch worker's terminal result and joined release of both device
+leases. The console runner repeats the scenario without a reboot and bounds
+each command.
+
+Both runs passed on native NuttX SIM, including the terminal touch error and
+reopen. The normal `smartwatch` command also linked with all 134 ABI checks
+and math-provider checks passing. To build that entry directly, use
+`--app smartwatch` in place of the qualification manifest and omit the
+test-only `touch_input.c` source.
+
 ## Resource and lifecycle contract
 
 A 240×240 full RGB565 frame would require 115,200 payload bytes. The application's
@@ -54,17 +81,18 @@ acquisition owner. It waits on either touch or the next clock/display retry
 deadline. A lost touch invalidates the gesture before the next admitted event.
 A partial display error invalidates the scene, retries at one-second intervals,
 and exits with the last display error after three consecutive failures.
-Touch acquisition is explicitly stopped and joined on exit. The entry task
+Touch acquisition is explicitly stopped and joined on exit; a worker failure
+retains its typed touch error. The entry task
 has a provisional 12 KiB reservation; native stack high-water, actual
 display bus timing and whole-image SRAM are to be qualified on the selected
 Nordic target.
 
 This first host slice connects the real UI/clock/battery entry contracts.
 The health, recorder, authenticated peer, notification content, alarm,
-power-policy, Nordic display/touch driver and NuttX SIM integration work
+power-policy and Nordic display/touch driver work
 remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its
 child issues. The host test establishes portable presentation behavior and
 allocation cost at the modeled display boundary. The host fixture also drives
-the firmware's bounded input loop through touch and closed-input exit.
-Native timing and the physical touch worker still require target or SIM
-qualification.
+the firmware's bounded input loop through touch and closed-input exit. Native
+SIM exercises the production display and touch interfaces with emulated devices;
+physical panel timing and Nordic resource measurements remain separate gates.
