@@ -95,11 +95,31 @@ staleness. The Mac host measured 248 B for `Health` and zero Rust global
 allocator calls through the replay's complete lifetime. This is not a
 measurement of Nordic execution, stack or sensor accuracy.
 
-For independent optical accuracy testing, the planned replay source is
+For independent optical accuracy testing, use
 [PPG-DaLiA](https://doi.org/10.24432/C53890) (Reiss, Indlekofer and Schmidt,
 2019, CC BY 4.0). It contains wrist acceleration at 32 Hz, BVP at 64 Hz and
 chest ECG reference measurements. It is a processed wrist signal with
-different optics from the proposed MAX86141. The generated tests exercise its
-cadences. Real dataset extraction and error/coverage by activity condition
-remain pending, as do physical IMU mode, optical sensor and MAX30208
-temperature driver qualification under [#680](https://github.com/yongkyuns/nxrs/issues/680).
+different optics from the proposed MAX86141. The replay feeds the original
+synchronized samples into `Health` in time order and compares each available
+estimate at the end of the dataset's 8-second ECG window (2-second shift).
+Mixed-activity windows are grouped with transitions. Coverage counts windows
+with an available estimate; mean absolute error (MAE) covers those windows only.
+
+With NumPy installed, extract the downloaded outer archive and use the inner
+`data.zip` or an extracted subject `.pkl`:
+
+```sh
+python service/health/tests/ppg_dalia.py data.zip --subject S10 --out /tmp/S10.csv
+NXRS_PPG_REPLAY=/tmp/S10.csv cargo test --locked -p nxrs-health-service --test ppg_dalia -- --ignored --nocapture
+```
+
+Mac replay of S10 (subject SHA-256 `bed48c8e38bdaed8fbd5e3f662b49d240119a98dfe4619e4902931a0335f4e4f`)
+processed 681,472 optical samples and 340,736 acceleration samples. Of 5,321
+ECG windows, 1,114 had an estimate (20.94% coverage, 1.24 bpm MAE). Sitting
+coverage was 79.39% (0.94 bpm MAE), working 46.22% (1.21 bpm MAE), and walking
+3.35% (2.59 bpm MAE). Stairs and cycling had no available estimates. The
+motion gate deliberately suppresses uncertain estimates, so low error on the
+accepted subset does not establish accuracy during general activity. This
+single-subject result is an initial dataset check. Full population replay,
+physical IMU mode, optical sensing and MAX30208 temperature driver qualification
+remain open under [#680](https://github.com/yongkyuns/nxrs/issues/680).

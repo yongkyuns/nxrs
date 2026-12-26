@@ -6,7 +6,7 @@ use imu::Device;
 #[cfg(not(feature = "probe"))]
 use imu::Session;
 use imu::{Config, DeviceError, Event};
-use messaging::{bounded, DeliveryError, Rejected};
+use messaging::{DeliveryError, Rejected, bounded};
 use std::{
     process::ExitCode,
     sync::mpsc::{RecvTimeoutError, TrySendError},
@@ -276,6 +276,7 @@ fn main() -> ExitCode {
                 seen.record(sample.sequence);
                 stream_deadline = received + NO_STREAM;
             }
+            Ok(Event::Temperature(_)) => {}
             Ok(Event::Failed(error)) => break ("acquisition_fault", Some(error)),
             Err(RecvTimeoutError::Disconnected) => break ("disconnected", None),
             Err(RecvTimeoutError::Timeout) => {}

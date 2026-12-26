@@ -7,7 +7,7 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct Control {
@@ -36,6 +36,7 @@ impl<const MODEL: u8> Imu for Sensor<MODEL> {
         max_delivery_interval_us: 10_000,
     };
     const BUFFERING: Buffering = Buffering::Fifo;
+    const TEMPERATURE_SUPPORTED: bool = true;
     type Settings = ();
     fn resolve(config: Config) -> Result<((), AppliedConfig), Error> {
         peripheral::imu::select_rate(config, [50_000, 100_000], core::convert::identity)
@@ -68,7 +69,11 @@ impl<const MODEL: u8> Imu for Sensor<MODEL> {
         Ok(())
     }
     fn temperature_c(&mut self) -> Result<f32, Error> {
-        Ok(23.0 + f32::from(MODEL))
+        if MODEL == 3 {
+            Err(Error::Io)
+        } else {
+            Ok(23.0 + f32::from(MODEL))
+        }
     }
 }
 impl<const MODEL: u8> Drop for Sensor<MODEL> {
@@ -87,27 +92,82 @@ static A: Instance<0> = Instance::new("front", None, |_| Ok(&A_CONTROL), constru
 static B: Instance<0> = Instance::new("backup", None, |_| Ok(&B_CONTROL), construct);
 static C: Instance<1> = Instance::new("auxiliary", None, |_| Ok(&C_CONTROL), construct);
 
-#[cfg(feature = "probe")]
 #[test]
-fn temperature_probe_uses_the_same_exclusive_acquisition() {
+fn temperature_recording_uses_the_same_exclusive_acquisition() {
     let _serial = test_support::periodic_fixture();
     static CONTROL: Control = Control::new();
     static DEVICE: Instance<2> = Instance::new("temperature", None, |_| Ok(&CONTROL), construct);
-    let (send, receive) = mpsc::sync_channel(2);
-    let (mut session, _) = DEVICE
-        .open_with_temperature(DEVICE.default_config().unwrap(), |_| Ok(()), move |reading| {
-            send.try_send(reading).unwrap();
+    let (send, receive) = mpsc::channel();
+    let (mut session, applied) = DEVICE
+        .open_with_temperature(DEVICE.default_config().unwrap(), move |event| {
+            send.send(event).unwrap();
+            Ok(())
         })
         .unwrap();
-    assert_eq!(DEVICE.open_default(|_| Ok(())).err(), Some(DeviceError::Busy));
-    let first = receive.recv_timeout(Duration::from_secs(3)).unwrap();
-    let second = receive.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(applied.rate_millihz, 100_000);
+    assert_eq!(
+        DEVICE.open_default(|_| Ok(())).err(),
+        Some(DeviceError::Busy)
+    );
+    // The fake FIFO emits one sample per host wake, so scheduler delays do
+    // not model the hardware's sample rate. Check delivered motion continuity
+    // and interleaving independently of the temperature deadline.
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let mut motion = 0;
+    let mut temperatures = Vec::with_capacity(2);
+    while motion < 100 || temperatures.len() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "acquisition made insufficient progress"
+        );
+        match receive
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap()
+        {
+            Event::Sample(sample) => {
+                motion += 1;
+                assert_eq!(sample.sequence, motion);
+            }
+            Event::Temperature(reading) if temperatures.len() < 2 => {
+                temperatures.push((reading, motion));
+            }
+            Event::Temperature(_) => {}
+            Event::Failed(error) => panic!("acquisition failed: {error:?}"),
+        }
+    }
+    let (first, first_motion) = temperatures[0];
+    let (second, second_motion) = temperatures[1];
+    assert_eq!(first.sequence, 1);
+    assert_eq!(second.sequence, 2);
     assert_eq!(first.temperature_c, Ok(25.0));
     assert_eq!(second.temperature_c, Ok(25.0));
-    assert!(second.timestamp_us - first.timestamp_us >= 990_000);
-    assert!(CONTROL.calls.load(Ordering::Acquire) >= 100);
+    assert!((950_000..=1_050_000).contains(&(second.timestamp_us - first.timestamp_us)));
+    assert!(first_motion > 0 && second_motion > first_motion);
     session.join().unwrap();
     DEVICE.open_default(|_| Ok(())).unwrap().join().unwrap();
+}
+
+#[test]
+fn temperature_read_failure_preserves_motion_acquisition() {
+    let _serial = test_support::periodic_fixture();
+    static CONTROL: Control = Control::new();
+    static DEVICE: Instance<3> =
+        Instance::new("temperature-fault", None, |_| Ok(&CONTROL), construct);
+    let (sender, receiver) = mpsc::sync_channel(2);
+    let (mut session, _) = DEVICE
+        .open_with_temperature(DEVICE.default_config().unwrap(), move |event| {
+            if let Event::Temperature(reading) = event {
+                sender.try_send(reading).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    let reading = receiver.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert!(reading.temperature_c.is_err());
+    let before = CONTROL.calls.load(Ordering::Acquire);
+    receiver.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert!(CONTROL.calls.load(Ordering::Acquire) > before);
+    session.join().unwrap();
 }
 
 fn primary() -> &'static impl Device {
@@ -188,12 +248,8 @@ fn aliases_same_model_and_mixed_devices_have_independent_storage_and_faults() {
 }
 
 static RETIRING_CONTROL: Control = Control::new();
-static RETIRING: Instance<0> = Instance::new(
-    "retiring",
-    None,
-    |_| Ok(&RETIRING_CONTROL),
-    construct,
-);
+static RETIRING: Instance<0> =
+    Instance::new("retiring", None, |_| Ok(&RETIRING_CONTROL), construct);
 #[test]
 fn terminal_backpressure_and_dropped_session_keep_the_instance_owned() {
     let _serial = test_support::periodic_fixture();
