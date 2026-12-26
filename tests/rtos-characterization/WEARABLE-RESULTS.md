@@ -225,6 +225,12 @@ architecture audit passed again on the Mac. The dataset extractor also rejects
 an output path that aliases its input. The target image measurements above
 remain tied to their recorded build revisions.
 
+The updated main integration `a2e5ecae` preserves Motion Tracker's IMU
+temperature support and the watch's activity freshness contract. Its runtime
+source at `49dd5b9a` passed 67 selected host tests and the profile freshness
+test. The existing Linux native qualification now installs its required GIO
+headers before compiling the wearable BLE provider.
+
 The independent fixtures, profile inspection and normal builds establish
 portable application behavior and target resource placement. Hardware
 validation priorities are the production wireless/boot providers and measured
