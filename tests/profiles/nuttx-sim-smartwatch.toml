@@ -1,0 +1,15 @@
+# Normal portable watch runtime, using NuttX's native LCDDEV and UINPUT devices.
+extends = "nuttx-sim-lcddev"
+
+[hal]
+touch = "nuttx"
+
+[touch]
+device = "/dev/utouch"
+
+[kconfig.values]
+INPUT = true
+UINPUT_TOUCH = true
+UINPUT_TOUCH_MAXPOINT = 1
+UINPUT_TOUCH_BUFNUMBER = 8
+PIPES = true

@@ -1,6 +1,6 @@
 //! IMU acquisition delivery, latest readings and joined shutdown.
 #![forbid(unsafe_code)]
-use crate::{Device, DeviceError, Event, ImuSample, Session};
+use crate::{Config, Device, DeviceError, Event, ImuSample, Session};
 use messaging::{
     control::{self, Control},
     reading::{self, Reading, Received, SourceState},
@@ -52,7 +52,15 @@ pub fn start(
     device: &'static impl Device,
     sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
 ) -> Result<Handle, DeviceError> {
-    open(device, None, false, sink)
+    open(device, None, false, None, sink)
+}
+/// Start ordered acquisition with explicit sampling and delivery requirements.
+pub fn start_with_config(
+    device: &'static impl Device,
+    config: Config,
+    sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
+) -> Result<Handle, DeviceError> {
+    open(device, None, false, Some(config), sink)
 }
 /// Optional pause/status control of the same direct acquisition. No second
 /// worker or message inbox is created. The control owner receives a retained
@@ -76,7 +84,7 @@ pub fn start_published<const READERS: usize>(
     mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
 ) -> Result<Handle, DeviceError> {
     let fault = publisher.state();
-    open(device, Some(fault), false, move |event| {
+    open(device, Some(fault), false, None, move |event| {
         publisher.record(event);
         sink(event)
     })
@@ -88,7 +96,7 @@ pub fn start_with_temperature<const READERS: usize>(
     mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
 ) -> Result<Handle, DeviceError> {
     let fault = publisher.state();
-    open(device, Some(fault), true, move |event| {
+    open(device, Some(fault), true, None, move |event| {
         publisher.record(event);
         sink(event)
     })
@@ -97,6 +105,7 @@ fn open(
     device: &'static impl Device,
     fault: Option<SourceState>,
     recording: bool,
+    config: Option<Config>,
     mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
 ) -> Result<Handle, DeviceError> {
     let callback = move |event| {
@@ -114,6 +123,10 @@ fn open(
         device
             .default_config()
             .and_then(|config| device.open_with_temperature(config, callback))
+            .map(|(session, _)| Box::new(session) as Box<dyn Session + Send>)
+    } else if let Some(config) = config {
+        device
+            .open(config, callback)
             .map(|(session, _)| Box::new(session) as Box<dyn Session + Send>)
     } else {
         device
