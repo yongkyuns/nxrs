@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::capture::{Capture, MAX_BYTES, Version};
-use navigation_telemetry::observations::Measurement;
+use navigation::observations::Measurement;
 use std::fmt::Write;
 
 const UTC: i64 = 1_767_225_600_000;

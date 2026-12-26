@@ -15,11 +15,7 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub const fn new(
-        id: &'static str,
-        recording: &'static Recording,
-        index: usize,
-    ) -> Self {
+    pub const fn new(id: &'static str, recording: &'static Recording, index: usize) -> Self {
         Self {
             id,
             recording,

@@ -71,7 +71,7 @@ pub enum Action {
 pub(crate) enum ControlError {
     StalePeer,
     Invalid,
-    Clock(time::Error),
+    Clock(os::clock::Error),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,7 +123,7 @@ impl Alerts {
         peer: NonZeroU32,
         payload: &[u8],
         now: SystemTime,
-        mut set_clock: impl FnMut(SystemTime) -> Result<(), time::Error>,
+        mut set_clock: impl FnMut(SystemTime) -> Result<(), os::clock::Error>,
     ) -> Result<Change, ControlError> {
         if self.peer != Some(peer) {
             return Err(ControlError::StalePeer);
@@ -294,9 +294,9 @@ mod tests {
         correction[2..].copy_from_slice(&120u64.to_le_bytes());
         assert_eq!(
             alerts.control(peer(3), &correction, time(130), |_| Err(
-                time::Error::Unsupported
+                os::clock::Error::Unsupported
             )),
-            Err(ControlError::Clock(time::Error::Unsupported))
+            Err(ControlError::Clock(os::clock::Error::Unsupported))
         );
         assert_eq!(
             alerts.control(peer(3), &correction, time(130), |new| {

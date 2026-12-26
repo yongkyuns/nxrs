@@ -92,4 +92,3 @@ static struct mtd_dev_s parent = {
   .read = parent_read, .write = parent_write, .ioctl = parent_ioctl,
   .name = "nor",
 };
-

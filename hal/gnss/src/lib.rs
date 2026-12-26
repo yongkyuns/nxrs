@@ -8,6 +8,8 @@ mod api;
 #[cfg(not(target_os = "none"))]
 mod clock;
 #[cfg(not(target_os = "none"))]
+pub mod stream;
+#[cfg(not(target_os = "none"))]
 pub use acquisition::monotonic_us;
 #[cfg(not(target_os = "none"))]
 pub use aiding::AidingHandle;

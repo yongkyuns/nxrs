@@ -976,12 +976,10 @@ mod diagnostics {
             .position(|event| matches!(event, Timing::Drain { complete: true, .. }))
             .unwrap();
         assert!(wake > 0 && drain > wake + 1 && drain + 1 < events.len());
-        assert!(
-            events
-                .iter()
-                .enumerate()
-                .all(|(i, event)| i == wake || i == drain || matches!(event, Timing::Ioctl { .. }))
-        );
+        assert!(events
+            .iter()
+            .enumerate()
+            .all(|(i, event)| i == wake || i == drain || matches!(event, Timing::Ioctl { .. })));
     }
 
     #[test]

@@ -23,7 +23,7 @@ These do not establish physical capture, RTOS scheduling or radio behavior.
 ## Dependency direction
 
 The qualification passes frames from a camera capture session to two fixture
-adapters. Recording uses the storage HAL. Packet summaries use an injected sink.
+adapters. Recording uses the media recording service. Packet summaries use an injected sink.
 
 <figure class="architecture-art">
   <picture>
