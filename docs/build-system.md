@@ -72,9 +72,15 @@ The application core uses tickless SysTick and its independent UART NSH
 console. The current NuttX SysTick driver implements the timer API in
 scheduler ticks. The watchdog cancellation fix uses that same API, avoiding
 an unresolved timespec cancellation symbol. This BSP's SysTick idle loop
-does not enter WFI/WFE. The RTC tickless path needs a separate review and
-qualification of its Kconfig capability selection, counter wrap and compare
-programming before it can serve a battery-powered product.
+does not enter WFI/WFE. The separate `nrf5340-dk-rtc` qualification profile
+selects RTC0 and its 32.768 kHz crystal, allowing the native idle path to
+enter WFI. The RTC driver uses absolute tick deadlines and a bounded
+compare-programming path, with no wait loop. Its 24-bit counter wraps every
+512 seconds, so the overflow interrupt must run at least once per wrap.
+The register-model test covers long alarms, pending wrap, compare races and
+cancellation. Native linking, clock accuracy, wake latency and idle-current
+measurements remain to be qualified before selecting RTC for products.
+See the [nRF5340 RTC specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/rtc.html-compare_feature).
 
 The app-core linker window is 1 MiB flash and 512 KiB SRAM. The base profile
 does not start the network core or select RPTUN; enabling the latter reserves

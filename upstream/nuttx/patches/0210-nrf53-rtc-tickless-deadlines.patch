@@ -1,0 +1,403 @@
+diff --git a/arch/arm/src/nrf53/nrf53_tickless_rtc.c b/arch/arm/src/nrf53/nrf53_tickless_rtc.c
+index 57c2607..a7f7c59 100644
+--- a/arch/arm/src/nrf53/nrf53_tickless_rtc.c
++++ b/arch/arm/src/nrf53/nrf53_tickless_rtc.c
+@@ -34,6 +34,7 @@
+ #include <nuttx/debug.h>
+ 
+ #include <nuttx/arch.h>
++#include <arch/irq.h>
+ 
+ #include "arm_internal.h"
+ #include "hardware/nrf53_rtc.h"
+@@ -57,27 +58,15 @@
+ #  error "Support for RTC1 is not enabled"
+ #endif
+ 
+-#define NRF53_RTC_PERIOD   (512)
+-#define NRF53_RTC_MAX      (0x00ffffff)
+-#define NRF53_RTC_MAX_TIME (NRF53_RTC_MAX * 31)
++#define RTC_FREQUENCY       32768ull
++#define RTC_COUNTER_PERIOD  (1ull << 24)
++#define RTC_COMPARE_LEAD    3
+ 
+-/* Convert uS to timer count for f = 32768Hz, using more precision
+- * when possible:
+- * (1 / 32768) s ~ 30.51 uS ~ 31 uS
+- * 512 * (1 / 32768) s = 0.015625 s = 15625 uS
+- * So, instead of always dividing by 31, if t * 512 < (2**32 - 1), we can do:
+- * (t * 512) / 15625 ~ t / 30.51
+- */
+-
+-#define USEC_TO_COUNTER(t) (t > 0x7fffff ? (t / 31) : ((t * 512) / 15625))
+-
+-/* To convert from counter to uS we split the counter into one second worth
+- * of counts (32768) and a fractional part we can safely multiply first
+- * by (USEC_PER_SEC/8) and still be within 32 bit value
+- */
+-
+-#define COUNTER_TO_USEC(c) ((c / 32768) * USEC_PER_SEC) + \
+-                            (((c % 32768) * (USEC_PER_SEC / 8)) / (32768 / 8))
++#if CONFIG_NRF53_SYSTIMER_RTC_INSTANCE == 0
++#  define NRF53_SYSTIMER_IRQ NRF53_IRQ_RTC0
++#else
++#  define NRF53_SYSTIMER_IRQ NRF53_IRQ_RTC1
++#endif
+ 
+ /****************************************************************************
+  * Private Types
+@@ -85,10 +74,11 @@
+ 
+ struct nrf53_tickless_dev_s
+ {
+-  struct nrf53_rtc_dev_s *rtc; /* nrf53 RTC driver */
+-  uint32_t periods;            /* how many times the timer overflowed */
+-  bool alarm_set;              /* is the alarm set? */
+-  struct timespec alarm;       /* absolute time of alarm */
++  struct nrf53_rtc_dev_s *rtc;
++  uint32_t periods;            /* Number of acknowledged counter overflows */
++  uint64_t alarm;              /* Absolute LFCLK ticks, rounded up */
++  bool alarm_set;
++  bool compare_armed;
+ };
+ 
+ /****************************************************************************
+@@ -107,99 +97,97 @@ struct nrf53_tickless_dev_s g_tickless_dev;
+  * Private Functions
+  ****************************************************************************/
+ 
+-static inline void rtc_counter_to_ts(uint32_t counter, struct timespec *now)
++/* Read counter and overflow state within one critical section.  If the
++ * counter wrapped before the overflow IRQ was serviced, use the next period
++ * and read the new counter.  The sticky event must be serviced at least once
++ * per 512-second counter period.
++ */
++
++static uint64_t rtc_ticks(void)
+ {
+-  uint32_t usec;
++  uint32_t periods = g_tickless_dev.periods;
++  uint32_t counter;
+ 
+-  usec = COUNTER_TO_USEC(counter);
+-  now->tv_sec  = usec / USEC_PER_SEC;
+-  now->tv_nsec = (usec % USEC_PER_SEC) * NSEC_PER_USEC;
++  NRF53_RTC_GETCOUNTER(g_tickless_dev.rtc, &counter);
++  if (NRF53_RTC_CHECKINT(g_tickless_dev.rtc, NRF53_RTC_EVT_OVRFLW))
++    {
++      periods++;
++      NRF53_RTC_GETCOUNTER(g_tickless_dev.rtc, &counter);
++    }
+ 
+-  now->tv_sec += g_tickless_dev.periods * NRF53_RTC_PERIOD;
++  return (uint64_t)periods * RTC_COUNTER_PERIOD + counter;
+ }
+ 
+-static void rtc_prepare_alarm(void)
++static void rtc_ticks_to_ts(uint64_t ticks, struct timespec *ts)
+ {
+-  struct timespec now;
+-  struct timespec delta;
+-  uint32_t usec;
+-  uint32_t counter;
+-  uint32_t target_counter;
+-  const uint32_t rtc_base = NRF53_RTC_GETBASE(g_tickless_dev.rtc);
+-
+-  /* Get current absolute time */
+-
+-  counter = NRF53_RTC_GETCOUNTER_REG(rtc_base);
+-  rtc_counter_to_ts(counter, &now);
++  ts->tv_sec = ticks / RTC_FREQUENCY;
++  ts->tv_nsec = ((ticks % RTC_FREQUENCY) * NSEC_PER_SEC) / RTC_FREQUENCY;
++}
+ 
+-  /* Obtain relative time to alarm */
++static void rtc_ack(uint8_t event)
++{
++  NRF53_RTC_ACKINT(g_tickless_dev.rtc, event);
++  (void)NRF53_RTC_CHECKINT(g_tickless_dev.rtc, event);
++}
+ 
+-  clock_timespec_subtract(&g_tickless_dev.alarm, &now, &delta);
+-  usec = delta.tv_sec * USEC_PER_SEC + delta.tv_nsec / NSEC_PER_USEC;
++static void rtc_disarm_compare(void)
++{
++  NRF53_RTC_DISABLEINT(g_tickless_dev.rtc, NRF53_RTC_EVT_COMPARE0);
++  rtc_ack(NRF53_RTC_EVT_COMPARE0);
++  g_tickless_dev.compare_armed = false;
++}
+ 
+-  /* Check if the alarm is to expire within one RTC period, if so we can set
+-   * the CC.
+-   */
++static void rtc_prepare_alarm(uint64_t now)
++{
++  uint64_t target = g_tickless_dev.alarm;
++  uint64_t after;
++  const uint32_t rtc_base = NRF53_RTC_GETBASE(g_tickless_dev.rtc);
+ 
+-  if (usec < NRF53_RTC_PERIOD * USEC_PER_SEC)
++  rtc_disarm_compare();
++  if (target <= now)
+     {
+-      /* Obtain absolute number of microseconds of alarm within current
+-       * RTC period.
++      /* Deliver an expired alarm in the existing timer IRQ, never by
++       * recursively calling the scheduler from up_alarm_start().
+        */
+ 
+-      usec = (g_tickless_dev.alarm.tv_sec % NRF53_RTC_PERIOD) *
+-             USEC_PER_SEC + g_tickless_dev.alarm.tv_nsec / NSEC_PER_USEC;
+-
+-      /* Compute counter value for that point in time */
+-
+-      target_counter = USEC_TO_COUNTER(usec);
+-
+-      /* Enable interrupt. First set CC to distant value to ensure
+-       * no match will be generated. Doing things this way we now that
+-       * once we write a CC value it should be ready to match.
+-       */
+-
+-      NRF53_RTC_SETCC_REG(rtc_base, 0, counter - 1);
+-      NRF53_RTC_ENABLEINT(g_tickless_dev.rtc, NRF53_RTC_EVT_COMPARE0);
+-
+-      /* Set CC to desired value */
+-
+-      NRF53_RTC_SETCC_REG(rtc_base, 0, target_counter);
++      up_trigger_irq(NRF53_SYSTIMER_IRQ, 0);
++      return;
++    }
+ 
+-      /* Ensure counter fires: from nrf53832_PS_v1.4 (p. 245) we know that
+-       * "If the COUNTER is N, writing N+2 to a CC register is
+-       * guaranteed to trigger a COMPARE event at N+2.", so anything
+-       * less than that is not guaranteed and it may not ever match.
+-       *
+-       * To ensure this, we check if CC < N + 2, and if so we set CC = N+2.
+-       * We repeat this until this is satisfied (as the counter may change
+-       * in between calculations).
++  if (target - now >= RTC_COUNTER_PERIOD)
++    {
++      /* The compare register aliases every 24-bit period.  Wait for the
++       * overflow IRQ before enabling a compare for a more distant alarm.
+        */
+ 
+-      while (NRF53_RTC_GETCC_REG(rtc_base, 0) <
+-             NRF53_RTC_GETCOUNTER_REG(rtc_base) + 2)
+-        {
+-          NRF53_RTC_SETCC_REG(rtc_base, 0,
+-                              NRF53_RTC_GETCOUNTER_REG(rtc_base) + 2);
+-        }
++      return;
+     }
+-}
+ 
+-/****************************************************************************
+- * Name: rtc_cancel_ack
+- ****************************************************************************/
++  /* The nRF5340 Product Specification guarantees a COMPARE when CC is
++   * written at least two counter ticks ahead.  Allow one tick of slack for
++   * register programming.  Arithmetic is absolute until writing the CC.
++   */
+ 
+-static void rtc_cancel_ack(void)
+-{
+-  irqstate_t flags;
++  if (target - now < RTC_COMPARE_LEAD)
++    {
++      target = now + RTC_COMPARE_LEAD;
++    }
+ 
+-  flags = enter_critical_section();
++  NRF53_RTC_SETCC_REG(rtc_base, 0, target & RTC_COUNTER_MASK);
++  NRF53_RTC_ENABLEINT(g_tickless_dev.rtc, NRF53_RTC_EVT_COMPARE0);
++  g_tickless_dev.compare_armed = true;
+ 
+-  NRF53_RTC_DISABLEINT(g_tickless_dev.rtc, NRF53_RTC_EVT_COMPARE0);
+-  NRF53_RTC_ACKINT(g_tickless_dev.rtc, NRF53_RTC_EVT_COMPARE0);
+-  g_tickless_dev.alarm_set = false;
++  /* A delayed register write can still race the counter.  Reassess via
++   * the same IRQ when the compare is no longer guaranteed.  This also
++   * covers a pending old compare; never loop waiting for a counter tick.
++   */
+ 
+-  leave_critical_section(flags);
++  after = rtc_ticks();
++  if (after >= target || target - after < 2)
++    {
++      rtc_disarm_compare();
++      up_trigger_irq(NRF53_SYSTIMER_IRQ, 0);
++    }
+ }
+ 
+ /****************************************************************************
+@@ -208,45 +196,36 @@ static void rtc_cancel_ack(void)
+ 
+ static int rtc_handler(int irq, void *context, void *arg)
+ {
+-  irqstate_t flags;
+-
+-  flags = enter_critical_section();
+-
+-  /* if the timer wrapped-around */
++  irqstate_t flags = enter_critical_section();
++  uint64_t now;
+ 
+   if (NRF53_RTC_CHECKINT(g_tickless_dev.rtc, NRF53_RTC_EVT_OVRFLW))
+     {
+-      /* ack interrupt */
+-
+-      NRF53_RTC_ACKINT(g_tickless_dev.rtc, NRF53_RTC_EVT_OVRFLW);
+-
+-      /* count one more period */
+-
++      rtc_ack(NRF53_RTC_EVT_OVRFLW);
+       g_tickless_dev.periods++;
+-
+-      /* check if the currently set alarm is to fire in this new period */
+-
+-      if (g_tickless_dev.alarm_set)
+-        {
+-          rtc_prepare_alarm();
+-        }
+     }
+ 
+-  /* if the compare event fired */
+-
+   if (NRF53_RTC_CHECKINT(g_tickless_dev.rtc, NRF53_RTC_EVT_COMPARE0))
+     {
+-      /* cancel the alarm and ack the event */
+-
+-      rtc_cancel_ack();
+-
+-      /* let scheduler now of alarm firing */
++      rtc_disarm_compare();
++    }
+ 
+-      nxsched_process_timer();
++  if (g_tickless_dev.alarm_set)
++    {
++      now = rtc_ticks();
++      if (now >= g_tickless_dev.alarm)
++        {
++          rtc_disarm_compare();
++          g_tickless_dev.alarm_set = false;
++          nxsched_process_timer();
++        }
++      else if (!g_tickless_dev.compare_armed)
++        {
++          rtc_prepare_alarm(now);
++        }
+     }
+ 
+   leave_critical_section(flags);
+-
+   return OK;
+ }
+ 
+@@ -260,21 +239,16 @@ static int rtc_handler(int irq, void *context, void *arg)
+ 
+ int up_alarm_cancel(struct timespec *ts)
+ {
+-  uint32_t counter;
+-  irqstate_t flags;
+-
+-  flags = enter_critical_section();
+-
+-  NRF53_RTC_DISABLEINT(g_tickless_dev.rtc, NRF53_RTC_EVT_COMPARE0);
+-  NRF53_RTC_GETCOUNTER(g_tickless_dev.rtc, &counter);
++  irqstate_t flags = enter_critical_section();
+ 
+-  NRF53_RTC_ACKINT(g_tickless_dev.rtc, NRF53_RTC_EVT_COMPARE0);
++  rtc_disarm_compare();
+   g_tickless_dev.alarm_set = false;
++  if (ts != NULL)
++    {
++      rtc_ticks_to_ts(rtc_ticks(), ts);
++    }
+ 
+   leave_critical_section(flags);
+-
+-  rtc_counter_to_ts(counter, ts);
+-
+   return OK;
+ }
+ 
+@@ -285,17 +259,28 @@ int up_alarm_cancel(struct timespec *ts)
+ int up_alarm_start(const struct timespec *ts)
+ {
+   irqstate_t flags;
+-  flags = enter_critical_section();
++  uint64_t alarm;
+ 
+-  /* remember the alarm time */
++  if (ts->tv_sec < 0 || ts->tv_nsec < 0 || ts->tv_nsec >= NSEC_PER_SEC ||
++      (uint64_t)ts->tv_sec > (UINT64_MAX - RTC_FREQUENCY) / RTC_FREQUENCY)
++    {
++      return -EINVAL;
++    }
+ 
+-  g_tickless_dev.alarm_set = true;
+-  g_tickless_dev.alarm     = *ts;
++  /* Round the expiration up to a hardware tick, so the scheduler is not
++   * notified before its requested time.  No duration truncation or
++   * approximate microsecond conversion for long alarms.
++   */
+ 
+-  rtc_prepare_alarm();
++  alarm = (uint64_t)ts->tv_sec * RTC_FREQUENCY +
++          ((uint64_t)ts->tv_nsec * RTC_FREQUENCY + NSEC_PER_SEC - 1) /
++          NSEC_PER_SEC;
+ 
++  flags = enter_critical_section();
++  g_tickless_dev.alarm_set = true;
++  g_tickless_dev.alarm = alarm;
++  rtc_prepare_alarm(rtc_ticks());
+   leave_critical_section(flags);
+-
+   return OK;
+ }
+ 
+@@ -305,16 +290,11 @@ int up_alarm_start(const struct timespec *ts)
+ 
+ int up_timer_gettime(struct timespec *ts)
+ {
+-  uint32_t counter;
+-  irqstate_t flags;
++  irqstate_t flags = enter_critical_section();
+ 
+-  flags = enter_critical_section();
+-
+-  NRF53_RTC_GETCOUNTER(g_tickless_dev.rtc, &counter);
+-  rtc_counter_to_ts(counter, ts);
++  rtc_ticks_to_ts(rtc_ticks(), ts);
+ 
+   leave_critical_section(flags);
+-
+   return OK;
+ }
+ 
+@@ -336,19 +316,13 @@ void up_timer_initialize(void)
+ 
+   NRF53_RTC_SETPRE(g_tickless_dev.rtc, 0);
+ 
+-  /* Configure ISR */
++  /* Clear previous event state before attaching and enabling the IRQ. */
+ 
++  NRF53_RTC_CLEAR(g_tickless_dev.rtc);
++  rtc_ack(NRF53_RTC_EVT_OVRFLW);
++  rtc_disarm_compare();
+   NRF53_RTC_SETISR(g_tickless_dev.rtc, rtc_handler, NULL);
+-
+-  /* Enable overflow interrupt */
+-
+   NRF53_RTC_ENABLEINT(g_tickless_dev.rtc, NRF53_RTC_EVT_OVRFLW);
+-
+-  /* Start counting */
+-
+-  NRF53_RTC_CLEAR(g_tickless_dev.rtc);
+-  NRF53_RTC_ACKINT(g_tickless_dev.rtc, NRF53_RTC_EVT_OVRFLW);
+-  NRF53_RTC_ACKINT(g_tickless_dev.rtc, NRF53_RTC_EVT_COMPARE0);
+   NRF53_RTC_START(g_tickless_dev.rtc);
+ 
+   /* kick off alarm scheduling */
