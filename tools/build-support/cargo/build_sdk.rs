@@ -79,7 +79,13 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
     }
     let mut cross = vec![];
     if target.contains("nuttx") {
-        let (cc, ar, cpu) = if target.starts_with("thumbv8m.main-") {
+        let (cc, ar, cpu) = if target == "thumbv7em-nuttx-eabihf" {
+            (
+                "arm-none-eabi-gcc",
+                "arm-none-eabi-ar",
+                vec!["-mcpu=cortex-m4", "-mthumb", "-mfpu=fpv4-sp-d16", "-mfloat-abi=hard"],
+            )
+        } else if target.starts_with("thumbv8m.main-") {
             (
                 "arm-none-eabi-gcc",
                 "arm-none-eabi-ar",

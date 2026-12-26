@@ -197,7 +197,8 @@
     "patches": [
       "0001-nuttx-direct-trailer-writes.patch",
       "0004-nuttx-encrypted-metadata-alignment.patch",
-      "0005-nuttx-bounded-image-io.patch"
+      "0005-nuttx-bounded-image-io.patch",
+      "0006-nuttx-loader-ecdsa-and-geometry.patch"
     ]
   },
   "nuttx-apps": {
@@ -210,7 +211,8 @@
       "0006-dropbear-initialize-remote-prompt.patch",
       "0007-trace-capture-window.patch",
       "0008-dhcpc-bound-send-time.patch",
-      "0009-stackmonitor-discard-incomplete-task-samples.patch"
+      "0009-stackmonitor-discard-incomplete-task-samples.patch",
+      "0010-mcuboot-ecdsa-loader.patch"
     ]
   },
   "esp-hal-3rdparty": {
