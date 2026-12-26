@@ -102,6 +102,7 @@ members = [
     "tests/nuttx-std/display/lvgl",
     "tests/nuttx-std/userled",
     "tests/nuttx-std/peripherals",
+    "tests/nuttx-std/recording",
     "tests/nuttx-std/persistence",
     "tests/nuttx-std/tls-identity",
     "tests/nuttx-std/wifi",

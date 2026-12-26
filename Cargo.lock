@@ -2598,6 +2598,14 @@ name = "nxrs-radio-types"
 version = "0.1.0"
 
 [[package]]
+name = "nxrs-recording-qualification"
+version = "0.1.0"
+dependencies = [
+ "nxrs-flash",
+ "nxrs-recording-service",
+]
+
+[[package]]
 name = "nxrs-recording-service"
 version = "0.1.0"
 dependencies = [
