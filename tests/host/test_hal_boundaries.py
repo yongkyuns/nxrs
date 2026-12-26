@@ -237,12 +237,18 @@ class HalBoundariesTests(unittest.TestCase):
 
     def test_gnss_uses_driver_declarations_and_retains_canonical_ownership(self):
         for relative in ("platform/Cargo.toml", "tools/build-support/cargo/composition.rs",
-                         "platform/src/nuttx/gnss.rs", "driver/ubx/Cargo.toml",
-                         "driver/ubx/bindings.toml", "driver/bmi270/Cargo.toml",
-                         "driver/lsm6dso/Cargo.toml", "driver/axp2101/Cargo.toml",
-                         "hal/gnss/Cargo.toml",
+                         "platform/src/nuttx/gnss.rs", "hal/gnss/Cargo.toml",
                          "hal/gnss/src/platform/nuttx/mod.rs"):
             self.write(relative, (ROOT / relative).read_text())
+        manifest = tomllib.loads((ROOT / "platform/Cargo.toml").read_text())
+        for target in manifest.get("target", {}).values():
+            for dependency in target.get("dependencies", {}).values():
+                if isinstance(dependency, dict) and dependency.get("path", "").startswith("../driver/"):
+                    directory = (ROOT / "platform" / dependency["path"]).resolve()
+                    for source in (directory / "Cargo.toml", directory / "bindings.toml"):
+                        if source.is_file():
+                            self.write(source.relative_to(ROOT), source.read_text())
+
         self.assertEqual(CHECK.inspect_generated_imu_factory(self.root), [])
         runtime = self.root / "hal/gnss/src/platform/nuttx/mod.rs"
         original = runtime.read_text()

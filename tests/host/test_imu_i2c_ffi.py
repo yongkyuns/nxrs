@@ -92,15 +92,23 @@ int main(void) {
    GPIO_INPUT_PIN, GPIO_INPUT_PIN_PULLUP, GPIO_INPUT_PIN_PULLDOWN,
    GPIO_OUTPUT_PIN, GPIO_OUTPUT_PIN_OPENDRAIN, GPIO_INTERRUPT_PIN,
    GPIO_INTERRUPT_HIGH_PIN, GPIO_INTERRUPT_LOW_PIN, GPIO_INTERRUPT_RISING_PIN,
-   GPIO_NPINTYPES
+   GPIO_INTERRUPT_FALLING_PIN, GPIO_NPINTYPES
  };
  #define GPIOC_READ 1001
  #define GPIOC_PINTYPE 1002
  #define GPIOC_REGISTER 1003
  #define GPIOC_UNREGISTER 1004
 """)
-            # macOS lacks pipe2; the shim uses real nonblocking host pipes.
-            (work / "compat.h").write_text("int sensor_test_pipe2(int fds[2], int flags);\n")
+            # The host test covers poll and GPIO controls, not the NuttX clock ABI.
+            # On macOS provide the target clock ID and emulate pipe2 with host pipes.
+            (work / "compat.h").write_text("""
+#include <time.h>
+#ifdef __APPLE__
+#undef CLOCK_MONOTONIC
+#define CLOCK_MONOTONIC 1
+#endif
+int sensor_test_pipe2(int fds[2], int flags);
+""")
             harness = work / "events.c"
             harness.write_text(r"""
 #include <assert.h>
@@ -120,6 +128,7 @@ int acquisition_event_wait(int, int);
 int acquisition_event_tick(int, int);
 int gpio_check_pin(int, bool);
 int gpio_resource_irq_check(int);
+int gpio_resource_irq_check_edge(int, bool);
 int gpio_resource_irq_register(int);
 int gpio_resource_irq_unregister(int);
 int gpio_resource_irq_read(int);
@@ -191,6 +200,10 @@ int main(void) {
   assert(acquisition_event_tick(timer[0], 0) == 0); /* cancellation wins expiry */
   close(timer[0]); close(timer[1]);
   assert(gpio_resource_irq_check(42) == 0);
+  assert(gpio_resource_irq_check_edge(42, true) == -1 && errno == EINVAL);
+  type = GPIO_INTERRUPT_FALLING_PIN;
+  assert(gpio_resource_irq_check_edge(42, true) == 0);
+  assert(gpio_resource_irq_check(42) == -1 && errno == EINVAL);
   assert(gpio_check_pin(42, false) == 0);
   assert(gpio_check_pin(42, true) == -1 && errno == EINVAL);
   type = GPIO_OUTPUT_PIN;
@@ -225,7 +238,9 @@ int main(void) {
             harness.write_text(r"""
 #include <assert.h>
 #include <errno.h>
+#include <stdbool.h>
 int gpio_resource_irq_check(int);
+int gpio_resource_irq_check_edge(int, bool);
 int gpio_resource_irq_register(int);
 int gpio_resource_irq_unregister(int);
 int gpio_resource_irq_read(int);
@@ -236,6 +251,7 @@ int main(void) {
     errno = 0;
     assert(operations[i](42) == -1 && errno == ENOTSUP);
   }
+  assert(gpio_resource_irq_check_edge(42, true) == -1 && errno == ENOTSUP);
 }
 """)
             executable = work / "disabled"

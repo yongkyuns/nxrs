@@ -24,6 +24,7 @@ pub const CAPABILITIES: &[&str] = &[
     "storage",
     "led",
     "pulse",
+    "ppg",
     "imu",
     "gnss",
     "wifi",

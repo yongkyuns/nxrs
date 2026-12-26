@@ -365,21 +365,17 @@ fn write_imu_fixture(root: &Path) {
         "\n[workspace.metadata.nxrs]\ndevice-catalogue = 'platform'"
     )
     .unwrap();
-    let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let sdk = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
     fs::create_dir_all(root.join("platform/nuttx/resources")).unwrap();
     fs::write(
         root.join("platform/nuttx/resources/fixture.toml"),
         "[resources.i2c0]\nkind = \"i2c\"\ndevice = \"/dev/i2c0\"\n",
     )
     .unwrap();
-    for package in [
-        "hal/imu",
-        "platform",
-        "driver/axp2101",
-        "driver/bmi270",
-        "driver/lsm6dso",
-        "driver/ubx",
-    ] {
+    for package in ["hal/imu", "platform"] {
         let directory = root.join(package);
         fs::create_dir_all(&directory).unwrap();
         fs::copy(
@@ -387,12 +383,35 @@ fn write_imu_fixture(root: &Path) {
             directory.join("Cargo.toml"),
         )
         .unwrap();
-        if package.starts_with("driver/") {
-            fs::copy(
-                sdk.join(package).join("bindings.toml"),
-                directory.join("bindings.toml"),
-            )
+    }
+
+    // The catalogue discovers registered drivers, including capabilities this
+    // fixture does not consume. Copy their declared inputs from its manifest.
+    let catalogue = fs::read_to_string(sdk.join("platform/Cargo.toml"))
+        .unwrap()
+        .parse::<toml_edit::DocumentMut>()
+        .unwrap();
+    let dependencies = catalogue["target"]["cfg(target_os = \"nuttx\")"]["dependencies"]
+        .as_table_like()
+        .unwrap();
+    for (_, dependency) in dependencies.iter() {
+        if dependency.get("package").is_none()
+            || dependency.get("optional").and_then(toml_edit::Item::as_bool) != Some(true)
+        {
+            continue;
+        }
+        let Some(path) = dependency.get("path").and_then(toml_edit::Item::as_str) else {
+            continue;
+        };
+        let package = nxrs_build_support::bindings::Package::load(&sdk.join("platform").join(path))
             .unwrap();
+        for input in std::iter::once(package.manifest)
+            .chain(package.catalogs)
+            .chain(package.dependencies)
+        {
+            let destination = root.join(input.path.strip_prefix(&sdk).unwrap());
+            fs::create_dir_all(destination.parent().unwrap()).unwrap();
+            fs::copy(input.path, destination).unwrap();
         }
     }
 }

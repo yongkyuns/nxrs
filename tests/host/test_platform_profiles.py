@@ -249,7 +249,11 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
+                expected["nuttx-sim-smartwatch"] = {"display": "nuttx", "touch": "nuttx"}
+                expected["nuttx-sim-smartwatch-activity"] = {"display": "nuttx", "touch": "nuttx", "imu": "nuttx"}
+                expected["nuttx-sim-smartwatch-optical"] = {**expected["nuttx-sim-smartwatch-activity"], "ppg": "nuttx"}
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
+                expected["nuttx-sim-ppg"] = {"ppg": "nuttx"}
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
@@ -455,6 +459,18 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(data["display"]["device"], "/dev/spi2")
         self.assertEqual(data["touch"]["device"], "/dev/input0")
         self.assert_native(native_settings(data), "MTD_CONFIG_NAMED=y")
+
+    def test_battery_binding_can_select_npm1300_without_changing_the_bus(self):
+        data = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
+        graph = data["resolved-composition"]["graph"]
+        gauge = data["devices"][graph["aliases"]["battery"]]
+        gauge.update(compatible="nordic,npm1300", address=0x6b)
+        resolved = PLATFORM_CONFIG.composition_config(data)
+        selected = resolved["graph"]["devices"][graph["aliases"]["battery"]]
+        self.assertEqual((selected["bus"], selected["address"]), ("sensor_bus", 0x6b))
+        gauge["address"] = 0x34
+        with self.assertRaises(ValueError):
+            PLATFORM_CONFIG.composition_config(data)
 
     def test_camera_profiles_share_smp_budget_and_keep_a_single_core_control(self):
         signed = PLATFORM_CONFIG.resolve('esp32s3-camera-stream-startup')

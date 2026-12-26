@@ -66,6 +66,7 @@ pub fn publication<const READERS: usize>(
 #[derive(Default)]
 pub struct ImuService {
     processor: Option<ImuProcessor>,
+    config: Option<imu::Config>,
 }
 pub struct ImuHandle {
     session: Option<Box<dyn Session + Send>>,
@@ -79,6 +80,11 @@ impl ImuService {
     }
     pub fn with_processor(mut self, processor: ImuProcessor) -> Self {
         self.processor = Some(processor);
+        self
+    }
+    /// Request operation requirements instead of the selected device's defaults.
+    pub fn with_config(mut self, config: imu::Config) -> Self {
+        self.config = Some(config);
         self
     }
     /// Direct ordered delivery on the HAL acquisition task. The consumer owns
@@ -125,22 +131,26 @@ impl ImuService {
         fault: Option<SourceState>,
         mut sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
     ) -> Result<ImuHandle, DeviceError> {
-        let result = device.open_default(move |mut event| {
-            let original = event;
-            if let (Some(processor), Event::Sample(sample)) = (&mut self.processor, &mut event) {
-                *sample = processor.process(*sample);
-            }
-            sink(Received {
-                value: event,
-                at: Instant::now(),
-            })
-            .map_err(|error| Rejected {
-                value: original,
-                error: error.error,
+        let config = self.config.map_or_else(|| device.default_config(), Ok);
+        let result = config.and_then(|config| {
+            device.open(config, move |mut event| {
+                let original = event;
+                if let (Some(processor), Event::Sample(sample)) = (&mut self.processor, &mut event)
+                {
+                    *sample = processor.process(*sample);
+                }
+                sink(Received {
+                    value: event,
+                    at: Instant::now(),
+                })
+                .map_err(|error| Rejected {
+                    value: original,
+                    error: error.error,
+                })
             })
         });
         match result {
-            Ok(session) => Ok(ImuHandle {
+            Ok((session, _)) => Ok(ImuHandle {
                 session: Some(Box::new(session)),
                 fault,
             }),

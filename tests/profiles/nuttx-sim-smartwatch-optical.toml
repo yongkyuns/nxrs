@@ -1,0 +1,30 @@
+# Same normal watch runtime and models, with native SPI and GPIO optical input.
+extends = "nuttx-sim-smartwatch-activity"
+
+[hal]
+ppg = "nuttx"
+
+[resources.optical_spi]
+binding = "spi0"
+frequency = 2000000
+
+[resources.optical_int]
+binding = "gpio_ppg_falling"
+
+[devices.optical]
+compatible = "adi,max86141"
+bus = "optical_spi"
+chip-select = 0
+spi-mode = 0
+wake = { kind = "interrupt", resource = "optical_int" }
+ppg = { led = 1, current-code = 32, sample-rate-hz = 50, adc-range-ua = 16, capacitance-pf = 65 }
+
+[aliases]
+ppg = "optical"
+
+[kconfig.values]
+INIT_ENTRYPOINT = '"smartwatch_optical_init"'
+INIT_ENTRYNAME = '"smartwatch_optical_init"'
+SPI_HWFEATURES = false
+SPI_CMDDATA = false
+STACK_COLORATION = true
