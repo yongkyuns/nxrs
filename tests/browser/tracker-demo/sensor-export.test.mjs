@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { TrackerFrames } from './sensor-export.mjs';
 
-const fixture = JSON.parse(readFileSync(new URL('../../../service/navigation-telemetry/proto/sensor-batch-fixture.json', import.meta.url)));
+const fixture = JSON.parse(readFileSync(new URL('../../../service/navigation/proto/sensor-batch-fixture.json', import.meta.url)));
 const summary = Buffer.from(JSON.stringify(fixture.summary) + '\n');
 const bytes = name => Buffer.from(fixture[name], 'hex');
 
@@ -30,14 +30,14 @@ test('standard Protobuf fixture decodes across arbitrary TLS read boundaries', (
 });
 
 test('invalid batch and explicit terminal loss fail before delivery', () => {
-    for (const field of ['bad', 'overflow']) {
+    for (const field of ['bad', 'overflow', 'temperature_batch']) {
         const frames = new TrackerFrames();
         const measurements = [];
         assert.throws(() => {
             for (const frame of frames.receive(Buffer.concat([summary, bytes(field)]))) {
                 if (frame.measurements) measurements.push(...frame.measurements);
             }
-        }, field === 'bad' ? /Invalid Protobuf/ : /source 2, sequence 200/);
+        }, field === 'overflow' ? /source 2, sequence 200/ : /Invalid Protobuf/);
         assert.deepEqual(measurements, []);
     }
 });

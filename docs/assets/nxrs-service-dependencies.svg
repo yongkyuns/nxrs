@@ -51,7 +51,7 @@
   <g id="node-storage" data-panel="true">
     <rect x="290" y="332" width="218" height="60" rx="15" class="card" filter="url(#shadow)"/>
     <rect x="305" y="352" width="4" height="20" rx="2" fill="#73B9E2"/>
-    <text x="399" y="369" text-anchor="middle" class="label" font-size="22">nxrs-storage</text>
+    <text x="399" y="369" text-anchor="middle" class="label" font-size="22">Media recording</text>
 
   </g>
   <g id="node-transport" data-panel="true">

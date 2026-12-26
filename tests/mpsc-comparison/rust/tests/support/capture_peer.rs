@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::capture::{Capture, MAX_BYTES, Version};
-use navigation_telemetry::observations::Measurement;
+use navigation::observations::Measurement;
 use std::fmt::Write;
 
 const UTC: i64 = 1_767_225_600_000;
@@ -77,6 +77,9 @@ fn expected(
                 .map(|value| u64::from(value.to_bits()))
                 .collect(),
         ),
+        Measurement::Temperature(..) => {
+            panic!("legacy peer fixture does not negotiate temperature records")
+        }
         Measurement::Gnss(sample) => (
             3,
             sample.sequence as u32,
