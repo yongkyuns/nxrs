@@ -15,6 +15,7 @@ mod playback;
     platform = "simulation"
 ))]
 mod session;
+pub mod stream;
 #[cfg(any(test, platform = "nuttx"))]
 mod temperature;
 #[cfg(test)]

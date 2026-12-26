@@ -56,8 +56,8 @@ try {
     assert.equal(files[0].size, 256);
     assert(files[1].size > 0 && files[1].size <= 256);
     const retained = files.map(file => file.text).join('');
-    assert(retained.includes('[INFO imu-service] configured IMU service\n'));
-    assert(retained.endsWith('[INFO gnss-service] configured GNSS service\n'));
+    assert(retained.includes('[INFO logging-test] IMU diagnostic sample\n'));
+    assert(retained.endsWith('[INFO logging-test] GNSS diagnostic sample\n'));
     await writeFile(report, JSON.stringify({ chromium: browser.version(), dropped, files }, null, 2) + '\n');
     console.log('PASS: Rust service diagnostics persisted and rotated in Chromium OPFS across reload');
 } finally {
