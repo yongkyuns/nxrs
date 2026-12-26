@@ -4,7 +4,7 @@ import SwiftProtobuf
 /// Convert the shared wire schema into the recording and presentation types.
 /// Validate an entire bounded batch before publishing any of its readings.
 enum TrackerProtobuf {
-    static func decode(_ payload: Data, scales: [[Float]?], emit: (TrackerMeasurement) -> Void) throws {
+    static func decode(_ payload: Data, scales: [[Float]?], temperatureAvailable: Bool, emit: (TrackerMeasurement) -> Void) throws {
         let invalid = TrackerFrames.FrameError.invalidRecord
         let batch: Nxrs_Telemetry_V1_SensorBatch
         do {
@@ -14,7 +14,7 @@ enum TrackerProtobuf {
         }
         guard batch.isInitialized else { throw invalid }
         if batch.hasOverflow {
-            guard batch.imu1.isEmpty, batch.imu2.isEmpty, batch.gnss.isEmpty, !batch.hasClock,
+            guard batch.imu1.isEmpty, batch.imu2.isEmpty, batch.gnss.isEmpty, batch.temperature.isEmpty, !batch.hasClock,
                   (1...3).contains(batch.overflow.source) else { throw invalid }
             throw TrackerFrames.FrameError.captureOverflowAt(
                 source: UInt8(batch.overflow.source), sequence: batch.overflow.sequence)
@@ -65,7 +65,8 @@ enum TrackerProtobuf {
                 }
             }
         }
-        guard measurements.count + 2 * batch.gnss.count <= 16 else { throw invalid }
+        guard measurements.count + 2 * batch.gnss.count + batch.temperature.count <= 16,
+              temperatureAvailable || batch.temperature.isEmpty else { throw invalid }
         for fix in batch.gnss {
             guard (-90...90).contains(fix.latitudeDeg), (-180...180).contains(fix.longitudeDeg),
                   fix.speedMps.isFinite, fix.speedMps >= 0, fix.submillisecondUs < 1000,
@@ -90,6 +91,13 @@ enum TrackerProtobuf {
             measurements.append(try .fix(sequence: fix.sequence, receivedMS: fix.timeMs,
                                          latitude: fix.latitudeDeg, longitude: fix.longitudeDeg,
                                          speed: fix.speedMps, utcMS: utc(fix.timeMs), details: details))
+        }
+        for reading in batch.temperature {
+            guard (1...2).contains(reading.imu), !reading.hasCelsius || reading.celsius.isFinite else { throw invalid }
+            let time = reading.timestampUs / 1000
+            measurements.append(.temperature(index: Int(reading.imu - 1), sequence: reading.sequence,
+                                             receivedMS: time, timestampUS: reading.timestampUs,
+                                             celsius: reading.hasCelsius ? reading.celsius : nil, utcMS: try utc(time)))
         }
         guard !measurements.isEmpty else { throw invalid }
         measurements.forEach(emit)

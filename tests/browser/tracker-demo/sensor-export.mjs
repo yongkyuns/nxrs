@@ -9,6 +9,8 @@ const finite = values => values.every(Number.isFinite);
 
 export function decodeSensorBatch(payload, scales) {
     const batch = SensorBatch.decode(payload);
+    // This peer does not request die temperature records.
+    if (batch.temperature.length) throw invalid();
     if (batch.overflow) {
         const { source, sequence } = batch.overflow;
         if (source < 1 || source > 3 || batch.imu1.length || batch.imu2.length || batch.gnss.length || batch.clock) throw invalid();

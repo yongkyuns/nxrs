@@ -22,3 +22,6 @@ max_len = 1
 
 ["SensorBatch.gnss"]
 max_len = 8
+
+["SensorBatch.temperature"]
+max_len = 16
