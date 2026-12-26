@@ -23,7 +23,7 @@ index 26b0faf..fb8f176 100644
  
  /* PWM 0:
 diff --git a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
-index 82feabe..62c1135 100644
+index 2917cca..a53ca7b 100644
 --- a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
 +++ b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
 @@ -47,6 +47,14 @@
@@ -71,16 +71,15 @@ index 82feabe..62c1135 100644
  /****************************************************************************
   * Name: nrf53_bringup
   *
-@@ -187,6 +218,9 @@ int nrf53_bringup(void)
- {
+@@ -189,5 +220,8 @@ int nrf53_bringup(void)
  #if defined(CONFIG_NRF53_I2C1_MASTER) && defined(CONFIG_I2C_DRIVER)
    struct i2c_master_s *i2c;
-+#endif
+ #endif
 +#if defined(CONFIG_NRF53_SPI2_MASTER) && defined(CONFIG_SPI_DRIVER)
 +  struct spi_dev_s *spi;
- #endif
-   int ret;
++#endif
  
+ #ifdef CONFIG_FS_PROCFS
 @@ -240,6 +274,36 @@ int nrf53_bringup(void)
      }
  #endif
