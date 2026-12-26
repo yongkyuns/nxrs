@@ -2115,6 +2115,7 @@ dependencies = [
  "nxrs-led",
  "nxrs-lsm6dso",
  "nxrs-messaging",
+ "nxrs-npm1300",
  "nxrs-peripheral",
  "nxrs-spi",
  "nxrs-touch",
@@ -2531,6 +2532,14 @@ dependencies = [
  "nxrs-text",
  "nxrs-tls",
  "ryu",
+]
+
+[[package]]
+name = "nxrs-npm1300"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+ "nxrs-peripheral",
 ]
 
 [[package]]
