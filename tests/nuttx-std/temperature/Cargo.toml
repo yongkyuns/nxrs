@@ -1,0 +1,16 @@
+[package]
+name = "nxrs-std-temperature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nxrs-temperature = { path = "../../../hal/temperature" }
+nxrs-device = { path = "../../../platform", features = ["temperature"] }
+
+[package.metadata.nxrs]
+required-capabilities = ["temperature"]
+
+[[bin]]
+name = "temperature-conversion"
+path = "src/main.rs"

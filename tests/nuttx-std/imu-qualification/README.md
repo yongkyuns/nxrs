@@ -36,6 +36,28 @@ ordinary acquisition uses zero-sized tracing and diagnostic opens are unsupporte
    `overlays/bmi270-periodic.toml` to switch the same DevKit and BMI270 to
    periodic wake. The LSM6DSO overlay can reuse the I²C wiring for a periodic
    run. [DevKitC-1 pin map](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/index.html)
+6. For an nRF5340 DK application-core test, use `nrf5340-dk-imu` with a BMI270
+   at `0x68` on the Arduino I²C bus (`/dev/i2c1`), SDA P1.02 and SCL P1.03.
+   Use a common ground, compatible sensor I/O voltage and external pull-ups.
+   This profile uses periodic FIFO wake because no sensor interrupt pin is
+   bound. The native TWIM interrupt handles the bus transactions. The normal
+   build links at 164,456 bytes of flash and 7,536 bytes of static SRAM with
+   all 134 target ABI checks passing. The TWIM driver uses 1,820 bytes of
+   code, 108 bytes of initialized state and 128 bytes of DMA storage.
+   Physical sensor acquisition and timing still require a connected DK and
+   breakout.
+   [nRF5340 DK pin configuration](https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/nordic/nrf5340dk/nrf5340_cpuapp_common-pinctrl.dtsi)
+7. For the DK SPI path, apply `overlays/nrf5340-dk-bmi270-spi.toml` to
+   `nrf5340-dk-imu`. Connect the BMI270 to Arduino D10 (P1.12 CS), D11 (P1.13
+   MOSI), D12 (P1.14 MISO) and D13 (P1.15 SCK), with compatible I/O voltage
+   and common ground. The same firmware uses SPIM2 through `/dev/spi2`
+   at 1 MHz, mode 0, and periodic FIFO wake. This board mapping reserves
+   PWM0's overlapping pins and requires the interrupt-driven checked native
+   controller. The native link used 164,540 bytes of flash and 7,920 bytes of
+   static SRAM. The SPIM object used 1,485 bytes of code, 108 bytes of
+   initialized state and 512 bytes of DMA storage. All 134 ABI checks and
+   math validation passed. Physical sensor acquisition and timing remain
+   unqualified.
 
 ## Build and capture
 
@@ -49,6 +71,14 @@ cargo +1.100.0 nxrs build \
 cargo +1.100.0 nxrs build \
   --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
   --target cores3_protected_qualification --out target/s8-imu-protected
+cargo nxrs build \
+  --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
+  --profile nrf5340-dk-imu --out target/nrf5340-imu
+cargo nxrs build \
+  --manifest-path tests/nuttx-std/imu-qualification/Cargo.toml \
+  --profile nrf5340-dk-imu \
+  --overlay tests/nuttx-std/imu-qualification/overlays/nrf5340-dk-bmi270-spi.toml \
+  --out target/nrf5340-imu-spi
 ```
 
 Follow the [protected image procedure](../imu-protected/README.md#rust-runtime-witness)

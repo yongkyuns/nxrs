@@ -1,0 +1,9 @@
+version = 2
+
+[[binding]]
+compatible = "nordic,npm1300"
+bus = "i2c"
+implementation = "Npm1300"
+addresses = [0x6b]
+frequencies = [100_000, 400_000]
+interrupt = false

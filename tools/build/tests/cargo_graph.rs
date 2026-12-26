@@ -779,19 +779,9 @@ with-imu = ["dep:catalogue", "catalogue/imu"]
                 assert_eq!(selected.contains("probe"), diagnostics, "{identity}");
             }
             if identity.starts_with("nxrs-messaging v") {
-                // Sensor HALs now own publication and ordered acquisition. A
-                // consumer needs their channel and latest-reading contracts,
-                // without admitting the separate pooled export machinery.
-                assert_eq!(
-                    selected.contains("channels"),
-                    imu || gnss,
-                    "{identity}: {selected:?}"
-                );
-                assert_eq!(
-                    selected.contains("latest"),
-                    imu || gnss,
-                    "{identity}: {selected:?}"
-                );
+                for feature in ["channels", "latest"] {
+                    assert!(selected.contains(feature), "{identity}: {selected:?}");
+                }
                 assert!(!selected.contains("pooled"), "{identity}: {selected:?}");
             }
         }

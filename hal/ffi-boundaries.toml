@@ -12,6 +12,11 @@ kind = "abi"
 reason = "Target touchscreen sample offsets, event masks and nonblocking open flag. Rust owns the descriptor, reads and press delivery."
 
 [[bridge]]
+path = "hal/button/src/platform/nuttx/ffi/button.c"
+kind = "abi"
+reason = "Target button ioctl numbers, supported-mask output and press/release polling arguments. Rust owns selection, descriptor and acquisition."
+
+[[bridge]]
 path = "driver/pwm/src/platform/nuttx/ffi/pwm.c"
 kind = "abi"
 reason = "NuttX single-channel PWM layout and individual configure, start and stop ioctls."
@@ -230,6 +235,11 @@ reason = "Individual GPIO interrupt ioctls only. NuttX owns ISR notifications; t
 path = "hal/display/src/platform/nuttx/ffi/spi.c"
 kind = "abi"
 reason = "Translate a borrowed command and bytes into the NuttX SPI command/data sequence."
+
+[[bridge]]
+path = "hal/display/src/platform/nuttx/ffi/lcd.c"
+kind = "abi"
+reason = "Translate LCD character-device information, power and rectangle ioctls. The Rust provider owns the descriptor, geometry validation, and exclusive display lease."
 
 [[bridge]]
 path = "hal/audio/src/platform/nuttx/ffi/audio.c"
