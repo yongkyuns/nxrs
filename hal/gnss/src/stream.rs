@@ -1,5 +1,9 @@
 //! GNSS acquisition delivery, latest readings and joined shutdown.
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::result_large_err,
+    reason = "Rejected GNSS events retain ownership without allocation."
+)]
 use crate::{Device, DeviceError, Event, GnssFix, SatelliteReport, Session};
 use messaging::{
     control::{self, Control},
@@ -85,7 +89,6 @@ pub struct Handle {
     fault: Option<SourceState>,
 }
 /// Start acquisition with an ordered sink that also receives callback receipt time.
-#[allow(clippy::result_large_err)]
 pub fn start(
     device: &'static impl Device,
     sink: impl FnMut(Received<Event>) -> DeliveryResult<Event> + Send + 'static,
@@ -95,7 +98,6 @@ pub fn start(
 /// Optional pause/status control of the same direct acquisition. No second
 /// worker or message inbox is created. The control owner receives a retained
 /// completion from its existing wait point.
-#[allow(clippy::result_large_err)]
 pub fn start_controlled(
     device: &'static impl Device,
     mut sink: impl FnMut(Event) -> DeliveryResult<Event> + Send + 'static,
@@ -120,7 +122,6 @@ pub fn start_published<const READERS: usize>(
         sink(event)
     })
 }
-#[allow(clippy::result_large_err)]
 fn open(
     device: &'static impl Device,
     fault: Option<SourceState>,
