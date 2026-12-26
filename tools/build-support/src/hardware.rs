@@ -81,6 +81,9 @@ pub(crate) fn report(
     if let Some(namespace) = data["resolved-nuttx-resources"].get("pin-namespace") {
         report["pin-namespace"] = namespace.clone();
     }
+    if let Some(reservations) = data["resolved-nuttx-resources"].get("native-reservations") {
+        report["native-reservations"] = reservations.clone();
+    }
     Ok(report)
 }
 

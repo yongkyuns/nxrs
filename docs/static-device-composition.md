@@ -150,6 +150,16 @@ The existing display handle is returned directly, preserving its synchronous
 queue or ownership flag. Composition v1 validates the endpoint and aliases;
 profiles without that header retain the fixed default accessors.
 
+The CoreS3 BSP mapping records the LCD's conditional pin reservations.
+Its SPI2 and I2C0 pin numbers come from native Kconfig; GPIO4 and GPIO35
+are fixed board outputs. The existing resource check compares these pins
+with selected resources when the LCD registration is enabled, regardless
+of the Rust display provider. Shared I2C0 signals remain valid.
+Build plans check known requested settings; the final check uses the
+effective configuration after Kconfig resolves dependencies and overlays.
+The hardware report lists the conditional reservations separately from
+declared devices. It does not claim that the LCD is enabled or present.
+
 Touch supports one configured touchscreen, identified as `touch`.
 `device::touch::touch()`, `primary_touch()` and profile-defined aliases return
 the same permanent `touch::Device`. Its `open(sink)` and `touch::open(sink)`
