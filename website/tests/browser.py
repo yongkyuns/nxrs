@@ -565,7 +565,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             main_nav.get_by_role('link', name='Rust API', exact=True).click()
             expect(page.locator('h1')).to_have_text('Rust API reference')
             expect(page.locator('.api-catalog tbody tr')).to_have_count(len(libraries))
-            expect(page.locator('#api-telemetry td').last).to_contain_text('collector-tls')
+            expect(page.locator('#api-navigation_telemetry td').last).to_contain_text('collector-tls')
             expect(page.locator('#api-led')).to_contain_text('nxrs-led')
             page.screenshot(path=str(output / 'api-catalog-desktop.png'), full_page=True)
             page.keyboard.press('/')
