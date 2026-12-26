@@ -78,3 +78,52 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=8) as soc
         except (ssl.SSLEOFError, ConnectionResetError):
             trailing = b""
         assert trailing == b"", "cancelled capture emitted bytes"
+
+
+def history_request(connection, sequence, offset):
+    connection.sendall(packet(2, sequence, struct.pack("<QQI", 99, 3, offset)))
+
+
+def denied(connection, sequence, offset):
+    history_request(connection, sequence, offset)
+    actual, status = receive(connection, 6)
+    assert actual == sequence and status == struct.pack("<QQIB", 99, 3, offset, 6)
+
+
+def memo_chunk(connection, sequence, offset):
+    history_request(connection, sequence, offset)
+    actual, body = receive(connection, 5)
+    assert actual == sequence
+    assert body[:24] == struct.pack("<QQII", 99, 3, offset, 328)
+    stream, first, timestamp, count, missing, fmt, version = struct.unpack(
+        "<QQQIIHH", body[24:60]
+    )
+    assert (stream, first, count, missing, fmt, version) == (6, 0, 640, 0, 1, 1)
+    assert timestamp > 0
+    expected = struct.pack("<hBB", 11, 0, 0) + bytes(160)
+    expected += struct.pack("<hBB", 17, 0, 0) + bytes(160)
+    assert body[60:] == expected[offset:offset + 196]
+
+
+def connect():
+    return context.wrap_socket(socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=8))
+
+
+with connect() as connection:
+    denied(connection, 1, 0)
+    assert sys.stdin.readline() == "grant\n"
+    memo_chunk(connection, 2, 0)
+    # Disconnect before acknowledging the verified 196-byte prefix.
+
+with connect() as connection:
+    denied(connection, 1, 196)
+    assert sys.stdin.readline() == "grant2\n"
+    memo_chunk(connection, 2, 196)
+    connection.sendall(packet(3, 2, struct.pack("<QQI", 99, 3, 328)))
+    history_request(connection, 3, 0)
+    # The local recording action revokes this newly queued history frame.
+    try:
+        trailing = connection.recv(1)
+    except (ssl.SSLEOFError, ConnectionResetError):
+        trailing = b""
+    assert trailing == b"", "revoked history emitted bytes"

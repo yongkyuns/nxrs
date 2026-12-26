@@ -80,9 +80,25 @@ when its body is completed. The receiver can establish its own read/flush
 order; the authenticated peer is responsible for sending replies after
 processing Finish, including bytes that could remain entirely in transport
 buffers before the receiver starts reading them.
-History requests receive `Unavailable` until the product has a committed
-record read/authorization owner. Live audio uses the existing Transfer source
-metadata and 164-byte IMA block without changing its frame format.
+### Committed history sync
+
+A trusted local `Input::BeginSync` grants the currently authenticated peer
+access to committed history while idle, armed and power-permitted. Requests
+without that grant receive `Unavailable` before the owner reads flash.
+`Input::EndSync`, cancellation, input or feedback failure, low power, recording
+start and peer replacement revoke it. The grant belongs to that connection
+lifetime, so a reconnect needs another explicit local action. A revoked
+outstanding history frame retires the authenticated connection to prevent
+further queued or partial export. A completed history transfer leaves the
+connection available for the next voice command.
+
+The same storage owner reads and validates the exact committed cursor into its
+idle audio batch buffer. One cached Record metadata entry permits contiguous
+acknowledged chunks to reuse that validated payload. Starting recording
+invalidates this cache before it uses the buffer. Stale cursors, incomplete or
+corrupt records, wrong history and invalid offsets return their typed status.
+History does not read flash during acquisition. Live audio uses the existing
+Transfer source metadata and 164-byte IMA block without changing its frame format.
 
 A positive transfer progress result schedules one more bounded turn. After
 that, the owner waits on the listener readiness callback, product events or
@@ -111,9 +127,14 @@ into 20-byte writes. It stalls a partial history status before admitting
 Begin, live audio and Finish, then checks wire order, exact PCM encoding,
 terminal commit, rejection of a matching reply split across the Finish flush,
 stale generation, session and clip replies, and actual retirement of queued
-controls and audio on cancellation. The owner fixture also triggers a peer
-readiness callback during a turn with an earlier coalesced wake and verifies
-progress before the fallback deadline.
+controls and audio on cancellation. The same peer checks a two-block local memo
+byte-for-byte, saves a 196-byte prefix, reconnects, receives a denial until the
+owner grants the new generation, and acknowledges the resumed suffix. Recording
+revokes a pending archive before it sends. The portable policy test verifies
+unauthorized requests perform no flash reads and ACK chunks reuse the validated
+batch buffer. The owner fixture also triggers a peer readiness callback during a
+turn with an earlier coalesced wake and verifies progress before the fallback
+deadline.
 Select the existing `macos-tls` or `linux-tls` fixture profile and set the
 verified SDK archive and Python executable paths to repeat it.
 
@@ -126,8 +147,9 @@ cargo test --locked -p nxrs-voice-wearable \
 ```
 
 The host-first entry receives real HAL interfaces and caller-owned Pairing
-and History. A Nordic product profile, PDM provider, history read admission,
-input/LED behavior on physical hardware, radio and queue priority, contention,
+and History. A normal executable entry with provisioned history and credentials,
+local gesture and power policy, and matched Nordic product profiles remain.
+Physical input/LED, PDM, radio, flash latency and queue priority/contention,
 stack high-water, allocation footprint and deadline measurements remain to be
 qualified. The eight-event inbox has no per-message allocation and shares the
 existing messaging implementation; its target wait/lock cost is unmeasured.

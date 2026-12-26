@@ -8,12 +8,14 @@ mod record;
 pub mod runtime;
 
 use audio::{codec::ima_adpcm, OrderedBlock, OrderedError, OrderedFault, SAMPLES_PER_BLOCK};
+use connectivity::ble::transfer::{HistoryDemand, HistoryStatus};
 use flash::Partition;
 use peer::Live;
 pub use peer::{
     AssistantPeer, Command, LiveOutcome, PeerError, PendingReason, Reply, LIVE_DEADLINE_US,
 };
-use recording::{Cursor, History, RecordMeta};
+use recording::{Cursor, History, Record, RecordMeta};
+use std::num::NonZeroU32;
 
 pub use record::{
     ClipEnd, EndReason, AUDIO_FORMAT, END_BYTES, END_FORMAT, MAX_BATCH_BYTES, VERSION,
@@ -35,6 +37,9 @@ pub enum Input {
     Button(bool),
     BeginMemo,
     BeginExtended,
+    /// Explicit local permission to sync committed records with the current peer.
+    BeginSync,
+    EndSync,
     Stop,
     Cancel,
     InputLost,
@@ -73,6 +78,7 @@ pub enum StartError {
     Busy,
     Unarmed,
     LowBattery,
+    NoPeer,
     Full,
     PreserveRequired,
     IdExhausted,
@@ -177,6 +183,8 @@ pub struct Voice<'a, P: Partition, T: AssistantPeer> {
     armed: bool,
     power_allowed: bool,
     start_error: Option<StartError>,
+    history_peer: Option<NonZeroU32>,
+    history_record: Option<Record>,
 }
 
 impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
@@ -207,6 +215,8 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
             armed: false,
             power_allowed: false,
             start_error: None,
+            history_peer: None,
+            history_record: None,
         })
     }
 
@@ -281,18 +291,22 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
                 } else if !self.button_down {
                     self.button_down = true;
                     if self.armed && matches!(self.state, State::Idle) {
-                        return self.start(Mode::PushToTalk);
+                        return self.start(Mode::PushToTalk, now_us);
                     }
                 }
             }
-            Input::BeginMemo => return self.start(Mode::Memo),
-            Input::BeginExtended => return self.start(Mode::Extended),
+            Input::BeginMemo => return self.start(Mode::Memo, now_us),
+            Input::BeginExtended => return self.start(Mode::Extended, now_us),
+            Input::BeginSync => return self.begin_sync(),
+            Input::EndSync => self.revoke_history(now_us),
             Input::Stop => return Ok(self.request_stop(EndReason::Finished, now_us)),
             Input::Cancel => {
+                self.revoke_history(now_us);
                 self.cancel_waiting(PendingReason::Interrupted, now_us);
                 return Ok(self.request_stop(EndReason::Cancelled, now_us));
             }
             Input::InputLost | Input::FeedbackFailed => {
+                self.revoke_history(now_us);
                 let (why, fault) = if input == Input::InputLost {
                     self.armed = false;
                     self.button_down = false;
@@ -309,6 +323,7 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
             Input::PowerAllowed(allowed) => {
                 self.power_allowed = allowed;
                 if !allowed {
+                    self.revoke_history(now_us);
                     self.cancel_waiting(PendingReason::Interrupted, now_us);
                     return Ok(self.request_stop(EndReason::LowBattery, now_us));
                 }
@@ -317,7 +332,77 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
         Ok(Directive::None)
     }
 
-    fn start(&mut self, mode: Mode) -> Result<Directive, StartError> {
+    fn begin_sync(&mut self) -> Result<Directive, StartError> {
+        if !matches!(self.state, State::Idle) {
+            return Err(StartError::Busy);
+        }
+        if !self.armed {
+            return Err(StartError::Unarmed);
+        }
+        if !self.power_allowed {
+            return Err(StartError::LowBattery);
+        }
+        let peer = self
+            .peer
+            .authenticated_generation()
+            .ok_or(StartError::NoPeer)?;
+        self.history_peer = Some(peer);
+        self.start_error = None;
+        Ok(Directive::None)
+    }
+
+    fn revoke_history(&mut self, now_us: u64) {
+        self.history_record = None;
+        if let Some(peer) = self.history_peer.take() {
+            self.peer.revoke_history(peer, now_us);
+        }
+    }
+
+    /// Service at most one claimed history demand. Authorization belongs to the
+    /// local owner, and the idle batch buffer is reused for a validated record
+    /// throughout its acknowledged chunks. Recording revokes this permission
+    /// before taking that buffer again.
+    pub fn serve_history(&mut self, demand: HistoryDemand, now_us: u64) -> Result<(), PeerError>
+    where
+        T: runtime::RuntimePeer,
+    {
+        self.tick(now_us);
+        if self.peer.authenticated_generation() != Some(demand.peer) {
+            return Err(PeerError::Closed);
+        }
+        let reply = if self.history_peer != Some(demand.peer) || !matches!(self.state, State::Idle)
+        {
+            Err(HistoryStatus::Unavailable)
+        } else {
+            let record = match self
+                .history_record
+                .filter(|record| record.cursor == demand.cursor)
+            {
+                Some(record) => Ok(record),
+                None => {
+                    self.history_record = None;
+                    let record = self
+                        .history
+                        .read(demand.cursor, self.batch)
+                        .map_err(history_status);
+                    if let Ok(record) = record {
+                        self.history_record = Some(record);
+                    }
+                    record
+                }
+            };
+            match record {
+                Ok(record) if (demand.offset as usize) < record.len => {
+                    Ok((record, &self.batch[..record.len]))
+                }
+                Ok(_) => Err(HistoryStatus::InvalidOffset),
+                Err(status) => Err(status),
+            }
+        };
+        self.peer.offer_history(demand, reply, now_us)
+    }
+
+    fn start(&mut self, mode: Mode, now_us: u64) -> Result<Directive, StartError> {
         if !matches!(self.state, State::Idle) {
             return Err(StartError::Busy);
         }
@@ -349,6 +434,7 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
             .next_session
             .checked_add(1)
             .ok_or(StartError::IdExhausted)?;
+        self.revoke_history(now_us);
         self.last = None;
         self.state = State::Active(Active {
             id,
@@ -643,6 +729,12 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
     /// Service peer-generation changes and response deadlines from the
     /// existing application wait point. No polling task is needed.
     pub fn tick(&mut self, now_us: u64) {
+        if self
+            .history_peer
+            .is_some_and(|peer| self.peer.authenticated_generation() != Some(peer))
+        {
+            self.revoke_history(now_us);
+        }
         match &mut self.state {
             State::Waiting(waiting) => {
                 if self.peer.authenticated_generation() != Some(waiting.command.peer) {
@@ -679,6 +771,18 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
     /// Use after capture retirement; the caller owns the hardware session.
     pub fn into_parts(self) -> (History<P>, T) {
         (self.history, self.peer)
+    }
+}
+
+fn history_status(error: recording::Error) -> HistoryStatus {
+    match error {
+        recording::Error::Expired => HistoryStatus::Expired,
+        recording::Error::NotCommitted => HistoryStatus::NotCommitted,
+        recording::Error::Incomplete => HistoryStatus::Incomplete,
+        recording::Error::Corrupt => HistoryStatus::Corrupt,
+        recording::Error::AmbiguousIdentity => HistoryStatus::AmbiguousIdentity,
+        recording::Error::WrongHistory => HistoryStatus::WrongHistory,
+        _ => HistoryStatus::Unavailable,
     }
 }
 

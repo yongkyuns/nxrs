@@ -1,8 +1,9 @@
 //! One product owner and one bounded inbox. Native acquisition callbacks
 //! only admit typed events; encoding, storage and transport run in this owner.
-use crate::{AssistantPeer, Command, Directive, Input, Reply, SessionId, Voice};
+use crate::{AssistantPeer, Command, Directive, Input, PeerError, Reply, SessionId, Voice};
 use audio::{DeviceError, OrderedBlock, OrderedError, OrderedFault, OrderedStream};
 use button::Session;
+use connectivity::ble::transfer::{HistoryDemand, HistoryStatus};
 use flash::Partition;
 use led::Led;
 use messaging::{DeliveryError, DeliveryResult, Inbox, Rejected, Sender};
@@ -26,6 +27,7 @@ const RETIRE_RETRY: Duration = Duration::from_millis(20);
 pub struct PeerTurn {
     pub reply: Option<(Command, Reply)>,
     pub live_lost: Option<Command>,
+    pub history: Option<HistoryDemand>,
 }
 
 /// The caller's authenticated transport operation. Progress/deadlines use
@@ -34,6 +36,14 @@ pub struct PeerTurn {
 pub trait RuntimePeer: AssistantPeer {
     fn service(&mut self, now_us: u64) -> PeerTurn;
     fn next_deadline_us(&self) -> Option<u64>;
+    /// Copy one chunk of an already validated record, or end the request.
+    /// The storage owner retains the borrowed bytes.
+    fn offer_history(
+        &mut self,
+        demand: HistoryDemand,
+        reply: Result<(recording::Record, &[u8]), HistoryStatus>,
+        now_us: u64,
+    ) -> Result<(), PeerError>;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -357,6 +367,11 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
         }
         if exit && capture.is_none() {
             break;
+        }
+        // Let a newly observed local stop/start/power action revoke history
+        // before touching flash for this turn's claimed cursor.
+        if let Some(demand) = peer.history {
+            let _ = voice.serve_history(demand, audio::monotonic_us());
         }
         let now = audio::monotonic_us();
         let deadline = [

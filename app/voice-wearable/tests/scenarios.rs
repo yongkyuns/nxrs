@@ -1,8 +1,9 @@
 //! Deterministic product scenarios using real IMA and recording history.
 use audio::{codec::ima_adpcm::BLOCK_BYTES, DeviceError, OrderedBlock, OrderedError, OrderedFault};
+use connectivity::ble::transfer::{HistoryDemand, HistoryStatus};
 use flash::{Error as FlashError, Geometry, Partition};
-use recording::{Cursor, Gap, History, RecordMeta, Retention};
-use std::num::NonZeroU32;
+use recording::{Cursor, Gap, History, Record, RecordMeta, Retention};
+use std::{cell::Cell, num::NonZeroU32, rc::Rc};
 use voice_wearable::*;
 
 const ERASE: usize = 1024;
@@ -12,6 +13,7 @@ const HISTORY: u64 = 99;
 struct Nor {
     bytes: Vec<u8>,
     fail_erase: bool,
+    reads: Rc<Cell<usize>>,
 }
 
 impl Nor {
@@ -19,6 +21,7 @@ impl Nor {
         Self {
             bytes: vec![0xff; slots * ERASE],
             fail_erase: false,
+            reads: Rc::default(),
         }
     }
 }
@@ -33,6 +36,7 @@ impl Partition for Nor {
     }
 
     fn read(&mut self, offset: u32, output: &mut [u8]) -> Result<(), FlashError> {
+        self.reads.set(self.reads.get() + 1);
         let offset = offset as usize;
         output.copy_from_slice(&self.bytes[offset..offset + output.len()]);
         Ok(())
@@ -65,6 +69,12 @@ struct WireBlock {
     encoded: [u8; BLOCK_BYTES],
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct HistoryReply {
+    demand: HistoryDemand,
+    result: Result<(Record, Vec<u8>), HistoryStatus>,
+}
+
 #[derive(Default)]
 struct Peer {
     generation: Option<NonZeroU32>,
@@ -73,6 +83,8 @@ struct Peer {
     frames: Vec<WireBlock>,
     finishes: Vec<(Command, u64)>,
     aborts: Vec<Command>,
+    history: Vec<HistoryReply>,
+    revocations: Vec<NonZeroU32>,
     runtime_events: Option<voice_wearable::runtime::Events>,
     replied: bool,
     wake_test: Option<(usize, u64)>,
@@ -130,6 +142,9 @@ impl AssistantPeer for Peer {
         self.current(command);
         self.aborts.push(command);
     }
+    fn revoke_history(&mut self, peer: NonZeroU32, _: u64) {
+        self.revocations.push(peer);
+    }
 }
 
 impl voice_wearable::runtime::RuntimePeer for Peer {
@@ -155,6 +170,7 @@ impl voice_wearable::runtime::RuntimePeer for Peer {
             return voice_wearable::runtime::PeerTurn {
                 reply: Some((command, Reply::Note(5))),
                 live_lost: None,
+                history: None,
             };
         }
         voice_wearable::runtime::PeerTurn::default()
@@ -167,6 +183,19 @@ impl voice_wearable::runtime::RuntimePeer for Peer {
             .last()
             .filter(|_| !self.replied)
             .map(|_| audio::monotonic_us())
+    }
+    fn offer_history(
+        &mut self,
+        demand: HistoryDemand,
+        reply: Result<(Record, &[u8]), HistoryStatus>,
+        _: u64,
+    ) -> Result<(), PeerError> {
+        assert_eq!(self.generation, Some(demand.peer));
+        self.history.push(HistoryReply {
+            demand,
+            result: reply.map(|(record, bytes)| (record, bytes.to_vec())),
+        });
+        Ok(())
     }
 }
 
@@ -792,6 +821,96 @@ fn runtime_joins_inflight_tail_before_finishing_and_reply() {
     assert_eq!(peer.wake_test.map(|(turn, _)| turn), Some(3));
 }
 
+#[test]
+fn history_requires_local_current_peer_admission_and_reuses_idle_storage() {
+    let nor = Nor::new(6);
+    let reads = nor.reads.clone();
+    let mut batch = [0; 2 * BLOCK_BYTES];
+    let mut scratch = [0; UNIT];
+    let mut voice = product(nor, Peer::connected(7), &mut batch, &mut scratch);
+    assert_eq!(voice.input(Input::BeginSync, 0), Err(StartError::Unarmed));
+    arm(&mut voice);
+    let id = begin(&mut voice, Input::BeginMemo, 0);
+    accepted(&mut voice, id, 0, 11, 20_000);
+    accepted(&mut voice, id, 1, 17, 40_000);
+    voice.input(Input::Stop, 40_100).unwrap();
+    voice.capture_joined(id, Ok(()), 40_200);
+    let mut demand = HistoryDemand {
+        peer: NonZeroU32::new(7).unwrap(),
+        id: 1,
+        cursor: Cursor {
+            history_id: HISTORY,
+            record_id: 1,
+        },
+        offset: 0,
+    };
+    let before = reads.get();
+    voice.serve_history(demand, 40_300).unwrap();
+    assert_eq!(
+        voice.peer_mut().history.last().unwrap().result,
+        Err(HistoryStatus::Unavailable)
+    );
+    assert_eq!(reads.get(), before);
+    voice.input(Input::BeginSync, 40_400).unwrap();
+    voice.serve_history(demand, 40_500).unwrap();
+    let expected = [encoded(11), encoded(17)].concat();
+    let (record, payload) = voice
+        .peer_mut()
+        .history
+        .last()
+        .unwrap()
+        .result
+        .as_ref()
+        .unwrap();
+    assert_eq!(record.meta.sample_count, 640);
+    assert_eq!(payload, &expected);
+    let after = reads.get();
+    assert!(after > before);
+    demand.offset = 196;
+    voice.serve_history(demand, 40_600).unwrap();
+    assert_eq!(
+        reads.get(),
+        after,
+        "subsequent chunks reuse the validated batch"
+    );
+    demand.offset = expected.len() as u32;
+    voice.serve_history(demand, 40_700).unwrap();
+    assert_eq!(
+        voice.peer_mut().history.last().unwrap().result,
+        Err(HistoryStatus::InvalidOffset)
+    );
+    voice.peer_mut().generation = NonZeroU32::new(8);
+    assert_eq!(voice.serve_history(demand, 40_800), Err(PeerError::Closed));
+    assert_eq!(voice.peer_mut().revocations, [demand.peer]);
+    demand.peer = NonZeroU32::new(8).unwrap();
+    demand.offset = 0;
+    voice.serve_history(demand, 40_900).unwrap();
+    assert_eq!(
+        voice.peer_mut().history.last().unwrap().result,
+        Err(HistoryStatus::Unavailable)
+    );
+    assert_eq!(reads.get(), after);
+    voice.input(Input::BeginSync, 41_000).unwrap();
+    voice.input(Input::EndSync, 41_100).unwrap();
+    voice.serve_history(demand, 41_200).unwrap();
+    assert_eq!(
+        voice.peer_mut().history.last().unwrap().result,
+        Err(HistoryStatus::Unavailable)
+    );
+    voice.input(Input::BeginSync, 41_300).unwrap();
+    let next = begin(&mut voice, Input::BeginExtended, 41_400);
+    assert_eq!(voice.peer_mut().revocations.last(), Some(&demand.peer));
+    let started = reads.get();
+    voice.serve_history(demand, 41_500).unwrap();
+    assert_eq!(
+        voice.peer_mut().history.last().unwrap().result,
+        Err(HistoryStatus::Unavailable)
+    );
+    assert_eq!(reads.get(), started);
+    voice.input(Input::Cancel, 41_600).unwrap();
+    voice.capture_joined(next, Ok(()), 41_700);
+}
+
 /// Qualification using the real pinned SDK, Pairing and Transfer over a
 /// fragmented loopback byte stream. The independent Python peer uses TLS-PSK.
 #[test]
@@ -874,12 +993,15 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
     fn pump<P: flash::Partition, T: RuntimePeer>(
         voice: &mut Voice<'_, P, T>,
         until: Instant,
-    ) -> Option<(voice_wearable::Command, Reply)> {
+    ) -> voice_wearable::runtime::PeerTurn {
         assert!(Instant::now() < until, "independent peer timed out");
         let now = audio::monotonic_us();
         let turn = voice.peer_mut().service(now);
         assert!(turn.live_lost.is_none(), "unexpected live expiry");
         voice.tick(audio::monotonic_us());
+        if let Some(demand) = turn.history {
+            voice.serve_history(demand, audio::monotonic_us()).unwrap();
+        }
         if voice
             .peer_mut()
             .next_deadline_us()
@@ -887,7 +1009,19 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
         {
             std::thread::sleep(Duration::from_millis(1));
         }
-        turn.reply
+        turn
+    }
+    fn demand<P: flash::Partition, T: RuntimePeer>(
+        voice: &mut Voice<'_, P, T>,
+        until: Instant,
+    ) -> HistoryDemand {
+        loop {
+            let turn = pump(voice, until);
+            assert!(turn.reply.is_none());
+            if let Some(demand) = turn.history {
+                return demand;
+            }
+        }
     }
 
     let mut identity = tls::open().expect("select the native TLS test profile");
@@ -921,7 +1055,7 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
     let mut batch = [0; MAX_BATCH_BYTES];
     let mut scratch = [0; ERASE];
     let mut voice = Voice::new(
-        History::open(Nor::new(4), HISTORY, Retention::Preserve).unwrap(),
+        History::open(Nor::new(8), HISTORY, Retention::Preserve).unwrap(),
         BleAssistant::new(pairing),
         &mut batch,
         &mut scratch,
@@ -929,14 +1063,14 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
     .unwrap();
     let until = Instant::now() + Duration::from_secs(8);
     while voice.peer_mut().authenticated_generation().is_none() {
-        assert!(pump(&mut voice, until).is_none());
+        assert!(pump(&mut voice, until).reply.is_none());
     }
     let generation = voice.peer_mut().authenticated_generation().unwrap();
     // Allow exactly one fragment of the history status, then apply transport
     // backpressure. The control/live slots may be admitted during this frame.
     credit.set(20);
     while credit.get() != 0 {
-        assert!(pump(&mut voice, until).is_none());
+        assert!(pump(&mut voice, until).reply.is_none());
     }
     voice
         .input(Input::PowerAllowed(true), audio::monotonic_us())
@@ -968,7 +1102,7 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
     // (32 plaintext + 29); hold Live until the peer sends an early fragment.
     credit.set(101);
     while credit.get() != 0 {
-        assert!(pump(&mut voice, until).is_none());
+        assert!(pump(&mut voice, until).reply.is_none());
     }
     let mut signal = String::new();
     BufReader::new(client.0.stdout.take().unwrap())
@@ -977,7 +1111,7 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
     assert_eq!(signal, "premature\n");
     credit.set(usize::MAX);
     loop {
-        if let Some((command, reply)) = pump(&mut voice, until) {
+        if let Some((command, reply)) = pump(&mut voice, until).reply {
             assert_eq!(
                 command,
                 voice_wearable::Command {
@@ -995,6 +1129,17 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
         voice.completion().unwrap().live,
         LiveOutcome::Replied(Reply::Reminder(77))
     );
+    // A local memo supplies a multi-chunk committed record without live export.
+    let now = audio::monotonic_us();
+    let Directive::Open(memo) = voice.input(Input::BeginMemo, now).unwrap() else {
+        panic!("no memo");
+    };
+    assert!(voice.block(memo, &pcm(0, 11, now), now).admitted);
+    let now = audio::monotonic_us();
+    assert!(voice.block(memo, &pcm(1, 17, now), now).admitted);
+    voice.input(Input::Stop, now).unwrap();
+    voice.capture_joined(memo, Ok(()), audio::monotonic_us());
+    assert_eq!(voice.completion().unwrap().terminal.unwrap().record_id, 4);
     // Cancel a new PTT before the pending Begin and Live have a transport
     // turn. The adapter must retire the authenticated generation atomically.
     let now = audio::monotonic_us();
@@ -1009,6 +1154,55 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
     voice.capture_joined(next, Ok(()), audio::monotonic_us());
     assert_eq!(voice.peer_mut().authenticated_generation(), None);
     assert_eq!(voice.completion().unwrap().end.reason, EndReason::Cancelled);
-    client.0.stdin.take().unwrap().write_all(b"done\n").unwrap();
+    voice
+        .input(Input::Button(false), audio::monotonic_us())
+        .unwrap();
+    let input = client.0.stdin.as_mut().unwrap();
+    input.write_all(b"done\n").unwrap();
+
+    // A second peer has no grant. After explicit local permission it saves
+    // the first 196 bytes of the memo and disconnects before its ACK.
+    let denied = demand(&mut voice, until);
+    assert_ne!(denied.peer, generation);
+    assert_eq!(
+        (denied.id, denied.cursor.record_id, denied.offset),
+        (1, 3, 0)
+    );
+    voice
+        .input(Input::BeginSync, audio::monotonic_us())
+        .unwrap();
+    input.write_all(b"grant\n").unwrap();
+    let prefix = demand(&mut voice, until);
+    assert_eq!((prefix.peer, prefix.id, prefix.offset), (denied.peer, 2, 0));
+
+    // The third generation cannot reuse that grant. A new local action
+    // authorizes its resume at the saved offset. Its next request comes
+    // after the final ACK, then recording revokes the outstanding archive.
+    let denied = demand(&mut voice, until);
+    assert_ne!(denied.peer, prefix.peer);
+    assert_eq!((denied.id, denied.offset), (1, 196));
+    voice
+        .input(Input::BeginSync, audio::monotonic_us())
+        .unwrap();
+    input.write_all(b"grant2\n").unwrap();
+    let resumed = demand(&mut voice, until);
+    assert_eq!(
+        (resumed.peer, resumed.id, resumed.offset),
+        (denied.peer, 2, 196)
+    );
+    let pending = demand(&mut voice, until);
+    assert_eq!(
+        (pending.peer, pending.id, pending.offset),
+        (denied.peer, 3, 0)
+    );
+    let Directive::Open(next) = voice
+        .input(Input::BeginMemo, audio::monotonic_us())
+        .unwrap()
+    else {
+        panic!("no capture after sync");
+    };
+    assert_eq!(voice.peer_mut().authenticated_generation(), None);
+    voice.input(Input::Cancel, audio::monotonic_us()).unwrap();
+    voice.capture_joined(next, Ok(()), audio::monotonic_us());
     assert!(client.0.wait().unwrap().success());
 }

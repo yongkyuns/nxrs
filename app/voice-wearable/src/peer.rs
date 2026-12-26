@@ -37,6 +37,8 @@ pub trait AssistantPeer {
     ) -> Result<(), PeerError>;
     fn finish(&mut self, command: Command, samples: u64, now_us: u64) -> Result<(), PeerError>;
     fn abort(&mut self, command: Command, now_us: u64);
+    /// Revoke any outstanding archive transfer for this authenticated lifetime.
+    fn revoke_history(&mut self, peer: NonZeroU32, now_us: u64);
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

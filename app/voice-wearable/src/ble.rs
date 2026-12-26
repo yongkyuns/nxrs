@@ -6,10 +6,10 @@ use crate::{
 };
 use audio::{codec::ima_adpcm::BLOCK_BYTES, SAMPLES_PER_BLOCK};
 use connectivity::ble::{
-    transfer::{HistoryStatus, OfferError, Transfer},
+    transfer::{HistoryDemand, HistoryStatus, OfferError, Transfer},
     Listener, Pairing,
 };
-use recording::RecordMeta;
+use recording::{Record, RecordMeta};
 use std::{
     num::NonZeroU32,
     time::{Duration, Instant},
@@ -354,6 +354,15 @@ impl<L: Listener> AssistantPeer for BleAssistant<'_, L> {
             self.wake(now_us);
         }
     }
+
+    fn revoke_history(&mut self, peer: NonZeroU32, now_us: u64) {
+        if self.pairing.authenticated_peer() == Some(peer)
+            && self.transfer.peer() == Some(peer)
+            && self.transfer.history_pending()
+        {
+            self.retire(peer, now_us);
+        }
+    }
 }
 
 impl<L: Listener> RuntimePeer for BleAssistant<'_, L> {
@@ -435,27 +444,39 @@ impl<L: Listener> RuntimePeer for BleAssistant<'_, L> {
                     }
                 }
             }
-            // A storage/authorization owner is required to serve history.
-            // This product slice explicitly rejects the request without I/O.
-            if let Some(demand) = self
+            turn.history = self
                 .transfer
                 .take_history_request()
-                .filter(|demand| self.pairing.authenticated_peer() == Some(demand.peer))
-            {
-                if self
-                    .transfer
-                    .offer_history_status(demand, HistoryStatus::Unavailable)
-                    .is_ok()
-                {
-                    progressed = true;
-                }
-            }
+                .filter(|demand| self.pairing.authenticated_peer() == Some(demand.peer));
             progressed |= self.offer_finish(Instant::now(), audio::monotonic_us());
         } else {
             self.current = None;
         }
         self.schedule(Instant::now(), audio::monotonic_us(), progressed);
         turn
+    }
+
+    fn offer_history(
+        &mut self,
+        demand: HistoryDemand,
+        reply: Result<(Record, &[u8]), HistoryStatus>,
+        now_us: u64,
+    ) -> Result<(), PeerError> {
+        if self.pairing.authenticated_peer() != Some(demand.peer)
+            || self.transfer.peer() != Some(demand.peer)
+        {
+            return Err(PeerError::Closed);
+        }
+        let result = match reply {
+            Ok((record, bytes)) => self.transfer.offer_history(demand, record, bytes),
+            Err(status) => self.transfer.offer_history_status(demand, status),
+        };
+        if result.is_err() {
+            self.retire(demand.peer, now_us);
+        } else {
+            self.wake(now_us);
+        }
+        result.map_err(error)
     }
 
     fn next_deadline_us(&self) -> Option<u64> {
