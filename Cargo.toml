@@ -17,6 +17,7 @@ members = [
     "platform",
     "tools/detector-build-support",
     "driver/axp2101",
+    "driver/npm1300",
     "driver/bmi270",
     "driver/dynamixel",
     "driver/feetech",

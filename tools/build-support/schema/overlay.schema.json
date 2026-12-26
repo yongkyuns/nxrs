@@ -88,6 +88,29 @@
               "additionalProperties": true,
               "properties": {
                 "compatible": {
+                  "const": "nordic,npm1300"
+                }
+              },
+              "required": [
+                "compatible"
+              ]
+            },
+            "then": {
+              "additionalProperties": true,
+              "properties": {
+                "address": {
+                  "enum": [
+                    107
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "additionalProperties": true,
+              "properties": {
+                "compatible": {
                   "const": "st,lsm6dso"
                 }
               },
@@ -184,6 +207,7 @@
             "description": "Driver-compatible identifier declared by a device package.",
             "enum": [
               "bosch,bmi270",
+              "nordic,npm1300",
               "st,lsm6dso",
               "u-blox,neo-m9n",
               "x-powers,axp2101-fuel-gauge"
