@@ -42,7 +42,10 @@ mod tests {
     fn missed_temperature_slots_advance_sequence_without_burst_reads() {
         let mut sampler = Sampler::default();
         assert_eq!(sampler.due(0), None);
+        assert_eq!(sampler.due(999_999), None);
         assert_eq!(sampler.due(1_010_000), Some(1));
+        assert_eq!(sampler.due(1_999_999), None);
+        assert_eq!(sampler.due(2_000_000), Some(2));
         assert_eq!(sampler.due(4_100_000), Some(4));
         assert_eq!(sampler.due(4_200_000), None);
         assert_eq!(sampler.due(5_000_000), Some(5));
