@@ -61,6 +61,7 @@ public struct TrackerTelemetry: Decodable, Sendable {
     public let imuScaleBits: [[UInt32]?]?
     public let syslogVersion: Int?
     public let positionVersion: Int?
+    public let temperatureVersion: Int?
 
     /// The collector accepts the same summary schema over a phone IP connection.
     public func collectorSummary() throws -> Data {
@@ -89,7 +90,7 @@ public struct TrackerTelemetry: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case v, imu, gnss, position, tile, relay, exportVersion = "export_version", imuScaleBits = "imu_scale_bits"
-        case syslogVersion = "syslog_version", positionVersion = "position_version"
+        case syslogVersion = "syslog_version", positionVersion = "position_version", temperatureVersion = "temperature_version"
     }
 }
 
@@ -205,6 +206,7 @@ public struct TrackerGNSSDetails: Equatable, Sendable {
 
 public enum TrackerMeasurement: Equatable, Sendable {
     case imu(index: Int, sequence: UInt32, receivedMS: UInt64, accel: [Float], gyro: [Float], utcMS: Int64? = nil)
+    case temperature(index: Int, sequence: UInt32, receivedMS: UInt64, timestampUS: UInt64, celsius: Float?, utcMS: Int64? = nil)
     case fix(sequence: UInt32, receivedMS: UInt64, latitude: Double, longitude: Double, speed: Float, utcMS: Int64? = nil, details: TrackerGNSSDetails? = nil)
 }
 
@@ -281,6 +283,7 @@ public struct TrackerExportFrames {
         if version == 4 { request = includingGNSSDetails(request) }
         if telemetry.syslogVersion == 1 { request = includingSyslog(request) }
         if telemetry.positionVersion == 1 { request = includingPositions(request) }
+        if telemetry.temperatureVersion == 1 { request = includingTemperature(request) }
         return request
     }
 
@@ -302,10 +305,17 @@ public struct TrackerExportFrames {
     /// Upgrade timed sensor batches only after the device advertises support.
     public static func includingGNSSDetails(_ request: Data) -> Data {
         var flagged = request
-        if flagged.count == 5, (3...4).contains(flagged[4] & 0x1f) { flagged[4] |= 0x20 }
+        if flagged.count == 5, (3...4).contains(flagged[4] & 0x0f) { flagged[4] |= 0x20 }
         return flagged
     }
 
+    public static func includingTemperature(_ request: Data) -> Data {
+        var flagged = request
+        if flagged.count == 5, (3...6).contains(flagged[4] & 0x0f) { flagged[4] |= 0x10 }
+        return flagged
+    }
+
+    private var temperatureAvailable = false
     private var dashboard = TrackerFrames()
     private var scales: [[Float]?] = [nil, nil]
     private var pending = Data()
@@ -349,13 +359,13 @@ public struct TrackerExportFrames {
                     }
                     throw TrackerFrames.FrameError.captureOverflowAt(source: source, sequence: sequence)
                 }
-                let bounds = version == 5 ? 1...600 : version >= 3 ? 33...600 : 29...528
+                let bounds = version == 5 ? 1...600 : version >= 3 ? (temperatureAvailable ? 29...600 : 33...600) : 29...528
                 guard bounds.contains(count) else { throw TrackerFrames.FrameError.invalidRecord }
                 if pending.count == count + 4 {
                     if version == 5 {
-                        try TrackerProtobuf.decode(pending.dropFirst(4), scales: scales, emit: measurement)
+                        try TrackerProtobuf.decode(pending.dropFirst(4), scales: scales, temperatureAvailable: temperatureAvailable, emit: measurement)
                     } else {
-                        try Self.decode(pending, version: version, scales: scales, emit: measurement)
+                        try Self.decode(pending, version: version, scales: scales, temperatureAvailable: temperatureAvailable, emit: measurement)
                     }
                     pending.removeAll(keepingCapacity: true)
                 }
@@ -372,6 +382,7 @@ public struct TrackerExportFrames {
                                 return values.allSatisfy { $0.isFinite && $0 > 0 } ? values : nil
                             }
                         }
+                        if telemetry.temperatureVersion == 1 { temperatureAvailable = true }
                         snapshot(telemetry)
                     }
                     pending.removeAll(keepingCapacity: true)
@@ -404,6 +415,7 @@ public struct TrackerExportFrames {
         _ bytes: Data,
         version: UInt8,
         scales: [[Float]?],
+        temperatureAvailable: Bool,
         emit: (TrackerMeasurement) -> Void
     ) throws {
         func word<T: FixedWidthInteger>(_ index: Int, as _: T.Type) -> T {
@@ -413,16 +425,18 @@ public struct TrackerExportFrames {
         let clockOffset = timed ? word(4, as: Int64.self) : Int64.min
         var start = timed ? 12 : 4
         var batch: [TrackerMeasurement] = []
-        var previous: [(UInt32, UInt64)?] = [nil, nil, nil]
+        var previous: [(UInt32, UInt64)?] = [nil, nil, nil, nil, nil]
         while start < bytes.count {
             let tag = bytes[start]
             let delta = version >= 2 && tag & 0x80 != 0
             let counts = timed && tag & 0x40 != 0
             let kind = timed ? tag & 0x1f : delta ? tag & 0x7f : tag
             let header = delta ? 2 : timed ? 13 : 9
-            let size = header + (kind == 3 ? (version == 4 ? 56 : 20) : counts ? 12 : 24)
-            guard (1...3).contains(kind), start + size <= bytes.count, batch.count < 16,
-                  kind != 3 || !counts else { throw TrackerFrames.FrameError.invalidRecord }
+            let temperature = kind == 4 || kind == 5
+            let size = header + (temperature ? 8 : kind == 3 ? (version == 4 ? 56 : 20) : counts ? 12 : 24)
+            guard ((1...3).contains(kind) || (timed && temperatureAvailable && temperature)),
+                  start + size <= bytes.count, batch.count < 16,
+                  kind <= 2 || !counts else { throw TrackerFrames.FrameError.invalidRecord }
             let index = Int(kind - 1)
             let sequence: UInt32
             let time: UInt64
@@ -454,7 +468,18 @@ public struct TrackerExportFrames {
                 utcMS = nil
             }
             let payload = start + header
-            if kind == 3 {
+            if temperature {
+                let bits = word(payload, as: UInt32.self)
+                let celsius = Float(bitPattern: bits)
+                let fraction = UInt64(word(payload + 4, as: UInt32.self))
+                let (base, overflow) = time.multipliedReportingOverflow(by: 1000)
+                let (timestampUS, fractionOverflow) = base.addingReportingOverflow(fraction)
+                guard (celsius.isFinite || bits == 0x7fc00000), fraction < 1000, !overflow, !fractionOverflow else {
+                    throw TrackerFrames.FrameError.invalidRecord
+                }
+                batch.append(.temperature(index: Int(kind - 4), sequence: sequence, receivedMS: time, timestampUS: timestampUS,
+                                          celsius: celsius.isFinite ? celsius : nil, utcMS: utcMS))
+            } else if kind == 3 {
                 let latitude = Double(bitPattern: word(payload, as: UInt64.self))
                 let longitude = Double(bitPattern: word(payload + 8, as: UInt64.self))
                 let speed = Float(bitPattern: word(payload + 16, as: UInt32.self))

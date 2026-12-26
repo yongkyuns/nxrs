@@ -6,7 +6,7 @@ mod generated {
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 }
 
-use super::{Sample, ACCURACY_BITS, ALTITUDE, CAPTURE_TIME, VELOCITY};
+use super::{Sample, ACCURACY_BITS, ALTITUDE, CAPTURE_TIME, TEMPERATURE_UNAVAILABLE, VELOCITY};
 use crate::clock::ClockAnchor;
 use generated::nxrs_::telemetry_::v1_ as schema;
 use micropb::{size, MessageEncode, PbEncoder, Tag};
@@ -170,4 +170,16 @@ pub(super) fn gnss(output: &mut [u8], sample: Sample, words: [u32; 8]) -> Option
             .extend(words[2..5].iter().copied().map(f32::from_bits));
     }
     append(output, 3, &message)
+}
+
+/// Append a temperature without allocating or occupying an IMU block.
+pub(super) fn temperature(output: &mut [u8], sample: Sample, imu: u8) -> Option<usize> {
+    let message = schema::Temperature {
+        imu: Some(u32::from(imu)),
+        sequence: Some(sample.sequence),
+        timestamp_us: Some(sample.time * 1_000 + u64::from(sample.values[1])),
+        celsius: (sample.values[0] != TEMPERATURE_UNAVAILABLE)
+            .then(|| f32::from_bits(sample.values[0])),
+    };
+    append(output, 6, &message)
 }
