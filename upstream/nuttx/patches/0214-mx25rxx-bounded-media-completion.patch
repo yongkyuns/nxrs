@@ -1,5 +1,5 @@
 diff --git a/drivers/mtd/mx25rxx.c b/drivers/mtd/mx25rxx.c
-index 98bca20..5f11c99 100644
+index 98bca20..3d2751e 100644
 --- a/drivers/mtd/mx25rxx.c
 +++ b/drivers/mtd/mx25rxx.c
 @@ -31,13 +31,14 @@
@@ -209,7 +209,7 @@ index 98bca20..5f11c99 100644
 +          return OK;
 +        }
 +
-+      ret = nxsched_usleep(interval);
++      ret = nxsig_usleep(interval);
 +      if (ret < 0)
 +        {
 +          return ret;

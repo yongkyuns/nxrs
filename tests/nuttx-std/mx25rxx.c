@@ -42,7 +42,7 @@ static int read_error;
 static unsigned allocations;
 
 static clock_t clock_systime_ticks(void) { return now; }
-static int nxsched_usleep(unsigned interval)
+static int nxsig_usleep(unsigned interval)
 {
   assert(interval > 0);
   now += (interval + 999) / 1000;
