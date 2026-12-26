@@ -3,8 +3,8 @@
 The watch reference application displays the device's UTC time, battery
 estimate, wellness readings and notification count on a 240×240 RGB565
 screen. Touch switches between the watch face, activity values and alerts.
-The entry point acquires the display, touch and optional battery through the
-portable device catalogue. The application uses the existing UI strip surface,
+The entry point acquires the display, touch, optional battery and optional
+activity IMU through the portable device catalogue. The application uses the existing UI strip surface,
 bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
 missing or stale data represented by absent values.
 
@@ -56,18 +56,21 @@ the actual touch worker's terminal result and joined release of both device
 leases. The console runner repeats the scenario without a reboot and bounds
 each command.
 
-The earlier display/touch-only slice passed both native NuttX SIM runs,
-including the terminal touch error and reopen. Its normal `smartwatch` command
-also linked with all 134 ABI checks
-and math-provider checks passing. To build that entry directly, use
+Both consecutive runs passed with the steps value unavailable and the
+display and touch leases released. The normal `smartwatch` command also
+linked in the display/touch-only slice with all 134 ABI and math-provider
+checks passing. To build that entry directly, use
 `--app smartwatch` in place of the qualification manifest and omit the
 test-only `touch_input.c` source.
 
 The activity qualification extends that profile with the existing native
 BMI270 I2C model. It scripts one step and a sensor fault, checks the actual
 step glyph and then unavailable state, and verifies touch continues working.
-Native execution of this activity scenario is pending; its host-side
-qualification and resolved profile checks have passed.
+The activity fixture uses the same 1 ms NuttX tick as the tracker SIM for
+the BMI270 register-write delays. Both native images passed all 134 ABI
+and math-provider checks. Two consecutive activity runs passed without
+reboot, including step 0, step 1, unavailable after an injected I2C read
+error, subsequent tab selection, and touch and display retirement.
 
 ```sh
 cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
@@ -108,14 +111,22 @@ display bus timing and whole-image SRAM are to be qualified on the selected
 Nordic target.
 
 The optional primary IMU uses the existing IMU service and requests 25–50 Hz
-with at most 40 ms between nominal delivery opportunities. The health estimator
-runs on the acquisition task and publishes a latest step count and its
-conservative capture-time expiry. Unchanged steps require no notification.
-Clock/battery reads stay on the minute deadline. After 200 ms without fresh
-capture, or on an absent, unsupported or failed IMU, the step value is
-unavailable; the touch/display owner remains active. Host tests cover these
-transitions. The added health state, one latest reader allocation and
-acquisition stack and cycle costs still require matched target measurement.
+with at most 40 ms between nominal delivery opportunities. The HAL waits on
+its configured readiness source (periodic FIFO wake in this SIM profile) and
+drains the sensor on the acquisition task. The health estimator runs in the
+ordered delivery callback and publishes the latest step count and conservative
+capture-time expiry. Unchanged steps require no notification. Clock and battery
+reads stay on the minute deadline. After 200 ms without fresh capture, or on
+an absent, unsupported or failed IMU, the step value is unavailable and the
+touch/display owner remains active. The watch joins the failed IMU session;
+if retirement is incomplete, it retains ownership and retries after 20 ms
+through the existing inbox wait. Shutdown also joins the IMU before returning.
+
+The added estimator is 248 bytes on the host, with one setup allocation for
+the latest reader and one shared pair of notification flags. No extra worker
+is added beyond the existing IMU acquisition task (3,584-byte stack reservation
+on 32-bit targets, 32 KiB on 64-bit targets). Actual target allocation sizes,
+stack high-water and cycle costs still require matched Nordic measurement.
 
 The optical pulse and skin temperature acquisition, recorder, authenticated
 peer, notification content, alarm,
@@ -124,5 +135,6 @@ remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its
 child issues. The host test establishes portable presentation behavior and
 allocation cost at the modeled display boundary. The host fixture also drives
 the firmware's bounded input loop through touch and closed-input exit. Native
-SIM exercises the production display and touch interfaces with emulated devices;
-physical panel timing and Nordic resource measurements remain separate gates.
+SIM executes the production display, touch and optional IMU interfaces with
+emulated devices. Physical panel and sensor timing and Nordic resource
+measurements remain separate gates.
