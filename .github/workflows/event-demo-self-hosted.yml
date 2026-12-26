@@ -12,8 +12,6 @@ on:
     paths:
       - 'app/event-demo/**'
       - 'app/dual-imu-demo/**'
-      - 'service/imu/**'
-      - 'service/gnss/**'
       - 'service/navigation/**'
       - 'shared/messaging/**'
       - 'shared/simulation/**'
@@ -127,7 +125,7 @@ jobs:
       - name: Qualify workspace and active services
         run: |
           cargo +1.100.0 test --locked
-          cargo +1.100.0 test --locked -p nxrs-messaging -p nxrs-imu-service -p nxrs-gnss-service
+          cargo +1.100.0 test --locked -p nxrs-messaging -p nxrs-imu -p nxrs-gnss
           cargo +1.100.0 test --locked \
             -p nxrs-navigation-services --test unconfigured
           NXRS_PLATFORM=mock cargo +1.100.0 test --locked \
@@ -224,10 +222,10 @@ jobs:
         run: |
           cargo +1.100.0 clippy --locked \
             -p nxrs-navigation-services -p nxrs-messaging \
-            -p nxrs-imu-service -p nxrs-gnss-service -p nxrs-imu -p nxrs-gnss -- -D warnings
+            -p nxrs-imu -p nxrs-gnss -- -D warnings
           NXRS_PLATFORM=mock cargo +1.100.0 clippy --locked \
             -p nxrs-navigation-services -p nxrs-messaging \
-            -p nxrs-imu-service -p nxrs-gnss-service -p nxrs-imu -p nxrs-gnss -- -D warnings
+            -p nxrs-imu -p nxrs-gnss -- -D warnings
           NXRS_PLATFORM=mock cargo +1.100.0 clippy --locked \
             -p nxrs-event-demo -p nxrs-imu -p nxrs-gnss --bin event-demo -- -D warnings
           NXRS_PLATFORM=host-imu cargo +1.100.0 clippy --locked \

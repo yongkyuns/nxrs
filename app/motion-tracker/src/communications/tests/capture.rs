@@ -1,5 +1,5 @@
-use navigation_telemetry::observations::Measurement;
-use navigation_telemetry::{
+use navigation::observations::Measurement;
+use navigation::telemetry::{
     export::probe::{self, Stage},
     CapturePublisher,
 };
