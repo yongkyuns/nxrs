@@ -32,6 +32,26 @@ pub struct HistoryView {
     pub granted: bool,
 }
 
+/// Latest four retained record positions, oldest to newest. Missing or
+/// corrupt records, and independently unavailable fields, remain absent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Recent {
+    pub points: [Option<HistoryPoint>; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistoryPoint {
+    pub steps: Option<u32>,
+    pub pulse: Option<u16>,
+}
+
+impl Recent {
+    pub(crate) fn push(&mut self, point: Option<HistoryPoint>) {
+        self.points.rotate_left(1);
+        self.points[3] = point;
+    }
+}
+
 const SUMMARY_INTERVAL: Duration = Duration::from_secs(60);
 const PAYLOAD_FORMAT: u16 = 3;
 const PAYLOAD_VERSION: u16 = 1;
@@ -62,6 +82,13 @@ impl Summary {
             pulse: snapshot.heart_rate_bpm,
             temperature: snapshot.temperature_centi_c,
         })
+    }
+
+    fn point(self) -> HistoryPoint {
+        HistoryPoint {
+            steps: self.steps,
+            pulse: self.pulse,
+        }
     }
 
     // Independent field validity; UTC is optional and never the source clock.
@@ -171,14 +198,74 @@ pub(crate) struct ReadSummary {
     pub bytes: [u8; PAYLOAD_BYTES],
 }
 
+impl ReadSummary {
+    fn point(self) -> HistoryPoint {
+        HistoryPoint {
+            steps: (self.bytes[0] & 2 != 0)
+                .then(|| u32::from_le_bytes(self.bytes[9..13].try_into().unwrap())),
+            pulse: (self.bytes[0] & 4 != 0)
+                .then(|| u16::from_le_bytes(self.bytes[13..15].try_into().unwrap())),
+        }
+    }
+}
+
+fn read_summary<P: Partition>(
+    history: &mut History<P>,
+    cursor: Cursor,
+) -> Result<ReadSummary, recording::Error> {
+    let mut bytes = [0; PAYLOAD_BYTES];
+    let record = history.read(cursor, &mut bytes)?;
+    if record.len != bytes.len()
+        || record.meta.payload_format != PAYLOAD_FORMAT
+        || record.meta.payload_version != PAYLOAD_VERSION
+        || record.meta.sample_count != 1
+        || bytes[0] & !0x0f != 0
+    {
+        return Err(recording::Error::Corrupt);
+    }
+    Ok(ReadSummary { record, bytes })
+}
+
+fn read_recent<P: Partition>(
+    history: &mut History<P>,
+    range: Range,
+) -> Result<Recent, StorageError> {
+    let mut recent = Recent::default();
+    let start = range.first.record_id.max(
+        range
+            .next
+            .record_id
+            .saturating_sub(recent.points.len() as u64),
+    );
+    for record_id in start..range.next.record_id {
+        let cursor = Cursor {
+            history_id: range.first.history_id,
+            record_id,
+        };
+        match read_summary(history, cursor) {
+            Ok(summary) => recent.push(Some(summary.point())),
+            Err(
+                recording::Error::Incomplete
+                | recording::Error::Corrupt
+                | recording::Error::BufferTooSmall { .. }
+                | recording::Error::AmbiguousIdentity,
+            ) => recent.push(None),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(recent)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reply {
     Ready {
         range: Range,
         full: bool,
+        recent: Recent,
     },
     Commit {
         sequence: u64,
+        point: HistoryPoint,
         result: Result<(Cursor, Range, bool), recording::Error>,
     },
     Read {
@@ -245,6 +332,8 @@ impl Storage {
                 };
                 let mut history = History::open(partition, history_id, Retention::Preserve)?;
                 let range = history.range()?;
+                let recent = read_recent(&mut history, range)?;
+                let range = history.range()?;
                 let full = !range.identity_ambiguous && history.remaining_records()? == Some(0);
                 // Each boot gets a new stream namespace derived from a stable
                 // never-reused record ID. A boot with no commits has no stream.
@@ -255,7 +344,11 @@ impl Storage {
                     .try_reserve_exact(size)
                     .map_err(|_| StorageError::Workspace)?;
                 scratch.resize(size, 0);
-                reply(Reply::Ready { range, full })?;
+                reply(Reply::Ready {
+                    range,
+                    full,
+                    recent,
+                })?;
                 while !shared.stopping.load(Ordering::Acquire) {
                     let command = match requests.wait(None) {
                         Ok(command) => command,
@@ -288,22 +381,12 @@ impl Storage {
                                 });
                             reply(Reply::Commit {
                                 sequence: record.sequence,
+                                point: record.summary.point(),
                                 result,
                             })?;
                         }
                         Command::Read(demand) => {
-                            let mut bytes = [0; PAYLOAD_BYTES];
-                            let result =
-                                history.read(demand.cursor, &mut bytes).and_then(|record| {
-                                    if record.len != bytes.len()
-                                        || record.meta.payload_format != PAYLOAD_FORMAT
-                                        || record.meta.payload_version != PAYLOAD_VERSION
-                                        || record.meta.sample_count != 1
-                                    {
-                                        return Err(recording::Error::Corrupt);
-                                    }
-                                    Ok(ReadSummary { record, bytes })
-                                });
+                            let result = read_summary(&mut history, demand.cursor);
                             reply(Reply::Read { demand, result })?;
                         }
                     }
@@ -471,20 +554,29 @@ pub(crate) mod tests {
         assert_eq!(schedule.deadline(), start + Duration::from_secs(300));
     }
 
+    pub(crate) struct TestGate {
+        offset: Option<u32>,
+        skip: usize,
+        entered: SyncSender<()>,
+        release: Receiver<()>,
+    }
     pub(crate) struct TestNor {
         pub(crate) bytes: Arc<Mutex<Vec<u8>>>,
-        pub(crate) gate: Option<(Option<u32>, SyncSender<()>, Receiver<()>)>,
+        pub(crate) gate: Option<TestGate>,
     }
     impl TestNor {
         fn wait_gate(&mut self, read_at: Option<u32>) {
-            if self
-                .gate
-                .as_ref()
-                .is_some_and(|(offset, _, _)| *offset == read_at)
-            {
-                let (_, entered, release) = self.gate.take().unwrap();
-                entered.send(()).unwrap();
-                release.recv_timeout(Duration::from_secs(2)).unwrap();
+            if let Some(gate) = &mut self.gate {
+                if gate.offset != read_at {
+                    return;
+                }
+                if gate.skip != 0 {
+                    gate.skip -= 1;
+                    return;
+                }
+                let gate = self.gate.take().unwrap();
+                gate.entered.send(()).unwrap();
+                gate.release.recv_timeout(Duration::from_secs(2)).unwrap();
             }
         }
     }
@@ -544,6 +636,11 @@ pub(crate) mod tests {
 
     #[test]
     fn slow_storage_reserves_replies_and_reopens_committed_summary() {
+        println!(
+            "watch recent history: {} fixed bytes; storage reply: {} bytes",
+            std::mem::size_of::<Recent>(),
+            std::mem::size_of::<Reply>()
+        );
         let mut initial = vec![0xff; 8192];
         initial[512] = 0; // Dirty unused sector: erase is necessary before commit.
         let bytes = Arc::new(Mutex::new(initial));
@@ -554,7 +651,12 @@ pub(crate) mod tests {
         let mut storage = Storage::start(
             TestNor {
                 bytes: bytes.clone(),
-                gate: Some((None, entered, release_wait)),
+                gate: Some(TestGate {
+                    offset: None,
+                    skip: 0,
+                    entered,
+                    release: release_wait,
+                }),
             },
             99,
             move || {
@@ -562,7 +664,10 @@ pub(crate) mod tests {
             },
         )
         .unwrap();
-        let Reply::Ready { range, full: false } = next_reply(&mut storage, &wake_wait) else {
+        let Reply::Ready {
+            range, full: false, ..
+        } = next_reply(&mut storage, &wake_wait)
+        else {
             panic!("history ready");
         };
         let cursor = range.next;
@@ -581,7 +686,7 @@ pub(crate) mod tests {
         assert!(!storage.read(demand));
         release.send(()).unwrap();
         assert!(
-            matches!(next_reply(&mut storage, &wake_wait), Reply::Commit { sequence: 0, result: Ok((committed, _, false)) } if committed == cursor)
+            matches!(next_reply(&mut storage, &wake_wait), Reply::Commit { sequence: 0, result: Ok((committed, _, false)), .. } if committed == cursor)
         );
         let Reply::Read {
             demand: returned,
@@ -610,7 +715,7 @@ pub(crate) mod tests {
         })
         .unwrap();
         assert!(
-            matches!(next_reply(&mut reopened, &wake_wait), Reply::Ready { range, full: true } if range.next.record_id == 3)
+            matches!(next_reply(&mut reopened, &wake_wait), Reply::Ready { range, full: true, recent } if range.next.record_id == 3 && recent.points == [None, None, Some(HistoryPoint { steps: Some(7), pulse: Some(80) }), Some(HistoryPoint { steps: Some(7), pulse: Some(80) })])
         );
         assert!(reopened.read(HistoryDemand {
             cursor: second,
@@ -662,7 +767,12 @@ pub(crate) mod tests {
         let mut storage = Storage::start(
             TestNor {
                 bytes: bytes.clone(),
-                gate: Some((Some(68), entered, wait_release)),
+                gate: Some(TestGate {
+                    offset: Some(68),
+                    skip: 1,
+                    entered,
+                    release: wait_release,
+                }),
             },
             99,
             move || {

@@ -189,7 +189,11 @@ sector in the current recorder, so capacity planning must include this write
 amplification (one 4 KiB sector per minute). The record's cursor survives reopen;
 a new source stream ID begins at the next record ID and identifies its own
 ascending minute sequence and device-clock timestamps. No total loss is inferred
-across restarts. See [recording service](../../service/recording/README.md).
+across restarts. Activity's View History control shows four recent retained
+positions in chronological order, with absent steps or pulse shown independently.
+The storage task initializes that fixed window using at most four validated record
+reads on reopen; successful commits update it without a new queue or worker.
+History is unavailable when no usable records exist. See [recording service](../../service/recording/README.md).
 
 Health payload format 3, version 1 is 17 bytes in little-endian order. One validity
 byte (bits 0–3: UTC minute, steps, BPM, centi-degrees Celsius), then UTC minute

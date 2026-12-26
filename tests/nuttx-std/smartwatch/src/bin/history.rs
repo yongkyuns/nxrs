@@ -64,6 +64,7 @@ fn main() {
         temperature_fixture_reset(7250, true); // 36.25°C
     }
     if mode == "full" {
+        let (stop, injector) = optical_input::start();
         let watch = WatchFixture::start();
         watch.tap(120);
         check_page(120, activity_content());
@@ -72,6 +73,27 @@ fn main() {
             pixel(85, 80, BACKGROUND),
             pixel(88, 80, MUTED),
         ]);
+        let start = Instant::now();
+        watch.tap_at(120, 91);
+        wait_pixels(&[
+            pixel(28, 94, BACKGROUND),
+            pixel(29, 94, WHITE),  // step 0
+            pixel(134, 94, WHITE), // pulse 60
+            pixel(29, 105, BACKGROUND),
+            pixel(30, 105, WHITE), // step 1
+            pixel(132, 105, BACKGROUND),
+            pixel(132, 108, WHITE), // pulse --
+        ]);
+        let enter_us = start.elapsed().as_micros();
+        let start = Instant::now();
+        watch.tap_at(120, 121);
+        check_page(120, activity_content());
+        println!(
+            "watch history touch-to-pixel: enter_us={enter_us} return_us={}",
+            start.elapsed().as_micros()
+        );
+        stop.store(true, Ordering::Release);
+        injector.join().unwrap();
         watch.finish();
         assert!(unsafe { ppg_fixture_idle() && temperature_fixture_idle() });
         println!("SMARTWATCH HISTORY FULL PASS");
