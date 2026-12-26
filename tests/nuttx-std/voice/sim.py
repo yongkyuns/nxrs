@@ -65,6 +65,13 @@ class Console:
         self.pending.clear()
         return result
 
+    def memory(self):
+        row, = (line.split() for line in self.command(b"free").splitlines()
+                if line.rstrip().endswith(b"Umem"))
+        total, used, free, peak = map(int, row[:4])
+        assert used + free == total and used <= peak <= total, row
+        return used, peak
+
     def level(self, pressed):
         file = b"/audio-fixture/pressed.bin" if pressed else b"/audio-fixture/released.bin"
         output = self.command(b"dd if=" + file + b" of=/dev/ubutton bs=4 count=1")
@@ -88,6 +95,7 @@ def verify_records(path):
     expected_id = 1
     clips = []
     current_samples = 0
+    batch_times = []
     for offset in range(0, len(raw), ERASE):
         sector = raw[offset:offset + ERASE]
         if sector == bytes([255]) * ERASE:
@@ -116,6 +124,7 @@ def verify_records(path):
                 assert block == struct.pack("<hBB", 100 + source_block, 0, 0) + bytes(160), (
                     record_id, source_block, block[:4]
                 )
+            batch_times.append((first, timestamp))
             current_samples += count
         else:
             assert fmt == 2 and count == 1 and length == 17 and stream == clip + 1
@@ -123,7 +132,21 @@ def verify_records(path):
             assert reason == 1 and committed == current_samples and committed >= SAMPLES
             assert missing == 2**64 - 1
             clips.append((clip, committed))
+            if len(clips) == 3:
+                assert len(batch_times) >= 6 and committed >= 140 * SAMPLES, (batch_times, committed)
+                intervals = []
+                for (first, start), (last, end) in zip(batch_times, batch_times[1:]):
+                    assert last > first and end > start, batch_times
+                    intervals.append((end - start) * SAMPLES / (last - first))
+                first_sample, first_time = batch_times[0]
+                last_sample, last_time = batch_times[-1]
+                observed_hz = (last_sample - first_sample) / SAMPLES * 1_000_000 / (last_time - first_time)
+                print(f"voice-lab extended cadence: {observed_hz:.3f} blocks/s across "
+                      f"{len(batch_times)} durable batch starts, mean block intervals "
+                      f"{min(intervals):.1f}–{max(intervals):.1f} us")
+                assert 47 <= observed_hz <= 53, observed_hz
             current_samples = 0
+            batch_times.clear()
         expected_id += 1
     assert len(clips) == 3 and current_samples == 0, clips
     print(f"voice-lab: verified {len(clips)} committed clips, exact PCM block bytes: {clips}")
@@ -135,7 +158,7 @@ def main(image):
     with tempfile.TemporaryDirectory(prefix="nxrs-voice-") as directory:
         root = Path(directory)
         root.joinpath("pcm_in0_16000_1_16.pcm").write_bytes(
-            b"".join(struct.pack("<h", 100 + index) * SAMPLES for index in range(150))
+            b"".join(struct.pack("<h", 100 + index) * SAMPLES for index in range(250))
         )
         root.joinpath("pressed.bin").write_bytes(struct.pack("<I", 1))
         root.joinpath("released.bin").write_bytes(struct.pack("<I", 0))
@@ -154,6 +177,8 @@ def main(image):
                 baseline = console.command(b"ps")
                 assert b"voice_wearable" in baseline and b"button" in baseline
                 assert b"microphone" not in baseline and b"audio_fake" not in baseline
+                idle_used, _ = console.memory()
+                warm_used = None
 
                 # Taps alone do not open the microphone. After selection
                 # timeout the first held press is ignored until release.
@@ -178,11 +203,17 @@ def main(image):
                             active = console.command(b"ps")
                             assert b"microphone" in active and b"audio_fake" in active
                             assert LED_OFF not in active
-                        console.quiet(0.12, LED_OFF)
+                            active_used, active_peak = console.memory()
+                        console.quiet(3.0 if taps == 2 else 0.12, LED_OFF)
                         console.led(False, console.level(True))
                         console.level(False)
                     else:
                         console.led(False, output)
+                    used, _ = console.memory()
+                    if warm_used is None:
+                        warm_used = used
+                    else:
+                        assert used == warm_used, (used, warm_used)
 
                 # Sync cannot grant an absent authenticated peer and never
                 # activates the microphone.
@@ -198,6 +229,11 @@ def main(image):
                 retired = console.command(b"ps")
                 assert b"voice_wearable" in retired and b"button" in retired
                 assert b"microphone" not in retired and b"audio_fake" not in retired
+                final_used, peak = console.memory()
+                assert final_used == warm_used and active_used > warm_used
+                print(f"voice-lab heap: idle={idle_used} warm={warm_used} "
+                      f"active={active_used} active_peak={active_peak} "
+                      f"final={final_used} peak={peak} bytes (whole SIM)")
             finally:
                 process.terminate()
                 try:

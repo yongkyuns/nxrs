@@ -19,8 +19,10 @@ Gestures use observed button levels; a missing edge is never inferred.
 The portable `runtime::run_devices` entry accepts the selected button and
 microphone, the opened LED, provisioned History, and an authenticated peer
 operation. It runs the same owner loop as the host fixture. There is one
-shared eight-event inbox, with up to 160 ms of PCM capacity (5 KiB of sample
-storage) allocated during setup. Input overload disarms capture. Audio
+shared twelve-event inbox, with up to 240 ms of PCM capacity (7.5 KiB of sample
+storage) allocated during setup. Ten PCM blocks cover a 200 ms recording
+operation and leave two slots for control in the representative load test.
+Input overload disarms capture. Audio
 overload ends the ordered session at its first rejected block. Control,
 peer readiness and source blocks share this wait point. Startup and missing
 source progress have 500 ms and 200 ms deadlines; peer progress combines its
@@ -42,6 +44,17 @@ before consuming the terminal reservation. Cancel discards uncommitted staging;
 previous durable records stay retained. Source and storage faults are distinct;
 an uncertain storage mutation retains its attempted cursor instead of
 claiming that the batch committed.
+
+On the DK reference MX25R flash, sixteen page programs at the datasheet's
+10 ms low-power maximum require up to 160 ms before bus and scheduling
+costs. An unnecessary 240 ms sector erase would exceed the former 160 ms
+inbox. The history now verifies the full unused sector and skips erase when
+blank. A dirty sector still requires erase and can exceed the queue budget;
+the source reports a terminal gap if admission fails. The larger bounded
+inbox adds 2.5 KiB of PCM payload capacity without another worker. The
+[MX25R datasheet](https://www.macronix.com/Lists/Datasheet/Attachments/8868/MX25R6435F,%20Wide%20Range,%2064Mb,%20v1.6.pdf)
+defines those flash-only maxima; physical combined progress and peak memory
+remain target qualification items.
 
 Audio records use format 1/version 1, little-endian IMA blocks, and source
 sample offsets. The terminal control record uses format 2/version 1 and a
@@ -139,7 +152,13 @@ stale generation, session and clip replies, and actual retirement of queued
 controls and audio on cancellation. The same peer checks a two-block local memo
 byte-for-byte, saves a 196-byte prefix, reconnects, receives a denial until the
 owner grants the new generation, and acknowledges the resumed suffix. Recording
-revokes a pending archive before it sends. The portable policy test verifies
+revokes a pending archive before it sends. After renewing pairing, the test
+replays 200 ordered blocks at a 10 ms delivery interval and independently
+checks their encoded content, increasing timestamps and final 64,000-sample
+commit. The Mac host completed this transfer and received its reply in 2.002 s
+(16.38 kB/s of encoded audio, twice the nominal 8.2 kB/s source rate). This
+uses real TLS over a fragmented loopback stream; physical BLE throughput
+remains a separate measurement. The portable policy test verifies
 unauthorized requests perform no flash reads and ACK chunks reuse the validated
 batch buffer. The owner fixture also triggers a peer readiness callback during a
 turn with an earlier coalesced wake and verifies progress before the fallback
@@ -189,25 +208,34 @@ flash and checks exact encoded block bytes and terminal sample counts.
 ```sh
 cargo nxrs build --app voice-wearable --profile nuttx-sim-voice \
   --target-c-source tests/nuttx-std/voice/sim_init.c --out target/nuttx-sim-voice
-python3 tests/nuttx-std/voice/sim.py target/nuttx-sim-voice/nuttx
+python3 tests/nuttx-std/voice/sim.py target/nuttx-sim-voice/nuttx/nuttx
 ```
 
-The AArch64 NuttX SIM run verified three clips from PTT, memo and
+Two AArch64 NuttX SIM runs verified three clips each from PTT, memo and
 extended capture with consecutive sample offsets, exact IMA bytes and
-committed terminal records. Native task stack high-water was 13,840 bytes
-for the voice owner, 1,616 for the button, 3,600 for microphone acquisition
-and 1,120 for the fake audio driver. The two audio tasks disappeared after
-capture. SIM stack reservations include host padding. These measurements
-qualify the local SIM path; Nordic memory, timing and hardware remain
-separate. The encrypted peer workflow is covered by the native host TLS
-fixture.
+committed terminal records. The extended clips contained 50,240 and 49,920
+samples and sustained 49.745–49.751 blocks/s. The batch-start timestamps give
+20,099.5–20,118.5 µs mean block intervals between adjacent committed batches.
+The original 10 ms simulator scheduler tick rounded a 20 ms fake-audio
+sleep to 30 ms (33.37 blocks/s). The shared audio fixture now selects the
+native tickless 100 µs clock. This measures source block observation, before
+encoding and commit. Physical PDM timing remains separate.
+
+Native task stack high-water was 13,840 bytes for the voice owner, 1,824
+for the button, 3,600 for microphone acquisition and 1,216 for the fake
+audio driver. The two audio tasks disappeared after capture. Whole SIM heap
+use was 1,570,800 bytes initially, 1,783,088 while recording and 1,852,360
+at peak. After every clip it returned to 1,571,480 bytes (680 bytes above
+initial use on first retirement). The larger inbox had added 2,688 bytes
+in a matched 10 ms SIM link/run. SIM stack reservations include host padding.
+The encrypted peer workflow is covered by the native host TLS fixture.
 
 ## nRF5340 DK reference build
 
 Build the ordinary local voice recorder for the DK:
 
 ```sh
-cargo nxrs build --app voice-wearable --profile nrf5340-dk-voice-offline \
+cargo nxrs build voice_wearable-nrf5340 \
   --out target/nrf5340-dk-voice-offline
 ```
 
@@ -230,8 +258,9 @@ recording storage explicitly; the application does not invent an identity or
 erase existing recordings. Changing the partition layout requires migration.
 
 The ordinary command cross-linked with this profile, all 134 native ABI and
-math checks passing. The image was 204,896 bytes and linked static SRAM was
-9,936 bytes (including alignment). These figures exclude allocated stacks,
+math checks passing. The image was 204,920 bytes and linked static SRAM was
+9,936 bytes (including alignment), compared with the initial 204,896/9,936 B
+configuration. These figures exclude allocated stacks,
 heap and runtime high-water; the entry stack reservation is 24 KiB. A native
 model checks the actual board registration, independent partition geometry,
 one-shot allocation and failure rollback. No physical DK run was performed.
@@ -242,5 +271,5 @@ The existing authenticated peer test covers the portable protocol on the host.
 Still to qualify on the reference hardware: provisioning, input/LED, PDM,
 actual NOR operations and media latency, low-power operation, power-read
 latency, queue priority/contention, stack high-water, allocation footprint and
-capture deadlines. The eight-event inbox uses no per-message allocation and
+capture deadlines. The twelve-event inbox uses no per-message allocation and
 shares the existing messaging implementation.

@@ -681,6 +681,7 @@ fn storage_commit_failure_is_not_reported_as_local_save_or_live_completion() {
     let mut batch = [0; BLOCK_BYTES];
     let mut scratch = [0; UNIT];
     let mut nor = Nor::new(4);
+    nor.bytes[500] = 0; // A dirty body requires erase despite blank metadata.
     nor.fail_erase = true;
     let mut voice = product(nor, Peer::connected(1), &mut batch, &mut scratch);
     arm(&mut voice);
@@ -715,6 +716,30 @@ fn storage_commit_failure_is_not_reported_as_local_save_or_live_completion() {
     assert_eq!(history.range(), Err(recording::Error::NeedsReopen));
     assert_eq!(peer.aborts.len(), 1);
     assert!(peer.finishes.is_empty());
+}
+
+#[test]
+fn shared_inbox_covers_normal_flash_program_budget_and_control() {
+    let mut batch = [0; BLOCK_BYTES];
+    let mut scratch = [0; UNIT];
+    let mut voice = product(Nor::new(4), Peer::connected(1), &mut batch, &mut scratch);
+    arm(&mut voice);
+    let id = begin(&mut voice, Input::Button(true), 0);
+    let (events, _inbox) = voice_wearable::runtime::events();
+    // Model 200 ms during which the storage owner cannot consume events.
+    for index in 0..10 {
+        events
+            .audio(
+                id,
+                audio::Event::Block(&pcm(index, 17, (index + 1) * 20_000)),
+            )
+            .unwrap();
+    }
+    events.local(Input::Stop).unwrap();
+    events.peer_ready();
+    let next = pcm(10, 17, 220_000);
+    let rejected = events.audio(id, audio::Event::Block(&next)).unwrap_err();
+    assert_eq!(rejected.error, messaging::DeliveryError::Full);
 }
 
 // The owner loop uses the same acquisition, input and LED contracts for
@@ -1557,7 +1582,7 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
         Process::new(std::env::var_os("NXRS_TEST_PYTHON").unwrap())
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/ble_peer.py"))
             .arg(new_port.get().to_string())
-            .arg("handshake-only")
+            .arg("live-rate")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -1571,6 +1596,56 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
     }
     assert_ne!(reopened.authenticated_generation(), Some(generation));
     assert_eq!(attempts.get(), 2);
+    // Replay two seconds of accelerated source delivery through the renewed
+    // authenticated session. Every block carries its actual admission time;
+    // the independent peer validates sequence, IMA bytes and terminal count.
+    let mut voice = Voice::new(
+        History::open(Nor::new(64), HISTORY, Retention::Preserve).unwrap(),
+        reopened,
+        &mut batch,
+        &mut scratch,
+    )
+    .unwrap();
+    let now = audio::monotonic_us();
+    voice.input(Input::PowerAllowed(true), now).unwrap();
+    voice.input(Input::Button(false), now).unwrap();
+    let Directive::Open(id) = voice.input(Input::Button(true), now).unwrap() else {
+        panic!("no rate-test capture");
+    };
+    let started = Instant::now();
+    for index in 0..200 {
+        let now = audio::monotonic_us();
+        assert!(voice.block(id, &pcm(index, 123, now), now).admitted);
+        let next = started + Duration::from_millis(10 * (index + 1));
+        loop {
+            assert!(pump(&mut voice, until).reply.is_none());
+            if Instant::now() >= next {
+                break;
+            }
+        }
+    }
+    voice
+        .input(Input::Button(false), audio::monotonic_us())
+        .unwrap();
+    voice.capture_joined(id, Ok(()), audio::monotonic_us());
+    loop {
+        if let Some((command, reply)) = pump(&mut voice, until).reply {
+            assert_eq!(reply, Reply::Reminder(200));
+            assert!(voice.reply(command, reply, audio::monotonic_us()));
+            break;
+        }
+    }
+    let completed = voice.completion().unwrap();
+    assert_eq!(completed.accepted_samples, 64_000);
+    assert_eq!(completed.end.committed_samples, 64_000);
+    assert!(completed.terminal.is_some());
+    assert_eq!(completed.live, LiveOutcome::Replied(Reply::Reminder(200)));
+    let seconds = started.elapsed().as_secs_f64();
+    assert!(seconds < 4.0, "native peer fell below 50 blocks/s: {seconds:.3}s");
+    println!(
+        "LIVE_RATE blocks=200 samples=64000 seconds={seconds:.3} encoded_bytes_per_second={:.1}",
+        32_800.0 / seconds
+    );
     fresh_client
         .0
         .stdin
