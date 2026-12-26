@@ -62,3 +62,8 @@ pub trait Control {
 
 mod platform;
 pub use platform::open;
+
+/// Microseconds on the same monotonic device clock as hardware acquisition.
+/// Use `std::time::Instant` for local deadlines; this value can be serialized
+/// with sensor and recording timestamps within the current boot epoch.
+pub use acquisition::monotonic_us;

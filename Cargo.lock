@@ -2717,14 +2717,21 @@ name = "nxrs-smartwatch"
 version = "0.1.0"
 dependencies = [
  "nxrs-battery",
+ "nxrs-connectivity-service",
  "nxrs-device",
  "nxrs-display",
+ "nxrs-flash",
  "nxrs-health-service",
  "nxrs-imu",
  "nxrs-imu-service",
  "nxrs-messaging",
  "nxrs-ppg",
+ "nxrs-recording-service",
+ "nxrs-settings",
+ "nxrs-temperature",
  "nxrs-text",
+ "nxrs-time",
+ "nxrs-tls",
  "nxrs-touch",
  "nxrs-ui-service",
 ]
@@ -2943,6 +2950,7 @@ name = "nxrs-time"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
+ "nxrs-acquisition",
  "nxrs-build-support",
 ]
 

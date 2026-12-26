@@ -2,9 +2,15 @@
 #![forbid(unsafe_code)]
 
 mod activity;
+mod alerts;
+mod history;
 mod optical;
+mod peer;
 mod runtime;
-pub use runtime::run;
+mod thermal;
+pub use alerts::{Action, Alarm, Notice, NoticeKey};
+pub use history::{HistoryPoint, HistoryState, HistoryView, Recent};
+pub use runtime::{events, run, run_with_pairing, Updates};
 
 use display::graphics::{Area, Raster};
 use display::{Display, Error, Size};
@@ -36,6 +42,12 @@ const BODY: Area = Area {
     y: 36,
     w: 240,
     h: 96,
+};
+const TEMPERATURE: Area = Area {
+    x: 0,
+    y: 70,
+    w: 240,
+    h: 8,
 };
 const DETAILS: Area = Area {
     x: 0,
@@ -94,7 +106,12 @@ pub struct Snapshot {
     pub connected: bool,
     pub steps: Option<u32>,
     pub heart_rate_bpm: Option<u16>,
+    pub temperature_centi_c: Option<i16>,
     pub unread_notifications: Option<u16>,
+    pub notice: Option<Notice>,
+    pub alarm: Alarm,
+    pub history: HistoryView,
+    pub recent_history: Recent,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -107,8 +124,13 @@ struct Header {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Body {
     Home(Option<u64>),
-    Activity,
-    Alerts { count: Option<u16>, connected: bool },
+    Activity(HistoryView),
+    ActivityHistory(Recent),
+    Alerts {
+        count: Option<u16>,
+        connected: bool,
+        notice: Option<Notice>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,15 +140,23 @@ struct Metrics {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Details {
+    Metrics(Metrics),
+    Alarm(Alarm),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Scene {
     header: Header,
     body: Body,
-    metrics: Option<Metrics>,
+    details: Details,
+    // Rounded tenths keep tiny sensor variation from redrawing the screen.
+    temperature: Option<i16>,
     page: Page,
 }
 
 impl Scene {
-    fn new(page: Page, reading: Snapshot) -> Self {
+    fn new(page: Page, reading: Snapshot, history_open: bool) -> Self {
         Self {
             header: Header {
                 utc_day: reading.utc_minute.map(|minute| minute / 1440),
@@ -135,16 +165,26 @@ impl Scene {
             },
             body: match page {
                 Page::Home => Body::Home(reading.utc_minute.map(|minute| minute % 1440)),
-                Page::Activity => Body::Activity,
+                Page::Activity if history_open => Body::ActivityHistory(reading.recent_history),
+                Page::Activity => Body::Activity(reading.history),
                 Page::Alerts => Body::Alerts {
                     count: reading.unread_notifications.filter(|_| reading.connected),
                     connected: reading.connected,
+                    notice: reading.notice.filter(|_| reading.connected),
                 },
             },
-            metrics: (page != Page::Alerts).then_some(Metrics {
-                steps: reading.steps,
-                heart_rate: reading.heart_rate_bpm,
-            }),
+            details: if page == Page::Alerts {
+                Details::Alarm(reading.alarm)
+            } else {
+                Details::Metrics(Metrics {
+                    steps: reading.steps,
+                    heart_rate: reading.heart_rate_bpm,
+                })
+            },
+            temperature: (page == Page::Activity && !history_open)
+                .then_some(reading.temperature_centi_c)
+                .flatten()
+                .map(|centi| ((i32::from(centi) + 5 * i32::from(centi.signum())) / 10) as i16),
             page,
         }
     }
@@ -156,7 +196,9 @@ pub struct Watch<D> {
     surface: Surface<D>,
     gestures: Recognizer,
     page: Page,
+    history_open: bool,
     presented: Option<Scene>,
+    pressed_action: Option<Action>,
 }
 
 impl<D: Display> Watch<D> {
@@ -168,7 +210,9 @@ impl<D: Display> Watch<D> {
             surface: Surface::new(display, STRIP_HEIGHT)?,
             gestures: Recognizer::new(8, 32),
             page: Page::Home,
+            history_open: false,
             presented: None,
+            pressed_action: None,
         })
     }
 
@@ -178,14 +222,15 @@ impl<D: Display> Watch<D> {
     pub fn run(
         &mut self,
         inbox: &messaging::Inbox<OwnerEvent>,
-        mut report: impl FnMut() -> Result<(Snapshot, Instant), Failure>,
+        mut report: impl FnMut(Option<Action>) -> Result<(Snapshot, Instant), Failure>,
     ) -> Result<(), Failure> {
         let mut retry_at = Instant::now();
         let mut failures = 0;
+        let mut action = None;
         loop {
             // Observe latest values on every turn. A full inbox already wakes
             // this owner, so a rejected refresh hint cannot hide a publication.
-            let (reading, next) = report()?;
+            let (reading, next) = report(action.take())?;
             let now = Instant::now();
             if now >= retry_at {
                 match self.present(reading) {
@@ -205,7 +250,7 @@ impl<D: Display> Watch<D> {
                 next.min(retry_at)
             };
             match inbox.wait(Some(deadline.saturating_duration_since(Instant::now()))) {
-                Ok(OwnerEvent::Touch(event, missed)) => self.input(event, missed),
+                Ok(OwnerEvent::Touch(event, missed)) => action = self.input(event, missed),
                 Ok(OwnerEvent::Refresh) => {}
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(Failure::TouchClosed),
@@ -221,10 +266,56 @@ impl<D: Display> Watch<D> {
         self.surface.display()
     }
 
-    pub fn input(&mut self, event: Event, missed: bool) {
+    fn action_at(&self, point: touch::Point) -> Option<Action> {
+        let scene = self.presented?;
+        if scene.page != self.page {
+            return None;
+        }
+        let (x, y) = (i32::from(point.x), i32::from(point.y));
+        if let Body::Activity(history) = scene.body {
+            if (100..132).contains(&y) && BODY.contains(x, y) {
+                return history.peer.map(|peer| Action::History {
+                    peer,
+                    granted: history.granted,
+                });
+            }
+            return None;
+        }
+        if scene.page != Page::Alerts {
+            return None;
+        }
+        if BODY.contains(x, y) {
+            if let Body::Alerts {
+                notice: Some(notice),
+                ..
+            } = scene.body
+            {
+                return (!notice.dismiss_pending).then_some(Action::Dismiss(notice.key));
+            }
+        } else if DETAILS.contains(x, y) {
+            if let Details::Alarm(alarm) = scene.details {
+                return Some(Action::Alarm(alarm));
+            }
+        }
+        None
+    }
+
+    /// Recognize local interaction against the confirmed scene. A peer or
+    /// alarm replacement during a touch cannot act on the new content.
+    pub fn input(&mut self, event: Event, missed: bool) -> Option<Action> {
+        if missed {
+            self.pressed_action = None;
+        }
+        if let Event::Pressed(point) = event {
+            self.pressed_action = self.action_at(point);
+        }
         let Some(gesture) = self.gestures.observe(event, missed) else {
-            return;
+            if event == Event::Released {
+                self.pressed_action = None;
+            }
+            return None;
         };
+        let pressed = self.pressed_action.take();
         self.page = match gesture {
             Gesture::Tap(point) if TABS.contains(i32::from(point.x), i32::from(point.y)) => {
                 let index = TAB_CENTERS
@@ -233,14 +324,31 @@ impl<D: Display> Watch<D> {
                     .count();
                 Page::ALL[index]
             }
+            Gesture::Tap(point) => {
+                if self.page == Page::Activity
+                    && self.presented.is_some_and(|scene| {
+                        BODY.contains(i32::from(point.x), i32::from(point.y))
+                            && match scene.body {
+                                Body::Activity(_) => (88..100).contains(&point.y),
+                                Body::ActivityHistory(_) => point.y < 62 || point.y >= 116,
+                                _ => false,
+                            }
+                    })
+                {
+                    self.history_open = !self.history_open;
+                    return None;
+                }
+                return pressed.filter(|action| self.action_at(point) == Some(*action));
+            }
             Gesture::Up => Page::ALL[(self.page.index() + 1).min(Page::ALL.len() - 1)],
             Gesture::Down => Page::ALL[self.page.index().saturating_sub(1)],
-            _ => self.page,
         };
+        self.history_open = false;
+        None
     }
 
     pub fn present(&mut self, reading: Snapshot) -> Result<(), Error> {
-        let scene = Scene::new(self.page, reading);
+        let scene = Scene::new(self.page, reading, self.history_open);
         if self.presented == Some(scene) {
             return Ok(());
         }
@@ -254,22 +362,32 @@ impl<D: Display> Watch<D> {
             })?;
         }
         if previous.is_none_or(|old| old.body != scene.body) {
-            self.surface
-                .draw(BODY, BACKGROUND, Some, |canvas| body(canvas, scene.body))?;
-        }
-        if previous.is_none_or(|old| old.metrics != scene.metrics) {
-            self.surface.draw(DETAILS, BACKGROUND, Some, |canvas| {
-                if let Some(metrics) = scene.metrics {
-                    metric(canvas, 10, 138, b"STEPS", metrics.steps);
-                    metric(
-                        canvas,
-                        126,
-                        138,
-                        b"PULSE BPM",
-                        metrics.heart_rate.map(u32::from),
-                    );
+            self.surface.draw(BODY, BACKGROUND, Some, |canvas| {
+                body(canvas, scene.body);
+                if matches!(scene.body, Body::Activity(_)) {
+                    temperature(canvas, scene.temperature);
                 }
             })?;
+        } else if previous.is_some_and(|old| old.temperature != scene.temperature) {
+            self.surface.draw(TEMPERATURE, BACKGROUND, Some, |canvas| {
+                temperature(canvas, scene.temperature);
+            })?;
+        }
+        if previous.is_none_or(|old| old.details != scene.details) {
+            self.surface
+                .draw(DETAILS, BACKGROUND, Some, |canvas| match scene.details {
+                    Details::Metrics(metrics) => {
+                        metric(canvas, 10, 138, b"STEPS", metrics.steps);
+                        metric(
+                            canvas,
+                            126,
+                            138,
+                            b"PULSE BPM",
+                            metrics.heart_rate.map(u32::from),
+                        );
+                    }
+                    Details::Alarm(alarm) => alarm_card(canvas, alarm),
+                })?;
         }
         if previous.is_none_or(|old| old.page != scene.page) {
             self.surface
@@ -358,12 +476,37 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
             }
             canvas.text(30, 55, time.bytes(), 6, WHITE);
         }
-        Body::Activity => {
+        Body::Activity(history) => {
             centered(canvas, 48, b"ACTIVITY", 3, WHITE);
-            centered(canvas, 80, b"LATEST WELLNESS READINGS", 1, MUTED);
-            centered(canvas, 105, b"-- MEANS UNAVAILABLE", 1, MUTED);
+            let status = match history.state {
+                HistoryState::Unavailable => b"LATEST WELLNESS READINGS".as_slice(),
+                HistoryState::Starting => b"HISTORY STARTING".as_slice(),
+                HistoryState::Ready => b"HISTORY READY".as_slice(),
+                HistoryState::Full => b"HISTORY FULL".as_slice(),
+                HistoryState::Failed => b"HISTORY ERROR".as_slice(),
+            };
+            centered(canvas, 80, status, 1, MUTED);
+            centered(canvas, 91, b"VIEW HISTORY", 1, ACCENT);
+            let (hint, color) = if history.peer.is_some() {
+                (
+                    if history.granted {
+                        b"TAP TO STOP SYNC".as_slice()
+                    } else {
+                        b"TAP TO SYNC HISTORY".as_slice()
+                    },
+                    ACCENT,
+                )
+            } else {
+                (b"-- MEANS UNAVAILABLE".as_slice(), MUTED)
+            };
+            centered(canvas, 105, hint, 1, color);
         }
-        Body::Alerts { count, connected } => {
+        Body::ActivityHistory(recent) => history_rows(canvas, recent),
+        Body::Alerts {
+            count,
+            connected,
+            notice,
+        } => {
             centered(canvas, 48, b"ALERTS", 3, WHITE);
             if connected {
                 let mut unread = Text::<20>::new();
@@ -372,12 +515,112 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
                 } else {
                     unread.write_str("-- UNREAD").expect("count fits");
                 }
-                centered(canvas, 92, unread.bytes(), 2, WHITE);
+                if let Some(notice) = notice {
+                    centered(canvas, 77, unread.bytes(), 1, MUTED);
+                    centered(canvas, 94, notice.title(), 1, WHITE);
+                    centered(
+                        canvas,
+                        116,
+                        if notice.dismiss_pending {
+                            b"DISMISS SENT"
+                        } else {
+                            b"TAP TO DISMISS"
+                        },
+                        1,
+                        ACCENT,
+                    );
+                } else {
+                    centered(canvas, 92, unread.bytes(), 2, WHITE);
+                }
             } else {
                 centered(canvas, 92, b"NO PEER CONNECTED", 2, MUTED);
             }
         }
     }
+}
+
+fn history_rows(canvas: &mut Raster<'_>, recent: Recent) {
+    centered(canvas, 41, b"RECENT HISTORY", 2, WHITE);
+    centered(canvas, 121, b"TAP TO RETURN", 1, ACCENT);
+    if recent.points.iter().all(Option::is_none) {
+        centered(canvas, 84, b"NO AVAILABLE HISTORY", 1, MUTED);
+        return;
+    }
+    canvas.text(28, 59, b"STEPS", 1, MUTED);
+    canvas.text(132, 59, b"PULSE BPM", 1, MUTED);
+    for (index, point) in recent.points.into_iter().enumerate() {
+        let y = 72 + index as i32 * 11;
+        let mut steps = Text::<12>::new();
+        let mut pulse = Text::<6>::new();
+        if let Some(value) = point.and_then(|point| point.steps) {
+            write!(steps, "{value}").expect("steps fit");
+        } else {
+            steps.write_str("--").expect("steps fit");
+        }
+        if let Some(value) = point.and_then(|point| point.pulse) {
+            write!(pulse, "{value}").expect("pulse fits");
+        } else {
+            pulse.write_str("--").expect("pulse fits");
+        }
+        canvas.text(28, y, steps.bytes(), 1, WHITE);
+        canvas.text(132, y, pulse.bytes(), 1, WHITE);
+    }
+}
+
+fn temperature(canvas: &mut Raster<'_>, tenths: Option<i16>) {
+    let mut label = Text::<20>::new();
+    if let Some(tenths) = tenths {
+        let magnitude = tenths.unsigned_abs();
+        let sign = if tenths < 0 { "-" } else { "" };
+        write!(label, "TEMP {sign}{}.{} C", magnitude / 10, magnitude % 10)
+            .expect("temperature fits");
+    } else {
+        label.write_str("TEMP -- C").expect("temperature fits");
+    }
+    centered(canvas, 71, label.bytes(), 1, WHITE);
+}
+
+fn alarm_card(canvas: &mut Raster<'_>, alarm: Alarm) {
+    canvas.fill(
+        Area {
+            x: 10,
+            y: 138,
+            w: 220,
+            h: 57,
+        },
+        CARD,
+    );
+    canvas.text(19, 146, b"ALARM", 1, MUTED);
+    let mut label = Text::<16>::new();
+    let hint = match alarm {
+        Alarm::Off => {
+            label.write_str("OFF").expect("alarm fits");
+            b"TAP TO SET +1 MIN".as_slice()
+        }
+        Alarm::Armed(seconds) => {
+            write!(
+                label,
+                "{:02}:{:02}:{:02} UTC",
+                (seconds / 3600) % 24,
+                (seconds / 60) % 60,
+                seconds % 60
+            )
+            .expect("alarm fits");
+            b"TAP TO CANCEL".as_slice()
+        }
+        Alarm::Fired => {
+            label.write_str("DUE").expect("alarm fits");
+            b"TAP TO CLEAR".as_slice()
+        }
+    };
+    canvas.text(
+        19,
+        159,
+        label.bytes(),
+        2,
+        if alarm == Alarm::Fired { ACCENT } else { WHITE },
+    );
+    canvas.text(19, 182, hint, 1, MUTED);
 }
 
 fn tabs(canvas: &mut Raster<'_>, page: Page) {

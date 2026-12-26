@@ -1,0 +1,44 @@
+# Ordinary watch entry with optical, temperature and dedicated volatile NOR.
+extends = "nuttx-sim-smartwatch-optical"
+
+[hal]
+temperature = "nuttx"
+flash = "nuttx"
+settings = "nuttx"
+
+[resources.thermal_i2c]
+binding = "i2c1"
+frequency = 400000
+
+[devices.skin]
+compatible = "adi,max30208"
+bus = "thermal_i2c"
+address = 0x50
+
+[aliases]
+temperature = "skin"
+
+[flash]
+device = "/dev/watch-records"
+
+[kconfig.values]
+INIT_ENTRYPOINT = '"smartwatch_history_init"'
+INIT_ENTRYNAME = '"smartwatch_history_init"'
+MTD = true
+MTD_PARTITION = true
+BCH = true
+RAMMTD = true
+RAMMTD_FLASHSIM = true
+RAMMTD_ERASESIZE = 4096
+RAMMTD_BLOCKSIZE = 256
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true
+MTD_CONFIG_NAME_LEN = 32
+MTD_CONFIG_NONE = false
+
+[kconfig.require]
+MTD_PARTITION = true
+BCH = true
+RAMMTD_FLASHSIM = true
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true
