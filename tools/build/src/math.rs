@@ -42,7 +42,7 @@ impl Policy {
         let (f32_hardware, f64_hardware) = (mode("f32")?, mode("f64")?);
         let target = profile.data["target"].as_str().unwrap_or("");
         let expected = match target {
-            "xtensa-esp32s3-nuttx" | "thumbv8m.main-nuttx-eabihf" => (true, false),
+            "xtensa-esp32s3-nuttx" | "thumbv7em-nuttx-eabihf" | "thumbv8m.main-nuttx-eabihf" => (true, false),
             "thumbv8m.main-nuttx-eabi" => (false, false),
             "aarch64-nuttx-sim-darwin" => (true, true),
             _ => return Err(format!("math requirements are not qualified for target {target}")),
@@ -116,6 +116,8 @@ mod tests {
         assert!(Policy::resolve(&Profile::from_data(json!({"target":"xtensa-esp32s3-nuttx"}), vec![])).is_err());
         assert!(Policy::resolve(&profile("thumbv8m.main-nuttx-eabi", "hardware", "software")).is_err());
         assert!(Policy::resolve(&profile("xtensa-esp32s3-nuttx", "hardware", "hardware")).is_err());
+        assert!(Policy::resolve(&profile("thumbv7em-nuttx-eabihf", "software", "software")).is_err());
+        assert!(Policy::resolve(&profile("thumbv7em-nuttx-eabihf", "hardware", "software")).is_ok());
         let mut p = profile("thumbv8m.main-nuttx-eabihf", "hardware", "software");
         p.data["math"].as_object_mut().unwrap().remove("software-reason");
         assert!(Policy::resolve(&p).is_err());
