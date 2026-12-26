@@ -184,13 +184,15 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-mpsc": {},
                             "pico2w-std-qualification": {},
                             "nrf5340-dk": {},
-                            "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
-                            "nrf5340-dk-pdm": {"audio": "nuttx"},
                             "nrf5340-dk-lcd": {"display": "nuttx"},
                             "nrf5340-dk-imu": {"imu": "nuttx"},
+                            "nrf5340-dk-rtc": {},
+                            "nrf5340-dk-smartwatch": dict.fromkeys(
+                                ("display", "imu", "ppg", "temperature", "battery", "flash", "settings"), "nuttx"),
+                            "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
+                            "nrf5340-dk-pdm": {"audio": "nuttx"},
                             "nrf5340-dk-voice-offline": dict.fromkeys(
                                 ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
-                            "nrf5340-dk-rtc": {},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -354,6 +356,45 @@ class FirmwareFrontendTests(unittest.TestCase):
                     capture_output=True, timeout=60)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("qualification composition requires", result.stderr)
+
+    def test_nrf5340_watch_combines_native_sensors_display_rtc_and_storage(self):
+        data = PLATFORM_CONFIG.resolve("nrf5340-dk-smartwatch")
+        self.assertEqual(data["hal"], dict.fromkeys(
+            ("display", "imu", "ppg", "temperature", "battery", "flash", "settings"), "nuttx"))
+        self.assert_native(native_settings(data), "NRF53_SYSTIMER_RTC=y",
+                           "NRF53_SYSTIMER_SYSTICK=n", "NRF53_RTC0=y",
+                           "NRF53_SPI2_MASTER=y", "NRF53_SPI3_MASTER=y",
+                           "SPI_EXCHANGE_CHECKED=y", "SPI_CMDDATA=y",
+                           "NRF53_I2C1_MASTER=y", "NRF53_I2C2_MASTER=n",
+                           "NRF53_I2C3_MASTER=n", "NRF53_PWM0=n")
+        graph = data["resolved-composition"]["graph"]
+        self.assertEqual(graph["aliases"], {"display": "display", "imu": "imu", "ppg": "optical", "battery": "pmic", "temperature": "skin"})
+        self.assertEqual(graph["resources"],
+                         {"sensor_bus": {"kind": "i2c", "device": "/dev/i2c1", "frequency": 400000},
+                          "optical_spi": {"kind": "spi", "device": "/dev/spi2", "frequency": 2000000}})
+        self.assertEqual(data["hardware"]["hal"]["imu"]["devices"]["imu"]["implementation"], "Bmi270")
+        self.assertEqual(data["hardware"]["hal"]["ppg"]["devices"]["optical"]["implementation"], "Max86141")
+        self.assertEqual(graph["devices"]["optical"]["wake"], {"kind": "periodic"})
+        self.assertEqual(graph["native_endpoints"]["display"]["device"], "/dev/lcd0")
+        self.assertEqual(data["hardware"]["hal"]["battery"]["devices"]["pmic"]["implementation"], "Npm1300")
+        self.assertEqual(graph["devices"]["pmic"]["bus"], "sensor_bus")
+        self.assertEqual(data["hardware"]["hal"]["temperature"]["devices"]["skin"]["implementation"], "Max30208")
+        self.assertEqual(graph["devices"]["skin"], {"bus": "sensor_bus", "address": 0x50,
+                                                 "compatible": "adi,max30208"})
+        self.assertEqual(data["flash"], {"device": "/dev/mtdqspi0"})
+        # Both products explicitly use the same admitted onboard NOR layout.
+        voice = PLATFORM_CONFIG.resolve("nrf5340-dk-voice-offline")
+        self.assertEqual(voice["flash"], data["flash"])
+        overlay = PLATFORMS / "nrf5340/profiles/qspi-storage.overlay.toml"
+        self.assertIn(str(overlay), data["sources"])
+        self.assertIn(str(overlay), voice["sources"])
+        self.assert_native(native_settings(data), "NRF53_QSPI=y", "MTD_CONFIG_NVS=y",
+                           "NRF5340_DK_QSPI_CONFIG_SIZE=8192", "FS_LITTLEFS=n")
+        for fixture in ("nrf5340-dk-lcd", "nrf5340-dk-buttons"):
+            profile = PLATFORM_CONFIG.resolve(fixture)
+            self.assertNotIn("flash", profile["hal"])
+            self.assertNotIn("settings", profile["hal"])
+            self.assertNotIn("NRF53_QSPI", native_settings(profile))
 
     def test_nrf5340_lcd_uses_dedicated_checked_spim3(self):
         data = PLATFORM_CONFIG.resolve("nrf5340-dk-lcd")
@@ -717,8 +758,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         profiles = {
             "home-cam": "esp32s3-camera-stream-startup",
             "motion-tracker": "m5stack-cores3-dual-imu",
-            # Capability admission for the frontend dry run; watch display geometry is tested by its host fixture.
-            "smartwatch": "m5stack-cores3-dual-imu",
+            "smartwatch": "nrf5340",
             "voice-wearable": "nuttx-sim-voice",
         }
         # The ordinary command has a low-level SIM device fixture. The
@@ -734,6 +774,12 @@ class FirmwareFrontendTests(unittest.TestCase):
             self.assertEqual(output["bin"],binary)
             self.assertEqual(output["command"],command)
             self.assertEqual(output["backend"],"nuttx")
+        watch = json.loads(self.cargo_firmware("build", "smartwatch-nrf5340", "--dry-run").stdout)
+        explicit = json.loads(self.cargo_firmware(
+            "build", "--app", "smartwatch", "--profile", "nrf5340-dk-smartwatch", "--dry-run",
+        ).stdout)
+        self.assertEqual(watch["deployment"], explicit["deployment"])
+        self.assertEqual(watch["deployment"]["platform"], "nrf5340-dk-smartwatch")
         for target in ("freenove_wroom","cores3","pico2w","nrf5340"):
             output=json.loads(self.cargo_firmware("build", "std_demo-" + target, "--dry-run").stdout)
             self.assertEqual(output["backend"],"nuttx")

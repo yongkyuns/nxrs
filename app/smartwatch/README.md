@@ -6,8 +6,8 @@ screen. Touch switches between the watch face, activity values and alerts.
 The entry point requires the display and accepts optional touch, battery,
 activity IMU, optical PPG, skin temperature, persistent history and an
 authenticated peer through portable capabilities. A watch
-without touch can still display the clock and health readings. The application uses the existing UI strip surface,
-bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
+without touch can still display the clock and health readings. The application
+uses the existing UI strip surface, bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
 missing or stale data represented by absent values.
 
 ## Try the watch without hardware
@@ -85,6 +85,35 @@ cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
 python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-activity/nuttx/nuttx --activity
 ```
 
+## Build the nRF5340 DK reference watch
+
+```sh
+cargo nxrs build smartwatch-nrf5340
+```
+
+This hardware profile inherits the DK's native tickless RTC and LCD
+configuration. It selects a GC9A01 display at 8 MHz on SPIM3, a BMI270 at
+400 kHz on I2C1 (address 0x68), and a MAX86141 at 2 MHz on SPIM2 (mode 0).
+An nPM1300 shares the I2C bus at address 0x6b. Its read-only status indicates
+input and charger state but does not provide a battery percentage. The
+MAX30208 shares I2C1 at the stable even address 0x50, using the cooperative
+conversion deadline without an extra worker.
+The [display wiring](../../hal/display/README.md#nrf5340-dk-physical-panel-qualification)
+and [DK bus bindings](../../platform/nuttx/resources/nrf5340-dk.toml) specify
+the connections. IMU and optical acquisition use periodic FIFO readiness
+because no sensor interrupt pins are selected. Touch and BLE are optional and unbound in this reference.
+The selected onboard QSPI NOR overlay shares an 8 KiB NVS partition and
+separate raw history partition configuration with the voice recorder.
+
+The normal Cortex-M33 Rust/NuttX image linked from the clean integrated
+source with 231,484 bytes of flash and 10,124 bytes of static SRAM.
+All 134 target ABI and math checks passed. The ELF and generated bindings
+confirm the selected sensors, native LCDDEV, QSPI/NVS history and tickless
+RTC idle path executing WFI. Native DMA storage includes 512 bytes for each
+of the two SPI masters and QSPI, and 128 bytes for I2C. These are part of the
+static SRAM total. Runtime heap, stack high-water, sensor timing, physical
+panel output and power consumption require physical qualification.
+
 ## Resource and lifecycle contract
 
 A 240×240 full RGB565 frame would require 115,200 payload bytes. The application's
@@ -95,9 +124,9 @@ panel keeps a full frame for verification outside firmware memory.
 
 The scene compares header, main content, health cards and tab selection.
 Unchanged scenes send zero pixel bytes; a minute change on the watch face
-transfers the 96-row main region (46,080 bytes). An assumed 32 MHz SPI panel
-would require at least 28.8 ms for a full transfer and 11.52 ms for that update,
-before commands, driver overhead and scheduling.
+transfers the 96-row main region (46,080 bytes). The reference DK's 8 MHz
+SPI panel requires at least 115.2 ms for a full transfer and 46.08 ms for
+that update on the wire, before commands, driver overhead and scheduling.
 
 The application uses one bounded 16-event inbox for the existing touch owner
 and a coalesced latest-state refresh hint. It waits on touch, health changes,
@@ -110,8 +139,8 @@ and exits with the last display error after three consecutive failures.
 Touch acquisition is explicitly stopped and joined on exit; a worker failure
 retains its typed touch error. The entry task
 has a provisional 12 KiB reservation; native stack high-water, actual
-display bus timing and whole-image SRAM are to be qualified on the selected
-Nordic target.
+display bus timing and runtime SRAM usage are to be measured on the
+selected Nordic target.
 
 The optional primary IMU uses the existing IMU service and requests 25–50 Hz
 with at most 40 ms between nominal delivery opportunities. The HAL waits on
