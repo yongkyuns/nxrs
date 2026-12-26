@@ -19,8 +19,9 @@ Gestures use observed button levels; a missing edge is never inferred.
 The portable `runtime::run_devices` entry accepts the selected button and
 microphone, the opened LED, provisioned History, and an authenticated peer
 operation. It runs the same owner loop as the host fixture. There is one
-shared eight-event inbox, with up to 160 ms of PCM capacity (5 KiB of sample
-storage) allocated during setup. Input overload disarms capture. Audio
+shared twelve-event inbox, with up to 240 ms of PCM capacity (7.5 KiB of sample
+storage) allocated during setup. Ten PCM blocks cover a 200 ms recording
+operation and leave two slots for control in the representative load test. Input overload disarms capture. Audio
 overload ends the ordered session at its first rejected block. Control,
 peer readiness and source blocks share this wait point. Startup and missing
 source progress have 500 ms and 200 ms deadlines; peer progress combines its
@@ -42,6 +43,17 @@ before consuming the terminal reservation. Cancel discards uncommitted staging;
 previous durable records stay retained. Source and storage faults are distinct;
 an uncertain storage mutation retains its attempted cursor instead of
 claiming that the batch committed.
+
+On the DK reference MX25R flash, sixteen page programs at the datasheet's
+10 ms low-power maximum require up to 160 ms before bus and scheduling
+costs. An unnecessary 240 ms sector erase would exceed the former 160 ms
+inbox. The history now verifies the full unused sector and skips erase when
+blank. A dirty sector still requires erase and can exceed the queue budget;
+the source reports a terminal gap if admission fails. The larger bounded
+inbox adds 2.5 KiB of PCM payload capacity without another worker. The
+[MX25R datasheet](https://www.macronix.com/Lists/Datasheet/Attachments/8868/MX25R6435F,%20Wide%20Range,%2064Mb,%20v1.6.pdf)
+defines those flash-only maxima; physical combined progress and peak memory
+remain target qualification items.
 
 Audio records use format 1/version 1, little-endian IMA blocks, and source
 sample offsets. The terminal control record uses format 2/version 1 and a

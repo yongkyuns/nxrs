@@ -681,6 +681,7 @@ fn storage_commit_failure_is_not_reported_as_local_save_or_live_completion() {
     let mut batch = [0; BLOCK_BYTES];
     let mut scratch = [0; UNIT];
     let mut nor = Nor::new(4);
+    nor.bytes[500] = 0; // A dirty body requires erase despite blank metadata.
     nor.fail_erase = true;
     let mut voice = product(nor, Peer::connected(1), &mut batch, &mut scratch);
     arm(&mut voice);
@@ -715,6 +716,30 @@ fn storage_commit_failure_is_not_reported_as_local_save_or_live_completion() {
     assert_eq!(history.range(), Err(recording::Error::NeedsReopen));
     assert_eq!(peer.aborts.len(), 1);
     assert!(peer.finishes.is_empty());
+}
+
+#[test]
+fn shared_inbox_covers_normal_flash_program_budget_and_control() {
+    let mut batch = [0; BLOCK_BYTES];
+    let mut scratch = [0; UNIT];
+    let mut voice = product(Nor::new(4), Peer::connected(1), &mut batch, &mut scratch);
+    arm(&mut voice);
+    let id = begin(&mut voice, Input::Button(true), 0);
+    let (events, _inbox) = voice_wearable::runtime::events();
+    // Model 200 ms during which the storage owner cannot consume events.
+    for index in 0..10 {
+        events
+            .audio(
+                id,
+                audio::Event::Block(&pcm(index, 17, (index + 1) * 20_000)),
+            )
+            .unwrap();
+    }
+    events.local(Input::Stop).unwrap();
+    events.peer_ready();
+    let next = pcm(10, 17, 220_000);
+    let rejected = events.audio(id, audio::Event::Block(&next)).unwrap_err();
+    assert_eq!(rejected.error, messaging::DeliveryError::Full);
 }
 
 // The owner loop uses the same acquisition, input and LED contracts for
