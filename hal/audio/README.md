@@ -101,12 +101,27 @@ Actual Nordic cycle cost, PDM DMA and physical audio remain unqualified.
 
 ## Profile and aliases
 
-The implemented NuttX capture path uses `[audio].device = "/dev/audio/pcm_in0"`
-and `slot = "left"` or `"right"`. Paths are normalized before validation and
-generation. The slot selects one of the native I²S slots; both selections refer
-to the same endpoint and share ownership. The
-[`esp32s3-camera-microphone` profile](../../tests/profiles/esp32s3-camera-microphone.toml)
-selects the existing BSP registration and native configuration.
+The NuttX capture path uses `[audio].device = "/dev/audio/pcm_in0"`. Paths
+are normalized before validation and generation. The native format defaults to
+`stereo-pcm32` and requires `slot = "left"` or `"right"` to select one I²S
+channel. The [`esp32s3-camera-microphone` profile](../../tests/profiles/esp32s3-camera-microphone.toml)
+selects the existing BSP registration, native configuration and stereo input.
+
+A lower half that registers signed little-endian mono PCM16 capture at 16 kHz
+uses the following profile table. Omit the stereo slot when selecting mono.
+
+```toml
+[audio]
+device = "/dev/audio/pcm_in0"
+format = "mono-pcm16"
+```
+
+The HAL configures the lower half using its native PCM subtype, bit width and
+channel count. A complete mono block has 640 bytes, which are copied directly
+into the caller's signed PCM16 sample array. Both input formats publish the
+same 320-sample block contract and use the same ownership and retirement path.
+The selected lower half must admit the requested format and report complete
+buffers and faults through the NuttX audio notification API.
 
 A profile extending it can add names through the shared generator:
 
@@ -145,19 +160,54 @@ completion releases the admission only after the source has retired. A failed
 native cleanup retains the source for another open to retry.
 
 Named access moves the existing admission flag into the permanent device. It
-adds no capture-handle fields, allocation, queue or worker. The existing native
-path still uses two 2,560-byte sample buffers and a four-message notification
-queue. Streaming reserves its 16 KiB MCU worker stack in the HAL and uses one latest-block slot.
+adds no capture-handle fields, allocation, queue or worker. The native path
+uses two sample buffers and a four-message notification queue. Stereo input reserves 2,560 sample bytes per native buffer and mono input
+reserves 640, reducing the native sample reservation from 5,120 to 1,280 bytes
+before APB headers and any chip-specific alignment padding. Streaming reserves
+its existing 16 KiB MCU worker stack in the HAL and uses one latest-block slot.
 The [matched Home Cam build](../../docs/dropbear-ssh.md#lifecycle) covers the
 linked resource cost with both audio and SSH selected.
 
 `cargo test -p nxrs-audio --lib` checks shared sessions and workers. On Unix hosts
 it also runs the production NuttX Rust owner with test native controls, covering
 partial startup, competing capture and stream requests, stalled submission and
-STOP, Busy retirement through the deadline, detached worker completion and
-reopen after retained cleanup. The
+STOP, Busy retirement through the deadline, detached worker completion,
+reopen after retained cleanup, PCM16 configuration and exact buffer sizing,
+mono sample decoding/requeue and malformed block retirement. The
 [capture fixture](../../tests/nuttx-std/audio/src/main.rs) checks named/default
-admission on a target; host checks do not qualify the target ABI or physical DMA.
-The ESP32-S3 std workflow builds and links that fixture against the real NuttX
-audio implementation with disposable signing keys. This is a build check;
-capturing microphone samples and measuring DMA timing still require the board.
+admission, ordered delivery, rejection, retirement and reopening.
+
+## Native PCM16 simulation
+
+With the [native simulator prerequisites](../../docs/nuttx-sim.md#native-tracker-on-apple-silicon),
+run the same Rust capture API through NuttX's file-backed audio lower half:
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/audio/Cargo.toml \
+  --profile nuttx-sim-audio --bin audio-capture --command audio_capture \
+  --target-c-source tests/nuttx-std/audio/sim_init.c --out target/nuttx-sim-audio
+python3 tests/nuttx-std/audio/sim.py target/nuttx-sim-audio/nuttx/nuttx
+```
+
+On Apple Silicon the image passes 134 native ABI checks and the test verifies
+4,160 signed samples, ordered rejection at sample 1,280, and reopening.
+Physical PCM acquisition, sustained DMA delivery, stack and CPU cost still
+require target qualification. The ESP32-S3 workflow continues to build the
+same fixture against its existing I²S driver.
+
+## Nordic PDM integration
+
+The pinned nRF53 NuttX port has no PDM lower half. The nRF5340 can produce
+16 kHz PCM16 directly from a 1.28 MHz PDM clock with ratio 80, but the T5838
+specifies clock ranges of 0.4–0.8 and 2–3.7 MHz for its two voice modes.
+The IM72D128V01 specifies a normal-mode range of 1.2–1.65 MHz and is a possible
+reference replacement. See the [nRF5340 PDM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/pdm.html),
+[T5838 reference](https://invensense.tdk.com/wp-content/uploads/2022/08/AN-000278-T5838-Flex-EVB-User-Guide-v1.2.pdf)
+and [IM72D128V01 datasheet](https://www.infineon.com/assets/row/public/documents/30/49/infineon-im72d128-datasheet-en.pdf).
+
+The next native driver needs explicit board pins and a qualified crystal clock.
+Three DMA-accessible 640-byte audio buffers and one scratch buffer can provide
+continuous direct DMA with 2.5 KiB of sample storage. The HAL must honor the
+lower half's buffer count, and the driver must report starvation and stop DMA
+before returning buffers. This design still needs interrupt, cancellation,
+reopen and target-link qualification before admitting a Nordic audio profile.

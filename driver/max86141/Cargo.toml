@@ -1,0 +1,7 @@
+[package]
+name = "nxrs-max86141"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+embedded-hal = "=1.0.0"
