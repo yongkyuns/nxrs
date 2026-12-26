@@ -125,10 +125,14 @@ class PatchSeriesTests(unittest.TestCase):
         (self.base / "partition-info.h").write_text(
             ioctls[ioctls.index("struct partition_info_s\n{"):
                    ioctls.index("\n};", ioctls.index("struct partition_info_s\n{")) + 3])
-        for partitioned in (True, False):
+        cases = ("valid", "geometry", "alignment", "small", "division", "overflow",
+                 "alloc1", "alloc2", "raw", "settings", "rollback")
+        common = ["-DHAVE_QSPI_CONFIG_PARTITION", "-DCONFIG_NRF5340_DK_QSPI_CONFIG_SIZE=8192"]
+        for flags, scenarios in ((common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=1"], cases),
+                                 (common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=1", "-DTEST_LARGEFILE"], cases),
+                                 (common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=2"], ("nvs-multiple",)),
+                                 ([], ("valid",))):
             binary = self.base / "mtd-partition"
-            flags = ["-DHAVE_QSPI_CONFIG_PARTITION", "-DCONFIG_NRF5340_DK_QSPI_CONFIG_SIZE=8192",
-                     "-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=1"] if partitioned else []
             subprocess.run([
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-sign-compare",
@@ -136,11 +140,10 @@ class PatchSeriesTests(unittest.TestCase):
                 *flags, "-I", str(self.base), str(ROOT / "tests/nuttx-std/mtd-partition.c"),
                 "-o", str(binary),
             ], check=True)
-            cases = ("valid", "geometry", "alignment", "small", "division", "overflow",
-                     "alloc1", "alloc2", "raw", "settings", "rollback") if partitioned else ("valid",)
-            for case in cases:
-                with self.subTest(partitioned=partitioned, case=case):
+            for case in scenarios:
+                with self.subTest(flags=flags, case=case):
                     subprocess.run([str(binary), case], check=True, timeout=10)
+
     def test_nrf53_twim_dma_completion(self):
         relative = Path("arch/arm/src/nrf53/nrf53_i2c.c")
         source = self.base / "nuttx"

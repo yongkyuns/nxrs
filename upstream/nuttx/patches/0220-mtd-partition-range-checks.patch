@@ -230,7 +230,7 @@ diff --git a/drivers/mtd/mtd_partition.c b/drivers/mtd/mtd_partition.c
 -                                    priv->firstblock / priv->blkpererase +
 -                                    erase->startblock,
 -                                    erase->nblocks);
-+          if (erase != NULL && erase->startblock <= PART_OFF_MAX)
++          if (erase != NULL && erase->startblock <= priv->geo.neraseblocks)
 +            {
 +              ret = part_erase(dev, (off_t)erase->startblock,
 +                               erase->nblocks);

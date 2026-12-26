@@ -1,9 +1,10 @@
 diff --git a/boards/arm/nrf53/nrf5340-dk/Kconfig b/boards/arm/nrf53/nrf5340-dk/Kconfig
 --- a/boards/arm/nrf53/nrf5340-dk/Kconfig
 +++ b/boards/arm/nrf53/nrf5340-dk/Kconfig
-@@ -5,4 +5,19 @@
+@@ -25,5 +25,20 @@
+ 	default y
  
- if ARCH_BOARD_NRF5340_DK
+ endif # NRF53_PDM
  
 +config NRF5340_DK_QSPI_CONFIG_SIZE
 +	int "QSPI configuration partition size in bytes"

@@ -11,7 +11,11 @@
 #include <sys/types.h>
 
 /* Pinned NuttX uses signed 32-bit off_t unless FS_LARGEFILE is selected. */
-#define off_t int32_t
+#ifdef TEST_LARGEFILE
+#  define off_t int64_t
+#else
+#  define off_t int32_t
+#endif
 #define FAR
 #define CODE
 #define OK 0
@@ -164,6 +168,7 @@ int main(int argc, char **argv)
   assert(argc == 2);
   int expected = 0;
   const char *test = argv[1];
+  if (strcmp(test, "nvs-multiple") == 0) expected = -EINVAL;
   if (strcmp(test, "geometry") == 0) { fail_geometry = true; expected = -EIO; }
   if (strcmp(test, "alignment") == 0) { geometry.erasesize = 3072; expected = -EINVAL; }
   if (strcmp(test, "small") == 0) { geometry.neraseblocks = 2; expected = -EINVAL; }
@@ -195,7 +200,7 @@ int main(int argc, char **argv)
       check_range(raw);
       before = allocations;
       assert(mtd_partition(&parent, -1, 16) == NULL);
-      assert(mtd_partition(&parent, INT32_MAX, 16) == NULL);
+      assert(mtd_partition(&parent, PART_OFF_MAX, 16) == NULL);
       assert(allocations == before);
     }
   else
