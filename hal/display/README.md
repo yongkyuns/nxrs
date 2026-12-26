@@ -42,5 +42,21 @@ cargo nxrs build \
 ```
 
 On a physically connected, flashed DK, run `display_qualification 240` to
-check the selected dimensions and display color stripes. The native link
-and physical panel measurements are separate qualifications.
+check the selected dimensions and display color stripes. The native
+SysTick qualification image linked using 131,628 bytes of flash and 8,220
+bytes of static SRAM, with all 134 ABI witnesses and math validation passing.
+The GC9A01 object contains 1,560 bytes of code and 536 bytes of static data;
+SPIM3 reserves 512 bytes for DMA. Physical panel output, timing and current
+remain unqualified.
+
+The Nordic watch reference leaves physical touch unbound. The pinned NuttX
+tree does not provide CST816. Its FT5x06 IRQ driver needs first/last-consumer
+lifetime and joined worker retirement (`drivers/input/ft5x06.c`), callback
+registration rollback, and explicit sample loss and failed-open cleanup in
+`drivers/input/touchscreen_upper.c`. The nRF53 GPIOTE implementation
+(`arch/arm/src/nrf53/nrf53_gpiote.c`) must retain a claimed channel while
+masked and acknowledge sticky events before callback delivery. Closing and
+reopening under pending interrupts, work admission failure and input overflow
+need native source-model regression tests before this capability is admitted.
+Native SIM still exercises the watch's touch contract using the normal
+NuttX touchscreen endpoint.
