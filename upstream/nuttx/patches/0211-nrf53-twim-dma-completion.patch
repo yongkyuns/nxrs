@@ -1,0 +1,1046 @@
+diff --git a/arch/arm/src/nrf53/Kconfig b/arch/arm/src/nrf53/Kconfig
+index 501bb2d..f5860f9 100644
+--- a/arch/arm/src/nrf53/Kconfig
++++ b/arch/arm/src/nrf53/Kconfig
+@@ -688,16 +688,26 @@ config NRF53_I2C_MASTER_DISABLE_NOSTART
+ 		transfers.  Enable this at your own risk!
+ 
+ config NRF53_I2C_MASTER_COPY_BUF_SIZE
+-	int "Static buffer size for NOSTART flag support"
+-	depends on !NRF53_I2C_MASTER_DISABLE_NOSTART
+-	default 4
+-	---help---
+-		To combine two i2c messages that are part of a
+-		single transaction (NO_STOP-NO_START) the nrf53
+-		hardware requires these be joined into a single
+-		transfer. This static buffer will be used if the
+-		transaction will fit otherwise it will fall back
+-		on malloc.
++	int "Static I2C transfer buffer size"
++	depends on !NRF53_I2C_MASTER_DISABLE_NOSTART || !I2C_POLLED
++	default 4 if I2C_POLLED
++	default 128
++	range 1 131070
++	---help---
++		For polled I2C, this combines continuous write messages.
++		For interrupt-driven I2C, this reserves EasyDMA storage per bus
++		for both write and read data. Larger transfers allocate a buffer
++		which remains owned by the driver until the STOPPED event.
++
++config NRF53_I2C_MASTER_TIMEOUT_MS
++	int "I2C transfer and stop timeout margin (milliseconds)"
++	depends on !I2C_POLLED
++	default 50
++	range 1 10000
++	---help---
++		Additional time allowed beyond the calculated wire time for
++		clock stretching, interrupt delivery and STOP. If STOPPED is
++		missing, retain the EasyDMA storage and reject new transfers.
+ 
+ config NRF53_I2C_MASTER_WORKAROUND_400KBPS_TIMING
+ 	bool "Master 400Kbps timing anomaly workaround"
+diff --git a/arch/arm/src/nrf53/nrf53_i2c.c b/arch/arm/src/nrf53/nrf53_i2c.c
+index c1f9d3d..95fe3a7 100644
+--- a/arch/arm/src/nrf53/nrf53_i2c.c
++++ b/arch/arm/src/nrf53/nrf53_i2c.c
+@@ -28,10 +28,13 @@
+ 
+ #include <assert.h>
+ #include <errno.h>
++#include <string.h>
+ 
+ #include <nuttx/debug.h>
+ #include <nuttx/irq.h>
+ #include <nuttx/arch.h>
++#include <nuttx/clock.h>
++#include <nuttx/semaphore.h>
+ #include <nuttx/mutex.h>
+ #include <nuttx/kmalloc.h>
+ #include <arch/board/board.h>
+@@ -47,34 +50,57 @@
+  * Private Types
+  ****************************************************************************/
+ 
+-/* I2C Device Private Data */
++/* The interrupt-driven path owns all buffers visible to EasyDMA.  STOPPED
++ * is the only event that permits retiring that ownership.
++ */
+ 
+-struct nrf53_i2c_priv_s
+-{
+-  const struct i2c_ops_s *ops;      /* Standard I2C operations */
+-  uint32_t                base;     /* TWI base address */
+-  uint32_t                scl_pin;  /* SCL pin configuration */
+-  uint32_t                sda_pin;  /* SDA pin configuration */
+-  int                     refs;     /* Reference count */
+-  int                     status;   /* I2C transfer status */
+ #ifndef CONFIG_I2C_POLLED
+-  uint32_t                irq;      /* TWI interrupt */
++
++enum nrf53_i2c_state_e
++{
++  I2C_IDLE = 0,
++  I2C_ACTIVE,
++  I2C_STOPPING,
++  I2C_STOPPED
++};
++
++struct nrf53_i2c_group_s
++{
++  int count;                     /* Message descriptors up to the next STOP */
++  size_t txlen;
++  size_t rxlen;
++  bool read_first;
++};
++
+ #endif
+-  uint8_t                 msgc;     /* Message count */
+-  struct i2c_msg_s       *msgv;     /* Message list */
+-  uint8_t                *ptr;      /* Current message buffer */
+-#ifdef CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE
+-  /* Static buffer used for continued messages */
+ 
++struct nrf53_i2c_priv_s
++{
++  const struct i2c_ops_s *ops;
++  uint32_t                base;
++  uint32_t                scl_pin;
++  uint32_t                sda_pin;
++  int                     refs;
++  uint32_t                freq;
++  mutex_t                 lock;
++#ifdef CONFIG_I2C_POLLED
++  int                     status;
++  uint8_t                 msgc;
++  struct i2c_msg_s       *msgv;
++  uint8_t                *ptr;
++#  ifdef CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE
+   uint8_t                 copy_buf[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE];
+-#endif
+-  uint32_t                freq;      /* Current I2C frequency */
+-  int                     dcnt;      /* Current message length */
+-  uint16_t                flags;     /* Current message flags */
+-  uint16_t                addr;      /* Current I2C address */
+-  mutex_t                 lock;      /* Mutual exclusion mutex */
+-#ifndef CONFIG_I2C_POLLED
+-  sem_t                   sem_isr;   /* Interrupt wait semaphore */
++#  endif
++  int                     dcnt;
++  uint16_t                flags;
++  uint16_t                addr;
++#else
++  uint32_t                irq;
++  sem_t                   sem_isr;
++  enum nrf53_i2c_state_e  state;
++  int                     status;   /* First transfer error, until STOPPED */
++  uint8_t                *dma_buf;  /* Permanent per-bus EasyDMA storage */
++  uint8_t                *packed;   /* Larger, owned transfer if needed */
+ #endif
+ };
+ 
+@@ -117,6 +143,11 @@ static const struct i2c_ops_s g_nrf53_i2c_ops =
+ 
+ #ifdef CONFIG_NRF53_I2C0_MASTER
+ 
++#ifndef CONFIG_I2C_POLLED
++static uint8_t g_nrf53_i2c0_dma[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE]
++  aligned_data(4);
++#endif
++
+ static struct nrf53_i2c_priv_s g_nrf53_i2c0_priv =
+ {
+   .ops     = &g_nrf53_i2c_ops,
+@@ -128,20 +159,19 @@ static struct nrf53_i2c_priv_s g_nrf53_i2c0_priv =
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr = SEM_INITIALIZER(0),
+   .irq     = NRF53_IRQ_SERIAL0,
++  .dma_buf = g_nrf53_i2c0_dma,
+ #endif
+-  .msgc    = 0,
+-  .msgv    = NULL,
+-  .ptr     = NULL,
+-  .freq    = 0,
+-  .dcnt    = 0,
+-  .flags   = 0,
+-  .addr    = 0,
+ };
+ #endif
+ 
+ /* I2C1 (TWI1) device */
+ 
+ #ifdef CONFIG_NRF53_I2C1_MASTER
++#ifndef CONFIG_I2C_POLLED
++static uint8_t g_nrf53_i2c1_dma[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE]
++  aligned_data(4);
++#endif
++
+ static struct nrf53_i2c_priv_s g_nrf53_i2c1_priv =
+ {
+   .ops     = &g_nrf53_i2c_ops,
+@@ -153,20 +183,19 @@ static struct nrf53_i2c_priv_s g_nrf53_i2c1_priv =
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr = SEM_INITIALIZER(0),
+   .irq     = NRF53_IRQ_SERIAL1,
++  .dma_buf = g_nrf53_i2c1_dma,
+ #endif
+-  .msgc    = 0,
+-  .msgv    = NULL,
+-  .ptr     = NULL,
+-  .freq    = 0,
+-  .dcnt    = 0,
+-  .flags   = 0,
+-  .addr    = 0,
+ };
+ #endif
+ 
+ /* I2C2 (TWI3) device */
+ 
+ #ifdef CONFIG_NRF53_I2C2_MASTER
++#ifndef CONFIG_I2C_POLLED
++static uint8_t g_nrf53_i2c2_dma[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE]
++  aligned_data(4);
++#endif
++
+ static struct nrf53_i2c_priv_s g_nrf53_i2c2_priv =
+ {
+   .ops     = &g_nrf53_i2c_ops,
+@@ -178,20 +207,19 @@ static struct nrf53_i2c_priv_s g_nrf53_i2c2_priv =
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr = SEM_INITIALIZER(0),
+   .irq     = NRF53_IRQ_SERIAL2,
++  .dma_buf = g_nrf53_i2c2_dma,
+ #endif
+-  .msgc    = 0,
+-  .msgv    = NULL,
+-  .ptr     = NULL,
+-  .freq    = 0,
+-  .dcnt    = 0,
+-  .flags   = 0,
+-  .addr    = 0,
+ };
+ #endif
+ 
+ /* I2C3 (TWI3) device */
+ 
+ #ifdef CONFIG_NRF53_I2C3_MASTER
++#ifndef CONFIG_I2C_POLLED
++static uint8_t g_nrf53_i2c3_dma[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE]
++  aligned_data(4);
++#endif
++
+ static struct nrf53_i2c_priv_s g_nrf53_i2c3_priv =
+ {
+   .ops     = &g_nrf53_i2c_ops,
+@@ -203,14 +231,8 @@ static struct nrf53_i2c_priv_s g_nrf53_i2c3_priv =
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr = SEM_INITIALIZER(0),
+   .irq     = NRF53_IRQ_SERIAL3,
++  .dma_buf = g_nrf53_i2c3_dma,
+ #endif
+-  .msgc    = 0,
+-  .msgv    = NULL,
+-  .ptr     = NULL,
+-  .freq    = 0,
+-  .dcnt    = 0,
+-  .flags   = 0,
+-  .addr    = 0,
+ };
+ #endif
+ 
+@@ -255,6 +277,7 @@ static inline uint32_t nrf53_i2c_getreg(struct nrf53_i2c_priv_s *priv,
+  *
+  ****************************************************************************/
+ 
++#ifdef CONFIG_I2C_POLLED
+ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+                               struct i2c_msg_s *msgs,
+                               int count)
+@@ -457,7 +480,6 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+ 
+       /* Wait for stop event */
+ 
+-#ifdef CONFIG_I2C_POLLED
+       while (1)
+         {
+           regval = nrf53_i2c_getreg(priv,
+@@ -481,15 +503,6 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+       /* Clear event */
+ 
+       nrf53_i2c_putreg(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET, 0);
+-#else
+-      nxsem_wait(&priv->sem_isr);
+-
+-      if (priv->status < 0)
+-        {
+-          ret = priv->status;
+-          goto errout;
+-        }
+-#endif
+ 
+       /* Next message */
+ 
+@@ -510,117 +523,481 @@ errout:
+   return ret;
+ }
+ 
+-/****************************************************************************
+- * Name: nrf53_i2c_reset
+- *
+- * Description:
+- *   Perform an I2C bus reset in an attempt to break loose stuck I2C devices.
+- *
+- * Input Parameters:
+- *   dev   - Device-specific state data
+- *
+- * Returned Value:
+- *   Zero (OK) on success; a negated errno value on failure.
+- *
+- ****************************************************************************/
++#else
+ 
+-#ifdef CONFIG_I2C_RESET
+-static int nrf53_i2c_reset(struct i2c_master_s *dev)
++/* Interrupt-driven transfers.  A START/STOP group uses either one EasyDMA
++ * phase or opposite-direction phases connected with hardware shortcuts.
++ * Validate every group before accessing the bus.
++ */
++
++#define TWIM_TRANSFER_INTS   (TWIM_INT_STOPPED | TWIM_INT_ERROR)
++#define TWIM_ERRORS          (TWIM_ERRORSRC_OVERRUN | TWIM_ERRORSRC_ANACK | \
++                              TWIM_ERRORSRC_DNACK)
++#define TWIM_MAX_BYTES       65535
++
++static uint32_t nrf53_i2c_frequency(uint32_t frequency)
+ {
+-#error not implemented
++  switch (frequency)
++    {
++      case 100000:
++        return TWIM_FREQUENCY_100KBPS;
++      case 250000:
++        return TWIM_FREQUENCY_250KBPS;
++      case 400000:
++        return TWIM_FREQUENCY_400KBPS;
++      default:
++        return 0;
++    }
+ }
++
++static int nrf53_i2c_group(const struct i2c_msg_s *msgs, int count,
++                           struct nrf53_i2c_group_s *group)
++{
++  bool read = (msgs[0].flags & I2C_M_READ) != 0;
++  bool repeated = false;
++  bool zero = false;
++  int i;
++
++  memset(group, 0, sizeof(*group));
++  group->read_first = read;
++  if (msgs[0].flags & I2C_M_NOSTART ||
++      nrf53_i2c_frequency(msgs[0].frequency) == 0)
++    {
++      return -EINVAL;
++    }
++
++  for (i = 0; i < count; i++)
++    {
++      const struct i2c_msg_s *msg = &msgs[i];
++      bool next_read = (msg->flags & I2C_M_READ) != 0;
++      size_t *length = next_read ? &group->rxlen : &group->txlen;
++
++      if (msg->addr > 0x7f || msg->length < 0 ||
++          (msg->length > 0 && msg->buffer == NULL) ||
++          (size_t)msg->length > TWIM_MAX_BYTES - *length)
++        {
++          return -EINVAL;
++        }
++
++      if ((msg->flags & ~(I2C_M_READ | I2C_M_NOSTART | I2C_M_NOSTOP)) ||
++          msg->addr != msgs[0].addr || msg->frequency != msgs[0].frequency)
++        {
++          return -ENOTSUP;
++        }
++
++      if (i > 0)
++        {
++          if (msg->flags & I2C_M_NOSTART)
++            {
++#ifdef CONFIG_NRF53_I2C_MASTER_DISABLE_NOSTART
++              return -ENOTSUP;
+ #endif
++              if (read != next_read)
++                {
++                  return -EINVAL;
++                }
++            }
++          else
++            {
++              if (read == next_read || repeated)
++                {
++                  return -ENOTSUP;
++                }
+ 
+-/****************************************************************************
+- * Name: nrf53_i2c_isr
+- *
+- * Description:
+- *   Common I2C interrupt service routine
+- *
+- ****************************************************************************/
++              read = next_read;
++              repeated = true;
++            }
++        }
++
++      *length += msg->length;
++      zero |= msg->length == 0;
++      if (i + 1 == count ||
++          (!(msg->flags & I2C_M_NOSTOP) &&
++           !(msgs[i + 1].flags & I2C_M_NOSTART)))
++        {
++          if (msg->flags & I2C_M_NOSTOP)
++            {
++              return -EINVAL;
++            }
++
++          group->count = i + 1;
++          return zero && i != 0 ? -ENOTSUP : OK;
++        }
++    }
++
++  return -EINVAL;
++}
++
++/* Event readback synchronizes the clear with the peripheral. */
++
++static void nrf53_i2c_ack(struct nrf53_i2c_priv_s *priv, uint32_t offset)
++{
++  nrf53_i2c_putreg(priv, offset, 0);
++  (void)nrf53_i2c_getreg(priv, offset);
++}
++
++/* Abort only once.  Do not disable the peripheral until STOPPED. */
++
++static void nrf53_i2c_stop(struct nrf53_i2c_priv_s *priv)
++{
++  if (priv->state == I2C_ACTIVE)
++    {
++      uint32_t shorts = nrf53_i2c_getreg(priv, NRF53_TWIM_SHORTS_OFFSET);
++      bool requested =
++        ((shorts & TWIM_SHORTS_LASTTX_STOP) &&
++         nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_LASTTX_OFFSET)) ||
++        ((shorts & TWIM_SHORTS_LASTRX_STOP) &&
++         nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_LASTRX_OFFSET));
++
++      priv->state = I2C_STOPPING;
++      nrf53_i2c_putreg(priv, NRF53_TWIM_SHORTS_OFFSET, 0);
++      if (!requested &&
++          !nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET))
++        {
++          nrf53_i2c_putreg(priv, NRF53_TWIM_TASKS_STOP_OFFSET, 1);
++        }
++    }
++}
++
++/* ERROR and STOPPED may be pending together.  Preserve the first error and
++ * post only after the hardware has retired the DMA access.  A late IRQ
++ * from an abandoned transfer cannot access a caller's message or buffer.
++ */
+ 
+-#ifndef CONFIG_I2C_POLLED
+ static int nrf53_i2c_isr(int irq, void *context, void *arg)
+ {
+-  struct nrf53_i2c_priv_s *priv   = (struct nrf53_i2c_priv_s *)arg;
+-  uint32_t                 regval = 0;
++  struct nrf53_i2c_priv_s *priv = arg;
++  bool stopped = nrf53_i2c_getreg(priv,
++                                 NRF53_TWIM_EVENTS_STOPPED_OFFSET) != 0;
++  bool error = nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_ERROR_OFFSET) != 0;
++  uint32_t source;
+ 
+-  /* Reset I2C status */
++  if (error || stopped)
++    {
++      source = nrf53_i2c_getreg(priv, NRF53_TWIM_ERRORSRC_OFFSET) &
++               TWIM_ERRORS;
++      nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_ERROR_OFFSET);
++      nrf53_i2c_putreg(priv, NRF53_TWIM_ERRORSRC_OFFSET, TWIM_ERRORS);
++      (void)nrf53_i2c_getreg(priv, NRF53_TWIM_ERRORSRC_OFFSET);
++      if (priv->state == I2C_ACTIVE || priv->state == I2C_STOPPING)
++        {
++          if ((error || source) && priv->status == OK)
++            {
++              if ((source & TWIM_ERRORSRC_OVERRUN) ||
++                  !(source & (TWIM_ERRORSRC_ANACK | TWIM_ERRORSRC_DNACK)))
++                {
++                  priv->status = -EIO;
++                }
++              else
++                {
++                  priv->status = -ENXIO;
++                }
++            }
+ 
+-  priv->status = OK;
++          if ((error || source) && !stopped)
++            {
++              nrf53_i2c_stop(priv);
++            }
++        }
++    }
+ 
+-  if ((priv->flags & I2C_M_READ) == 0)
++  if (stopped)
+     {
+-      if (nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_LASTTX_OFFSET) == 1)
++      nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET);
++      nrf53_i2c_putreg(priv, NRF53_TWIM_SHORTS_OFFSET, 0);
++      nrf53_i2c_putreg(priv, NRF53_TWIM_INTENCLR_OFFSET, TWIM_TRANSFER_INTS);
++      if (priv->state == I2C_ACTIVE || priv->state == I2C_STOPPING)
+         {
+-          i2cinfo("I2C LASTTX\n");
++          priv->state = I2C_STOPPED;
++          nxsem_post(&priv->sem_isr);
++        }
++    }
+ 
+-          /* Clear event */
++  return OK;
++}
+ 
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_EVENTS_LASTTX_OFFSET, 0);
++/* Called with the bus mutex held.  A missing STOPPED event quarantines
++ * the peripheral and its owned buffer, including across the last close.
++ * A later STOPPED interrupt permits the next owner to reclaim the buffer.
++ */
+ 
+-          return OK;
++static int nrf53_i2c_reap(struct nrf53_i2c_priv_s *priv)
++{
++  irqstate_t flags = enter_critical_section();
++
++  if (priv->state != I2C_IDLE && priv->state != I2C_STOPPED)
++    {
++      leave_critical_section(flags);
++      return -EBUSY;
++    }
++
++  priv->state = I2C_IDLE;
++  leave_critical_section(flags);
++  if (priv->packed != NULL)
++    {
++      kmm_free(priv->packed);
++      priv->packed = NULL;
++    }
++
++  return OK;
++}
++
++static int nrf53_i2c_execute(struct nrf53_i2c_priv_s *priv,
++                             struct i2c_msg_s *msgs,
++                             const struct nrf53_i2c_group_s *group)
++{
++  uint8_t *buffer = priv->dma_buf;
++  size_t total = group->txlen + group->rxlen;
++  uint8_t *tx;
++  uint8_t *rx;
++  uint32_t shorts;
++  uint32_t task;
++  uint32_t freq = msgs[0].frequency;
++  uint32_t wire_us;
++  uint32_t timeout = MSEC2TICK(CONFIG_NRF53_I2C_MASTER_TIMEOUT_MS);
++  irqstate_t flags;
++  int ret;
++  int i;
++  bool stopped;
++
++  if (total > CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE)
++    {
++      priv->packed = kmm_malloc(total);
++      if (priv->packed == NULL)
++        {
++          return -ENOMEM;
+         }
++
++      buffer = priv->packed;
+     }
+-  else
++
++  tx = buffer;
++  rx = group->rxlen ? buffer + group->txlen : buffer;
++  for (i = 0; i < group->count; i++)
+     {
+-      if (nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_LASTRX_OFFSET) == 1)
++      if (!(msgs[i].flags & I2C_M_READ) && msgs[i].length > 0)
+         {
+-          i2cinfo("I2C LASTRX\n");
++          memcpy(tx, msgs[i].buffer, msgs[i].length);
++          tx += msgs[i].length;
++        }
++    }
+ 
+-          /* Clear event */
++  if (priv->freq != freq)
++    {
++      nrf53_i2c_putreg(priv, NRF53_TWIM_FREQUENCY_OFFSET,
++                        nrf53_i2c_frequency(freq));
++      priv->freq = freq;
++    }
+ 
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_EVENTS_LASTRX_OFFSET, 0);
++  /* The 400 kbps timing workaround can run at 390 kbps.  Allow for the
++   * address byte(s), every ACK bit and configured stretch/IRQ margin.
++   */
+ 
+-          return OK;
+-        }
++  if (freq == 400000)
++    {
++      freq = 390000;
++    }
++
++  wire_us = (9ull * (total + 2) * USEC_PER_SEC + freq - 1) / freq;
++  nrf53_i2c_putreg(priv, NRF53_TWIM_ADDRESS_OFFSET, msgs[0].addr);
++  nrf53_i2c_putreg(priv, NRF53_TWIM_TXDPTR_OFFSET, (uintptr_t)buffer);
++  nrf53_i2c_putreg(priv, NRF53_TWIM_TXDMAXCNT_OFFSET, group->txlen);
++  nrf53_i2c_putreg(priv, NRF53_TWIM_RXDPTR_OFFSET, (uintptr_t)rx);
++  nrf53_i2c_putreg(priv, NRF53_TWIM_RXDMAXCNT_OFFSET, group->rxlen);
++
++  if (group->read_first)
++    {
++      task = NRF53_TWIM_TASKS_STARTRX_OFFSET;
++      shorts = group->txlen ?
++               TWIM_SHORTS_LASTRX_STARTTX | TWIM_SHORTS_LASTTX_STOP :
++               TWIM_SHORTS_LASTRX_STOP;
++    }
++  else
++    {
++      task = NRF53_TWIM_TASKS_STARTTX_OFFSET;
++      shorts = group->rxlen ?
++               TWIM_SHORTS_LASTTX_STARTRX | TWIM_SHORTS_LASTRX_STOP :
++               TWIM_SHORTS_LASTTX_STOP;
+     }
+ 
+-  if (nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET) == 1)
++  flags = enter_critical_section();
++  /* A late STOPPED may have left one signal.  The ISR posts at most once
++   * per transfer, so drain it without resetting or locking the scheduler.
++   */
++
++  ret = nxsem_trywait(&priv->sem_isr);
++  if (ret < 0 && ret != -EAGAIN)
+     {
+-      i2cinfo("I2C STOPPED\n");
++      leave_critical_section(flags);
++      nrf53_i2c_reap(priv);
++      return ret;
++    }
+ 
+-      /* STOPPED event */
++  nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_ERROR_OFFSET);
++  nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET);
++  nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_LASTTX_OFFSET);
++  nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_LASTRX_OFFSET);
++  nrf53_i2c_putreg(priv, NRF53_TWIM_ERRORSRC_OFFSET, TWIM_ERRORS);
++  (void)nrf53_i2c_getreg(priv, NRF53_TWIM_ERRORSRC_OFFSET);
++  nrf53_clrpend(priv->irq);
++  priv->status = OK;
++  priv->state = I2C_ACTIVE;
++  nrf53_i2c_putreg(priv, NRF53_TWIM_SHORTS_OFFSET, shorts);
++  nrf53_i2c_putreg(priv, NRF53_TWIM_INTENSET_OFFSET, TWIM_TRANSFER_INTS);
++  nrf53_i2c_putreg(priv, task, 1);
++  if (total == 0)
++    {
++      /* nrfx's nonblocking zero-length address probe explicitly starts
++       * and then stops the controller; no LAST byte is guaranteed.
++       */
+ 
+-      nxsem_post(&priv->sem_isr);
++      nrf53_i2c_stop(priv);
++    }
+ 
+-      /* Clear event */
++  leave_critical_section(flags);
+ 
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET, 0);
++  ret = nxsem_tickwait_uninterruptible(&priv->sem_isr,
++                                      USEC2TICK(wire_us) + timeout);
++  flags = enter_critical_section();
++  stopped = priv->state == I2C_STOPPED;
++  if (!stopped)
++    {
++      if (ret >= 0)
++        {
++          ret = -EIO;
++        }
++
++      if (priv->status == OK)
++        {
++          priv->status = ret;
++        }
++
++      nrf53_i2c_stop(priv);
+     }
+ 
+-  if (nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_ERROR_OFFSET) == 1)
++  leave_critical_section(flags);
++  if (!stopped)
+     {
+-      regval = nrf53_i2c_getreg(priv, NRF53_TWIM_ERRORSRC_OFFSET) & 0x7;
++      /* A canceled task may be unable to wait again.  The buffer remains
++       * safe even if this second bounded wait is itself canceled.
++       */
+ 
+-      i2cerr("Error SRC: 0x%08" PRIx32 "\n", regval);
++      int cleanup = nxsem_tickwait_uninterruptible(&priv->sem_isr, timeout);
+ 
+-      /* Set ERROR status */
++      if (cleanup == -ECANCELED)
++        {
++          ret = cleanup;
++        }
+ 
+-      if (regval & TWIM_ERRORSRC_OVERRUN)
++      flags = enter_critical_section();
++      stopped = priv->state == I2C_STOPPED;
++      leave_critical_section(flags);
++      if (!stopped)
+         {
+-          /* Overrun error */
++          return ret;
++        }
++    }
+ 
+-          priv->status = -EIO;
++  if (ret >= 0)
++    {
++      ret = priv->status;
++    }
++
++  if (ret == OK)
++    {
++      if ((group->txlen || !group->read_first) &&
++          nrf53_i2c_getreg(priv, NRF53_TWIM_TXDAMOUNT_OFFSET) !=
++          group->txlen)
++        {
++          ret = -EIO;
+         }
+-      else
++
++      if ((group->rxlen || group->read_first) &&
++          nrf53_i2c_getreg(priv, NRF53_TWIM_RXDAMOUNT_OFFSET) !=
++          group->rxlen)
+         {
+-          /* NACK */
++          ret = -EIO;
++        }
++    }
+ 
+-          priv->status = -ENXIO;
++  if (ret == OK)
++    {
++      for (i = 0; i < group->count; i++)
++        {
++          if ((msgs[i].flags & I2C_M_READ) && msgs[i].length > 0)
++            {
++              memcpy(msgs[i].buffer, rx, msgs[i].length);
++              rx += msgs[i].length;
++            }
+         }
++    }
++
++  nrf53_i2c_reap(priv);
++  return ret;
++}
++
++static int nrf53_i2c_transfer(struct i2c_master_s *dev,
++                              struct i2c_msg_s *msgs, int count)
++{
++  struct nrf53_i2c_priv_s *priv = (struct nrf53_i2c_priv_s *)dev;
++  struct nrf53_i2c_group_s group;
++  int ret;
++  int i;
+ 
+-      /* ERROR event */
++  if (msgs == NULL || count <= 0)
++    {
++      return -EINVAL;
++    }
+ 
+-      nxsem_post(&priv->sem_isr);
++  for (i = 0; i < count; i += group.count)
++    {
++      ret = nrf53_i2c_group(&msgs[i], count - i, &group);
++      if (ret < 0)
++        {
++          return ret;
++        }
++    }
+ 
+-      /* Clear event */
++  ret = nxmutex_lock(&priv->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_EVENTS_ERROR_OFFSET, 0);
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_ERRORSRC_OFFSET, 0x7);
++  ret = priv->refs > 0 ? nrf53_i2c_reap(priv) : -ENODEV;
++  for (i = 0; ret == OK && i < count; i += group.count)
++    {
++      ret = nrf53_i2c_group(&msgs[i], count - i, &group);
++      if (ret == OK)
++        {
++          ret = nrf53_i2c_execute(priv, &msgs[i], &group);
++        }
+     }
+ 
+-  return OK;
++  nxmutex_unlock(&priv->lock);
++  return ret;
++}
++
++#endif
++
++/****************************************************************************
++ * Name: nrf53_i2c_reset
++ *
++ * Description:
++ *   Perform an I2C bus reset in an attempt to break loose stuck I2C devices.
++ *
++ * Input Parameters:
++ *   dev   - Device-specific state data
++ *
++ * Returned Value:
++ *   Zero (OK) on success; a negated errno value on failure.
++ *
++ ****************************************************************************/
++
++#ifdef CONFIG_I2C_RESET
++static int nrf53_i2c_reset(struct i2c_master_s *dev)
++{
++#error not implemented
+ }
+ #endif
+ 
+@@ -634,53 +1011,55 @@ static int nrf53_i2c_isr(int irq, void *context, void *arg)
+ 
+ static int nrf53_i2c_init(struct nrf53_i2c_priv_s *priv)
+ {
+-  uint32_t regval = 0;
+-  int pin         = 0;
+-  int port        = 0;
+-
+-  /* Disable TWI interface */
++  uint32_t regval;
++  int ret;
+ 
+   nrf53_i2c_putreg(priv, NRF53_TWIM_ENABLE_OFFSET, TWIM_ENABLE_DIS);
++  ret = nrf53_gpio_config(priv->scl_pin);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+-  /* Configure SCL and SDA pins */
+-
+-  nrf53_gpio_config(priv->scl_pin);
+-  nrf53_gpio_config(priv->sda_pin);
+-
+-  /* Select SCL pin */
+-
+-  pin  = GPIO_PIN_DECODE(priv->scl_pin);
+-  port = GPIO_PORT_DECODE(priv->scl_pin);
++  ret = nrf53_gpio_config(priv->sda_pin);
++  if (ret < 0)
++    {
++      nrf53_gpio_unconfig(priv->scl_pin);
++      return ret;
++    }
+ 
+-  regval = (pin << TWIM_PSELSCL_PIN_SHIFT);
+-  regval |= (port << TWIM_PSELSCL_PORT_SHIFT);
++  regval = (GPIO_PIN_DECODE(priv->scl_pin) << TWIM_PSELSCL_PIN_SHIFT) |
++           (GPIO_PORT_DECODE(priv->scl_pin) << TWIM_PSELSCL_PORT_SHIFT);
+   nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSCL_OFFSET, regval);
+-
+-  /* Select SDA pin */
+-
+-  pin  = GPIO_PIN_DECODE(priv->sda_pin);
+-  port = GPIO_PORT_DECODE(priv->sda_pin);
+-
+-  regval = (pin << TWIM_PSELSDA_PIN_SHIFT);
+-  regval |= (port << TWIM_PSELSDA_PORT_SHIFT);
++  regval = (GPIO_PIN_DECODE(priv->sda_pin) << TWIM_PSELSDA_PIN_SHIFT) |
++           (GPIO_PORT_DECODE(priv->sda_pin) << TWIM_PSELSDA_PORT_SHIFT);
+   nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSDA_OFFSET, regval);
+-
+-  /* Enable TWI interface */
+-
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_ENABLE_OFFSET, TWIM_ENABLE_EN);
++  priv->freq = 0;
+ 
+ #ifndef CONFIG_I2C_POLLED
+-  /* Enable I2C interrupts */
++  /* This semaphore is signaled by an IRQ, not owned by the waiter. */
+ 
+-  regval = (TWIM_INT_STOPPED | TWIM_INT_ERROR);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_INTEN_OFFSET, regval);
++  ret = nxsem_set_protocol(&priv->sem_isr, SEM_PRIO_NONE);
++  if (ret == OK)
++    {
++      nrf53_i2c_putreg(priv, NRF53_TWIM_INTENCLR_OFFSET, TWIM_TRANSFER_INTS);
++      ret = irq_attach(priv->irq, nrf53_i2c_isr, priv);
++    }
+ 
+-  /* Attach error and event interrupts to the ISRs */
++  if (ret < 0)
++    {
++      nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSCL_OFFSET, TWIM_PSELSCL_RESET);
++      nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSDA_OFFSET, TWIM_PSELSDA_RESET);
++      nrf53_gpio_unconfig(priv->sda_pin);
++      nrf53_gpio_unconfig(priv->scl_pin);
++      return ret;
++    }
+ 
+-  irq_attach(priv->irq, nrf53_i2c_isr, priv);
++  nrf53_clrpend(priv->irq);
+   up_enable_irq(priv->irq);
+ #endif
+ 
++  nrf53_i2c_putreg(priv, NRF53_TWIM_ENABLE_OFFSET, TWIM_ENABLE_EN);
+   return OK;
+ }
+ 
+@@ -694,27 +1073,23 @@ static int nrf53_i2c_init(struct nrf53_i2c_priv_s *priv)
+ 
+ static int nrf53_i2c_deinit(struct nrf53_i2c_priv_s *priv)
+ {
+-  /* Disable TWI interface */
+-
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_ENABLE_OFFSET, TWIM_ENABLE_DIS);
+-
+-  /* Unconfigure GPIO pins */
+-
+-  nrf53_gpio_unconfig(priv->scl_pin);
+-  nrf53_gpio_unconfig(priv->sda_pin);
+-
+-  /* Deatach TWI from GPIO */
+-
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSCL_OFFSET, TWIM_PSELSCL_RESET);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSDA_OFFSET, TWIM_PSELSDA_RESET);
++#ifndef CONFIG_I2C_POLLED
++  int ret = nrf53_i2c_reap(priv);
+ 
+-  /* Disable and detach interrupts */
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+-#ifndef CONFIG_I2C_POLLED
+   up_disable_irq(priv->irq);
+   irq_detach(priv->irq);
+ #endif
+ 
++  nrf53_i2c_putreg(priv, NRF53_TWIM_ENABLE_OFFSET, TWIM_ENABLE_DIS);
++  nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSCL_OFFSET, TWIM_PSELSCL_RESET);
++  nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSDA_OFFSET, TWIM_PSELSDA_RESET);
++  nrf53_gpio_unconfig(priv->scl_pin);
++  nrf53_gpio_unconfig(priv->sda_pin);
+   return OK;
+ }
+ 
+@@ -733,6 +1108,7 @@ static int nrf53_i2c_deinit(struct nrf53_i2c_priv_s *priv)
+ struct i2c_master_s *nrf53_i2cbus_initialize(int port)
+ {
+   struct nrf53_i2c_priv_s *priv = NULL;
++  int ret;
+ 
+   i2cinfo("I2C INITIALIZE port=%d\n", port);
+ 
+@@ -782,16 +1158,30 @@ struct i2c_master_s *nrf53_i2cbus_initialize(int port)
+    * power-up hardware and configure GPIOs.
+    */
+ 
+-  nxmutex_lock(&priv->lock);
+-  if (priv->refs++ == 0)
++  ret = nxmutex_lock(&priv->lock);
++  if (ret < 0)
++    {
++      return NULL;
++    }
++
++  if (priv->refs == 0)
++    {
++      ret = nrf53_i2c_init(priv);
++    }
++#ifndef CONFIG_I2C_POLLED
++  else
+     {
+-      /* Initialize I2C */
++      ret = nrf53_i2c_reap(priv);
++    }
++#endif
+ 
+-      nrf53_i2c_init(priv);
++  if (ret == OK)
++    {
++      priv->refs++;
+     }
+ 
+   nxmutex_unlock(&priv->lock);
+-  return (struct i2c_master_s *)priv;
++  return ret == OK ? (struct i2c_master_s *)priv : NULL;
+ }
+ 
+ /****************************************************************************
+@@ -805,27 +1195,35 @@ struct i2c_master_s *nrf53_i2cbus_initialize(int port)
+ int nrf53_i2cbus_uninitialize(struct i2c_master_s *dev)
+ {
+   struct nrf53_i2c_priv_s *priv = (struct nrf53_i2c_priv_s *)dev;
++  int ret;
+ 
+-  DEBUGASSERT(dev);
++  if (priv == NULL)
++    {
++      return -EINVAL;
++    }
+ 
+-  /* Decrement reference count and check for underflow */
++  ret = nxmutex_lock(&priv->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+   if (priv->refs == 0)
+     {
+-      return ERROR;
++      ret = -EINVAL;
+     }
+-
+-  nxmutex_lock(&priv->lock);
+-  if (--priv->refs)
++  else if (priv->refs == 1)
+     {
+-      nxmutex_unlock(&priv->lock);
+-      return OK;
++      /* On failed STOP retain the last reference and all DMA ownership. */
++
++      ret = nrf53_i2c_deinit(priv);
+     }
+ 
+-  /* Disable power and other HW resource (GPIO's) */
++  if (ret == OK)
++    {
++      priv->refs--;
++    }
+ 
+-  nrf53_i2c_deinit(priv);
+   nxmutex_unlock(&priv->lock);
+-
+-  return OK;
++  return ret;
+ }
