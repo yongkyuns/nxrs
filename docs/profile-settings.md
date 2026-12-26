@@ -254,6 +254,7 @@ Use a binding available for the selected NuttX board. Its native pin symbols ide
 | Binding | Kind | Native endpoint | Pin symbols | Chip selects |
 | --- | --- | --- | --- | --- |
 | `i2c1` | i2c | `/dev/i2c1` |  |  |
+| `spi2` | spi | `/dev/spi2` |  | 0 |
 
 ### raspberrypi-pico-2
 

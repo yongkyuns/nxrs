@@ -178,10 +178,16 @@
       "0207-tickless-watchdog-use-native-tick-cancel.patch",
       "0208-nrf53-pdm-capture.patch",
       "0209-nrf5340-dk-pdm-audio.patch",
+      "0210-nrf53-rtc-tickless-deadlines.patch",
       "0211-nrf53-twim-dma-completion.patch",
       "0212-nrf5340-dk-i2c1-registration.patch",
       "0213-nrf53-qspi-bounded-dma.patch",
       "0214-mx25rxx-bounded-media-completion.patch",
+      "0215-spi-checked-exchange.patch",
+      "0216-nrf53-spim-bounded-dma.patch",
+      "0217-nrf5340-dk-spim2-registration.patch",
+      "0218-gc9a01-checked-rgb565-transfers.patch",
+      "0219-nrf5340-dk-gc9a01-registration.patch",
       "0220-mtd-partition-range-checks.patch",
       "0221-nrf5340-dk-qspi-partitions.patch"
     ]

@@ -186,9 +186,11 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk": {},
                             "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
                             "nrf5340-dk-pdm": {"audio": "nuttx"},
+                            "nrf5340-dk-lcd": {"display": "nuttx"},
                             "nrf5340-dk-imu": {"imu": "nuttx"},
                             "nrf5340-dk-voice-offline": dict.fromkeys(
                                 ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
+                            "nrf5340-dk-rtc": {},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
@@ -353,6 +355,17 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("qualification composition requires", result.stderr)
 
+    def test_nrf5340_lcd_uses_dedicated_checked_spim3(self):
+        data = PLATFORM_CONFIG.resolve("nrf5340-dk-lcd")
+        self.assertEqual(data["display"], {"device": "/dev/lcd0", "interface": "lcddev"})
+        self.assert_native(native_settings(data), "NRF53_SPI3_MASTER=y",
+                           "NRF53_I2C3_MASTER=n", "NRF53_SPI_MASTER_INTERRUPTS=y",
+                           "SPI_EXCHANGE_CHECKED=y", "SPI_CMDDATA=y",
+                           "LCD_DEV=y", "LCD_NOGETRUN=y", "LCD_GC9A01=y",
+                           "LCD_GC9A01_XRES=240", "LCD_GC9A01_YRES=240",
+                           "LCD_GC9A01_FREQUENCY=8000000")
+        self.assertNotIn("NRF53_SPI2_MASTER", native_settings(data))
+
     def test_nrf5340_imu_resource_is_interrupt_driven_i2c1(self):
         data = PLATFORM_CONFIG.resolve("nrf5340-dk-imu")
         self.assert_native(native_settings(data), "NRF53_I2C1_MASTER=y", "I2C_DRIVER=y",
@@ -363,6 +376,29 @@ class FirmwareFrontendTests(unittest.TestCase):
                          {"kind": "i2c", "device": "/dev/i2c1", "frequency": 400000})
         self.assertEqual(graph["devices"]["imu"]["address"], 0x68)
         self.assertEqual(graph["devices"]["imu"]["wake"], {"kind": "periodic"})
+
+    def test_nrf5340_spi_overlay_uses_checked_interrupt_controller(self):
+        data = json.loads(self.cargo_firmware(
+            "profile", "--platform", "nrf5340-dk-imu",
+            "--manifest-path", "tests/nuttx-std/imu-qualification/Cargo.toml",
+            "--overlay", "tests/nuttx-std/imu-qualification/overlays/nrf5340-dk-bmi270-spi.toml",
+        ).stdout)
+        settings = native_settings(data)
+        self.assert_native(settings, "NRF53_SPI2_MASTER=y",
+                           "NRF53_SPI_MASTER_INTERRUPTS=y", "SPI_EXCHANGE_CHECKED=y",
+                           "SPI_DRIVER=y", "NRF53_SPI_MASTER_TIMEOUT_MS=10",
+                           "NRF53_I2C2_MASTER=n", "NRF53_PWM0=n",
+                           "BOARD_LATE_INITIALIZE=y")
+        self.assertNotIn("NRF53_I2C1_MASTER", settings)
+        self.assertNotIn("SPI_CMDDATA", settings)
+        graph = data["resolved-composition"]["graph"]
+        self.assertEqual(graph["resources"],
+                         {"sensor_spi": {"kind": "spi", "device": "/dev/spi2",
+                                         "frequency": 1000000}})
+        self.assertEqual(graph["imu_implementation"], "Bmi270Spi")
+        self.assertEqual(graph["aliases"], {"imu": "imu_spi"})
+        self.assertEqual(graph["devices"]["imu_spi"]["chip-select"], 0)
+        self.assertEqual(graph["devices"]["imu_spi"]["spi-mode"], 0)
 
     def test_cores3_sensor_resources_and_invalid_bindings(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-gnss")
