@@ -230,6 +230,59 @@ struct Nxrs_Telemetry_V1_GnssFix: Sendable {
   fileprivate var _speedAccuracyMps: Float? = nil
 }
 
+/// One die-temperature read on the shared monotonic clock. The Celsius
+/// field is absent when the sensor read fails.
+struct Nxrs_Telemetry_V1_Temperature: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  var imu: UInt32 {
+    get {return _imu ?? 0}
+    set {_imu = newValue}
+  }
+  /// Returns true if `imu` has been explicitly set.
+  var hasImu: Bool {return self._imu != nil}
+  /// Clears the value of `imu`. Subsequent reads from it will return its default value.
+  mutating func clearImu() {self._imu = nil}
+
+  var sequence: UInt32 {
+    get {return _sequence ?? 0}
+    set {_sequence = newValue}
+  }
+  /// Returns true if `sequence` has been explicitly set.
+  var hasSequence: Bool {return self._sequence != nil}
+  /// Clears the value of `sequence`. Subsequent reads from it will return its default value.
+  mutating func clearSequence() {self._sequence = nil}
+
+  var timestampUs: UInt64 {
+    get {return _timestampUs ?? 0}
+    set {_timestampUs = newValue}
+  }
+  /// Returns true if `timestampUs` has been explicitly set.
+  var hasTimestampUs: Bool {return self._timestampUs != nil}
+  /// Clears the value of `timestampUs`. Subsequent reads from it will return its default value.
+  mutating func clearTimestampUs() {self._timestampUs = nil}
+
+  var celsius: Float {
+    get {return _celsius ?? 0}
+    set {_celsius = newValue}
+  }
+  /// Returns true if `celsius` has been explicitly set.
+  var hasCelsius: Bool {return self._celsius != nil}
+  /// Clears the value of `celsius`. Subsequent reads from it will return its default value.
+  mutating func clearCelsius() {self._celsius = nil}
+
+  var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  init() {}
+
+  fileprivate var _imu: UInt32? = nil
+  fileprivate var _sequence: UInt32? = nil
+  fileprivate var _timestampUs: UInt64? = nil
+  fileprivate var _celsius: Float? = nil
+}
+
 struct Nxrs_Telemetry_V1_Overflow: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -291,6 +344,8 @@ struct Nxrs_Telemetry_V1_SensorBatch: Sendable {
   var hasOverflow: Bool {return self._overflow != nil}
   /// Clears the value of `overflow`. Subsequent reads from it will return its default value.
   mutating func clearOverflow() {self._overflow = nil}
+
+  var temperature: [Nxrs_Telemetry_V1_Temperature] = []
 
   var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -541,6 +596,67 @@ extension Nxrs_Telemetry_V1_GnssFix: SwiftProtobuf.Message, SwiftProtobuf._Messa
   }
 }
 
+extension Nxrs_Telemetry_V1_Temperature: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  static let protoMessageName: String = _protobuf_package + ".Temperature"
+  static let _protobuf_nameMap: SwiftProtobuf._NameMap = [
+    1: .same(proto: "imu"),
+    2: .same(proto: "sequence"),
+    3: .standard(proto: "timestamp_us"),
+    4: .same(proto: "celsius"),
+  ]
+
+  public var isInitialized: Bool {
+    if self._imu == nil {return false}
+    if self._sequence == nil {return false}
+    if self._timestampUs == nil {return false}
+    return true
+  }
+
+  mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt32Field(value: &self._imu) }()
+      case 2: try { try decoder.decodeSingularUInt32Field(value: &self._sequence) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self._timestampUs) }()
+      case 4: try { try decoder.decodeSingularFloatField(value: &self._celsius) }()
+      default: break
+      }
+    }
+  }
+
+  func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._imu {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 1)
+    } }()
+    try { if let v = self._sequence {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 2)
+    } }()
+    try { if let v = self._timestampUs {
+      try visitor.visitSingularUInt64Field(value: v, fieldNumber: 3)
+    } }()
+    try { if let v = self._celsius {
+      try visitor.visitSingularFloatField(value: v, fieldNumber: 4)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  static func ==(lhs: Nxrs_Telemetry_V1_Temperature, rhs: Nxrs_Telemetry_V1_Temperature) -> Bool {
+    if lhs._imu != rhs._imu {return false}
+    if lhs._sequence != rhs._sequence {return false}
+    if lhs._timestampUs != rhs._timestampUs {return false}
+    if lhs._celsius != rhs._celsius {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 extension Nxrs_Telemetry_V1_Overflow: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   static let protoMessageName: String = _protobuf_package + ".Overflow"
   static let _protobuf_nameMap: SwiftProtobuf._NameMap = [
@@ -597,6 +713,7 @@ extension Nxrs_Telemetry_V1_SensorBatch: SwiftProtobuf.Message, SwiftProtobuf._M
     3: .same(proto: "gnss"),
     4: .same(proto: "clock"),
     5: .same(proto: "overflow"),
+    6: .same(proto: "temperature"),
   ]
 
   public var isInitialized: Bool {
@@ -605,6 +722,7 @@ extension Nxrs_Telemetry_V1_SensorBatch: SwiftProtobuf.Message, SwiftProtobuf._M
     if !SwiftProtobuf.Internal.areAllInitialized(self.gnss) {return false}
     if let v = self._clock, !v.isInitialized {return false}
     if let v = self._overflow, !v.isInitialized {return false}
+    if !SwiftProtobuf.Internal.areAllInitialized(self.temperature) {return false}
     return true
   }
 
@@ -619,6 +737,7 @@ extension Nxrs_Telemetry_V1_SensorBatch: SwiftProtobuf.Message, SwiftProtobuf._M
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.gnss) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._clock) }()
       case 5: try { try decoder.decodeSingularMessageField(value: &self._overflow) }()
+      case 6: try { try decoder.decodeRepeatedMessageField(value: &self.temperature) }()
       default: break
       }
     }
@@ -644,6 +763,9 @@ extension Nxrs_Telemetry_V1_SensorBatch: SwiftProtobuf.Message, SwiftProtobuf._M
     try { if let v = self._overflow {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     } }()
+    if !self.temperature.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.temperature, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -653,6 +775,7 @@ extension Nxrs_Telemetry_V1_SensorBatch: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.gnss != rhs.gnss {return false}
     if lhs._clock != rhs._clock {return false}
     if lhs._overflow != rhs._overflow {return false}
+    if lhs.temperature != rhs.temperature {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

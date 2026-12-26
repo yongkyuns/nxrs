@@ -1,6 +1,7 @@
 //! Portable watch presentation. The caller owns the source observations and time.
 #![forbid(unsafe_code)]
 
+mod activity;
 mod runtime;
 pub use runtime::run;
 
@@ -74,6 +75,13 @@ pub enum Failure {
     Display(display::Error),
     Touch(touch::Error),
     TouchClosed,
+}
+
+/// One display-owner wait point for ordered touch input and latest-value updates.
+#[derive(Clone, Copy, Debug)]
+pub enum OwnerEvent {
+    Touch(Event, bool),
+    Refresh,
 }
 
 /// Values supplied by actual owners. Missing or stale health estimates must
@@ -168,13 +176,15 @@ impl<D: Display> Watch<D> {
     /// persistent display failure returns to the owner for joined shutdown.
     pub fn run(
         &mut self,
-        inbox: &messaging::Inbox<(Event, bool)>,
-        mut report: impl FnMut() -> (Snapshot, Instant),
+        inbox: &messaging::Inbox<OwnerEvent>,
+        mut report: impl FnMut() -> Result<(Snapshot, Instant), Failure>,
     ) -> Result<(), Failure> {
-        let (mut reading, mut next) = report();
         let mut retry_at = Instant::now();
         let mut failures = 0;
         loop {
+            // Observe latest values on every turn. A full inbox already wakes
+            // this owner, so a rejected refresh hint cannot hide a publication.
+            let (reading, next) = report()?;
             let now = Instant::now();
             if now >= retry_at {
                 match self.present(reading) {
@@ -194,14 +204,10 @@ impl<D: Display> Watch<D> {
                 next.min(retry_at)
             };
             match inbox.wait(Some(deadline.saturating_duration_since(Instant::now()))) {
-                Ok((event, missed)) => self.input(event, missed),
+                Ok(OwnerEvent::Touch(event, missed)) => self.input(event, missed),
+                Ok(OwnerEvent::Refresh) => {}
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(Failure::TouchClosed),
-            }
-            if Instant::now() >= next {
-                // Clock/battery refresh and display retry use the same wait
-                // point as touch. Touch activity cannot delay a deadline.
-                (reading, next) = report();
             }
         }
     }

@@ -115,6 +115,7 @@ fn samples(events: Vec<imu::Event>) -> Vec<imu::ImuSample> {
         .into_iter()
         .map(|event| match event {
             imu::Event::Sample(sample) => sample,
+            imu::Event::Temperature(_) => panic!("unexpected temperature"),
             imu::Event::Failed(error) => panic!("unexpected IMU failure: {error:?}"),
         })
         .collect()

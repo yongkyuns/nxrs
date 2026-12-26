@@ -5,6 +5,72 @@ import XCTest
 @testable import NxrsTrackerCore
 
 final class TrackerTelemetryTests: XCTestCase {
+    func testTemperatureRecordRetainsIndependentSequenceAndCaptureMicroseconds() throws {
+        let advertisement = Data((#"{"v":1,"temperature_version":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"}}"# + "\n").utf8)
+        // Identical timed payload layout to Rust's temperature capture test.
+        var frame = Data([0xa5, 3, 29, 0])
+        func append<T: FixedWidthInteger>(_ word: T) {
+            var value = word.littleEndian
+            withUnsafeBytes(of: &value) { frame.append(contentsOf: $0) }
+        }
+        append(Int64(10000))
+        frame.append(4)
+        append(UInt32(7))
+        append(UInt64(1234))
+        append(Float(32).bitPattern)
+        append(UInt32(567))
+        var parser = TrackerExportFrames()
+        var samples: [TrackerMeasurement] = []
+        try parser.receive(advertisement, snapshot: { XCTAssertEqual($0.temperatureVersion, 1) }, measurement: { _ in XCTFail() })
+        for byte in frame {
+            try parser.receive(Data([byte]), snapshot: { _ in XCTFail() }, measurement: { samples.append($0) })
+        }
+        XCTAssertEqual(samples, [.temperature(index: 0, sequence: 7, receivedMS: 1234, timestampUS: 1_234_567, celsius: 32, utcMS: 11_234)])
+        XCTAssertEqual(TrackerExportFrames.includingTemperature(TrackerExportFrames.relayRequest).last, 0x14)
+        var unavailable = frame
+        unavailable[12] = 5
+        unavailable.replaceSubrange(25..<29, with: [0, 0, 0xc0, 0x7f])
+        try parser.receive(unavailable, snapshot: { _ in XCTFail() }, measurement: { samples.append($0) })
+        XCTAssertEqual(samples.last, .temperature(index: 1, sequence: 7, receivedMS: 1234,
+            timestampUS: 1_234_567, celsius: nil, utcMS: 11_234))
+        var legacy = TrackerExportFrames()
+        XCTAssertThrowsError(try legacy.receive(frame, snapshot: { _ in XCTFail() }, measurement: { _ in XCTFail() }))
+
+        // The same temperature record can accompany a full receiver fix in v4.
+        XCTAssertEqual(TrackerExportFrames.includingGNSSDetails(
+            TrackerExportFrames.includingTemperature(TrackerExportFrames.relayRequest)).last, 0x34)
+        var combined = Data([0xa5, 4, 98, 0]) + frame.dropFirst(4)
+        func combinedWord<T: FixedWidthInteger>(_ word: T) {
+            var value = word.littleEndian
+            withUnsafeBytes(of: &value) { combined.append(contentsOf: $0) }
+        }
+        combined.append(3)
+        combinedWord(UInt32(2))
+        combinedWord(UInt64(1000))
+        combinedWord(Double(45).bitPattern)
+        combinedWord(Double(-76).bitPattern)
+        combinedWord(Float(2).bitPattern)
+        combinedWord(UInt32(123 | (1 << 10)))
+        combined.append(Data(repeating: 0, count: 32))
+        samples.removeAll()
+        try parser.receive(combined, snapshot: { _ in XCTFail() }, measurement: { samples.append($0) })
+        XCTAssertEqual(samples.count, 2)
+        XCTAssertEqual(samples[0], .temperature(index: 0, sequence: 7, receivedMS: 1234,
+            timestampUS: 1_234_567, celsius: 32, utcMS: 11_234))
+        guard case let .fix(sequence, time, latitude, longitude, speed, utc, details) = samples[1] else {
+            return XCTFail("Expected full GNSS fix")
+        }
+        XCTAssertEqual(sequence, 2)
+        XCTAssertEqual(time, 1000)
+        XCTAssertEqual(latitude, 45)
+        XCTAssertEqual(longitude, -76)
+        XCTAssertEqual(speed, 2)
+        XCTAssertEqual(utc, 11_000)
+        XCTAssertEqual(details?.timestampUS, 1_000_123)
+        XCTAssertEqual(details?.isCaptureTime, true)
+
+    }
+
     func testPositionFrameNegotiatesAndSurvivesArbitraryReadSplits() throws {
         let dashboard = Data((#"{"v":1,"position_version":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"stale"}}"# + "\n").utf8)
         var frame = Data([0xa7, 1, 2])

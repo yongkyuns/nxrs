@@ -85,7 +85,7 @@ fn telemetry() -> (
     let (publishers, [display, readings]) =
         publication::<2, 2>(Duration::from_secs(1), Some(Duration::from_secs(3)));
     let (capture, capture_publishers) =
-        Capture::new(capture([None; 2], [Some(100_000); 2], true)).unwrap();
+        Capture::new(capture([None; 2], [Some(100_000); 2], [false; 2], true)).unwrap();
     (
         publishers,
         display,

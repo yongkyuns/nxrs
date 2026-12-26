@@ -3,8 +3,8 @@
 The watch reference application displays the device's UTC time, battery
 estimate, wellness readings and notification count on a 240×240 RGB565
 screen. Touch switches between the watch face, activity values and alerts.
-The entry point acquires the display, touch and optional battery through the
-portable device catalogue. The application uses the existing UI strip surface,
+The entry point acquires the display, touch, optional battery and optional
+activity IMU through the portable device catalogue. The application uses the existing UI strip surface,
 bitmap text and gesture recognizer. Source owners supply a `Snapshot` with
 missing or stale data represented by absent values.
 
@@ -56,11 +56,32 @@ the actual touch worker's terminal result and joined release of both device
 leases. The console runner repeats the scenario without a reboot and bounds
 each command.
 
-Both runs passed on native NuttX SIM, including the terminal touch error and
-reopen. The normal `smartwatch` command also linked with all 134 ABI checks
-and math-provider checks passing. To build that entry directly, use
+Both consecutive runs passed with the steps value unavailable and the
+display and touch leases released. The normal `smartwatch` command also
+linked in the display/touch-only slice with all 134 ABI and math-provider
+checks passing. To build that entry directly, use
 `--app smartwatch` in place of the qualification manifest and omit the
 test-only `touch_input.c` source.
+
+The activity qualification extends that profile with the existing native
+BMI270 I2C model. It scripts one step and a sensor fault, checks the actual
+step glyph and then unavailable state, and verifies touch continues working.
+The activity fixture uses the same 1 ms NuttX tick as the tracker SIM for
+the BMI270 register-write delays. Both native images passed all 134 ABI
+and math-provider checks. Two consecutive activity runs passed without
+reboot, including step 0, step 1, unavailable after an injected I2C read
+error, subsequent tab selection, and touch and display retirement.
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
+  --bin activity --profile nuttx-sim-smartwatch-activity \
+  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
+  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
+  --target-c-source tests/nuttx-std/smartwatch/activity_init.c \
+  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+  --out target/nuttx-sim-watch-activity
+python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-activity/nuttx/nuttx --activity
+```
 
 ## Resource and lifecycle contract
 
@@ -76,9 +97,11 @@ transfers the 96-row main region (46,080 bytes). An assumed 32 MHz SPI panel
 would require at least 28.8 ms for a full transfer and 11.52 ms for that update,
 before commands, driver overhead and scheduling.
 
-The application uses one bounded 16-event touch inbox and the existing touch
-acquisition owner. It waits on either touch or the next clock/display retry
-deadline. A lost touch invalidates the gesture before the next admitted event.
+The application uses one bounded 16-event inbox for the existing touch owner
+and a coalesced activity refresh hint. It waits on touch, activity changes,
+capture freshness, the next minute or display retry. A lost touch invalidates
+the gesture before the next admitted event; terminal touch loss is retained
+even when the activity source is still running.
 A partial display error invalidates the scene, retries at one-second intervals,
 and exits with the last display error after three consecutive failures.
 Touch acquisition is explicitly stopped and joined on exit; a worker failure
@@ -87,12 +110,31 @@ has a provisional 12 KiB reservation; native stack high-water, actual
 display bus timing and whole-image SRAM are to be qualified on the selected
 Nordic target.
 
-This first host slice connects the real UI/clock/battery entry contracts.
-The health, recorder, authenticated peer, notification content, alarm,
+The optional primary IMU uses the existing IMU service and requests 25–50 Hz
+with at most 40 ms between nominal delivery opportunities. The HAL waits on
+its configured readiness source (periodic FIFO wake in this SIM profile) and
+drains the sensor on the acquisition task. The health estimator runs in the
+ordered delivery callback and publishes the latest step count and conservative
+capture-time expiry. Unchanged steps require no notification. Clock and battery
+reads stay on the minute deadline. After 200 ms without fresh capture, or on
+an absent, unsupported or failed IMU, the step value is unavailable and the
+touch/display owner remains active. The watch joins the failed IMU session;
+if retirement is incomplete, it retains ownership and retries after 20 ms
+through the existing inbox wait. Shutdown also joins the IMU before returning.
+
+The added estimator is 248 bytes on the host, with one setup allocation for
+the latest reader and one shared pair of notification flags. No extra worker
+is added beyond the existing IMU acquisition task (3,584-byte stack reservation
+on 32-bit targets, 32 KiB on 64-bit targets). Actual target allocation sizes,
+stack high-water and cycle costs still require matched Nordic measurement.
+
+The optical pulse and skin temperature acquisition, recorder, authenticated
+peer, notification content, alarm,
 power-policy and Nordic display/touch driver work
 remain in [#674](https://github.com/yongkyuns/nxrs/issues/674) and its
 child issues. The host test establishes portable presentation behavior and
 allocation cost at the modeled display boundary. The host fixture also drives
 the firmware's bounded input loop through touch and closed-input exit. Native
-SIM exercises the production display and touch interfaces with emulated devices;
-physical panel timing and Nordic resource measurements remain separate gates.
+SIM executes the production display, touch and optional IMU interfaces with
+emulated devices. Physical panel and sensor timing and Nordic resource
+measurements remain separate gates.

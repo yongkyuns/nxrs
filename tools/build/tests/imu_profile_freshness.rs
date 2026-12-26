@@ -1,5 +1,5 @@
 //! Compile both production sensor resource bindings in one detached Cargo output.
-use nxrs_build::{profile::Profile, TempDir};
+use nxrs_build::{TempDir, profile::Profile};
 use nxrs_build_support::{preparation, resolved};
 use std::{fs, path::Path, process::Command};
 
@@ -36,31 +36,32 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
         "[workspace.metadata.nxrs]\ndevice-catalogue='wiring'\n",
     )
     .unwrap();
-    for (relative, files) in [
-        ("hal/imu", &["Cargo.toml"][..]),
-        ("platform", &["Cargo.toml"][..]),
-        ("hal/gnss", &["Cargo.toml"][..]),
-        ("driver/axp2101", &["Cargo.toml", "bindings.toml"][..]),
-        ("driver/ubx", &["Cargo.toml", "bindings.toml"][..]),
-        ("driver/bmi270", &["Cargo.toml", "bindings.toml"][..]),
-        ("driver/lsm6dso", &["Cargo.toml", "bindings.toml"][..]),
-    ] {
-        let package = sdk.join(if relative == "platform" {
-            "wiring"
-        } else {
-            relative
-        });
-        fs::create_dir_all(&package).unwrap();
-        for file in files {
-            fs::copy(source.join(relative).join(file), package.join(file)).unwrap();
+    let board_profile = Profile::resolve(&source, "m5stack-cores3-gnss").unwrap();
+    // Include the declarations the production catalogue actually reads, so
+    // registering another driver cannot leave the detached fixture incomplete.
+    let hal_manifests =
+        ["hal/imu/Cargo.toml", "hal/gnss/Cargo.toml"].map(|relative| source.join(relative));
+    for path in board_profile
+        .catalogs()
+        .source_paths()
+        .chain(&hal_manifests)
+    {
+        let relative = path.strip_prefix(&source).unwrap();
+        if relative == Path::new("Cargo.toml") {
+            continue;
         }
+        let destination = match relative.strip_prefix("platform") {
+            Ok(relative) => sdk.join("wiring").join(relative),
+            Err(_) => sdk.join(relative),
+        };
+        fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        fs::copy(path, destination).unwrap();
     }
     fs::copy(
         source.join("platform/cores3/profile.toml"),
         sdk.join("platform/cores3/profile.toml"),
     )
     .unwrap();
-    let board_profile = Profile::resolve(&source, "m5stack-cores3-gnss").unwrap();
     let board = board_profile.native_board().unwrap();
     for relative in board.files.keys() {
         let destination = sdk.join("platform/cores3/board").join(relative);
@@ -119,8 +120,8 @@ fn main() {
 #![allow(dead_code, unused_imports)]
 extern crate self as imu;
 #[path = @API@] mod api;
-#[cfg(feature = "probe")] #[path = @PROBE@] mod probe;
-pub use api::{AppliedConfig, Config, DeviceError, Event, ImuSample, Session};
+#[cfg(unix)] #[path = @TEMPERATURE@] mod temperature;
+pub use api::{AppliedConfig, Config, DeviceError, Event, ImuSample, Session, TemperatureReading};
 #[cfg(unix)] pub use api::Device;
 #[path = @SESSION@] mod session;
 #[cfg(unix)]
@@ -210,7 +211,7 @@ fn main() {
         .replace("@SESSION@", &format!("{:?}", source.join("hal/imu/src/session.rs")))
         .replace("@DEVICE_STATE@", &format!("{:?}", source.join("hal/imu/src/device_state.rs")))
         .replace("@API@", &format!("{:?}", source.join("hal/imu/src/api.rs")))
-        .replace("@PROBE@", &format!("{:?}", source.join("hal/imu/src/probe.rs")))
+        .replace("@TEMPERATURE@", &format!("{:?}", source.join("hal/imu/src/temperature.rs")))
         .replace(
             "@RESOURCE@",
             &format!("{:?}", source.join("driver/i2c/tests/support/mod.rs")),
