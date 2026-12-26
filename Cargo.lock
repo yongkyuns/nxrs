@@ -2237,6 +2237,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-health-service"
+version = "0.1.0"
+dependencies = [
+ "nxrs-allocation-probe",
+ "nxrs-imu",
+]
+
+[[package]]
 name = "nxrs-home-cam"
 version = "0.1.0"
 dependencies = [
@@ -2378,6 +2386,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-max30208"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
+name = "nxrs-max86141"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
 name = "nxrs-memory-explorer"
 version = "0.1.0"
 dependencies = [
@@ -2467,13 +2489,19 @@ name = "nxrs-native-integration"
 version = "0.1.0"
 dependencies = [
  "nxrs-acquisition",
+ "nxrs-allocation-probe",
  "nxrs-camera",
  "nxrs-camera-test-support",
+ "nxrs-display",
  "nxrs-gnss",
  "nxrs-imu",
  "nxrs-messaging",
  "nxrs-navigation-services",
+ "nxrs-smartwatch",
  "nxrs-storage",
+ "nxrs-touch",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2646,6 +2674,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-smartwatch"
+version = "0.1.0"
+dependencies = [
+ "nxrs-battery",
+ "nxrs-device",
+ "nxrs-display",
+ "nxrs-messaging",
+ "nxrs-text",
+ "nxrs-touch",
+ "nxrs-ui-service",
+]
+
+[[package]]
 name = "nxrs-spi"
 version = "0.1.0"
 dependencies = [
@@ -2667,6 +2708,7 @@ version = "0.1.0"
 dependencies = [
  "nxrs-audio",
  "nxrs-device",
+ "nxrs-messaging",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 use super::events as nuttx;
 use crate::ownership::Lease;
-use crate::session::{decode_slots, Session, Source, BUFFER_COUNT};
+use crate::session::{InputFormat, Session, Source, BUFFER_COUNT};
 use crate::{
     Capture, DeviceError, Event, OrderedStream, Stream, SAMPLES_PER_BLOCK, SAMPLE_RATE_HZ,
 };
@@ -16,7 +16,6 @@ use std::time::Instant;
 #[allow(unsafe_code)]
 mod ffi;
 
-const STEREO_BYTES: u16 = (SAMPLES_PER_BLOCK * 8) as u16;
 static QUEUE_NUMBER: AtomicU32 = AtomicU32::new(0);
 static RETIRING: Mutex<Option<Device>> = Mutex::new(None);
 
@@ -26,6 +25,10 @@ pub const AVAILABLE: bool = true;
 const DEVICE_PATH: Option<&str> = option_env!("AUDIO_DEVICE");
 #[cfg(test)]
 const DEVICE_PATH: Option<&str> = Some("/dev/null");
+#[cfg(not(test))]
+const DEVICE_FORMAT: Option<&str> = option_env!("AUDIO_FORMAT");
+#[cfg(test)]
+const DEVICE_FORMAT: Option<&str> = Some("stereo-pcm32");
 #[cfg(not(test))]
 const DEVICE_SLOT: Option<&str> = option_env!("AUDIO_SLOT");
 #[cfg(test)]
@@ -37,7 +40,7 @@ struct Device {
     cancel: Option<Arc<File>>,
     buffers: [Option<ffi::Buffer>; BUFFER_COUNT],
     submitted: [bool; BUFFER_COUNT],
-    slot: usize,
+    format: InputFormat,
     reserved: bool,
     subscribed: bool,
     running: bool,
@@ -71,11 +74,16 @@ pub fn ordered(
 
 fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError> {
     let path = DEVICE_PATH.ok_or(DeviceError::Unsupported)?;
-    let slot = match DEVICE_SLOT {
-        Some("left") => 0,
-        Some("right") => 1,
-        _ => return Err(DeviceError::Unsupported),
-    };
+    let format =
+        InputFormat::from_profile(DEVICE_FORMAT.ok_or(DeviceError::Unsupported)?, DEVICE_SLOT)?;
+    open_configured(path, format, cancel)
+}
+
+fn open_configured(
+    path: &str,
+    format: InputFormat,
+    cancel: Option<Arc<File>>,
+) -> Result<Session<Device>, DeviceError> {
     // A previous Drop may have initiated stop without receiving its barrier.
     // Retry retirement before admitting a new owner for the same endpoint.
     let previous = RETIRING.lock().map_err(|_| DeviceError::Io)?.take();
@@ -102,7 +110,7 @@ fn open_device(cancel: Option<Arc<File>>) -> Result<Session<Device>, DeviceError
         cancel,
         buffers: [None, None],
         submitted: [false; BUFFER_COUNT],
-        slot,
+        format,
         reserved: false,
         subscribed: false,
         running: false,
@@ -115,11 +123,12 @@ impl Source for Device {
         let fd = self.file.as_raw_fd();
         ffi::reserve(fd)?;
         self.reserved = true;
-        ffi::configure(fd, SAMPLE_RATE_HZ)?;
+        let (channels, bits, bytes) = self.format.native();
+        ffi::configure(fd, SAMPLE_RATE_HZ, channels, bits)?;
         ffi::subscribe(fd, self.queue.as_raw_fd())?;
         self.subscribed = true;
         for buffer in &mut self.buffers {
-            *buffer = Some(ffi::Buffer::allocate(fd, STEREO_BYTES)?);
+            *buffer = Some(ffi::Buffer::allocate(fd, bytes)?);
         }
         ffi::start(fd)?;
         self.running = true;
@@ -189,7 +198,8 @@ impl Source for Device {
         let buffer = self.buffers[index]
             .as_ref()
             .ok_or(DeviceError::InvalidData)?;
-        decode_slots(buffer.samples(STEREO_BYTES)?, self.slot, samples)
+        self.format
+            .decode(buffer.samples(self.format.native().2)?, samples)
     }
 
     fn retire(&mut self) -> Result<(), DeviceError> {

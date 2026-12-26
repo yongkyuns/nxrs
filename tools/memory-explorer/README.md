@@ -282,6 +282,7 @@ spaces; they do not acquire a physical MCU bank map.
 | ESP32-S3 DevKit / WROOM | `esp32s3-devkit` |
 | Pico 2, NSH profile | `raspberrypi-pico-2` |
 | Pico 2 / 2 W, USB NSH profile | `raspberrypi-pico-2-usbnsh` |
+| nRF5340 DK application core | `nrf5340-dk-cpuapp` |
 | MPS2 AN521 QEMU | `mps2-an521-qemu` |
 
 For a normal `cargo nxrs build` output, opening the final ELF is enough to

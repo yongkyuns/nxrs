@@ -42,6 +42,7 @@ pub struct Measurement {
 pub trait Imu {
     const DEFAULT: Config;
     const BUFFERING: Buffering;
+    const TEMPERATURE_SUPPORTED: bool = false;
     type Settings;
 
     /// Resolve requirements without I/O. Only driver-supported combinations may

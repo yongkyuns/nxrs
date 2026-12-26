@@ -1,0 +1,56 @@
+# nRF5340 DK application core; first native std link qualification.
+name = "nrf5340-dk"
+board = "nrf5340-dk:nsh_cpuapp"
+target = "thumbv8m.main-nuttx-eabihf"
+crossdev = "arm-none-eabi-"
+machine = "ARM"
+image = "nuttx.bin"
+requires-qemu = false
+hal = {}
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "The application core Cortex-M33 has a single-precision FPU."
+
+[build]
+size-optimized = true
+
+[kconfig.values]
+NRF53_NET_BOOT = false
+# SysTick is the pinned BSP's supported scheduler timer. Its idle loop
+# does not use WFI/WFE. RTC clock and wake qualification are separate.
+NRF53_SYSTIMER_SYSTICK = true
+SCHED_TICKLESS = true
+BUILTIN = true
+NSH_BUILTIN_APPS = true
+RAW_BINARY = true
+PTHREAD_MUTEX_TYPES = true
+DEBUG_FEATURES = true
+DEBUG_ASSERTIONS = true
+STACK_COLORATION = true
+DISABLE_PTHREAD = false
+SMP = false
+NET = false
+PTHREAD_STACK_DEFAULT = 4096
+
+[kconfig.require]
+ARCH_ARM = true
+ARCH_BOARD_NRF5340_DK = true
+ARCH_CHIP_NRF5340_CPUAPP = true
+BUILD_FLAT = true
+RAM_SIZE = 524288
+RAM_START = "0x20000000"
+NRF53_NET_BOOT = false
+RPTUN = false
+NRF53_SYSTIMER_SYSTICK = true
+TIMER_ARCH = true
+SCHED_TICKLESS = true
+SCHED_TICKLESS_ALARM = false
+BUILTIN = true
+NSH_BUILTIN_APPS = true
+RAW_BINARY = true
+DISABLE_PTHREAD = false
+SMP = false
+NET = false
