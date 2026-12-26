@@ -187,6 +187,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk-ble": {"ble": "nuttx"},
                             "nrf5340-dk-buttons": {"button": "nuttx", "led": "nuttx"},
                             "nrf5340-dk-pdm": {"audio": "nuttx"},
+                            "nrf5340-dk-lcd": {"display": "nuttx"},
                             "nrf5340-dk-imu": {"imu": "nuttx"},
                             "nrf5340-dk-voice-offline": dict.fromkeys(
                                 ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
@@ -353,6 +354,17 @@ class FirmwareFrontendTests(unittest.TestCase):
                     capture_output=True, timeout=60)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("qualification composition requires", result.stderr)
+
+    def test_nrf5340_lcd_uses_dedicated_checked_spim3(self):
+        data = PLATFORM_CONFIG.resolve("nrf5340-dk-lcd")
+        self.assertEqual(data["display"], {"device": "/dev/lcd0", "interface": "lcddev"})
+        self.assert_native(native_settings(data), "NRF53_SPI3_MASTER=y",
+                           "NRF53_I2C3_MASTER=n", "NRF53_SPI_MASTER_INTERRUPTS=y",
+                           "SPI_EXCHANGE_CHECKED=y", "SPI_CMDDATA=y",
+                           "LCD_DEV=y", "LCD_NOGETRUN=y", "LCD_GC9A01=y",
+                           "LCD_GC9A01_XRES=240", "LCD_GC9A01_YRES=240",
+                           "LCD_GC9A01_FREQUENCY=8000000")
+        self.assertNotIn("NRF53_SPI2_MASTER", native_settings(data))
 
     def test_nrf5340_imu_resource_is_interrupt_driven_i2c1(self):
         data = PLATFORM_CONFIG.resolve("nrf5340-dk-imu")
