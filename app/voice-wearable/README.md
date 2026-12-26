@@ -5,8 +5,16 @@ recording for pendant and ring profiles. It opens a microphone only after an
 explicit user action, an initial released button level, permitted power and
 enough preserved storage to reserve an audio record and a terminal record.
 The device composition must display Acquiring feedback before opening the
-source. A feedback/input failure cancels capture. Hold/release controls
-push-to-talk; explicit memo/extended actions start and stop local recordings.
+source. A feedback/input failure cancels capture.
+
+A press held for 300 ms confirms the selected action. Short taps alone
+never open the microphone or grant export. Hold after zero, one, two or
+three taps for push-to-talk, memo, extended capture or history sync,
+respectively. Select within 1.2 s of the last tap. Release stops push-to-talk;
+memo, extended capture and sync remain active after release, and the next
+press stops the selected operation. An expired or overrun tap selection
+ignores the next hold until release. Input loss cancels the operation.
+Gestures use observed button levels; a missing edge is never inferred.
 
 The portable `runtime::run_devices` entry accepts the selected button and
 microphone, the opened LED, provisioned History, and an authenticated peer
@@ -158,17 +166,41 @@ preserve mode without erasing or provisioning it. The entry reserves the
 
 The optional assistant uses the exact 32-byte `voice.assistant-key` in a
 protected credential store. Its commissioned BLE lease lasts one hour.
-Unavailable transports, missing credentials and development-only plaintext
-credential storage leave the app offline; local button recording remains
-available. Local pairing/lease renewal and memo/extended/sync gestures
-remain future product work. No credential is embedded in firmware.
+Expiry retires all old transfer state. The deliberate sync gesture may
+reopen an expired listener using the protected credential again; a failed
+reopen remains idle until a new deliberate action. The peer must authenticate
+again before a further explicit sync grant. No automatic reconnect grant or
+command replay occurs. Unavailable transports, missing credentials at startup
+and development-only plaintext custody leave the app offline; local button
+recording remains available. No credential is embedded in firmware.
 
 The owner reads the selected battery gauge at an explicit start or sync
 action and every second during capture, reply wait or granted sync. External
 power or a known state of charge of at least 10% admits work. Unknown or
 failed readings deny it. There is no idle power polling or additional
 worker. The host fixture verifies provisioned identity and custody, offline
-capture and power failure including the active deadline.
+capture, gesture admission, explicit lease reopen and power failure including
+the active deadline. A NuttX SIM qualification uses the same ordinary
+firmware entry with a file-backed microphone, native UINPUT button and USERLED
+drivers, a register-level external-power gauge, and separate RAMMTD recording
+and settings regions. The independent runner reads each committed record from
+flash and checks exact encoded block bytes and terminal sample counts.
+
+```sh
+cargo nxrs build --app voice-wearable --profile nuttx-sim-voice \
+  --target-c-source tests/nuttx-std/voice/sim_init.c --out target/nuttx-sim-voice
+python3 tests/nuttx-std/voice/sim.py target/nuttx-sim-voice/nuttx
+```
+
+The AArch64 NuttX SIM run verified three clips from PTT, memo and
+extended capture with consecutive sample offsets, exact IMA bytes and
+committed terminal records. Native task stack high-water was 13,840 bytes
+for the voice owner, 1,616 for the button, 3,600 for microphone acquisition
+and 1,120 for the fake audio driver. The two audio tasks disappeared after
+capture. SIM stack reservations include host padding. These measurements
+qualify the local SIM path; Nordic memory, timing and hardware remain
+separate. The encrypted peer workflow is covered by the native host TLS
+fixture.
 
 A full Nordic product profile still requires actual flash partition
 registration, protected credential storage, entropy and power admission.

@@ -249,6 +249,10 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
+                expected["nuttx-sim-voice"] = {
+                    "audio": "nuttx", "button": "nuttx", "led": "nuttx", "battery": "nuttx",
+                    "flash": "nuttx", "settings": "nuttx",
+                }
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
@@ -643,15 +647,14 @@ class FirmwareFrontendTests(unittest.TestCase):
             "motion-tracker": "m5stack-cores3-dual-imu",
             # Capability admission for the frontend dry run; watch display geometry is tested by its host fixture.
             "smartwatch": "m5stack-cores3-dual-imu",
+            "voice-wearable": "nuttx-sim-voice",
         }
+        # The ordinary command has a low-level SIM device fixture. The
+        # incomplete physical board must still fail capability admission.
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            self.cargo_firmware("build", "voice_wearable-nrf5340_dk", "--dry-run")
+        self.assertIn("missing required capability", failure.exception.stderr)
         for app,(package,binary,command) in FIRMWARE_APPS.items():
-            if app == "voice-wearable":
-                # A normal voice profile awaits registered recording flash, power
-                # and microphone devices. Reject incomplete target composition.
-                with self.assertRaises(subprocess.CalledProcessError) as failure:
-                    self.cargo_firmware("build", "voice_wearable-nrf5340_dk", "--dry-run")
-                self.assertIn("missing required capability", failure.exception.stderr)
-                continue
             output = json.loads(self.cargo_firmware(
                 "build", app.replace("-", "_") + "-" + profiles.get(app, "pico2-mock").replace("-", "_"), "--dry-run",
             ).stdout)
