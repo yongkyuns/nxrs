@@ -56,6 +56,8 @@ jobs:
         run: cargo test --locked -p nxrs-button --lib
       - name: Battery and PMIC driver contracts
         run: cargo test --locked -p nxrs-axp2101 -p nxrs-npm1300
+      - name: Wearable physiological processing and chip register contracts
+        run: cargo test --locked -p nxrs-health-service -p nxrs-max30208 -p nxrs-max86141
       - name: Consolidated probes and typed experiment cases
         run: |
           cargo test --locked -p nxrs-boot --lib
