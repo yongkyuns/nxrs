@@ -6,6 +6,7 @@
     "nxrs-storage/recording",
     "nxrs-navigation-telemetry/ble",
     "nxrs-navigation-telemetry/collector-tls",
+    "nxrs-telemetry-service/collector-tls",
     "nxrs-device/imu",
     "nxrs-device/gnss",
     "nxrs-device/battery",

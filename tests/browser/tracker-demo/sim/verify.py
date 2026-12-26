@@ -78,6 +78,34 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                         }
                     };
                 """)
+                # Inspect the rendered LCD near the end of the actual recording,
+                # before the finite sources retire and the firmware clears its fix.
+                page.add_init_script(
+                    f"window.recordedMapColors = {json.dumps(colors)}; "
+                    f"window.recordedMapMinSequence = {0.99 * manifest['streams']['imu']['rows']}; "
+                    """window.lastLiveMapSequence = 0;
+                    window.recordedMapVisible = () => {
+                        const ctx=document.querySelector('#panel').getContext('2d');
+                        const tab=ctx.getImageData(159,33,1,1).data;
+                        const menu=tab[0]===82 && tab[1]===255 && tab[2]===165;
+                        const side=menu ? 138 : 170;
+                        const pixels=ctx.getImageData((320-side)/2,menu ? 70 : 38,side,side).data;
+                        const palette=new Set(window.recordedMapColors);
+                        let matching=0;
+                        for(let i=0;i<pixels.length;i+=4){
+                            if(palette.has((pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2]))matching++;
+                        }
+                        return matching*28900>28000*side*side;
+                    };
+                    const nativePaint=CanvasRenderingContext2D.prototype.putImageData;
+                    CanvasRenderingContext2D.prototype.putImageData=function(...args){
+                        nativePaint.apply(this,args);
+                        const imu=window.lastSummary?.imu[0];
+                        if(this.canvas.id==='panel' && imu?.state==='live' &&
+                            imu.seq>=window.recordedMapMinSequence && window.recordedMapVisible()){
+                            window.lastLiveMapSequence=imu.seq;
+                        }
+                    };""")
                 page.goto(f"http://127.0.0.1:{server.server_port}/")
                 page.wait_for_selector("#status[data-phase=ready]", timeout=30_000)
 
@@ -130,13 +158,24 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                     speed.fill("0")
                     page.wait_for_timeout(1000)
                     page.evaluate("positionCounts.epochs = []")
-                    page.wait_for_timeout(3000)
+                    # The 100.5 ms IMU publication and 100 ms transport slots can
+                    # drift in and out of phase. Measure sustained cadence and bound
+                    # the delay between distinct epochs rather than relying on 3 seconds.
+                    page.wait_for_timeout(15_000)
                     epochs = page.evaluate("positionCounts.epochs")
-                    assert len(epochs) >= 24, epochs
-                    rate = (len(epochs)-1) / ((epochs[-1][0]-epochs[0][0]) / 1000)
+                    assert len(epochs) >= 120, epochs
+                    elapsed_ms = epochs[-1][0] - epochs[0][0]
+                    rate = (len(epochs) - 1) / (elapsed_ms / 1000)
                     assert 8 <= rate <= 11, rate
                     assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
-                    assert len({epoch for _, epoch in epochs}) >= 24, epochs
+                    source_rate = (epochs[-1][1] - epochs[0][1]) / (elapsed_ms * 1000)
+                    assert 0.8 <= source_rate <= 1.2, epochs
+                    distinct = [point for index, point in enumerate(epochs)
+                                if index == 0 or point[1] != epochs[index - 1][1]]
+                    assert len(distinct) >= 120, epochs
+                    gaps_ms = [b[0] - a[0] for a,b in zip(distinct, distinct[1:])]
+                    gaps_ms.append(epochs[-1][0] - distinct[-1][0])
+                    assert max(gaps_ms) <= 400, epochs
                     print(f"position stream {rate:.2f} Hz at 1×", flush=True)
                     speed.fill("7")  # Max
                     assert page.locator("#speed-value").inner_text() == "Max"
@@ -172,16 +211,19 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                 assert gnss >= 0.99 * manifest["streams"]["gnss"]["rows"], complete
                 assert complete["h4Tx"] > 0 and complete["h4Rx"] > 0 and complete["touchReads"] > 50_000, complete
                 assert page.locator("#status").get_attribute("data-phase") == "complete"
-                # The map has been drawn by the firmware's real SPI driver.
-                assert page.locator("#panel").evaluate("""(panel, palette) => {
-                    const pixels = panel.getContext('2d').getImageData(75,38,170,170).data;
-                    const colors = new Set(palette);
-                    let matching = 0;
-                    for (let i=0; i<pixels.length; i+=4) {
-                        if (colors.has((pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2])) matching++;
-                    }
-                    return matching > 28000;
-                }""", colors), "recorded map missing from SPI display"
+                # Use the exact same coverage floor on the native map viewport
+                # in the last 1% of playback. After sensor retirement, verify
+                # the truthful terminal fault display if the map is unavailable.
+                assert page.evaluate("window.lastLiveMapSequence") >= 0.99 * manifest["streams"]["imu"]["rows"]
+                if not page.evaluate("window.recordedMapVisible()"):
+                    assert any("IMU 1 fault, IMU 2 fault, GNSS fault" in line for line in texts)
+                    assert page.evaluate("""() => {
+                        const d=document.querySelector('#panel').getContext('2d').getImageData(0,216,320,24).data;
+                        let red=0;
+                        for(let i=0;i<d.length;i+=4)if(d[i]===255 && d[i+1]===97 && d[i+2]===107)red++;
+                        return red>20;
+                    }""")
+                assert page.locator("#count").get_attribute("data-sensor-counts") == ",".join(map(str,complete["sensorCounts"]))
                 counts = page.evaluate("window.positionCounts")
                 assert counts["fused"] > 1000 and counts["raw"] > 100 and counts["invalid"] == 0, counts
                 assert counts["fusedWithoutGnss"] > 0 and counts["distinct"] > 0, counts
