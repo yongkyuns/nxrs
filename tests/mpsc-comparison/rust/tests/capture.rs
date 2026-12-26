@@ -2,14 +2,7 @@
 //! Independent queue models remain comparisons, not target timing evidence.
 #![cfg(not(any(target_os = "nuttx", target_os = "none")))]
 
-#[rustfmt::skip]
-#[allow(dead_code, unused_imports)]
-#[path = "../../../../service/telemetry/src/export.rs"]
-mod capture;
-#[rustfmt::skip]
-#[allow(dead_code)]
-#[path = "../../../../service/telemetry/src/clock.rs"]
-mod clock;
+use navigation_telemetry::export as capture;
 
 #[path = "support/capture_gate.rs"]
 mod capture_gate;
@@ -25,6 +18,7 @@ mod capture_protocol;
 use allocation_probe::{Snapshot, Tracking};
 use capture::{Capture, CaptureBudget, CaptureConfig, CapturePublisher, MAX_BYTES, Version};
 use heapless::spsc::Queue;
+use navigation_telemetry::observations::{self, Measurement};
 use std::alloc::System;
 use std::io::Write;
 use std::mem::size_of;
@@ -36,7 +30,6 @@ use std::sync::{
 };
 use std::thread;
 use std::time::Duration;
-use telemetry::observations::{self, Measurement};
 
 #[global_allocator]
 static ALLOCATOR: Tracking<System> = Tracking::new(System);
@@ -310,6 +303,58 @@ impl ResultRow {
             self.inactive_retained_bytes,
         );
     }
+}
+
+fn protobuf_allocation_window() {
+    let _thread = thread::current();
+    let before = ALLOCATOR.snapshot();
+    let scales = [0.125_f32, 0.25_f32];
+    let (mut capture, mut publishers) =
+        Capture::new(capture_config([Some(scales.map(f32::to_bits)); 2])).unwrap();
+    capture.register_owner();
+    let ready = ALLOCATOR.snapshot();
+    let mut bytes = [0; MAX_BYTES];
+    let mut totals = [0; 2];
+    for (index, version) in [Version::Gnss, Version::Protobuf].into_iter().enumerate() {
+        assert!(capture.enable_version(version).unwrap());
+        for batch in 0..128 {
+            for sequence in batch * 6..batch * 6 + 6 {
+                for source in 1..=2 {
+                    let mut record = Record::new(source, sequence);
+                    for (axis, value) in record.values.iter_mut().enumerate() {
+                        let count = sequence
+                            .wrapping_mul(1_664_525)
+                            .wrapping_add(u32::from(source) * 101 + axis as u32 * 997)
+                            as i16;
+                        *value = (f32::from(count) * scales[axis / 3]).to_bits();
+                    }
+                    if sequence % 7 == 0 {
+                        record.values[0] = 0.1_f32.to_bits(); // force full floats
+                    }
+                    publishers[usize::from(source - 1)].record(record.measurement());
+                }
+                if sequence % 50 == 0 {
+                    publishers[2].record(Record::new(3, sequence / 50).measurement());
+                }
+            }
+            while let Some(frame) = capture.take(&mut bytes, true, version).unwrap() {
+                assert!(!frame.terminal);
+                assert_eq!(&bytes[..2], &[0xa5, version as u8]);
+                totals[index] += frame.len;
+            }
+            assert_eq!(capture::probe::ready_slots(&capture), 0);
+        }
+        capture.finish();
+    }
+    let steady = ALLOCATOR.snapshot();
+    steady.no_allocator_calls_since(ready).unwrap();
+    drop(publishers);
+    drop(capture);
+    ALLOCATOR.snapshot().reclaimed_since(before).unwrap();
+    println!(
+        "CAPTURE_PROTOBUF_MEMORY first/steady allocation-free; workspace reclaimed; stress_bytes_v4={} stress_bytes_v5={}",
+        totals[0], totals[1]
+    );
 }
 
 fn current_capture(offers: &[Record]) -> ResultRow {
@@ -740,9 +785,11 @@ fn main() {
     println!(
         "CAPTURE_METADATA {{\"schema\":\"capture-comparison-v1\",\"runtime\":\"host\",\"timing\":\"not-measured\",\"std_backend\":\"desktop-standard-library\",\"heapless_version\":\"0.9.4\",\"heapless_features\":[],\"source_hash\":\"git-blob-sha1\",\"capture_blob\":\"{}\",\"clock_blob\":\"{}\",\"fixture_blob\":\"{}\",\"protocol_blob\":\"{}\",\"gate_blob\":\"{}\",\"pool_blob\":\"{}\",\"pool_checks_blob\":\"{}\",\"manifest_blob\":\"{}\",\"lock_blob\":\"{}\",\"production_gate_blob\":\"{}\",\"production_pool_blob\":\"{}\",\"policy_blob\":\"{}\"}}",
         blob(include_bytes!(
-            "../../../../service/telemetry/src/export.rs"
+            "../../../../service/navigation-telemetry/src/export.rs"
         )),
-        blob(include_bytes!("../../../../service/telemetry/src/clock.rs")),
+        blob(include_bytes!(
+            "../../../../service/navigation-telemetry/src/clock.rs"
+        )),
         blob(include_bytes!("capture.rs")),
         blob(include_bytes!("support/capture_protocol.rs")),
         blob(include_bytes!("support/capture_gate.rs")),
@@ -755,7 +802,7 @@ fn main() {
         )),
         blob(include_bytes!("../../../../shared/messaging/src/pooled.rs")),
         blob(include_bytes!(
-            "../../../../service/telemetry/src/export/policy.rs"
+            "../../../../service/navigation-telemetry/src/export/policy.rs"
         )),
     );
     compare("nominal-two-second-stall", &nominal(200));
@@ -779,6 +826,7 @@ fn main() {
         .collect::<Vec<_>>();
     compare("uneven-source-burst", &uneven);
     capture_pool_checks::allocation_windows(|| ALLOCATOR.snapshot());
+    protobuf_allocation_window();
     capture_peer::run();
     // Start only after allocation windows; an assertion in one barrier
     // participant must fail the process instead of hanging a scoped join.

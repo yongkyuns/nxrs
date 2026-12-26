@@ -1,6 +1,6 @@
-use telemetry::observations::SensorFault;
+use navigation_telemetry::observations::SensorFault;
+pub use navigation_telemetry::{reading_status, Reading, Snapshot};
 use std::time::Duration;
-pub use telemetry::{reading_status, Reading, Snapshot};
 
 pub const IMU_FRESH: Duration = Duration::from_millis(500);
 pub const FIX_FRESH: Duration = Duration::from_secs(3);

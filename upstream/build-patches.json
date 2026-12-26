@@ -172,7 +172,9 @@
       "0201-rp23xx-smp-shared-sram.patch",
       "0202-rp23xx-system-reset.patch",
       "0203-rp23xx-color-interrupt-stacks.patch",
-      "0204-nvs-transfer-and-record-integrity.patch"
+      "0204-nvs-transfer-and-record-integrity.patch",
+      "0205-bluetooth-notification-capacity.patch",
+      "0206-bluetooth-uart-complete-packets.patch"
     ]
   },
   "mcuboot": {

@@ -1,12 +1,12 @@
 //! Runtime failures retain their causes without allocating diagnostic strings.
+use navigation_telemetry::observations::SensorFault;
 use std::{fmt, io};
-use telemetry::observations::SensorFault;
 
 #[derive(Debug)]
 pub(super) enum Error {
     Io(io::Error),
     Fusion(io::Error),
-    Capture(telemetry::CaptureSetupError),
+    Capture(navigation_telemetry::CaptureSetupError),
     Battery(battery::Error),
     WatchdogArm(watchdog::DeviceError),
     WatchdogFeed(watchdog::DeviceError),

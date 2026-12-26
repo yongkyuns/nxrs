@@ -188,7 +188,7 @@ impl<'a> Requests<'a> {
             phone,
             time_at,
             now,
-            None::<fn(Endpoint) -> io::Result<telemetry::radio::RelayStream>>,
+            None::<fn(Endpoint) -> io::Result<navigation_telemetry::radio::RelayStream>>,
         )
     }
 
@@ -199,7 +199,9 @@ impl<'a> Requests<'a> {
         phone: Option<Response>,
         time_at: Option<Instant>,
         now: Instant,
-        open_phone: Option<impl FnOnce(Endpoint) -> io::Result<telemetry::radio::RelayStream>>,
+        open_phone: Option<
+            impl FnOnce(Endpoint) -> io::Result<navigation_telemetry::radio::RelayStream>,
+        >,
     ) -> Option<Reply> {
         let same_phone = self.phone_peer == phone_peer;
         self.phone_peer = phone_peer;
@@ -356,7 +358,7 @@ enum Relay<'a> {
 // certificate pin, deadline and exchange state.
 enum Transport {
     Socket(TcpStream),
-    Phone(telemetry::radio::RelayStream),
+    Phone(navigation_telemetry::radio::RelayStream),
 }
 
 impl Read for Transport {
@@ -590,7 +592,7 @@ mod tests {
                     Some(tile_reply(key())),
                     None,
                     now + elapsed,
-                    None::<fn(Endpoint) -> io::Result<telemetry::radio::RelayStream>>,
+                    None::<fn(Endpoint) -> io::Result<navigation_telemetry::radio::RelayStream>>,
                 )
                 .is_none());
             assert!(requests.phone_request().is_none());
@@ -621,7 +623,7 @@ mod tests {
                 None,
                 Some(now),
                 now,
-                None::<fn(Endpoint) -> io::Result<telemetry::radio::RelayStream>>,
+                None::<fn(Endpoint) -> io::Result<navigation_telemetry::radio::RelayStream>>,
             ),
             Some(Reply::AidingUnavailable)
         ));

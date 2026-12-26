@@ -166,7 +166,7 @@ fn encode(
     if let Some(scales) = scales {
         // Legacy clients still request v2. The array advertises v3, with
         // null for each source that requires the float payload.
-        out.write_str("\"export_version\":4,\"imu_scale_bits\":[")?;
+        out.write_str("\"export_version\":5,\"imu_scale_bits\":[")?;
         for (index, scale) in scales.into_iter().enumerate() {
             if index != 0 {
                 out.write_char(',')?;
@@ -287,7 +287,7 @@ pub const SYSLOG_CHUNK_BYTES: usize = 96;
 /// Read once after transport admission and encode arbitrary native log bytes.
 /// `sequence` identifies admitted telemetry chunks; it cannot count RAM-log
 /// overruns. `lost: null` deliberately makes no lossless-retention claim.
-pub(crate) fn syslog_frame<const N: usize>(
+pub fn syslog_frame<const N: usize>(
     sequence: u64,
     read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
 ) -> io::Result<Option<Text<N>>> {

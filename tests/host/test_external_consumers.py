@@ -152,13 +152,17 @@ class ExternalConsumerTests(unittest.TestCase):
             tree = command("tree", "--offline", "--locked", "-e", "normal",
                            "-p", f"nxrs-{capability}-service").stdout
             for excluded in (f"nxrs-{other}", "nxrs-navigation-services",
-                             "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
+                             "nxrs-navigation-telemetry", "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
                 self.assertNotIn(excluded, tree)
+        generic = command("tree", "--offline", "--locked", "-e", "normal",
+                          "-p", "nxrs-telemetry-service", "--no-default-features").stdout
+        self.assertEqual(len(generic.strip().splitlines()), 1, generic)
         built = command("build", "--offline", "--locked", "--message-format=json")
         records = [json.loads(line) for line in built.stdout.splitlines() if line]
         compiled = {item["target"]["name"] for item in records
                     if item.get("reason") == "compiler-artifact"}
         self.assertIn("telemetry", compiled)
+        self.assertIn("navigation_telemetry", compiled)
         self.assertIn("imu_service", compiled)
         self.assertIn("gnss_service", compiled)
         self.assertTrue(compiled.isdisjoint({"ble", "cellular", "wifi", "connectivity", "tls",
@@ -173,6 +177,16 @@ class ExternalConsumerTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("one IMU and a caller-owned collector stream", run.stdout)
         self.assertEqual((directory / "Cargo.lock").read_bytes(), lock)
+
+        # Removing the source schemas must fail even with previously generated
+        # bindings still present in Cargo's output directory.
+        for schema in (directory / "proto").glob("*.proto"):
+            schema.unlink()
+        stale = subprocess.run(["cargo", "build", "--offline", "--locked"],
+                               cwd=directory, env=environment, capture_output=True,
+                               text=True, timeout=180)
+        self.assertNotEqual(stale.returncode, 0, stale.stdout + stale.stderr)
+        self.assertIn("no Protobuf schema files in proto directory", stale.stderr)
 
     def test_isolated_hal_packages_do_not_require_sibling_sensor_catalogs(self):
         for capability in ("imu", "gnss", "camera"):

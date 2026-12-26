@@ -148,6 +148,8 @@ def check_tracker_roundtrip(page, url, output):
     expect(frame.locator('#speed-value')).to_have_text('Max')
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'complete', timeout=90000)
     assert int(frame.locator('#count').get_attribute('data-samples')) >= 2100
+    imu1, imu2, gnss = map(int, frame.locator('#count').get_attribute('data-sensor-counts').split(','))
+    assert min(imu1, imu2) >= 0.99 * 213790 and gnss >= 0.99 * 3710
     assert int(frame.locator('#map-count').get_attribute('data-count')) >= 80
     expect(frame.locator('#replay-time')).to_have_text('35:48 / 35:48')
     expect(frame.locator('#imu1-state')).to_have_text('Finished')

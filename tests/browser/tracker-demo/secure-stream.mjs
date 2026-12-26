@@ -1,8 +1,9 @@
 import createTls from './tls-client.mjs';
+import { TrackerFrames } from './sensor-export.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function streamTracker(att, key, onAuthenticated, onSample, onPosition, onTile, tileReply, wait = delay) {
+export async function streamTracker(att, key, onAuthenticated, onSample, onPosition, onTile, tileReply, onExport, wait = delay) {
     let incoming = [];
     let outgoing = [];
     const tls = await createTls({
@@ -73,8 +74,8 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onPosit
         };
 
         onAuthenticated();
-        const decoder = new TextDecoder('utf-8', { fatal: true });
-        let line = '';
+        const frames = new TrackerFrames();
+        let exportRequested = false;
         let requestedTile;
         let positionRequested = false;
         for (;;) {
@@ -85,11 +86,18 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onPosit
                 continue;
             }
             const start = tls._peer_plaintext();
-            line += decoder.decode(tls.HEAPU8.subarray(start, start + size), { stream: true });
-            let end;
-            while ((end = line.indexOf('\n')) !== -1) {
-                const sample = JSON.parse(line.slice(0, end));
-                line = line.slice(end + 1);
+            // A tile write reuses the TLS plaintext scratch buffer. Retain
+            // only the received chunk while dispatching the completed frames.
+            for (const frame of frames.receive(tls.HEAPU8.slice(start, start + size))) {
+                if (frame.measurements) {
+                    onExport(frame.measurements);
+                    continue;
+                }
+                if ('position' in frame) {
+                    if (positionRequested) onPosition(frame.position);
+                    continue;
+                }
+                const sample = frame.sample;
                 if (sample.v === 1 && sample.kind === 'position' && positionRequested) {
                     onPosition(sample.position);
                     continue;
@@ -98,7 +106,16 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onPosit
                     throw new Error('Invalid tracker telemetry');
                 }
                 onSample(sample);
-                if (!positionRequested && sample.position_stream === 10) {
+                if (att.notifying && !exportRequested) {
+                    exportRequested = true;
+                    const version = sample.export_version ?? 1;
+                    let request = version >= 5 ? 5 : version >= 3 ? 3 : version;
+                    if (sample.position_version === 1) {
+                        request |= 0x40;
+                        positionRequested = true;
+                    }
+                    await send(Uint8Array.of(0x4e, 0x58, 0x52, 0x53, request));
+                } else if (!att.notifying && !positionRequested && sample.position_stream === 10) {
                     positionRequested = true;
                     await send(Uint8Array.of(0xa7));
                 }
@@ -113,7 +130,6 @@ export async function streamTracker(att, key, onAuthenticated, onSample, onPosit
                     }
                 }
             }
-            if (line.length > 768) throw new Error('Tracker telemetry line exceeded its limit');
         }
     } finally {
         key.fill(0);
