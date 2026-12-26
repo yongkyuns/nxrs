@@ -758,6 +758,11 @@ with-imu = ["dep:catalogue", "catalogue/imu"]
         assert_eq!(contains(&selection, "nxrs-imu"), imu, "{features}");
         assert_eq!(contains(&selection, "nxrs-gnss"), gnss, "{features}");
         assert_eq!(
+            contains(&selection, "nxrs-messaging"),
+            imu || gnss,
+            "{features}"
+        );
+        assert_eq!(
             selection.diagnostic_features,
             if diagnostics && !features.is_empty() {
                 vec!["catalogue?/probe"]
@@ -774,7 +779,11 @@ with-imu = ["dep:catalogue", "catalogue/imu"]
                 assert_eq!(selected.contains("probe"), diagnostics, "{identity}");
             }
             if identity.starts_with("nxrs-messaging v") {
-                assert!(!selected.contains("channels"), "{identity}: {selected:?}");
+                assert_eq!(
+                    selected.iter().map(String::as_str).collect::<Vec<_>>(),
+                    ["channels", "latest"],
+                    "{identity}: {selected:?}"
+                );
             }
         }
         succeeded(&mut build);
