@@ -321,6 +321,18 @@ checks these paths and late IRQ recovery. Native board linking and physical
 bus timing and fault measurements remain separate qualification steps.
 See the [nRF5340 TWIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/twim.html?section=register.PUBLISH_LASTRX).
 
+For nRF53 interrupt-driven SPI, the native controller uses an optional checked
+exchange operation in the standard NuttX sequence helper. The descriptor
+ioctl returns transfer faults, deselects the device and releases the bus lock.
+A normal DMA chunk waits for one END interrupt; timeout or cancellation
+requests STOP and requires STOPPED before reuse. Each enabled bus reserves
+512 bytes for aligned TX/RX DMA storage (256 bytes each), so a failed STOP
+cannot expose a released caller buffer. A later STOPPED permits recovery.
+The register-model test checks the actual native driver and legacy provider
+fallback. Native board linking, physical current and latency measurement
+remain separate qualifications.
+See the [Nordic SPIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/spim.html-concept_svj_wt2_wr).
+
 For a complete NuttX device driver, the capability can consume that registered
 interface directly. A resource must have one active driver owner. The CoreS3
 raw-I2C profile therefore disables NuttX's BMI270 driver. Existing camera and

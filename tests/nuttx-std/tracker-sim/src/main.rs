@@ -31,7 +31,10 @@ fn devices() -> io::Result<()> {
         .status()
         .map_err(error)?;
     assert!(status.external_power);
-    assert_eq!(status.battery.unwrap().percent, Some(73));
+    assert!(matches!(
+        status.battery,
+        battery::BatteryPresence::Present(battery) if battery.percent == Some(73)
+    ));
 
     println!("TRACKER_DEVICE battery");
     let mut panel = device::display::primary_display().open().map_err(error)?;

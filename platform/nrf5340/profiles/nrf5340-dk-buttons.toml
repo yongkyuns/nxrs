@@ -1,0 +1,42 @@
+# Physical DK button and LED endpoint cross-link qualification.
+extends = "nrf5340-dk"
+hal = { button = "nuttx", led = "nuttx" }
+
+[composition]
+version = 1
+mode = "hardware"
+
+[button]
+device = "/dev/buttons"
+index = 0
+
+[led]
+device = "/dev/userleds"
+
+[kconfig.values]
+ARCH_BUTTONS = true
+ARCH_IRQBUTTONS = true
+NRF53_GPIOTE = true
+INPUT = true
+INPUT_BUTTONS = true
+INPUT_BUTTONS_LOWER = true
+INPUT_BUTTONS_DEBOUNCE_DELAY = 20
+PIPES = true
+NSH_PIPELINE = false
+ARCH_LEDS = false
+USERLED = true
+USERLED_LOWER = true
+
+[kconfig.require]
+ARCH_BUTTONS = true
+ARCH_IRQBUTTONS = true
+NRF53_GPIOTE = true
+INPUT_BUTTONS = true
+INPUT_BUTTONS_LOWER = true
+INPUT_BUTTONS_DEBOUNCE_DELAY = 20
+PIPES = true
+NSH_PIPELINE = false
+ARCH_LEDS = false
+USERLED = true
+USERLED_LOWER = true
+BOARD_LATE_INITIALIZE = true

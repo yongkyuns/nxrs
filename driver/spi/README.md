@@ -12,8 +12,10 @@ NuttX locks the bus, sets mode/frequency/8-bit MSB-first format, selects the dev
 completes the exchange and deselects before releasing the lock. Optional native
 fields are initialized through the actual header layout. Disabled SPI support
 returns `ENOTSUP`; Rust reports native transfer failures as `Error::Io` without
-publishing partial receive data. The underlying exchange API cannot report every
-controller-level failure, so a successful ioctl is not proof of a sensor response.
+publishing partial receive data. The nRF53 interrupt-driven controller reports
+DMA completion and timeout errors through the checked exchange operation.
+Controllers using the legacy void exchange cannot report every native failure.
+A successful ioctl still does not establish a valid peripheral response.
 
 Profiles supply the registered path, frequency, mode and `chip-select` index.
 The index maps to **NuttX `SPIDEV_USER(index)`**, not a GPIO number. The BSP must
