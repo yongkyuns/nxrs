@@ -44,6 +44,37 @@ def function_definition(text, signature):
 
 
 class PatchSeriesTests(unittest.TestCase):
+    def test_nrf53_twim_dma_completion(self):
+        relative = Path("arch/arm/src/nrf53/nrf53_i2c.c")
+        source = self.base / "nuttx"
+        native = source / relative
+        native.parent.mkdir(parents=True)
+        for path in [relative, relative.with_name("Kconfig")]:
+            shutil.copyfile(ROOT / "external/nuttx" / path, source / path)
+        patch = ROOT / "upstream/nuttx/patches/0211-nrf53-twim-dma-completion.patch"
+        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        implementation = native.read_text()
+        (self.base / "nrf53-twim-implementation.h").write_text(
+            implementation[implementation.index("/* The interrupt-driven path owns"):])
+        regs = (ROOT / "external/nuttx" / relative.parent / "hardware/nrf53_twi.h").read_text()
+        (self.base / "nrf53-twim-registers.h").write_text(
+            regs[regs.index("#define NRF53_TWIM_TASKS_STARTRX_OFFSET"):regs.rindex("#endif")])
+        for polled, flags in [
+            (False, []),
+            (True, ["-DCONFIG_I2C_POLLED", "-Wno-unused-function", "-Wno-unused-variable",
+                    "-Wno-pointer-to-int-cast"]),
+        ]:
+            with self.subTest(polled=polled):
+                executable = self.base / "nrf53-twim"
+                subprocess.run([
+                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+                    "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *flags,
+                    "-I", str(self.base), str(ROOT / "tests/nuttx-std/nrf53-twim.c"),
+                    "-o", str(executable),
+                ], check=True, timeout=30)
+                subprocess.run([str(executable)], check=True, timeout=10)
+
     def test_xtensa_wchar_limits_match_compiler_type_and_old_fallbacks(self):
         source, upstream, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)
