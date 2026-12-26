@@ -40,7 +40,7 @@ impl<Sample, Frame: AsRef<[u8]>> Publisher<Sample, Frame> {
     /// Admit an already encoded ancillary frame only when no sample or frame
     /// is waiting. The producer is not called under backpressure. This reuses
     /// the normal immutable pending frame; it adds no queue or retained buffer.
-    pub(crate) fn try_frame(
+    pub fn try_frame(
         &mut self,
         deadline: Instant,
         build: impl FnOnce() -> io::Result<Option<Frame>>,

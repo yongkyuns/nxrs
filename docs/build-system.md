@@ -712,7 +712,7 @@ The `.flash.text` section shrank by 59,596 B and `.flash.rodata` grew by
 736 B. The communications worker and tracker loop shrank by 18,796 B and
 17,580 B respectively. Those functions include inlined code from dependencies.
 In the compact build, nine sites share one 107-byte display bounds check, and
-six sites share one 119-byte telemetry cleanup function. [Display bounds check](../hal/display/src/graphics.rs) · [Telemetry cleanup](../service/telemetry/src/export.rs)
+six sites share one 119-byte telemetry cleanup function. [Display bounds check](../hal/display/src/graphics.rs) · [Telemetry cleanup](../service/navigation-telemetry/src/export.rs)
 
 The gain depends on the compiler settings and workload. A later matched
 CoreS3 + Stamp CatM comparison at `50260e5f` used `opt-level = "s"` for the

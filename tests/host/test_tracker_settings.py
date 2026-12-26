@@ -41,7 +41,7 @@ class TrackerSettingsTests(unittest.TestCase):
                 if filename.endswith(".rlib"):
                     libraries[artifact["target"]["name"]] = path
         required = ("settings", "navigation", "watchdog", "touch", "time", "log",
-                    "text", "nxrs_allocation_probe", "telemetry", "tls",
+                    "text", "nxrs_allocation_probe", "navigation_telemetry", "tls",
                     "execution", "connectivity", "battery")
         self.assertTrue(set(required) <= libraries.keys())
         source_path = ROOT / "app/motion-tracker/src/lib.rs"

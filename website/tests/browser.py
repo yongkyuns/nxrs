@@ -148,6 +148,8 @@ def check_tracker_roundtrip(page, url, output):
     expect(frame.locator('#speed-value')).to_have_text('Max')
     expect(frame.locator('#status')).to_have_attribute('data-phase', 'complete', timeout=90000)
     assert int(frame.locator('#count').get_attribute('data-samples')) >= 2100
+    imu1, imu2, gnss = map(int, frame.locator('#count').get_attribute('data-sensor-counts').split(','))
+    assert min(imu1, imu2) >= 0.99 * 213790 and gnss >= 0.99 * 3710
     assert int(frame.locator('#map-count').get_attribute('data-count')) >= 80
     expect(frame.locator('#replay-time')).to_have_text('35:48 / 35:48')
     expect(frame.locator('#imu1-state')).to_have_text('Finished')
@@ -287,10 +289,19 @@ def check_tracker_mapbox(browser, url, site, output):
         frame.wait_for_timeout(3000)
         epochs = frame.evaluate('positionEpochs')
         assert len(epochs) >= 24, epochs
-        rate = (len(epochs)-1) / ((epochs[-1][0]-epochs[0][0])/1000)
+        elapsed_ms = epochs[-1][0] - epochs[0][0]
+        rate = (len(epochs)-1) / (elapsed_ms/1000)
         assert 8 <= rate <= 11, rate
         assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
-        assert len({epoch for _, epoch in epochs}) >= 24, epochs
+        # The stream reports the latest estimate, so independent 10 Hz
+        # producer and publisher deadlines can repeat or skip an epoch.
+        # Check real-time source progress and bound gaps between fresh reports.
+        source_rate = (epochs[-1][1] - epochs[0][1]) / (elapsed_ms * 1000)
+        assert 0.8 <= source_rate <= 1.2, epochs
+        fresh = [epochs[0]] + [b for a,b in zip(epochs, epochs[1:]) if b[1] > a[1]]
+        gaps_ms = [b[0] - a[0] for a,b in zip(fresh, fresh[1:])]
+        gaps_ms.append(epochs[-1][0] - fresh[-1][0])
+        assert max(gaps_ms) <= 400, epochs
         assert not frame.evaluate('markerMissing')
         expect(marker).to_have_attribute('data-heading', 'true')
         before = int(frame.locator('#route').get_attribute('data-fused-points'))
@@ -563,7 +574,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             main_nav.get_by_role('link', name='Rust API', exact=True).click()
             expect(page.locator('h1')).to_have_text('Rust API reference')
             expect(page.locator('.api-catalog tbody tr')).to_have_count(len(libraries))
-            expect(page.locator('#api-telemetry td').last).to_contain_text('collector-tls')
+            expect(page.locator('#api-navigation_telemetry td').last).to_contain_text('collector-tls')
             expect(page.locator('#api-led')).to_contain_text('nxrs-led')
             page.screenshot(path=str(output / 'api-catalog-desktop.png'), full_page=True)
             page.keyboard.press('/')

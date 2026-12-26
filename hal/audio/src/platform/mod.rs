@@ -10,4 +10,4 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use selected::{open, stream, AVAILABLE};
+pub use selected::{open, ordered, stream, AVAILABLE};

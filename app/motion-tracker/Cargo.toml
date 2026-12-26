@@ -18,9 +18,10 @@ name = "motion-tracker"
 path = "src/main.rs"
 
 [features]
-probe = ["nxrs-telemetry-service/probe", "nxrs-navigation-services/probe", "nxrs-imu-service/probe", "nxrs-gnss-service/probe"]
+probe = ["nxrs-navigation-telemetry/probe", "nxrs-navigation-services/probe", "nxrs-imu-service/probe", "nxrs-gnss-service/probe"]
 
 [dependencies]
+nxrs-telemetry-service = { path = "../../service/telemetry" }
 nxrs-connectivity-service = { path = "../../service/connectivity" }
 log = "0.4"
 nxrs-log-router = { path = "../../service/logging" }
@@ -42,7 +43,7 @@ nxrs-time = { path = "../../hal/time" }
 nxrs-settings = { path = "../../hal/settings" }
 nxrs-execution = { path = "../../hal/execution" }
 qrcodegen-no-heap = "=1.8.1"
-nxrs-telemetry-service = { path = "../../service/telemetry", features = ["ble", "collector-tls"] }
+nxrs-navigation-telemetry = { path = "../../service/navigation-telemetry", features = ["ble", "collector-tls"] }
 nxrs-map-service = { path = "../../shared/map" }
 nxrs-ui-service = { path = "../../service/ui" }
 nxrs-text = { path = "../../shared/text" }
@@ -51,7 +52,7 @@ nxrs-tls = { path = "../../hal/tls", features = ["pairing"] }
 
 [dev-dependencies]
 qrcodegen = "1.8"
-nxrs-telemetry-service = { path = "../../service/telemetry", features = ["probe"] }
+nxrs-navigation-telemetry = { path = "../../service/navigation-telemetry", features = ["probe"] }
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
 
 [[test]]
