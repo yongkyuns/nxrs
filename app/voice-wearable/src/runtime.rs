@@ -1,5 +1,6 @@
 //! One product owner and one bounded inbox. Native acquisition callbacks
 //! only admit typed events; encoding, storage and transport run in this owner.
+use crate::gesture::Gesture;
 use crate::{AssistantPeer, Command, Directive, Input, PeerError, Reply, SessionId, Voice};
 use audio::{DeviceError, OrderedBlock, OrderedError, OrderedFault, OrderedStream};
 use button::Session;
@@ -10,7 +11,7 @@ use messaging::{DeliveryError, DeliveryResult, Inbox, Rejected, Sender};
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc::{RecvTimeoutError, TrySendError},
+        mpsc::{RecvTimeoutError, TryRecvError, TrySendError},
         Arc,
     },
     time::Duration,
@@ -36,6 +37,11 @@ pub struct PeerTurn {
 /// the same acquisition clock. Already-ready work may request another turn
 /// by returning the current time, only while progressing.
 pub trait RuntimePeer: AssistantPeer {
+    /// A deliberate idle sync action may reopen an expired commissioned
+    /// listener. This does not authenticate a peer or grant history.
+    fn rearm(&mut self, _now_us: u64) -> Result<(), PeerError> {
+        Ok(())
+    }
     fn service(&mut self, now_us: u64) -> PeerTurn;
     fn next_deadline_us(&self) -> Option<u64>;
     /// Copy one chunk of an already validated record, or end the request.
@@ -49,6 +55,10 @@ pub trait RuntimePeer: AssistantPeer {
 }
 
 impl<T: RuntimePeer> RuntimePeer for Option<T> {
+    fn rearm(&mut self, now_us: u64) -> Result<(), PeerError> {
+        self.as_mut().ok_or(PeerError::Closed)?.rearm(now_us)
+    }
+
     fn service(&mut self, now_us: u64) -> PeerTurn {
         self.as_mut()
             .map_or_else(PeerTurn::default, |peer| peer.service(now_us))
@@ -269,20 +279,50 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
     let mut exit = error.is_some();
     let mut next = None;
     let mut power_deadline = None;
+    let mut gesture = Gesture::default();
     loop {
         let mut now = audio::monotonic_us();
+        if next.is_none() && gesture.deadline().is_some_and(|deadline| now >= deadline) {
+            // Work can arrive after the timeout return. Recheck the bounded
+            // inbox once before confirming a hold; do not start past an
+            // admitted release.
+            match inbox.inbox.try_recv() {
+                Ok(event) => {
+                    next = Some(event);
+                    now = audio::monotonic_us();
+                }
+                Err(TryRecvError::Disconnected) => {
+                    inbox.signals.input_lost.store(true, Ordering::Release);
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         if inbox.signals.history_revokers.load(Ordering::Acquire) != 0 {
             voice.revoke_history(now);
         }
         let revoker = next.as_ref().is_some_and(Event::revokes_history);
+        let gesture_action = match next.as_ref() {
+            Some(Event::Button(button::Event::State(state))) => {
+                match gesture.observe(*state, now, voice.power_sensitive()) {
+                    Ok(action) => action,
+                    Err(()) => {
+                        inbox.signals.input_lost.store(true, Ordering::Release);
+                        None
+                    }
+                }
+            }
+            // Only a deadline turn after the inbox is empty may confirm a
+            // hold. Admitted release and terminal input take precedence.
+            None => gesture.confirm(now, voice.power_sensitive()),
+            _ => None,
+        };
+        let deliberate_action = gesture_action.or(match next.as_ref() {
+            Some(Event::Local(input)) => Some(*input),
+            _ => None,
+        });
         let local_start = matches!(
-            next,
-            Some(Event::Button(button::Event::State(button::State {
-                pressed: true,
-                ..
-            }))) | Some(Event::Local(
-                Input::Button(true) | Input::BeginMemo | Input::BeginExtended | Input::BeginSync
-            ))
+            deliberate_action,
+            Some(Input::Button(true) | Input::BeginMemo | Input::BeginExtended | Input::BeginSync)
         );
         let mut power_update = None;
         if let Some(power) = power {
@@ -300,7 +340,20 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                 power_deadline = Some(now.saturating_add(POWER_REFRESH_US));
             }
         }
-        // Sample terminal state after a potentially blocking gauge read.
+        if deliberate_action == Some(Input::BeginSync)
+            && !exit
+            && voice.armed
+            && !voice.power_sensitive()
+            && power_update.unwrap_or(voice.power_allowed)
+            && inbox.signals.history_revokers.load(Ordering::Acquire) == 0
+            && !inbox.signals.shutdown.load(Ordering::Acquire)
+            && !inbox.signals.input_lost.load(Ordering::Acquire)
+            && !button.is_finished()
+        {
+            let _ = voice.peer_mut().rearm(now);
+            now = audio::monotonic_us();
+        }
+        // Sample terminal state after a gauge read or listener reopen.
         let input_lost = inbox.signals.input_lost.load(Ordering::Acquire) || button.is_finished();
         let shutdown = inbox.signals.shutdown.load(Ordering::Acquire);
         if input_lost {
@@ -339,14 +392,6 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                     exit = true;
                     directive = voice.input(Input::InputLost, now).unwrap();
                 }
-                Event::Button(button::Event::State(state)) if !exit => {
-                    let action = voice
-                        .input(Input::Button(state.pressed), now)
-                        .unwrap_or(Directive::None);
-                    if action != Directive::None {
-                        directive = action;
-                    }
-                }
                 Event::Local(Input::PowerAllowed(_)) if power.is_some() => {}
                 Event::Local(input) if !exit => {
                     let action = voice.input(input, now).unwrap_or(Directive::None);
@@ -355,6 +400,13 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                     }
                 }
                 _ => {}
+            }
+        }
+        if let Some(input) = gesture_action.filter(|_| !exit) {
+            match voice.input(input, now) {
+                Ok(action) if action != Directive::None => directive = action,
+                Ok(_) => {}
+                Err(_) => gesture.reject_confirmation(),
             }
         }
         if revoker {
@@ -467,8 +519,18 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
                                 voice.block(id, &block, audio::monotonic_us());
                             }
                             Event::Button(button::Event::State(state)) if !exit => {
-                                let _ = voice
-                                    .input(Input::Button(state.pressed), audio::monotonic_us());
+                                let now = audio::monotonic_us();
+                                match gesture.observe(state, now, true) {
+                                    Ok(Some(input)) => {
+                                        let _ = voice.input(input, now);
+                                    }
+                                    Ok(None) => {}
+                                    Err(()) => {
+                                        error.get_or_insert(RunError::InputLost);
+                                        exit = true;
+                                        voice.input(Input::InputLost, now).unwrap();
+                                    }
+                                }
                             }
                             Event::Button(button::Event::Fault(fault)) => {
                                 error.get_or_insert(RunError::Button(fault));
@@ -525,6 +587,7 @@ pub fn run<'a, P: Partition, T: RuntimePeer, S: OrderedStream>(
             power_deadline = None;
         }
         let deadline = [
+            gesture.deadline(),
             power_deadline,
             voice.next_deadline_us(),
             voice.peer_mut().next_deadline_us(),

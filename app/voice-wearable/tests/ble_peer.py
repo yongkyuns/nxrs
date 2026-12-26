@@ -41,6 +41,9 @@ context.set_psk_client_callback(lambda _hint: ("nxrs-tracker-v1", bytes([7]) * 3
 with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=8) as sock:
     with context.wrap_socket(sock) as connection:
         assert connection.cipher()[0] == "PSK-AES128-GCM-SHA256"
+        if len(sys.argv) == 3 and sys.argv[2] == "handshake-only":
+            assert sys.stdin.buffer.readline() == b"done\n"
+            sys.exit(0)
         connection.sendall(packet(2, 1, struct.pack("<QQI", 99, 1, 0)))
         sequence, status = receive(connection, 6)
         assert sequence == 1 and status == struct.pack("<QQIB", 99, 1, 0, 6)

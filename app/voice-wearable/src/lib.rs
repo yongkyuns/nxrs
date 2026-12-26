@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ble;
+mod gesture;
 mod peer;
 mod record;
 pub mod runtime;

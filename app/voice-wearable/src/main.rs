@@ -9,7 +9,7 @@ use std::{
     process::ExitCode,
     time::{Duration, Instant},
 };
-use voice_wearable::{ble::BleAssistant, runtime, StartError, Voice, MAX_BATCH_BYTES};
+use voice_wearable::{ble::BleAssistant, runtime, PeerError, StartError, Voice, MAX_BATCH_BYTES};
 
 const HISTORY_ID: &str = "voice.history-id";
 const ASSISTANT_KEY: &str = "voice.assistant-key";
@@ -88,29 +88,21 @@ fn service(index: u8) -> Service {
     }
 }
 
-fn prepare_assistant(
-    events: &runtime::Events,
-    key: &mut [u8; 32],
-) -> Result<(impl Listener, tls::Identity), AssistantError> {
-    if !ble::AVAILABLE {
-        return Err(AssistantError::Unavailable);
-    }
-    let mut store = settings::open_credentials().map_err(AssistantError::Settings)?;
-    assistant_key(&mut store, key)?;
+fn open_listener(events: &runtime::Events) -> Result<impl Listener, AssistantError> {
     let events = events.clone();
-    let listener = ble::listen(
+    ble::listen(
         BleServices {
             legacy: service(1),
             notifications: Some(service(4)),
         },
         Wake::Callback(Box::new(move || events.peer_ready())),
     )
-    .map_err(AssistantError::Pairing)?;
-    let mut identity = tls::open().map_err(AssistantError::Tls)?;
-    identity
-        .reserve_connection_buffers(1)
-        .map_err(AssistantError::Tls)?;
-    Ok((listener, identity))
+    .map_err(AssistantError::Pairing)
+}
+
+fn commissioned_key(key: &mut [u8; 32]) -> Result<(), AssistantError> {
+    let mut store = settings::open_credentials().map_err(AssistantError::Settings)?;
+    assistant_key(&mut store, key)
 }
 
 fn run() -> Result<(), EntryError> {
@@ -128,7 +120,19 @@ fn run() -> Result<(), EntryError> {
     let (events, inbox) = runtime::events();
 
     let mut key = [0; 32];
-    let (listener, identity) = match prepare_assistant(&events, &mut key) {
+    let prepared = (|| {
+        if !ble::AVAILABLE {
+            return Err(AssistantError::Unavailable);
+        }
+        commissioned_key(&mut key)?;
+        let listener = open_listener(&events)?;
+        let mut identity = tls::open().map_err(AssistantError::Tls)?;
+        identity
+            .reserve_connection_buffers(1)
+            .map_err(AssistantError::Tls)?;
+        Ok((listener, identity))
+    })();
+    let (listener, identity) = match prepared {
         Ok((listener, identity)) => (Some(listener), Some(identity)),
         Err(error) => {
             eprintln!("voice assistant unavailable: {error:?}");
@@ -138,10 +142,24 @@ fn run() -> Result<(), EntryError> {
     let peer = listener
         .zip(identity.as_ref())
         .and_then(|(listener, identity)| {
-            Pairing::with_key(listener, identity, &key, Instant::now() + LEASE, false)
-                .map(BleAssistant::new)
-                .inspect_err(|error| eprintln!("voice assistant unavailable: {error:?}"))
-                .ok()
+            let pairing =
+                Pairing::with_key(listener, identity, &key, Instant::now() + LEASE, false)
+                    .inspect_err(|error| eprintln!("voice assistant unavailable: {error:?}"))
+                    .ok()?;
+            let wakes = events.clone();
+            Some(BleAssistant::renewable(pairing, move || {
+                let mut key = [0; 32];
+                let result = (|| {
+                    commissioned_key(&mut key)?;
+                    let listener = open_listener(&wakes)?;
+                    Pairing::with_key(listener, identity, &key, Instant::now() + LEASE, false)
+                        .map_err(AssistantError::Pairing)
+                })();
+                key.fill(0);
+                result
+                    .inspect_err(|error| eprintln!("voice assistant unavailable: {error:?}"))
+                    .map_err(|_| PeerError::Closed)
+            }))
         });
     key.fill(0);
 

@@ -1488,4 +1488,84 @@ fn authenticated_peer_orders_finish_after_live_and_rejects_stale_replies() {
     voice.input(Input::Cancel, audio::monotonic_us()).unwrap();
     voice.capture_joined(next, Ok(()), audio::monotonic_us());
     assert!(client.0.wait().unwrap().success());
+    drop(voice);
+
+    // Expiry destroys the listener and key. Only a deliberate re-arm may
+    // reopen it; a failed attempt causes no periodic respawn.
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let expired_port = listener.local_addr().unwrap().port();
+    let expired = Pairing::with_key(
+        Loopback {
+            listener,
+            credit: credit.clone(),
+        },
+        &identity,
+        &[7; 32],
+        Instant::now(),
+        false,
+    )
+    .unwrap();
+    let attempts = Cell::new(0);
+    let new_port = Cell::new(0);
+    let mut reopened = BleAssistant::renewable(expired, || {
+        attempts.set(attempts.get() + 1);
+        if attempts.get() == 1 {
+            return Err(PeerError::Closed);
+        }
+        // The previous listener must be released before this bind succeeds.
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, expired_port)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        new_port.set(listener.local_addr().unwrap().port());
+        Pairing::with_key(
+            Loopback {
+                listener,
+                credit: credit.clone(),
+            },
+            &identity,
+            &[7; 32],
+            Instant::now() + Duration::from_secs(15),
+            false,
+        )
+        .map_err(|_| PeerError::Io)
+    });
+    assert!(reopened.service(audio::monotonic_us()).history.is_none());
+    assert_eq!(reopened.next_deadline_us(), None);
+    assert_eq!(attempts.get(), 0);
+    assert_eq!(
+        reopened.rearm(audio::monotonic_us()),
+        Err(PeerError::Closed)
+    );
+    reopened.service(audio::monotonic_us());
+    assert_eq!(attempts.get(), 1);
+    assert_eq!(reopened.next_deadline_us(), None);
+    reopened.rearm(audio::monotonic_us()).unwrap();
+    reopened.rearm(audio::monotonic_us()).unwrap(); // healthy lease is unchanged
+    assert_eq!(attempts.get(), 2);
+    let mut fresh_client = Client(
+        Process::new(std::env::var_os("NXRS_TEST_PYTHON").unwrap())
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/ble_peer.py"))
+            .arg(new_port.get().to_string())
+            .arg("handshake-only")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let until = Instant::now() + Duration::from_secs(8);
+    while reopened.authenticated_generation().is_none() {
+        assert!(Instant::now() < until, "renewed lease did not authenticate");
+        reopened.service(audio::monotonic_us());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_ne!(reopened.authenticated_generation(), Some(generation));
+    assert_eq!(attempts.get(), 2);
+    fresh_client
+        .0
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"done\n")
+        .unwrap();
+    assert!(fresh_client.0.wait().unwrap().success());
 }

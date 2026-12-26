@@ -106,22 +106,39 @@ struct InFlight {
 /// Own exactly one existing Pairing and Transfer in the product owner loop.
 /// Only local Voice actions can open a command. A finish waits behind all
 /// admitted live bytes, even when history or another control occupies TLS.
-pub struct BleAssistant<'a, L: Listener> {
+pub struct BleAssistant<'a, L: Listener, F = fn() -> Result<Pairing<'a, L>, PeerError>> {
     pairing: Pairing<'a, L>,
     transfer: Transfer,
     current: Option<InFlight>,
     wake_us: Option<u64>,
     expired: bool,
+    reopen: Option<F>,
 }
 
 impl<'a, L: Listener> BleAssistant<'a, L> {
     pub fn new(pairing: Pairing<'a, L>) -> Self {
+        Self::from_pairing(pairing, None)
+    }
+}
+
+impl<'a, L: Listener, F> BleAssistant<'a, L, F> {
+    /// Reload commissioned custody and reopen a fresh listener only when
+    /// explicitly requested after expiry. The opener retains no lease key.
+    pub fn renewable(pairing: Pairing<'a, L>, reopen: F) -> Self
+    where
+        F: FnMut() -> Result<Pairing<'a, L>, PeerError>,
+    {
+        Self::from_pairing(pairing, Some(reopen))
+    }
+
+    fn from_pairing(pairing: Pairing<'a, L>, reopen: Option<F>) -> Self {
         Self {
             pairing,
             transfer: Transfer::default(),
             current: None,
             wake_us: Some(audio::monotonic_us()),
             expired: false,
+            reopen,
         }
     }
 
@@ -237,7 +254,7 @@ impl<'a, L: Listener> BleAssistant<'a, L> {
     }
 }
 
-impl<L: Listener> AssistantPeer for BleAssistant<'_, L> {
+impl<L: Listener, F> AssistantPeer for BleAssistant<'_, L, F> {
     fn authenticated_generation(&self) -> Option<NonZeroU32> {
         self.pairing.authenticated_peer()
     }
@@ -365,7 +382,27 @@ impl<L: Listener> AssistantPeer for BleAssistant<'_, L> {
     }
 }
 
-impl<L: Listener> RuntimePeer for BleAssistant<'_, L> {
+impl<'a, L: Listener, F: FnMut() -> Result<Pairing<'a, L>, PeerError>> RuntimePeer
+    for BleAssistant<'a, L, F>
+{
+    fn rearm(&mut self, now_us: u64) -> Result<(), PeerError> {
+        let now = Instant::now();
+        if !self.pairing.expire(now) {
+            return Ok(());
+        }
+        // The old listener and connection are already gone. Drive the
+        // existing retirement path once to clear every old transfer lane.
+        let _ = self.transfer.service(&mut self.pairing, now);
+        self.current = None;
+        self.expired = true;
+        self.wake_us = None;
+        let reopen = self.reopen.as_mut().ok_or(PeerError::Closed)?;
+        self.pairing = reopen()?;
+        self.expired = false;
+        self.wake(now_us.max(audio::monotonic_us()));
+        Ok(())
+    }
+
     fn service(&mut self, now_us: u64) -> PeerTurn {
         if self.expired {
             return PeerTurn::default();
