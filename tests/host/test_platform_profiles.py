@@ -358,6 +358,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                            "NRF53_I2C2_MASTER=n", "NRF53_PWM0=n",
                            "BOARD_LATE_INITIALIZE=y")
         self.assertNotIn("NRF53_I2C1_MASTER", settings)
+        self.assertNotIn("SPI_CMDDATA", settings)
         graph = data["resolved-composition"]["graph"]
         self.assertEqual(graph["resources"],
                          {"sensor_spi": {"kind": "spi", "device": "/dev/spi2",

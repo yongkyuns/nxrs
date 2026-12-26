@@ -23,7 +23,7 @@ index 26b0faf..fb8f176 100644
  
  /* PWM 0:
 diff --git a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
-index 2917cca..a53ca7b 100644
+index 2917cca..77cb4f5 100644
 --- a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
 +++ b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
 @@ -47,6 +47,14 @@
@@ -41,7 +41,7 @@ index 2917cca..a53ca7b 100644
  #ifdef CONFIG_USBMONITOR
  #  include <nuttx/usb/usbmonitor.h>
  #endif
-@@ -172,6 +180,29 @@ void rpmsg_serialinit(void)
+@@ -172,6 +180,38 @@ void rpmsg_serialinit(void)
  }
  #endif
  
@@ -66,12 +66,21 @@ index 2917cca..a53ca7b 100644
 +{
 +  return devid == SPIDEV_USER(0) ? SPI_STATUS_PRESENT : 0;
 +}
++
++#ifdef CONFIG_SPI_CMDDATA
++int nrf53_spi2cmddata(struct spi_dev_s *dev, uint32_t devid, bool cmd)
++{
++  /* The raw SPI endpoint needs no separate command/data pin. */
++
++  return devid == SPIDEV_USER(0) && !cmd ? OK : -ENOTSUP;
++}
++#endif
 +#endif
 +
  /****************************************************************************
   * Name: nrf53_bringup
   *
-@@ -189,5 +220,8 @@ int nrf53_bringup(void)
+@@ -189,6 +229,9 @@ int nrf53_bringup(void)
  #if defined(CONFIG_NRF53_I2C1_MASTER) && defined(CONFIG_I2C_DRIVER)
    struct i2c_master_s *i2c;
  #endif
@@ -80,7 +89,8 @@ index 2917cca..a53ca7b 100644
 +#endif
  
  #ifdef CONFIG_FS_PROCFS
-@@ -240,6 +274,36 @@ int nrf53_bringup(void)
+   /* Mount the procfs file system */
+@@ -240,6 +283,36 @@ int nrf53_bringup(void)
      }
  #endif
  
