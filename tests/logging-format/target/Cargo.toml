@@ -1,0 +1,36 @@
+[package]
+name = "nxrs-logging-target-experiment"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[package.metadata.nxrs]
+qualification-only = true
+
+[package.metadata.nxrs.firmware]
+command = "logging_study"
+stack-size = 16384
+
+[features]
+default = []
+text = ["dep:log", "dep:logging"]
+compact = ["dep:defmt"]
+rich = []
+native-note = []
+
+[dependencies]
+log = { version = "=0.4.35", optional = true }
+logging = { package = "nxrs-log-router", path = "../../../service/logging", optional = true }
+defmt = { version = "=1.2.0", features = ["encoding-rzcobs"], optional = true }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = false
+debug = false
+overflow-checks = false
+debug-assertions = false

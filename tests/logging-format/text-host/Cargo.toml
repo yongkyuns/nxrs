@@ -1,0 +1,18 @@
+[package]
+name = "nxrs-logging-text-experiment"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+log = "=0.4.35"
+logging = { package = "nxrs-log-router", path = "../../../service/logging" }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = false
