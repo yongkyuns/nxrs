@@ -1,5 +1,4 @@
-use super::{ffi, Error};
-use crate::Edge;
+use super::{ffi, Edge, Error};
 use std::{
     fs::{File, OpenOptions},
     os::fd::AsRawFd,
