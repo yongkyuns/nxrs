@@ -1,0 +1,868 @@
+diff --git a/drivers/mtd/mx25rxx.c b/drivers/mtd/mx25rxx.c
+index 98bca20..3d2751e 100644
+--- a/drivers/mtd/mx25rxx.c
++++ b/drivers/mtd/mx25rxx.c
+@@ -31,13 +31,14 @@
+ #include <inttypes.h>
+ #include <stdbool.h>
+ #include <stdint.h>
++#include <string.h>
+ 
+ #ifdef CONFIG_MX25RXX_SECTOR512
+ #  include <stdlib.h>
+-#  include <string.h>
+ #endif
+ 
+ #include <nuttx/kmalloc.h>
++#include <nuttx/clock.h>
+ #include <nuttx/signal.h>
+ #include <nuttx/fs/ioctl.h>
+ #include <nuttx/spi/qspi.h>
+@@ -193,6 +194,16 @@
+ #define MX25RXX_SECTOR512_SIZE      (1 << 9)
+ #define MX25RXX_ERASED_STATE        0xff
+ 
++/* Include the device maximum in both power modes and scheduling margin. */
++
++#define MX25RXX_P_FAIL              (1 << 5)
++#define MX25RXX_E_FAIL              (1 << 6)
++
++#define MX25RXX_PROGRAM_TIMEOUT     20
++#define MX25RXX_STATUS_TIMEOUT      50
++#define MX25RXX_SECTOR_TIMEOUT      500
++#define MX25RXX_CHIP_TIMEOUT        600000
++
+ /****************************************************************************
+  * Private Types
+  ****************************************************************************/
+@@ -210,6 +221,7 @@ struct mx25rxx_dev_s
+   uint8_t                pageshift;    /* Log2 of page size */
+   uint8_t                addressbytes; /* Number of address bytes required */
+   uint16_t               nsectors;     /* Number of erase sectors */
++  bool                   pending;      /* A mutating command may remain live */
+ 
+ #ifdef CONFIG_MX25RXX_SECTOR512
+   uint8_t                flags;        /* Buffered sector flags */
+@@ -237,8 +249,8 @@ static int mx25rxx_ioctl(FAR struct mtd_dev_s *dev, int cmd,
+ 
+ /* Internal driver methods */
+ 
+-static void mx25rxx_lock(FAR struct qspi_dev_s *qspi, bool read);
+-static void mx25rxx_unlock(FAR struct qspi_dev_s *qspi);
++static int mx25rxx_lock(FAR struct mx25rxx_dev_s *dev, bool read);
++static int mx25rxx_unlock(FAR struct qspi_dev_s *qspi, int result);
+ static int mx25rxx_command_read(FAR struct qspi_dev_s *qspi, uint8_t cmd,
+                                 FAR void *buffer, size_t buflen);
+ static int mx25rxx_command_write(FAR struct qspi_dev_s *qspi, uint8_t cmd,
+@@ -253,9 +265,9 @@ static int mx25rxx_read_byte(FAR struct mx25rxx_dev_s *dev,
+                              size_t buflen);
+ static int mx25rxx_read_status(FAR struct mx25rxx_dev_s *dev);
+ static int mx25rxx_read_configuration(FAR struct mx25rxx_dev_s *dev);
+-static void mx25rxx_write_status_config(FAR struct mx25rxx_dev_s *dev,
++static int mx25rxx_write_status_config(FAR struct mx25rxx_dev_s *dev,
+                                         uint8_t status, uint16_t config);
+-static void mx25rxx_write_enable(FAR struct mx25rxx_dev_s *dev, bool enable);
++static int mx25rxx_write_enable(FAR struct mx25rxx_dev_s *dev, bool enable);
+ 
+ static int mx25rxx_write_page(FAR struct mx25rxx_dev_s *priv,
+                               FAR const uint8_t *buffer,
+@@ -263,16 +275,13 @@ static int mx25rxx_write_page(FAR struct mx25rxx_dev_s *priv,
+                               size_t buflen);
+ static int mx25rxx_erase_sector(FAR struct mx25rxx_dev_s *priv,
+                                 off_t sector);
+-#if 0 /* FIXME:  Not used */
+-static int mx25rxx_erase_block(FAR struct mx25rxx_dev_s *priv, off_t block);
+-#endif
+ static int mx25rxx_erase_chip(FAR struct mx25rxx_dev_s *priv);
+ 
+ #ifdef CONFIG_MX25RXX_SECTOR512
+ static int  mx25rxx_flush_cache(FAR struct mx25rxx_dev_s *priv);
+-static FAR uint8_t *mx25rxx_read_cache(FAR struct mx25rxx_dev_s *priv,
+-                                       off_t sector);
+-static void mx25rxx_erase_cache(FAR struct mx25rxx_dev_s *priv,
++static int mx25rxx_read_cache(FAR struct mx25rxx_dev_s *priv,
++                              off_t sector, FAR uint8_t **dest);
++static int mx25rxx_erase_cache(FAR struct mx25rxx_dev_s *priv,
+                                 off_t sector);
+ static int  mx25rxx_write_cache(FAR struct mx25rxx_dev_s *priv,
+                                 FAR const uint8_t *buffer,  off_t sector,
+@@ -283,35 +292,55 @@ static int  mx25rxx_write_cache(FAR struct mx25rxx_dev_s *priv,
+  * Private Functions
+  ****************************************************************************/
+ 
+-void mx25rxx_lock(FAR struct qspi_dev_s *qspi, bool read)
++int mx25rxx_lock(FAR struct mx25rxx_dev_s *dev, bool read)
+ {
+-  /* On SPI buses where there are multiple devices, it will be necessary to
+-   * lock SPI to have exclusive access to the buses for a sequence of
+-   * transfers.  The bus should be locked before the chip is selected.
+-   *
+-   * This is a blocking call and will not return until we have exclusive
+-   * access to the SPI bus. We will retain that exclusive access until the
+-   * bus is unlocked.
+-   */
+-
+-  QSPI_LOCK(qspi, true);
++  FAR struct qspi_dev_s *qspi = dev->qspi;
++  int ret = QSPI_LOCK(qspi, true);
+ 
+-  /* After locking the SPI bus, the we also need call the setfrequency,
+-   * setbits and setmode methods to make sure that the SPI is properly
+-   * configured for the device.  If the SPI bus is being shared, then it
+-   * may have been left in an incompatible state.
+-   */
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+   QSPI_SETMODE(qspi, CONFIG_MX25RXX_QSPIMODE);
+   QSPI_SETBITS(qspi, 8);
+   QSPI_SETFREQUENCY(qspi,
+      read ? CONFIG_MX25RXX_QSPI_READ_FREQUENCY :
+             CONFIG_MX25RXX_QSPI_FREQUENCY);
++
++  /* A previous canceled/timed-out operation may have reached flash.
++   * Do not issue another command while it is busy.  Once ready, clear
++   * a leftover write-enable latch before admitting new work.
++   */
++
++  if (dev->pending)
++    {
++      ret = mx25rxx_read_status(dev);
++      if (ret == OK && (dev->cmdbuf[0] & MX25R_SR_WIP))
++        {
++          ret = -EBUSY;
++        }
++
++      if (ret == OK && (dev->cmdbuf[0] & MX25R_SR_WEL))
++        {
++          ret = mx25rxx_write_enable(dev, false);
++        }
++
++      if (ret < 0)
++        {
++          return mx25rxx_unlock(qspi, ret);
++        }
++
++      dev->pending = false;
++    }
++
++  return OK;
+ }
+ 
+-void mx25rxx_unlock(FAR struct qspi_dev_s *qspi)
++int mx25rxx_unlock(FAR struct qspi_dev_s *qspi, int result)
+ {
+-  QSPI_LOCK(qspi, false);
++  int ret = QSPI_LOCK(qspi, false);
++  return result < 0 ? result : ret;
+ }
+ 
+ int mx25rxx_command_read(FAR struct qspi_dev_s *qspi, uint8_t cmd,
+@@ -336,8 +365,7 @@ int mx25rxx_command_write(FAR struct qspi_dev_s *qspi, uint8_t cmd,
+ {
+   struct qspi_cmdinfo_s cmdinfo;
+ 
+-  finfo("CMD: %02x buflen: %lu 0x%" PRIx32 "\n",
+-        cmd, (unsigned long)buflen, *(FAR uint32_t *)buffer);
++  finfo("CMD: %02x buflen: %lu\n", cmd, (unsigned long)buflen);
+ 
+   cmdinfo.flags   = QSPICMD_WRITEDATA;
+   cmdinfo.addrlen = 0;
+@@ -404,6 +432,71 @@ int mx25rxx_read_byte(FAR struct mx25rxx_dev_s *dev, FAR uint8_t *buffer,
+   return QSPI_MEMORY(dev->qspi, &meminfo);
+ }
+ 
++/* This flash has no completion interrupt.  Block on a scheduler timer
++ * between status commands and bound the elapsed wait, including bus work.
++ */
++
++static int mx25rxx_wait_status(FAR struct mx25rxx_dev_s *dev,
++                               uint8_t mask, uint8_t expected,
++                               unsigned int timeout, unsigned int interval)
++{
++  clock_t start = clock_systime_ticks();
++  clock_t budget = MSEC2TICK(timeout) + 1;
++  int ret;
++
++  for (;;)
++    {
++      if (clock_systime_ticks() - start >= budget)
++        {
++          return -ETIMEDOUT;
++        }
++
++      ret = mx25rxx_read_status(dev);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      if (clock_systime_ticks() - start >= budget)
++        {
++          return -ETIMEDOUT;
++        }
++
++      if ((dev->cmdbuf[0] & mask) == expected)
++        {
++          return OK;
++        }
++
++      ret = nxsig_usleep(interval);
++      if (ret < 0)
++        {
++          return ret;
++        }
++    }
++}
++
++static int mx25rxx_complete(FAR struct mx25rxx_dev_s *dev,
++                            unsigned int timeout, unsigned int interval,
++                            uint8_t fail_mask)
++{
++  int ret = mx25rxx_wait_status(dev, MX25R_SR_WIP | MX25R_SR_WEL, 0,
++                                timeout, interval);
++  if (ret == OK)
++    {
++      dev->pending = false;
++      if (fail_mask != 0)
++        {
++          ret = mx25rxx_command_read(dev->qspi, MX25R_RDSCUR, dev->cmdbuf, 1);
++          if (ret == OK && (dev->cmdbuf[0] & fail_mask))
++            {
++              ret = -EIO;
++            }
++        }
++    }
++
++  return ret;
++}
++
+ int mx25rxx_write_page(FAR struct mx25rxx_dev_s *priv,
+                        FAR const uint8_t *buffer,
+                        off_t address, size_t buflen)
+@@ -437,16 +530,20 @@ int mx25rxx_write_page(FAR struct mx25rxx_dev_s *priv,
+       meminfo.addr   = address;
+       meminfo.buffer = (FAR void *)buffer;
+ 
+-      /* Write one page */
++      ret = mx25rxx_write_enable(priv, true);
++      if (ret == OK)
++        {
++          ret = QSPI_MEMORY(priv->qspi, &meminfo);
++        }
+ 
+-      mx25rxx_write_enable(priv, true);
+-      ret = QSPI_MEMORY(priv->qspi, &meminfo);
+-      mx25rxx_write_enable(priv, false);
++      if (ret == OK)
++        {
++          ret = mx25rxx_complete(priv, MX25RXX_PROGRAM_TIMEOUT, 1000,
++                                  MX25RXX_P_FAIL);
++        }
+ 
+       if (ret < 0)
+         {
+-          ferr("ERROR: QSPI_MEMORY failed writing address=%06jx\n",
+-               (intmax_t)address);
+           return ret;
+         }
+ 
+@@ -456,108 +553,51 @@ int mx25rxx_write_page(FAR struct mx25rxx_dev_s *priv,
+       address += pagesize;
+     }
+ 
+-  /* Wait for write operation to finish */
+-
+-  do
+-    {
+-      mx25rxx_read_status(priv);
+-      ret = priv->cmdbuf[0];
+-    }
+-  while ((ret & MX25R_SR_WIP) != 0);
+-
+   return OK;
+ }
+ 
+ int mx25rxx_erase_sector(FAR struct mx25rxx_dev_s *priv, off_t sector)
+ {
+-  off_t address;
+-  uint8_t status;
+-
+-  finfo("sector: %08lx\n", (unsigned long)sector);
+-
+-  /* Get the address associated with the sector */
+-
+-  address = (off_t)sector << priv->sectorshift;
+-
+-  /* Send the sector erase command */
++  off_t address = sector << priv->sectorshift;
++  int ret = mx25rxx_write_enable(priv, true);
+ 
+-  mx25rxx_write_enable(priv, true);
+-  mx25rxx_command_address(priv->qspi, MX25R_SE, address, priv->addressbytes);
+-
+-  /* Wait for erasure to finish */
+-
+-  do
++  if (ret == OK)
+     {
+-      nxsched_usleep(50 * 1000);
+-      mx25rxx_read_status(priv);
+-      status = priv->cmdbuf[0];
++      ret = mx25rxx_command_address(priv->qspi, MX25R_SE, address,
++                                    priv->addressbytes);
+     }
+-  while ((status & MX25R_SR_WIP) != 0);
+ 
+-  return OK;
++  return ret < 0 ? ret :
++         mx25rxx_complete(priv, MX25RXX_SECTOR_TIMEOUT, 10000, MX25RXX_E_FAIL);
+ }
+ 
+-#if 0 /* FIXME:  Not used */
+-int mx25rxx_erase_block(FAR struct mx25rxx_dev_s *priv, off_t block)
+-{
+-  uint8_t status;
+-
+-  finfo("block: %08lx\n", (unsigned long)block);
+-
+-  /* Send the 64k block erase command */
+-
+-  mx25rxx_write_enable(priv, true);
+-  mx25rxx_command_address(priv->qspi, MX25R_BE64, block << 16, 3);
+-
+-  /* Wait for erasure to finish */
+-
+-  do
+-    {
+-      nxsched_usleep(300 * 1000);
+-      mx25rxx_read_status(priv);
+-      status = priv->cmdbuf[0];
+-    }
+-  while ((status & MX25R_SR_WIP) != 0);
+-
+-  return OK;
+-}
+-#endif
+ 
+ int mx25rxx_erase_chip(FAR struct mx25rxx_dev_s *priv)
+ {
+-  uint8_t status;
+-
+-  /* Erase the whole chip */
+-
+-  mx25rxx_write_enable(priv, true);
+-  mx25rxx_command(priv->qspi, MX25R_CE);
+-
+-  /* Wait for the erasure to complete */
+-
+-  mx25rxx_read_status(priv);
+-  status = priv->cmdbuf[0];
+-
+-  while ((status & MX25R_SR_WIP) != 0)
++  int ret = mx25rxx_write_enable(priv, true);
++  if (ret == OK)
+     {
+-      nxsched_sleep(2);
+-      mx25rxx_read_status(priv);
+-      status = priv->cmdbuf[0];
++      ret = mx25rxx_command(priv->qspi, MX25R_CE);
+     }
+ 
+-  return OK;
++  return ret < 0 ? ret :
++         mx25rxx_complete(priv, MX25RXX_CHIP_TIMEOUT, 1000000, MX25RXX_E_FAIL);
+ }
+ 
+-void mx25rxx_write_enable(FAR struct mx25rxx_dev_s *dev, bool enable)
++int mx25rxx_write_enable(FAR struct mx25rxx_dev_s *dev, bool enable)
+ {
+-  uint8_t status;
++  int ret;
+ 
+-  do
++  dev->pending = true;
++  ret = mx25rxx_command(dev->qspi, enable ? MX25R_WREN : MX25R_WRDI);
++  if (ret < 0)
+     {
+-      mx25rxx_command(dev->qspi, enable ? MX25R_WREN : MX25R_WRDI);
+-      mx25rxx_read_status(dev);
+-      status = dev->cmdbuf[0];
++      return ret;
+     }
+-  while ((status & MX25R_SR_WEL) ^ (enable ? MX25R_SR_WEL : 0));
++
++  return mx25rxx_wait_status(dev, MX25R_SR_WIP | MX25R_SR_WEL,
++                            enable ? MX25R_SR_WEL : 0,
++                            MX25RXX_STATUS_TIMEOUT, 1000);
+ }
+ 
+ int mx25rxx_read_status(FAR struct mx25rxx_dev_s *dev)
+@@ -570,26 +610,38 @@ int mx25rxx_read_configuration(FAR struct mx25rxx_dev_s *dev)
+   return mx25rxx_command_read(dev->qspi, MX25R_RDCR, dev->cmdbuf, 4);
+ }
+ 
+-void mx25rxx_write_status_config(FAR struct mx25rxx_dev_s *dev,
+-                                 uint8_t status,
+-                                 uint16_t config)
++int mx25rxx_write_status_config(FAR struct mx25rxx_dev_s *dev,
++                                uint8_t status, uint16_t config)
+ {
+-  mx25rxx_write_enable(dev, true);
++  int ret = mx25rxx_write_enable(dev, true);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+-  /* take care to mask of the SRP bit; it is one-time-programmable */
++  /* Do not set the one-time-programmable TB bit. */
+ 
+   config &= ~MX25R_CR_TB;
+-
+   dev->cmdbuf[0] = status | 2;
+   dev->cmdbuf[1] = config & 0xff;
+   dev->cmdbuf[2] = config >> 8;
+ 
+ #ifdef CONFIG_MX25RXX_LXX
+-  mx25rxx_command_write(dev->qspi, MX25R_WRSR, dev->cmdbuf, 2);
++  ret = mx25rxx_command_write(dev->qspi, MX25R_WRSR, dev->cmdbuf, 2);
+ #else
+-  mx25rxx_command_write(dev->qspi, MX25R_WRSR, dev->cmdbuf, 3);
++  ret = mx25rxx_command_write(dev->qspi, MX25R_WRSR, dev->cmdbuf, 3);
+ #endif
+-  mx25rxx_write_enable(dev, false);
++
++  return ret < 0 ? ret :
++         mx25rxx_complete(dev, MX25RXX_STATUS_TIMEOUT, 1000, 0);
++}
++
++static bool mx25rxx_valid_range(FAR struct mx25rxx_dev_s *dev,
++                                off_t start, size_t count, uint8_t shift)
++{
++  size_t total = (size_t)dev->nsectors << (dev->sectorshift - shift);
++  return start >= 0 && (uintmax_t)start <= total &&
++         count <= total - (size_t)start;
+ }
+ 
+ int mx25rxx_erase(FAR struct mtd_dev_s *dev,
+@@ -598,81 +650,61 @@ int mx25rxx_erase(FAR struct mtd_dev_s *dev,
+ {
+   FAR struct mx25rxx_dev_s *priv = (FAR struct mx25rxx_dev_s *)dev;
+   size_t blocksleft = nblocks;
+-#ifdef CONFIG_MX25RXX_SECTOR512
+   int ret;
+-#endif
+-
+-  finfo("startblock: %08lx nblocks: %d\n", (long)startblock, (int)nblocks);
+-
+-  /* Lock access to the SPI bus until we complete the erase */
+-
+-  mx25rxx_lock(priv->qspi, false);
+-
+-  while (blocksleft-- > 0)
+-    {
+-      /* Erase each sector */
+ 
+ #ifdef CONFIG_MX25RXX_SECTOR512
+-      mx25rxx_erase_cache(priv, startblock);
++  if (!mx25rxx_valid_range(priv, startblock, nblocks, MX25RXX_SECTOR512_SHIFT))
+ #else
+-      mx25rxx_erase_sector(priv, startblock);
++  if (!mx25rxx_valid_range(priv, startblock, nblocks, priv->sectorshift))
+ #endif
+-      startblock++;
++    {
++      return -EINVAL;
+     }
+ 
+-#ifdef CONFIG_MX25RXX_SECTOR512
+-  /* Flush the last erase block left in the cache */
+-
+-  ret = mx25rxx_flush_cache(priv);
++  ret = mx25rxx_lock(priv, false);
+   if (ret < 0)
+     {
+-      nblocks = ret;
++      return ret;
+     }
+-#endif
+-
+-#if 0
+-  /* FIXME: use mx25rxx_erase_block in case CONFIG_MX25RXX_SECTOR512 is
+-   * not configured to speed up block erase.
+-   */
+ 
+-  unsigned int sectorsperblock = (64 * 1024) >> priv->sectorshift;
+-  while (blocksleft > 0)
++  while (blocksleft-- > 0)
+     {
+-      /* Check if current block is aligned on 64k block to speed up erase */
+-
+-      if (((startblock & (sectorsperblock - 1)) == 0) &&
+-          (blocksleft >= sectorsperblock))
++#ifdef CONFIG_MX25RXX_SECTOR512
++      ret = mx25rxx_erase_cache(priv, startblock);
++#else
++      ret = mx25rxx_erase_sector(priv, startblock);
++#endif
++      if (ret < 0)
+         {
+-          /* Erase 64k block */
+-
+-          mx25rxx_erase_block(priv, startblock >> (16 - priv->sectorshift));
+-          startblock += sectorsperblock;
+-          blocksleft -= sectorsperblock;
++          return mx25rxx_unlock(priv->qspi, ret);
+         }
+-      else
+-        {
+-          /* Erase each sector */
+ 
+-          mx25rxx_erase_sector(priv, startblock);
+-          startblock++;
+-          blocksleft--;
+-        }
++      startblock++;
+     }
+-#endif
+ 
+-  mx25rxx_unlock(priv->qspi);
++#ifdef CONFIG_MX25RXX_SECTOR512
++  ret = mx25rxx_flush_cache(priv);
++#endif
+ 
+-  return (int)nblocks;
++  ret = mx25rxx_unlock(priv->qspi, ret);
++  return ret < 0 ? ret : (int)nblocks;
+ }
+ 
+ ssize_t mx25rxx_bread(FAR struct mtd_dev_s *dev, off_t startblock,
+                       size_t nblocks, FAR uint8_t *buf)
+ {
+-#ifndef CONFIG_MX25RXX_SECTOR512
+   FAR struct mx25rxx_dev_s *priv = (FAR struct mx25rxx_dev_s *)dev;
+-#endif
+   ssize_t nbytes;
+ 
++#ifdef CONFIG_MX25RXX_SECTOR512
++  if (!mx25rxx_valid_range(priv, startblock, nblocks, MX25RXX_SECTOR512_SHIFT))
++#else
++  if (!mx25rxx_valid_range(priv, startblock, nblocks, priv->pageshift))
++#endif
++    {
++      return -EINVAL;
++    }
++
+   finfo("startblock: %08lx nblocks: %d\n", (long)startblock, (int)nblocks);
+ 
+   /* On this device, we can handle the block read just like the
+@@ -708,7 +740,25 @@ ssize_t mx25rxx_bwrite(FAR struct mtd_dev_s *dev, off_t startblock,
+ 
+   /* Lock the QuadSPI bus and write all of the pages to FLASH */
+ 
+-  mx25rxx_lock(priv->qspi, false);
++#ifdef CONFIG_MX25RXX_SECTOR512
++  if (!mx25rxx_valid_range(priv, startblock, nblocks, MX25RXX_SECTOR512_SHIFT))
++#else
++  if (!mx25rxx_valid_range(priv, startblock, nblocks, priv->pageshift))
++#endif
++    {
++      return -EINVAL;
++    }
++
++  if (nblocks > 0 && buf == NULL)
++    {
++      return -EINVAL;
++    }
++
++  ret = mx25rxx_lock(priv, false);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+ #if defined(CONFIG_MX25RXX_SECTOR512)
+   ret = mx25rxx_write_cache(priv, buf, startblock, nblocks);
+@@ -726,9 +776,9 @@ ssize_t mx25rxx_bwrite(FAR struct mtd_dev_s *dev, off_t startblock,
+     }
+ #endif
+ 
+-  mx25rxx_unlock(priv->qspi);
++  ret = mx25rxx_unlock(priv->qspi, ret);
+ 
+-  return ret < 0 ? ret : nblocks;
++  return ret < 0 ? ret : (ssize_t)nblocks;
+ }
+ 
+ ssize_t mx25rxx_read(FAR struct mtd_dev_s *dev, off_t offset, size_t nbytes,
+@@ -741,9 +791,20 @@ ssize_t mx25rxx_read(FAR struct mtd_dev_s *dev, off_t offset, size_t nbytes,
+ 
+   /* Lock the QuadSPI bus and select this FLASH part */
+ 
+-  mx25rxx_lock(priv->qspi, true);
++  if (!mx25rxx_valid_range(priv, offset, nbytes, 0) ||
++      (nbytes > 0 && buffer == NULL))
++    {
++      return -EINVAL;
++    }
++
++  ret = mx25rxx_lock(priv, true);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
+   ret = mx25rxx_read_byte(priv, buffer, offset, nbytes);
+-  mx25rxx_unlock(priv->qspi);
++  ret = mx25rxx_unlock(priv->qspi, ret);
+ 
+   if (ret < 0)
+     {
+@@ -830,9 +891,15 @@ int mx25rxx_ioctl(FAR struct mtd_dev_s *dev, int cmd, unsigned long arg)
+         {
+           /* Erase the entire device */
+ 
+-          mx25rxx_lock(priv->qspi, false);
+-          ret = mx25rxx_erase_chip(priv);
+-          mx25rxx_unlock(priv->qspi);
++          ret = mx25rxx_lock(priv, false);
++          if (ret == OK)
++            {
++              ret = mx25rxx_erase_chip(priv);
++#ifdef CONFIG_MX25RXX_SECTOR512
++              priv->flags = 0;
++#endif
++              ret = mx25rxx_unlock(priv->qspi, ret);
++            }
+         }
+         break;
+ 
+@@ -856,17 +923,18 @@ int mx25rxx_ioctl(FAR struct mtd_dev_s *dev, int cmd, unsigned long arg)
+ 
+ int mx25rxx_readid(FAR struct mx25rxx_dev_s *dev)
+ {
+-  /* Lock the QuadSPI bus and configure the bus. */
+-
+-  mx25rxx_lock(dev->qspi, false);
+-
+-  /* Read the JEDEC ID */
+-
+-  mx25rxx_command_read(dev->qspi, MX25R_RDID, dev->cmdbuf, 3);
+-
+-  /* Unlock the bus */
++  int ret = mx25rxx_lock(dev, false);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+-  mx25rxx_unlock(dev->qspi);
++  ret = mx25rxx_command_read(dev->qspi, MX25R_RDID, dev->cmdbuf, 3);
++  ret = mx25rxx_unlock(dev->qspi, ret);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+   finfo("Manufacturer: %02x Device Type %02x, Capacity: %02x\n",
+         dev->cmdbuf[0], dev->cmdbuf[1], dev->cmdbuf[2]);
+@@ -945,6 +1013,8 @@ static int mx25rxx_flush_cache(FAR struct mx25rxx_dev_s *priv)
+       if (ret < 0)
+         {
+           ferr("ERROR: mx25rxx_write_page failed: %d\n", ret);
++          priv->flags = 0;
++          return ret;
+         }
+ 
+       /* The cache is no long dirty and the FLASH is no longer erased */
+@@ -962,8 +1032,8 @@ static int mx25rxx_flush_cache(FAR struct mx25rxx_dev_s *priv)
+  ****************************************************************************/
+ 
+ #ifdef CONFIG_MX25RXX_SECTOR512
+-static FAR uint8_t *mx25rxx_read_cache(FAR struct mx25rxx_dev_s *priv,
+-                                       off_t sector)
++static int mx25rxx_read_cache(FAR struct mx25rxx_dev_s *priv,
++                              off_t sector, FAR uint8_t **dest)
+ {
+   off_t esectno;
+   int   shift;
+@@ -991,18 +1061,19 @@ static FAR uint8_t *mx25rxx_read_cache(FAR struct mx25rxx_dev_s *priv,
+       if (ret < 0)
+         {
+           ferr("ERROR: mx25rxx_flush_cache failed: %d\n", ret);
+-          return NULL;
++          return ret;
+         }
+ 
+       /* Read the erase block into the cache */
+ 
++      CLR_VALID(priv);
+       ret = mx25rxx_read_byte(priv, priv->sector,
+                              (esectno << priv->sectorshift),
+                              (1 << priv->sectorshift));
+       if (ret < 0)
+         {
+           ferr("ERROR: mx25rxx_read_byte failed: %d\n", ret);
+-          return NULL;
++          return ret;
+         }
+ 
+       /* Mark the sector as cached */
+@@ -1022,7 +1093,8 @@ static FAR uint8_t *mx25rxx_read_cache(FAR struct mx25rxx_dev_s *priv,
+ 
+   /* Return the address in the cache that holds this sector */
+ 
+-  return &priv->sector[index << MX25RXX_SECTOR512_SHIFT];
++  *dest = &priv->sector[index << MX25RXX_SECTOR512_SHIFT];
++  return OK;
+ }
+ #endif /* CONFIG_MX25RXX_SECTOR512 */
+ 
+@@ -1031,15 +1103,20 @@ static FAR uint8_t *mx25rxx_read_cache(FAR struct mx25rxx_dev_s *priv,
+  ****************************************************************************/
+ 
+ #ifdef CONFIG_MX25RXX_SECTOR512
+-static void mx25rxx_erase_cache(FAR struct mx25rxx_dev_s *priv, off_t sector)
++static int mx25rxx_erase_cache(FAR struct mx25rxx_dev_s *priv, off_t sector)
+ {
+   FAR uint8_t *dest;
++  int ret;
+ 
+   /* First, make sure that the erase block containing the 512 byte sector is
+    * in the cache.
+    */
+ 
+-  dest = mx25rxx_read_cache(priv, sector);
++  ret = mx25rxx_read_cache(priv, sector, &dest);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+   /* Erase the block containing this sector if it is not already erased.
+    * The erased indicated will be cleared when the data from the erase sector
+@@ -1053,7 +1130,13 @@ static void mx25rxx_erase_cache(FAR struct mx25rxx_dev_s *priv, off_t sector)
+       finfo("sector: %jd esectno: %jd\n",
+             (intmax_t)sector, (intmax_t)esectno);
+ 
+-      DEBUGVERIFY(mx25rxx_erase_sector(priv, esectno));
++      ret = mx25rxx_erase_sector(priv, esectno);
++      if (ret < 0)
++        {
++          priv->flags = 0;
++          return ret;
++        }
++
+       SET_ERASED(priv);
+     }
+ 
+@@ -1064,6 +1147,7 @@ static void mx25rxx_erase_cache(FAR struct mx25rxx_dev_s *priv, off_t sector)
+ 
+   memset(dest, MX25RXX_ERASED_STATE, MX25RXX_SECTOR512_SIZE);
+   SET_DIRTY(priv);
++  return OK;
+ }
+ #endif /* CONFIG_MX25RXX_SECTOR512 */
+ 
+@@ -1085,7 +1169,11 @@ static int mx25rxx_write_cache(FAR struct mx25rxx_dev_s *priv,
+        * in memory.
+        */
+ 
+-      dest = mx25rxx_read_cache(priv, sector);
++      ret = mx25rxx_read_cache(priv, sector, &dest);
++      if (ret < 0)
++        {
++          return ret;
++        }
+ 
+       /* Erase the block containing this sector if it is not already erased.
+        * The erased indicated will be cleared when the data from the erase
+@@ -1103,6 +1191,7 @@ static int mx25rxx_write_cache(FAR struct mx25rxx_dev_s *priv,
+           if (ret < 0)
+             {
+               ferr("ERROR: mx25rxx_erase_sector failed: %d\n", ret);
++              priv->flags = 0;
+               return ret;
+             }
+ 
+@@ -1215,37 +1304,60 @@ FAR struct mtd_dev_s *mx25rxx_initialize(FAR struct qspi_dev_s *qspi,
+     }
+ #endif
+ 
+-  mx25rxx_lock(dev->qspi, false);
+-
+-  /* Set MTD device in 4 byte address mode if required. */
++  ret = mx25rxx_lock(dev, false);
++  if (ret < 0)
++    {
++      goto exit_free_sector;
++    }
+ 
+   if (dev->addressbytes == MX25R_ADDRESSBYTES_4)
+     {
+-      mx25rxx_command(dev->qspi, MX25R_EN4B);
++      ret = mx25rxx_command(dev->qspi, MX25R_EN4B);
+     }
+ 
+-  /* Set MTD device in low power mode, with minimum dummy cycles */
+-
+-  mx25rxx_write_status_config(dev, MX25R_SR_QE, 0x0000);
+-
+-  mx25rxx_read_status(dev);
+-  status = dev->cmdbuf[0];
+-  mx25rxx_read_configuration(dev);
+-  config = *(FAR uint16_t *)(dev->cmdbuf);
++  if (ret == OK)
++    {
++      ret = mx25rxx_write_status_config(dev, MX25R_SR_QE, 0x0000);
++    }
+ 
+-  /* Avoid compiler warnings in case info logs are disabled */
++  if (ret == OK)
++    {
++      ret = mx25rxx_read_status(dev);
++    }
+ 
+-  UNUSED(status);
+-  UNUSED(config);
++  if (ret == OK)
++    {
++      status = dev->cmdbuf[0];
++      ret = mx25rxx_read_configuration(dev);
++      if (ret == OK)
++        {
++          config = (uint16_t)dev->cmdbuf[0] |
++                   ((uint16_t)dev->cmdbuf[1] << 8);
++          if (!(status & MX25R_SR_QE))
++            {
++              ret = -EIO;
++            }
+ 
+-  finfo("device ready 0x%02x 0x%04x\n", status, config);
++          UNUSED(status);
++          UNUSED(config);
++          finfo("device ready 0x%02x 0x%04x\n", status, config);
++        }
++    }
+ 
+-  mx25rxx_unlock(dev->qspi);
++  ret = mx25rxx_unlock(dev->qspi, ret);
++  if (ret < 0)
++    {
++      goto exit_free_sector;
++    }
+ 
+   /* Return the implementation-specific state structure as the MTD device */
+ 
+   return &dev->mtd;
+ 
++exit_free_sector:
++#ifdef CONFIG_MX25RXX_SECTOR512
++  QSPI_FREE(qspi, dev->sector);
++#endif
+ exit_free_cmdbuf:
+   QSPI_FREE(qspi, dev->cmdbuf);
+ exit_free_dev:

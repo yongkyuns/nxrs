@@ -126,6 +126,17 @@ cfg_if::cfg_if! {
     }
 }
 
+#[cfg(feature = "button")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "button:nuttx")] {
+        #[path = "nuttx/button.rs"]
+        mod button_factory;
+        pub use button_factory::devices as button;
+    } else {
+        pub use ::button::construction::devices as button;
+    }
+}
+
 #[cfg(feature = "camera")]
 cfg_if::cfg_if! {
     if #[cfg(device_binding = "camera:nuttx")] {

@@ -1,0 +1,57 @@
+# Exercise the ordinary local voice entry on NuttX SIM devices.
+extends = "nuttx-sim-audio"
+hal = { audio = "nuttx", button = "nuttx", led = "nuttx", battery = "nuttx", flash = "nuttx", settings = "nuttx" }
+
+[composition]
+version = 1
+mode = "hardware"
+
+[resources.power_bus]
+binding = "tracker_i2c"
+frequency = 400000
+
+[devices.fuel_gauge]
+compatible = "x-powers,axp2101-fuel-gauge"
+bus = "power_bus"
+address = 0x34
+
+[aliases]
+battery = "fuel_gauge"
+
+[button]
+device = "/dev/ubutton"
+index = 0
+
+[led]
+device = "/dev/userleds"
+
+[flash]
+device = "/dev/voice-records"
+
+[kconfig.values]
+INIT_ENTRYPOINT = '"voice_sim_init"'
+INIT_ENTRYNAME = '"voice_sim_init"'
+INPUT = true
+UINPUT_BUTTONS = true
+USERLED = true
+STACK_COLORATION = true
+MTD = true
+MTD_PARTITION = true
+BCH = true
+RAMMTD = true
+RAMMTD_FLASHSIM = true
+RAMMTD_ERASESIZE = 4096
+RAMMTD_BLOCKSIZE = 256
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true
+MTD_CONFIG_NAME_LEN = 32
+MTD_CONFIG_NONE = false
+
+[kconfig.require]
+UINPUT_BUTTONS = true
+USERLED = true
+MTD_PARTITION = true
+BCH = true
+RAMMTD_FLASHSIM = true
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true

@@ -19,6 +19,7 @@ fn fixture_samples(first_sample: u64, samples: &[i16]) -> bool {
 
 fn main() {
     let verify_fixture = std::env::args().any(|arg| arg == "--verify-fixture");
+    let pdm_qualification = std::env::args().any(|arg| arg == "--pdm-qualification");
     for cycle in 0..2 {
         let mut capture = device::audio::primary_audio()
             .open()
@@ -104,4 +105,57 @@ fn main() {
         .stop(Instant::now() + Duration::from_secs(1))
         .expect("stop reopened microphone");
     println!("audio-capture: ordered blocks verified, rejection retained, reopened");
+    if pdm_qualification {
+        qualify_pdm();
+    }
+}
+
+fn qualify_pdm() {
+    const BLOCKS: u64 = 250;
+    let mut capture = audio::open().unwrap();
+    let mut samples = [0; SAMPLES_PER_BLOCK];
+    let first = capture
+        .read(Instant::now() + Duration::from_secs(1), &mut samples)
+        .unwrap();
+    assert_eq!(first.first_sample, 0);
+    let mut previous = first.observed_at;
+    let mut max_gap = Duration::ZERO;
+    for index in 1..BLOCKS {
+        let frame = capture
+            .read(Instant::now() + Duration::from_secs(1), &mut samples)
+            .unwrap();
+        assert_eq!(frame.first_sample, index * SAMPLES_PER_BLOCK as u64);
+        max_gap = max_gap.max(frame.observed_at.duration_since(previous));
+        previous = frame.observed_at;
+    }
+    let hz = (BLOCKS - 1) as f64 / previous.duration_since(first.observed_at).as_secs_f64();
+    println!("audio-capture: {hz:.3} blocks/s, largest completion gap {max_gap:?}");
+    assert!((49.5..=50.5).contains(&hz) && max_gap < Duration::from_millis(40));
+
+    // Deliberately withhold the consumer for longer than all DMA buffers can hold.
+    std::thread::sleep(Duration::from_millis(160));
+    let mut terminal = false;
+    for _ in 0..=3 {
+        match capture.read(Instant::now() + Duration::from_secs(1), &mut samples) {
+            Ok(_) => (),
+            Err(DeviceError::Io) => {
+                terminal = true;
+                break;
+            }
+            Err(error) => panic!("unexpected starvation result: {error:?}"),
+        }
+    }
+    assert!(terminal, "DMA starvation must terminate the session");
+    capture
+        .stop(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    let mut reopened = audio::open().unwrap();
+    let frame = reopened
+        .read(Instant::now() + Duration::from_secs(1), &mut samples)
+        .unwrap();
+    assert_eq!(frame.first_sample, 0);
+    reopened
+        .stop(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    println!("audio-capture: starvation reported, native capture reopened");
 }

@@ -44,6 +44,60 @@ def function_definition(text, signature):
 
 
 class PatchSeriesTests(unittest.TestCase):
+    def mtd_partition_model(self):
+        mtd = "include/nuttx/mtd/mtd.h"
+        ioctl = "include/nuttx/fs/ioctl.h"
+        source, _, _, _ = self.fixture("nuttx", (mtd, ioctl))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        code = (source / "drivers/mtd/mtd_partition.c").read_text()
+        types = (source / mtd).read_text()
+        ioctls = (source / ioctl).read_text()
+        (self.base / "partition-implementation.h").write_text(
+            code[code.index("#define PART_NAME_MAX"):])
+        (self.base / "partition-mtd.h").write_text(
+            types[types.index("struct mtd_geometry_s\n{"):
+                  types.index("\n};", types.index("struct mtd_dev_s\n{")) + 3])
+        (self.base / "partition-info.h").write_text(
+            ioctls[ioctls.index("struct partition_info_s\n{"):
+                   ioctls.index("\n};", ioctls.index("struct partition_info_s\n{")) + 3])
+        return source
+
+    def compile_mtd_partition_model(self, filename, flags=()):
+        binary = self.base / "mtd-partition"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-sign-compare",
+            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+            *flags, "-I", str(self.base), str(ROOT / "tests/nuttx-std" / filename),
+            "-o", str(binary),
+        ], check=True)
+        return binary
+
+    def test_mtd_partition_ranges(self):
+        self.mtd_partition_model()
+        for flags in ([], ["-DTEST_LARGEFILE"]):
+            with self.subTest(flags=flags):
+                binary = self.compile_mtd_partition_model("mtd-partition.c", flags)
+                subprocess.run([str(binary)], check=True, timeout=10)
+
+    def test_nrf5340_dk_qspi_partitions(self):
+        source = self.mtd_partition_model()
+        board = (source / "boards/arm/nrf53/nrf5340-dk/src/nrf53_mx25.c").read_text()
+        (self.base / "partition-board.h").write_text(
+            board[board.index("#ifdef HAVE_QSPI_CONFIG_PARTITION"):])
+        cases = ("valid", "geometry", "alignment", "small", "division", "overflow",
+                 "alloc1", "alloc2", "raw", "settings", "rollback")
+        common = ["-DTEST_LARGEFILE", "-DHAVE_QSPI_CONFIG_PARTITION",
+                  "-DCONFIG_NRF5340_DK_QSPI_CONFIG_SIZE=8192"]
+        for flags, scenarios in ((common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=1"], cases),
+                                 (common + ["-DCONFIG_MTD_CONFIG_BLOCKSIZE_MULTIPLE=2"], ("nvs-multiple",)),
+                                 (["-DTEST_LARGEFILE"], ("valid",))):
+            binary = self.compile_mtd_partition_model("nrf5340-dk-qspi-partitions.c", flags)
+            for case in scenarios:
+                with self.subTest(flags=flags, case=case):
+                    subprocess.run([str(binary), case], check=True, timeout=10)
+
     def test_nrf53_rtc_tickless_deadlines(self):
         relative = Path("arch/arm/src/nrf53/nrf53_tickless_rtc.c")
         source = self.base / "nuttx"
@@ -65,6 +119,98 @@ class PatchSeriesTests(unittest.TestCase):
             str(ROOT / "tests/nuttx-std/nrf53-rtc.c"), "-o", str(executable),
         ], check=True, timeout=30)
         subprocess.run([str(executable)], check=True, timeout=10)
+
+    def test_nrf53_twim_dma_completion(self):
+        relative = Path("arch/arm/src/nrf53/nrf53_i2c.c")
+        source = self.base / "nuttx"
+        native = source / relative
+        native.parent.mkdir(parents=True)
+        for path in [relative, relative.with_name("Kconfig")]:
+            shutil.copyfile(ROOT / "external/nuttx" / path, source / path)
+        patch = ROOT / "upstream/nuttx/patches/0211-nrf53-twim-dma-completion.patch"
+        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        implementation = native.read_text()
+        (self.base / "nrf53-twim-implementation.h").write_text(
+            implementation[implementation.index("/* The interrupt-driven path owns"):])
+        regs = (ROOT / "external/nuttx" / relative.parent / "hardware/nrf53_twi.h").read_text()
+        (self.base / "nrf53-twim-registers.h").write_text(
+            regs[regs.index("#define NRF53_TWIM_TASKS_STARTRX_OFFSET"):regs.rindex("#endif")])
+        for polled, flags in [
+            (False, []),
+            (True, ["-DCONFIG_I2C_POLLED", "-Wno-unused-function", "-Wno-unused-variable",
+                    "-Wno-pointer-to-int-cast"]),
+        ]:
+            with self.subTest(polled=polled):
+                executable = self.base / "nrf53-twim"
+                subprocess.run([
+                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+                    "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *flags,
+                    "-I", str(self.base), str(ROOT / "tests/nuttx-std/nrf53-twim.c"),
+                    "-o", str(executable),
+                ], check=True, timeout=30)
+                subprocess.run([str(executable)], check=True, timeout=10)
+
+    def test_nrf53_qspi_owns_dma_until_ready(self):
+        api = "include/nuttx/spi/qspi.h"
+        source, _, _, _ = self.fixture("nuttx", (api,))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        driver = source / "arch/arm/src/nrf53"
+        code = (driver / "nrf53_qspi.c").read_text()
+        registers = (driver / "hardware/nrf53_qspi.h").read_text()
+        types = (source / api).read_text()
+        (self.base / "nrf53-qspi-implementation.h").write_text(
+            code[code.index("#if ((NRF53_PCLK192M_FREQ"):])
+        (self.base / "nrf53-qspi-registers.h").write_text(
+            registers[registers.index("#define NRF53_QSPI_TASKS_ACTIVATE_OFFSET"):
+                      registers.rindex("#endif")])
+        (self.base / "nrf53-qspi-api.h").write_text(
+            types[types.index("#define QSPICMD_ADDRESS"):
+                  types.index("\n};", types.index("struct qspi_dev_s\n{")) + 3])
+        binary = self.base / "nrf53-qspi"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unused-parameter", "-Wno-unused-variable", "-Wno-sign-compare",
+            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+            "-I", str(self.base), str(ROOT / "tests/nuttx-std/nrf53-qspi.c"),
+            "-o", str(binary),
+        ], check=True)
+        subprocess.run([str(binary)], check=True, timeout=10)
+
+    def test_mx25rxx_reports_failed_media_operations(self):
+        api = "include/nuttx/spi/qspi.h"
+        mtd = "include/nuttx/mtd/mtd.h"
+        ioctl = "include/nuttx/fs/ioctl.h"
+        source, _, _, _ = self.fixture("nuttx", (api, mtd, ioctl))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        code = (source / "drivers/mtd/mx25rxx.c").read_text()
+        types = (source / api).read_text()
+        mtd_types = (source / mtd).read_text()
+        ioctls = (source / ioctl).read_text()
+        (self.base / "mx25rxx-implementation.h").write_text(
+            code[code.index("#define MX25R_READ"):])
+        (self.base / "mx25rxx-api.h").write_text(
+            types[types.index("#define QSPI_LOCK"):
+                  types.index("\n};", types.index("struct qspi_dev_s\n{")) + 3])
+        (self.base / "mx25rxx-mtd.h").write_text(
+            mtd_types[mtd_types.index("struct mtd_geometry_s\n{"):
+                      mtd_types.index("\n};", mtd_types.index("struct mtd_dev_s\n{")) + 3])
+        (self.base / "mx25rxx-partition.h").write_text(
+            ioctls[ioctls.index("struct partition_info_s\n{"):
+                   ioctls.index("\n};", ioctls.index("struct partition_info_s\n{")) + 3])
+        for mode in ([], ["-DCONFIG_MX25RXX_SECTOR512"]):
+            with self.subTest(mode=mode):
+                binary = self.base / "mx25rxx"
+                subprocess.run([
+                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-parameter", "-Wno-sign-compare",
+                    "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                    *mode, "-I", str(self.base),
+                    str(ROOT / "tests/nuttx-std/mx25rxx.c"), "-o", str(binary),
+                ], check=True)
+                subprocess.run([str(binary)], check=True, timeout=10)
 
     def test_xtensa_wchar_limits_match_compiler_type_and_old_fallbacks(self):
         source, upstream, _, _ = self.fixture("nuttx")
@@ -1380,6 +1526,117 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(digest(witness), before)
         self.assertFalse((self.base / "nuttx-patches.json").exists())
 
+    def test_gc9a01_checked_rgb565(self):
+        source, _, _, _ = self.fixture("nuttx", (
+            "drivers/lcd/gc9a01.h", "include/nuttx/lcd/lcd.h",
+            "include/nuttx/lcd/lcd_dev.h", "include/nuttx/video/fb.h",
+        ))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+
+        spi = (source / "include/nuttx/spi/spi.h").read_text()
+        lcd = (source / "include/nuttx/lcd/lcd.h").read_text()
+        fb = (source / "include/nuttx/video/fb.h").read_text()
+        lcddev = (source / "include/nuttx/lcd/lcd_dev.h").read_text()
+        registers = (source / "drivers/lcd/gc9a01.h").read_text()
+        public = (source / "include/nuttx/lcd/gc9a01.h").read_text()
+        panel = (source / "drivers/lcd/gc9a01.c").read_text()
+        upper = (source / "drivers/lcd/lcd_dev.c").read_text()
+
+        def structure(text, name):
+            begin = text.index(f"struct {name}\n{{")
+            return text[begin:text.index("\n};", begin) + 3]
+
+        # Keep the actual LCD and SPI contracts and execute the exact
+        # native lower half and write-only read cases.
+        generated = {
+            "gc9a01-public-contract.h": public[public.index("struct lcd_dev_s;"):
+                                                public.rindex("#ifdef __cplusplus")],
+            "lcd-spi-contract.h": spi[spi.index("#define SPI_LOCK"):spi.index("#undef EXTERN")],
+            "lcd-contract.h": "\n".join([
+                *[line for line in fb.splitlines() if line.startswith((
+                    "#define FB_FMT_RGB12_444", "#define FB_FMT_RGB16_565",
+                    "typedef uint16_t fb_coord_t;",
+                ))],
+                structure(fb, "fb_videoinfo_s"),
+                lcd[lcd.index("#define LCD_FULL_OFF"):
+                    lcd.index("/****************************************************************************\n * Public Function Prototypes")],
+                structure(lcddev, "lcddev_run_s"),
+                structure(lcddev, "lcddev_area_s"),
+            ]),
+            "gc9a01-registers.h": registers[registers.index("#define GC9A01_NOP"):registers.rindex("#endif")],
+            "gc9a01-implementation.h": panel[panel.index("#ifdef CONFIG_LCD_GC9A01"):],
+            "lcddev-read-cases.h": (
+                upper[upper.index("    case LCDDEVIO_GETRUN:"):upper.index("    case LCDDEVIO_PUTRUN:")]
+                + upper[upper.index("    case LCDDEVIO_GETAREA:"):upper.index("    case LCDDEVIO_PUTAREA:")]
+            ),
+        }
+        for filename, content in generated.items():
+            (self.base / filename).write_text(content)
+        command = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                   "-Wno-unused-parameter", "-I", str(self.base),
+                   str(ROOT / "tests/nuttx-std/gc9a01.c")]
+        for name, defines in (("checked", []), ("legacy", ["-DLEGACY_SPI"]),
+                              ("readable", ["-DMODEL_READABLE"])):
+            with self.subTest(mode=name):
+                binary = self.base / f"gc9a01-{name}"
+                subprocess.run([*command, *defines,
+                                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                                "-o", str(binary)], check=True, timeout=30)
+                subprocess.run([str(binary)], check=True, timeout=10)
+        # The optional legacy 12-bit and read-capable paths retain their
+        # existing interface and also need to compile.
+        subprocess.run([*command, "-DLEGACY_SPI", "-DMODEL_READABLE",
+                        "-DCONFIG_LCD_GC9A01_BPP=12", "-fsyntax-only"],
+                       check=True, timeout=30)
+
+    def test_nrf53_spim_checked_exchange(self):
+        source, _, _, _ = self.fixture("nuttx", (
+            "include/nuttx/spi/spi_transfer.h",
+            "arch/arm/src/nrf53/hardware/nrf53_spi.h",
+        ))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+
+        spi = (source / "include/nuttx/spi/spi.h").read_text()
+        sequence = (source / "include/nuttx/spi/spi_transfer.h").read_text()
+        sequence_impl = (source / "drivers/spi/spi_transfer.c").read_text()
+        registers = (source / "arch/arm/src/nrf53/hardware/nrf53_spi.h").read_text()
+        native = (source / "arch/arm/src/nrf53/nrf53_spi.c").read_text()
+        # Keep the real ABI, driver and register definitions. The C fixture
+        # replaces only the hardware and kernel services.
+        generated = {
+            "spim-spi-contract.h": spi[spi.index("#define SPI_LOCK"):spi.index("#undef EXTERN")],
+            "spim-sequence-contract.h": sequence[
+                sequence.index("struct spi_trans_s\n{"):
+                sequence.index("/****************************************************************************\n * Public Functions Definitions")
+            ],
+            "spim-sequence-implementation.h": sequence_impl[sequence_impl.index("int spi_transfer("):],
+            "nrf53-spim-registers.h": registers[
+                registers.index("#define NRF53_SPIM_TASK_START_OFFSET"):registers.rindex("#endif")
+            ],
+            "nrf53-spim-implementation.h": native[
+                native.index("#ifdef CONFIG_NRF53_SPI_MASTER_INTERRUPTS\n\n/* In interrupt mode"):
+            ],
+        }
+        for filename, content in generated.items():
+            (self.base / filename).write_text(content)
+        for name, options in (
+            ("interrupt", []),
+            ("polled", ["-DLEGACY_POLLED", "-Wno-unused-function",
+                        "-Wno-unused-variable", "-Wno-pointer-to-int-cast"]),
+        ):
+            with self.subTest(mode=name):
+                binary = self.base / f"nrf53-spim-{name}"
+                subprocess.run([
+                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-parameter", "-fsanitize=address,undefined",
+                    "-fno-sanitize-recover=all", "-I", str(self.base),
+                    *options, str(ROOT / "tests/nuttx-std/nrf53-spim.c"),
+                    "-o", str(binary),
+                ], check=True, timeout=30)
+                subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_bcmf_gspi_byte_transfers_preserve_dma_extent(self):
         source, _, _, _ = self.fixture("nuttx")
         driver = source / "drivers/wireless/ieee80211/bcm43xxx/bcmf_gspi.c"
@@ -1777,6 +2034,36 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(result.returncode, 0, result.stderr)
         result = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_nrf53_pdm_direct_dma_ownership(self):
+        # Apply this driver patch to only its pinned inputs. The existing
+        # full-series test separately checks its interaction with all patches.
+        source = self.base / "nuttx"
+        native = source / "arch/arm/src/nrf53"
+        upstream = ROOT / "external/nuttx/arch/arm/src/nrf53"
+        for name in ("Kconfig", "Make.defs", "CMakeLists.txt", "hardware/nrf53_tim.h"):
+            destination = native / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(upstream / name, destination)
+        patch = ROOT / "upstream/nuttx/patches/0208-nrf53-pdm-capture.patch"
+        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        registers = (native / "hardware/nrf53_pdm.h").read_text()
+        registers = registers[registers.index("#define NRF53_PDM_TASKS_START"):registers.rindex("#endif")]
+        implementation = (native / "nrf53_pdm.c").read_text()
+        implementation = implementation[implementation.index("#define PDM_RATE"):]
+        timer = (native / "hardware/nrf53_tim.h").read_text()
+        timer = timer[timer.index("#define TIMER_BASE_FERQUENCY"):timer.rindex("#endif")]
+        (self.base / "nrf53-pdm-registers.h").write_text(registers + timer)
+        (self.base / "nrf53-pdm-implementation.h").write_text(implementation)
+        executable = self.base / "nrf53-pdm"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unused-parameter", "-fsanitize=address,undefined",
+            "-fno-sanitize-recover=all", "-I", str(self.base),
+            str(ROOT / "tests/nuttx-std/nrf53-pdm.c"), "-o", str(executable),
+        ], check=True, timeout=30)
+        subprocess.run([str(executable)], check=True, timeout=10)
 
     def test_rp23xx_dma_status_acknowledges_owned_mask(self):
         source, upstream, _, _ = self.fixture("nuttx")
