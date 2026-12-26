@@ -4,21 +4,58 @@ use std::time::{Duration, Instant};
 pub(crate) const BUFFER_COUNT: usize = 2;
 pub(crate) const STOP_TIMEOUT: Duration = Duration::from_millis(250);
 
-// I²S provides two little-endian 32-bit slots with the signed PCM in their
-// most significant bits. Retain the signed high 16 bits of the chosen slot.
-pub(crate) fn decode_slots(
-    bytes: &[u8],
-    slot: usize,
-    samples: &mut [i16; SAMPLES_PER_BLOCK],
-) -> Result<(), DeviceError> {
-    if slot > 1 || bytes.len() != SAMPLES_PER_BLOCK * 8 {
-        return Err(DeviceError::InvalidData);
+/// The native signed little-endian PCM layout. The public capture block stays
+/// mono PCM16 independently of the lower half's channel count and width.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum InputFormat {
+    Mono16,
+    Stereo32Left,
+    Stereo32Right,
+}
+
+impl InputFormat {
+    pub(crate) fn from_profile(format: &str, slot: Option<&str>) -> Result<Self, DeviceError> {
+        match (format, slot) {
+            ("mono-pcm16", None) => Ok(Self::Mono16),
+            ("stereo-pcm32", Some("left")) => Ok(Self::Stereo32Left),
+            ("stereo-pcm32", Some("right")) => Ok(Self::Stereo32Right),
+            _ => Err(DeviceError::Unsupported),
+        }
     }
-    let high = slot * 4 + 2;
-    for (sample, slots) in samples.iter_mut().zip(bytes.as_chunks::<8>().0.iter()) {
-        *sample = i16::from_le_bytes([slots[high], slots[high + 1]]);
+
+    pub(crate) const fn native(self) -> (u8, u8, u16) {
+        let (channels, bits) = match self {
+            Self::Mono16 => (1, 16),
+            Self::Stereo32Left | Self::Stereo32Right => (2, 32),
+        };
+        let bytes = SAMPLES_PER_BLOCK * channels as usize * (bits as usize / 8);
+        (channels, bits, bytes as u16)
     }
-    Ok(())
+
+    pub(crate) fn decode(
+        self,
+        bytes: &[u8],
+        samples: &mut [i16; SAMPLES_PER_BLOCK],
+    ) -> Result<(), DeviceError> {
+        if bytes.len() != usize::from(self.native().2) {
+            return Err(DeviceError::InvalidData);
+        }
+        match self {
+            Self::Mono16 => {
+                for (sample, &pcm) in samples.iter_mut().zip(bytes.as_chunks::<2>().0) {
+                    *sample = i16::from_le_bytes(pcm);
+                }
+            }
+            // Native I²S has two 32-bit slots, with PCM in the high 16 bits.
+            Self::Stereo32Left | Self::Stereo32Right => {
+                let high = if self == Self::Stereo32Left { 2 } else { 6 };
+                for (sample, slots) in samples.iter_mut().zip(bytes.as_chunks::<8>().0) {
+                    *sample = i16::from_le_bytes([slots[high], slots[high + 1]]);
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 // One execution owner performs all source operations.

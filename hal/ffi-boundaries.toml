@@ -307,6 +307,11 @@ kind = "abi"
 reason = "ESP32-S3 GDMA alignment and NuttX audio buffer allocation for receive-only I2S."
 
 [[bridge]]
+path = "hal/audio/src/platform/nuttx/ffi/chips/unbound/dma.c"
+kind = "abi"
+reason = "Ordinary NuttX audio buffer allocation when a chip-specific DMA alignment adapter is not selected."
+
+[[bridge]]
 path = "hal/audio/src/platform/nuttx/ffi/status.h"
 kind = "abi"
 reason = "Private retry classification for NuttX audio ioctl results."
