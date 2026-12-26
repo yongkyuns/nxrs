@@ -177,7 +177,8 @@
       "0206-bluetooth-uart-complete-packets.patch",
       "0207-tickless-watchdog-use-native-tick-cancel.patch",
       "0208-nrf53-pdm-capture.patch",
-      "0209-nrf5340-dk-pdm-audio.patch"
+      "0209-nrf5340-dk-pdm-audio.patch",
+      "0210-nrf53-rtc-tickless-deadlines.patch"
     ]
   },
   "mcuboot": {

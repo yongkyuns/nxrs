@@ -52,6 +52,8 @@ jobs:
         run: python tools/check-architecture.py
       - name: Qualify reusable IMU drivers and device contract
         run: cargo test --locked -p nxrs-peripheral -p nxrs-bmi270 -p nxrs-lsm6dso -p nxrs-gpio -p nxrs-spi -p nxrs-acquisition -p nxrs-touch -p nxrs-display
+      - name: Wearable physiological processing and chip register contracts
+        run: cargo test --locked -p nxrs-health-service -p nxrs-max30208 -p nxrs-max86141
       - name: Consolidated probes and typed experiment cases
         run: |
           cargo test --locked -p nxrs-boot --lib
@@ -224,7 +226,7 @@ jobs:
           python -m unittest discover -s tools/tests -p test_prepare_sensor_playback.py -v
           python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_fusion_playback.py -v
           python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_stack_headroom.py -v
-          cargo test --locked -p nxrs-event-demo -p nxrs-dual-imu-demo
+          cargo test --locked -p nxrs-event-demo -p nxrs-dual-imu-demo -p nxrs-smartwatch
           cargo run --locked -p nxrs-simulator --bin nxrs-simulator
       - name: Navigation with the release worker stack budget
         if: runner.os == 'Linux'
