@@ -1,0 +1,17 @@
+[package]
+name = "nxrs-health-service"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "health_service"
+
+[dependencies]
+nxrs-imu = { path = "../../hal/imu" }
+
+[dev-dependencies]
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "replay"
+harness = false
