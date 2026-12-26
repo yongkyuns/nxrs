@@ -481,6 +481,15 @@
           "description": "Registered NuttX device path.",
           "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$",
           "type": "string"
+        },
+        "interface": {
+          "default": "ili9342c-spi",
+          "description": "NuttX LCD character-device interface or ILI9342C command/data SPI interface.",
+          "enum": [
+            "lcddev",
+            "ili9342c-spi"
+          ],
+          "type": "string"
         }
       },
       "required": [

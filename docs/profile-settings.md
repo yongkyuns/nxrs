@@ -67,6 +67,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `devices.*.wake.resource` | string | GPIO interrupt resource ID for interrupt wake. |
 | `display` | object. Required fields device | Display endpoint. |
 | `display.device` | string | Registered NuttX device path. |
+| `display.interface` | string. Allowed lcddev, ili9342c-spi. Default ili9342c-spi | NuttX LCD character-device interface or ILI9342C command/data SPI interface. |
 | `execution` | string. Allowed any, std, nuttx, core, web | Execution environment. Defaults to nuttx for a board and any otherwise. |
 | `extends` | string | Parent profile name. Child settings override inherited settings. |
 | `flash` | object. Required fields device | Flash storage. |

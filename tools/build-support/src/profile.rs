@@ -1826,6 +1826,13 @@ impl Profile {
         if provider != "none" {
             output.push(format!("cargo:rustc-cfg=platform=\"{provider}\""));
         }
+        if capability == "display" && provider == "nuttx" {
+            let interface = self.data["display"]["interface"].as_str().unwrap_or_else(|| {
+                crate::schema::default_value("display.interface").as_str().unwrap()
+            });
+            output.push("cargo:rustc-check-cfg=cfg(display_interface, values(\"lcddev\", \"ili9342c-spi\"))".into());
+            output.push(format!("cargo:rustc-cfg=display_interface=\"{interface}\""));
+        }
         Ok(output)
     }
 }
@@ -2452,6 +2459,22 @@ mod tests {
                 json!(if capability == "led" { "mock" } else { "none" });
             assert!(wrong_provider.validate_resources().is_err());
         }
+    }
+
+    #[test]
+    fn display_profile_selects_the_complete_device_interface() {
+        let root = root();
+        let mut profile = Profile::resolve(&root, "m5stack-cores3-display").unwrap();
+        assert!(profile.cargo_output(&root, "display", "nuttx").unwrap()
+            .contains(&"cargo:rustc-cfg=display_interface=\"ili9342c-spi\"".into()));
+        profile.data["display"]["interface"] = json!("lcddev");
+        profile.data["display"]["device"] = json!("/dev/lcd0");
+        profile.validate_resources().unwrap();
+        let output = profile.cargo_output(&root, "display", "nuttx").unwrap();
+        assert!(output.contains(&"cargo:rustc-cfg=display_interface=\"lcddev\"".into()));
+        assert!(output.contains(&"cargo:rustc-env=DISPLAY_DEVICE=/dev/lcd0".into()));
+        profile.data["display"]["interface"] = json!("unknown");
+        assert!(profile.validate_resources().is_err());
     }
 
     #[test]

@@ -1,12 +1,9 @@
 /* Translate a write-only display transaction to the NuttX SPI ABI. */
 
 #include <nuttx/config.h>
+#if defined(CONFIG_SPI_DRIVER) && defined(CONFIG_SPI_CMDDATA)
 #include <nuttx/spi/spi_transfer.h>
 #include <sys/ioctl.h>
-
-#if !defined(CONFIG_SPI_DRIVER) || !defined(CONFIG_SPI_CMDDATA)
-#  error "The display requires NuttX command/data SPI sequences"
-#endif
 
 int display_spi_write(int fd, uint32_t frequency, uint8_t command,
                       const uint8_t *data, size_t len)
@@ -28,3 +25,4 @@ int display_spi_write(int fd, uint32_t frequency, uint8_t command,
 
   return ioctl(fd, SPIIOC_TRANSFER, (unsigned long)&sequence);
 }
+#endif
