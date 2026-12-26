@@ -63,17 +63,21 @@ import NxrsTrackerCore
     }
 
     var body: some View {
-        TabView(selection: $tab) {
-            NavigationStack {
-                TrackerLive(tracker: tracker, location: location,
-                            pair: connectOrPair, devices: { tab = 2 }, preview: isPreview, replay: isReplay)
-            }.tabItem { Label("Live", systemImage: "location.fill") }.tag(0)
-            TrackerLibrary(recording: tracker.recording, directory: libraryDirectory,
-                           preparing: isPreview && libraryDirectory == nil)
-                .id(libraryDirectory)
-                .tabItem { Label("Recordings", systemImage: "waveform.path") }.tag(1)
-            NavigationStack { devices }
-                .tabItem { Label("Device", systemImage: "sensor.tag.radiowaves.forward") }.tag(2)
+        Group {
+            if (isPreview || isReplay) && libraryDirectory == nil {
+                ProgressView("Preparing sample recording…")
+            } else {
+                TabView(selection: $tab) {
+                    NavigationStack {
+                        TrackerLive(tracker: tracker, location: location,
+                                    pair: connectOrPair, devices: { tab = 2 }, preview: isPreview, replay: isReplay)
+                    }.tabItem { Label("Live", systemImage: "location.fill") }.tag(0)
+                    TrackerLibrary(recording: tracker.recording, directory: libraryDirectory)
+                        .tabItem { Label("Recordings", systemImage: "waveform.path") }.tag(1)
+                    NavigationStack { devices }
+                        .tabItem { Label("Device", systemImage: "sensor.tag.radiowaves.forward") }.tag(2)
+                }
+            }
         }
         .tint(Color(red: 0.03, green: 0.47, blue: 0.42))
         .task {
@@ -140,7 +144,8 @@ import NxrsTrackerCore
             let destination = directory.appendingPathComponent("Sample journey.ndjson")
             try? FileManager.default.moveItem(at: file.url, to: destination)
         }
-        // Expose the isolated library only after its archive has been published.
+        // Create the tabs only after the archive exists, so their navigation stacks
+        // stay intact even on a slow filesystem.
         libraryDirectory = directory
     }
     #endif

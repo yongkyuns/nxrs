@@ -5,7 +5,6 @@ import NxrsTrackerCore
 struct TrackerLibrary: View {
     let recording: TrackerRecordingState
     var directory: URL? = nil
-    var preparing = false
     @State private var files: [URL] = []
     @State private var error: String?
     @State private var importing = false
@@ -16,10 +15,7 @@ struct TrackerLibrary: View {
     var body: some View {
         NavigationStack {
             List {
-                if preparing {
-                    ProgressView("Preparing sample recording…")
-                        .frame(maxWidth: .infinity).padding(.vertical, 38)
-                } else if files.isEmpty {
+                if files.isEmpty {
                     VStack(spacing: 14) {
                         Image(systemName: "waveform.path").font(.system(size: 48, weight: .light)).foregroundStyle(.tint)
                         Text("Your journeys start here").font(.title3.bold())
@@ -54,7 +50,7 @@ struct TrackerLibrary: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { importing = true } label: { Label("Import archive", systemImage: "square.and.arrow.down") }
-                        .disabled(importBusy || preparing)
+                        .disabled(importBusy)
                 }
             }
             .overlay { if importBusy { ProgressView("Importing…").padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
@@ -106,7 +102,6 @@ struct TrackerLibrary: View {
     }
 
     private func reload() {
-        guard !preparing else { files = []; return }
         do { files = try TrackerRecording.files(in: directory ?? TrackerRecording.directory()) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { files = [] }
         catch { self.error = "Could not open the recording library." }
