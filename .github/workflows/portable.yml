@@ -150,6 +150,7 @@ jobs:
         run: |
           cargo test --locked
           cargo test --locked -p nxrs-connectivity-service --all-features
+          cargo test --locked -p nxrs-log-router --lib wire::tests
           cargo test --locked -p nxrs-cellular -p nxrs-ssh --lib
       - name: Tracker settings failure allocation and policy controls
         run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
@@ -218,7 +219,9 @@ jobs:
         run: |
           cargo test --locked -p nxrs-simulator
           cargo test --locked -p nxrs-imu-service -p nxrs-gnss-service --lib
-          cargo test --locked -p nxrs-navigation-services --lib --test active --test estimator_allocations
+          cargo test --locked -p nxrs-navigation-services --features ble --lib \
+            --test active --test estimator_allocations --test collector \
+            --test public_contract --test syslog_allocation
           cargo test --locked -p nxrs-native-integration --test device_playback
           cargo test --locked -p nxrs-acquisition --features playback --lib
           python -m unittest discover -s tools/tests -p test_prepare_sensor_playback.py -v
