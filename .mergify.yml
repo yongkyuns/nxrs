@@ -4,7 +4,6 @@
 # Mergify Workflow Automation is not needed: add the merge-train label,
 # then queue explicitly with @mergifyio queue or the Mergify dashboard.
 merge_queue:
-  mode: serial
   max_parallel_checks: 2
   status_comments: outcomes
 

@@ -7,9 +7,19 @@ include!(env!("SYSLOG_TEST_LIMITS"));
 
 #[path = "../allocation-probe/src/lib.rs"]
 mod allocation_probe;
-#[path = "../../hal/syslog/src/platform/nuttx/mod.rs"]
+mod syslog {
+    pub use crate::{MAX_READ_LEN, MAX_WRITE_LEN};
+}
+// Host fixture supplies the NuttX libc extension's exact raw symbol.
+extern crate self as libc;
+pub const EINVAL: i32 = 22;
+pub const EIO: i32 = 5;
+unsafe extern "C" {
+    pub fn syslog_write(bytes: *const std::ffi::c_char, len: usize) -> isize;
+}
+#[path = "../../os/src/platform/nuttx/syslog.rs"]
 mod provider;
-#[path = "../../hal/syslog/src/platform/unbound.rs"]
+#[path = "../../os/src/platform/unbound/syslog.rs"]
 mod unbound;
 
 #[global_allocator]
@@ -106,8 +116,10 @@ fn qualified_provider() {
     assert_eq!(unsafe { test_calls }, before_calls);
     zero_calls(|| sink.write(b"%n\0\xff\n")).unwrap();
     assert_eq!(&unsafe { test_bytes }[..5], b"%n\0\xff\n");
+    assert_eq!(unsafe { test_len }, 5);
+    assert_eq!(unsafe { test_calls }, before_calls + 1);
 
-    for error in [4, 5, 12] {
+    for error in [4, 5, 12, env!("SYSLOG_TEST_EAGAIN").parse().unwrap()] {
         unsafe {
             test_reset();
             test_error = error;
