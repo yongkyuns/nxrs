@@ -1,11 +1,12 @@
 # CoreS3 microphone bring-up
 
-This is an opt-in **native NuttX hardware-qualification path** for the original
-M5Stack CoreS3 K128. It is not a portable Rust audio HAL, speaker implementation,
-or a claim that physical capture has passed. Existing CoreS3 navigation and
-LCD profiles are unchanged. `std-demo` is reused as the firmware build entry;
-NuttX's `nxrecorder` provides the recording interface, so there is no duplicate
-recording application.
+Use the `cores3-microphone` test profile to record from the original
+M5Stack CoreS3 K128's two built-in microphones. It registers a native NuttX
+audio input and uses the existing `std-demo` firmware and `nxrecorder` program.
+Steady-state capture and competing-session rejection have been tested on
+hardware. The [portable Rust audio HAL](../hal/audio/README.md) requires
+separate integration and qualification for the stereo codec. The default
+CoreS3 navigation and LCD profiles keep their existing configuration.
 
 ## Wiring and ownership
 
@@ -125,13 +126,13 @@ If START succeeded before a later I2S setup failure, the driver attempts STOP.
 No capture buffers are submitted on those paths. Retrying starts with a fresh
 codec reset.
 
-The host test extracts the actual startup routines, applies the patch to an
-isolated copy, and compiles them with fault-injected native calls. Its register
+The host test extracts the startup routines from the isolated patched SDK
+and compiles them with fault-injected native calls. Its register
 oracle checks all 31 writes, every write failure and retry, both session
 signatures, two error values and zero/positive I2C return conventions. It checks
 the four I2S setup failure points and requires the original driver to fail the
-same oracle. Native DMA, stop and upper-half behavior still require separate
-tests.
+same oracle. The capture-reservation regression also compiles the patched native
+upper-half admission path. Physical tests cover repeated capture and stop.
 
 Run against the **pristine pinned submodule**, not an already-patched build tree:
 
@@ -150,7 +151,8 @@ The `CoreS3 microphone qualification` workflow builds two exact-head images
 through `cargo nxrs build`: `std-demo` with `cores3-microphone`, and `event-demo`
 with the unchanged `m5stack-cores3-gnss` profile. Separate matrix jobs retain
 results independently. The normal build applies the complete SDK patch series
-and resolves actual Kconfig. Post-link checks independently require the correct
+and resolves actual Kconfig. Post-link checks require the three patch hashes,
+correct
 pins, RX-only mode, buffer settings, ELF/binary/map and microphone symbols;
 the navigation control must contain neither microphone enablement nor linked
 microphone/ES7210 initialization symbols.
@@ -195,7 +197,7 @@ or radio overload. Physical cold-power-cycle, separate near-field stimulus
 for each microphone and independent electrical clock/supply measurements
 remain open. The Mac-only trial verifies acoustic response on both channels.
 
-The board host test compiles the actual board source with mock native
+The board host test compiles the board source with mock native
 declarations. It exercises 11 bring-up scenarios and 14 I2C failure cases,
 including writes which reach the PMIC but return an error. The codec host
 test covers every startup write and I2S setup failure. Broader format
