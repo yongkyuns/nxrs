@@ -174,6 +174,17 @@ fn capture_and_stream_share_admission_through_failed_retirement_and_reopen() {
     state().fail_configure = false;
     let mut capture = open().unwrap();
     assert!(matches!(open(), Err(DeviceError::Busy)));
+    let mut ordered = super::ordered(|_| Ok(())).unwrap();
+    assert_eq!(
+        ordered.join(),
+        Err(crate::OrderedError::Interrupted {
+            fault: crate::OrderedFault::Capture {
+                next_sample: 0,
+                error: DeviceError::Busy,
+            },
+            retirement: None,
+        })
+    );
     state().stop_result = 1;
     assert_eq!(capture.stop(Instant::now()), Err(DeviceError::Timeout));
     assert_eq!(state().buffers, BUFFER_COUNT);

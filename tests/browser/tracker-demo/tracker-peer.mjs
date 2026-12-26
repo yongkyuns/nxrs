@@ -10,6 +10,8 @@ export class TrackerPeer {
     phase = 'booting';
     samples = 0;
     tiles = 0;
+    sensorCounts = [0, 0, 0];
+    #sensorSequences = [null, null, null];
     #lastFrame = 0;
     #lastScan = 0;
     #tileReply;
@@ -43,7 +45,17 @@ export class TrackerPeer {
             }, position => postMessage({ type: 'position', position }), (key, available) => {
                 if (available) this.tiles++;
                 postMessage({ type: 'tile', key, available });
-            }, this.#tileReply, this.#wait);
+            }, this.#tileReply, measurements => {
+                for (const { source, sequence } of measurements) {
+                    const index = source - 1;
+                    const previous = this.#sensorSequences[index];
+                    if (previous !== null && ((sequence - previous) >>> 0) !== 1) {
+                        throw new Error(`Sensor export sequence gap: source ${source}, sequence ${sequence}`);
+                    }
+                    this.#sensorSequences[index] = sequence;
+                    this.sensorCounts[index]++;
+                }
+            }, this.#wait);
         } finally {
             key.fill(0);
         }

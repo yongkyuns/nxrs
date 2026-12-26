@@ -43,7 +43,10 @@ browser verification.
 - `nuttx.patch` implements the WebAssembly SIM execution environment. Emscripten
   fibers preserve each task's C stack and continuation. SIM advances its virtual
   clock toward the next kernel event and invokes its host callback at idle.
-  The partial-link symbol separation follows native SIM.
+  The partial-link symbol separation follows native SIM. A departing fiber
+  retains its stack until another non-idle fiber starts or resumes, since the
+  idle task cannot take the NuttX heap mutex. At most one retired context waits
+  for this collection.
 - `prepare.py`, `rename.py` and the private Rust target prepare the pinned Rust
   sources and handle WebAssembly relocatable objects. The fixture supplies its
   own profile and native compilation context.

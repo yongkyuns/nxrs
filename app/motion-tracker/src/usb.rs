@@ -1,8 +1,9 @@
 //! Bounded JSON publication on the display owner's existing wait point.
 
+use navigation_telemetry::{wire, Snapshot};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
-use telemetry::{publication::Publisher, wire, Snapshot};
+use telemetry::publication::Publisher;
 use text::Text;
 
 const RETRY: Duration = Duration::from_millis(10);
@@ -79,8 +80,8 @@ impl<W: Write> Reports<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use navigation_telemetry::Reading;
     use std::{cell::RefCell, rc::Rc};
-    use telemetry::Reading;
 
     #[derive(Default)]
     struct Reader {

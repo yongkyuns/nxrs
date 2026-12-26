@@ -56,7 +56,9 @@ function formatTime(us) {
 
 function renderTelemetry(data) {
     samples++;
-    element('count').textContent = `${samples} ${samples === 1 ? 'sample' : 'samples'}`;
+    if (element('count').dataset.sensorCounts === '0,0,0') {
+        element('count').textContent = `${samples} ${samples === 1 ? 'sample' : 'samples'}`;
+    }
     element('count').dataset.samples = samples;
     const acceleration = source => `${source.accel_mps2.map(number => number.toFixed(2)).join(' / ')} m/s²`;
     sample(data.imu[0], 'imu1', acceleration);
@@ -116,6 +118,7 @@ function start() {
     element('map-tile').textContent = 'Open MAP on the device after pairing.';
     element('count').textContent = '0 samples';
     element('count').dataset.samples = 0;
+    element('count').dataset.sensorCounts = '0,0,0';
     element('cores').textContent = 'Starting';
     element('cores').dataset.count = 0;
     for (const id of readings) sample({ state: '' }, id);
@@ -150,6 +153,11 @@ function start() {
             core.dataset.count = data.cores;
             core.dataset.h4Tx = data.h4Tx;
             core.dataset.h4Rx = data.h4Rx;
+            const count = element('count');
+            if (data.sensorCounts?.some(Boolean)) {
+                count.dataset.sensorCounts = data.sensorCounts.join(',');
+                count.textContent = `${samples} summaries · ${data.sensorCounts.reduce((sum, n) => sum + n, 0)} sensor readings`;
+            }
             break;
         }
         case 'console': renderSerial(data.output); break;

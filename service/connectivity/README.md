@@ -6,6 +6,10 @@ transfers usually cannot. Connectivity provides a shared way to request an
 admitted IP route and manage an authenticated BLE session. The product supplies
 the permission, endpoint, data budget and protocol.
 
+For pinned IP connections, `Endpoint::parse` validates an IPv4 address and
+SHA-256 certificate pin. The application supplies the parsed endpoint and
+retains its dial and route policy.
+
 ## IP session
 
 `connectivity::open(config, wake)` returns a caller-owned `Session`. Choose
