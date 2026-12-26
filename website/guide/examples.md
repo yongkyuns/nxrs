@@ -139,6 +139,24 @@ The repository also contains [event-demo](../../app/event-demo/) and [dual-imu-d
 
 Read `main.rs` to see component construction and shutdown, then follow the linked service and HAL contracts. Copy a pattern only after deciding which component should own each resource in your own application. The application examples do not define a mandatory set of services or a required event bus.
 
+## Application and profile support
+
+Choose a profile that supplies the application's required capabilities.
+The same source can use mock inputs or supported physical drivers.
+
+| Application | Example profiles |
+| --- | --- |
+| Event demo | `mock`, `simulation`, `m5stack-cores3-gnss`, `esp32s3-qemu-mock`, `pico2-mock` |
+| Motion Tracker | `mock`, `m5stack-cores3-dual-imu`, `m5stack-cores3-stamp-catm` |
+| Pulse controller | `mock`, `wroom-pulse`, `pico2w-pulse` |
+| Home Cam | `esp32s3-camera-stream-startup` |
+| Browser thread test | `web` |
+
+Native host defaults and default WROOM/Pico 2 W profiles do not provide
+Motion Tracker's required IMU and GNSS. Use explicit sensor profiles.
+The [frontend tests](../../tests/host/profile_applications.rs) check representative
+accepted and rejected plans; a dry run is not a target build or physical test.
+
 ## Add a second sensor on CoreS3
 
 The [CoreS3 profile](../../platform/cores3/profile.toml) configures a CoreS3
