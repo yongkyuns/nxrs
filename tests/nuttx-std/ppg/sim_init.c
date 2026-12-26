@@ -149,12 +149,21 @@ static const uint32_t g_pulse[50] =
   0x2c055u, 0x2dfeau,
 };
 
+static bool configured(void)
+{
+  return g_running && g_registers[0x10] == 0x80 &&
+         g_registers[WATERMARK] == 124 && g_registers[FIFO_CONFIG] == 0x0c &&
+         g_registers[0x02] == 0xaa && g_registers[0x11] == 0x0b &&
+         g_registers[0x12] == 8 && g_registers[0x23] == 32 &&
+         g_registers[0x20] == 1;
+}
+
 /* Periodic tests observe autonomous conversions on the device clock. A late
  * test task cannot compress or skip sample epochs; undrained FIFO overflows
  * remain observable. The loop is bounded by the actual FIFO capacity. */
 static void fill_clocked_fifo(void)
 {
-  if (!g_clocked || !g_running)
+  if (!g_clocked || !configured())
     {
       return;
     }
@@ -171,11 +180,7 @@ static void fill_clocked_fifo(void)
 int ppg_fixture_push(uint32_t sample, uint64_t *observed_us)
 {
   irqstate_t flags = enter_critical_section();
-  if (g_clocked || !g_running || g_registers[0x10] != 0x80 ||
-      g_registers[WATERMARK] != 124 || g_registers[FIFO_CONFIG] != 0x0c ||
-      g_registers[0x02] != 0xaa || g_registers[0x11] != 0x0b ||
-      g_registers[0x12] != 8 || g_registers[0x23] != 32 ||
-      g_registers[0x20] != 1)
+  if (g_clocked || !configured())
     {
       leave_critical_section(flags);
       return -EINVAL;
