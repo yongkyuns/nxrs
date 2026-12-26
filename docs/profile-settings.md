@@ -56,10 +56,10 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `detector.sample-ms` | integer. Minimum 1. Maximum 2147483647 | Requested detection period in milliseconds. |
 | `devices` | object | Product-defined physical device IDs. Each device claims its endpoint once. |
 | `devices.*` | object | Named physical device. Its ID also names the generated Rust accessor. |
-| `devices.*.address` | integer. Allowed 52, 104, 105, 106, 107. Minimum 0. Maximum 127 | I²C seven-bit device address. |
+| `devices.*.address` | integer. Allowed 52, 80, 104, 105, 106, 107. Minimum 0. Maximum 127 | I²C seven-bit device address. |
 | `devices.*.bus` | string | ID of the resource used by this device. |
 | `devices.*.chip-select` | integer. Minimum 0. Maximum 65535 | SPI chip-select ID as defined by the board binding. |
-| `devices.*.compatible` | string. Allowed adi,max86141, bosch,bmi270, nordic,npm1300, st,lsm6dso, u-blox,neo-m9n, x-powers,axp2101-fuel-gauge | Driver-compatible identifier declared by a device package. |
+| `devices.*.compatible` | string. Allowed adi,max30208, adi,max86141, bosch,bmi270, nordic,npm1300, st,lsm6dso, u-blox,neo-m9n, x-powers,axp2101-fuel-gauge | Driver-compatible identifier declared by a device package. |
 | `devices.*.navigation-period-ms` | integer. Minimum 40. Maximum 10000 | GNSS navigation period in milliseconds. |
 | `devices.*.ppg` | object. Required fields led, current-code, sample-rate-hz, adc-range-ua, capacitance-pf | Optical exposure and sampling settings for the PPG device. |
 | `devices.*.ppg.adc-range-ua` | integer. Allowed 4, 8, 16, 32 | Photodiode ADC full-scale range in microamps. |
@@ -101,6 +101,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `hal.ssh` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.storage` | string. Allowed none, mock, linux, macos, windows, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.syslog` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
+| `hal.temperature` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.time` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.tls` | string. Allowed none, linux, macos, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.touch` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
@@ -214,6 +215,7 @@ The selected product catalogue determines the available drivers. The SDK catalog
 | imu | `st,lsm6dso` | i2c | 0x6a, 0x6b | 100000, 400000 | false |
 | imu | `st,lsm6dso` | spi | 0, 3 | 1000000, 4000000, 8000000 | false |
 | ppg | `adi,max86141` | spi | 0 | 1000000, 2000000, 4000000 | true |
+| temperature | `adi,max30208` | i2c | 0x50 | 100000, 400000 | false |
 
 ## Board resource bindings
 
@@ -255,6 +257,7 @@ Use a binding available for the selected NuttX board. Its native pin symbols ide
 | Binding | Kind | Native endpoint | Pin symbols | Chip selects |
 | --- | --- | --- | --- | --- |
 | `gpio_ppg_falling` | gpio-interrupt | `/dev/gpio-sim-ppg` |  |  |
+| `i2c1` | i2c | `/dev/i2c1` |  |  |
 | `spi0` | spi | `/dev/spi0` |  | 0 |
 | `tracker_i2c` | i2c | `/dev/i2c0` |  |  |
 | `uart0` | uart | `/dev/ttySIM0` |  |  |

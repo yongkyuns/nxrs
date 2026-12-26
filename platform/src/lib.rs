@@ -90,6 +90,20 @@ cfg_if::cfg_if! {
 #[cfg(feature = "ppg")]
 pub use self::ppg::primary_ppg as ppg;
 
+#[cfg(feature = "temperature")]
+cfg_if::cfg_if! {
+    if #[cfg(device_binding = "temperature:nuttx")] {
+        #[path = "nuttx/temperature.rs"]
+        mod temperature_factory;
+        pub use temperature_factory::devices as temperature;
+    } else {
+        pub use ::temperature::construction::devices as temperature;
+    }
+}
+
+#[cfg(feature = "temperature")]
+pub use self::temperature::primary_temperature as temperature;
+
 #[cfg(feature = "display")]
 cfg_if::cfg_if! {
     if #[cfg(device_binding = "display:nuttx")] {

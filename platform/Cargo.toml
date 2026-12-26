@@ -8,7 +8,7 @@ build = "../tools/build-support/cargo/composition.rs"
 name = "device"
 
 [package.metadata.nxrs]
-device-capabilities = ["imu", "gnss", "battery", "ppg", "led", "display", "touch", "audio", "camera"]
+device-capabilities = ["imu", "gnss", "battery", "ppg", "temperature", "led", "display", "touch", "audio", "camera"]
 resource-features = { i2c = "i2c", spi = "spi", "gnss/gpio-interrupt" = "gnss-pps" }
 diagnostic-features = ["probe"]
 
@@ -20,6 +20,7 @@ gnss = ["dep:nxrs-gnss"]
 gnss-pps = ["nxrs-gnss?/pps"]
 battery = ["dep:nxrs-battery"]
 ppg = ["dep:nxrs-ppg"]
+temperature = ["dep:nxrs-temperature"]
 led = ["dep:nxrs-led"]
 display = ["dep:nxrs-display"]
 touch = ["dep:nxrs-touch"]
@@ -36,6 +37,7 @@ nxrs-audio = { path = "../hal/audio", optional = true }
 nxrs-acquisition = { path = "../shared/acquisition", optional = true }
 nxrs-battery = { path = "../hal/battery", optional = true }
 nxrs-ppg = { path = "../hal/ppg", optional = true }
+nxrs-temperature = { path = "../hal/temperature", optional = true }
 nxrs-camera = { path = "../hal/camera", optional = true }
 nxrs-display = { path = "../hal/display", optional = true }
 nxrs-gnss = { path = "../hal/gnss", optional = true }
@@ -48,6 +50,7 @@ nxrs-touch = { path = "../hal/touch", optional = true }
 nxrs-delay = { path = "../shared/delay", optional = true }
 axp2101 = { package = "nxrs-axp2101", path = "../driver/axp2101", optional = true }
 max86141 = { package = "nxrs-max86141", path = "../driver/max86141", optional = true }
+max30208 = { package = "nxrs-max30208", path = "../driver/max30208", optional = true }
 bmi270 = { package = "nxrs-bmi270", path = "../driver/bmi270", optional = true }
 nxrs-i2c = { path = "../driver/i2c", optional = true }
 npm1300 = { package = "nxrs-npm1300", path = "../driver/npm1300", optional = true }

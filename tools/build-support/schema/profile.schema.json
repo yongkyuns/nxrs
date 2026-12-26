@@ -321,6 +321,29 @@
               "additionalProperties": true,
               "properties": {
                 "compatible": {
+                  "const": "adi,max30208"
+                }
+              },
+              "required": [
+                "compatible"
+              ]
+            },
+            "then": {
+              "additionalProperties": true,
+              "properties": {
+                "address": {
+                  "enum": [
+                    80
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "additionalProperties": true,
+              "properties": {
+                "compatible": {
                   "const": "adi,max86141"
                 }
               },
@@ -469,6 +492,7 @@
             "description": "I²C seven-bit device address.",
             "enum": [
               52,
+              80,
               104,
               105,
               106,
@@ -492,6 +516,7 @@
           "compatible": {
             "description": "Driver-compatible identifier declared by a device package.",
             "enum": [
+              "adi,max30208",
               "adi,max86141",
               "bosch,bmi270",
               "nordic,npm1300",
@@ -852,6 +877,14 @@
           "type": "string"
         },
         "syslog": {
+          "description": "Provider name. The value none leaves a capability unbound.",
+          "enum": [
+            "none",
+            "nuttx"
+          ],
+          "type": "string"
+        },
+        "temperature": {
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
             "none",

@@ -251,6 +251,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["nuttx-sim-smartwatch-optical"] = {**expected["nuttx-sim-smartwatch-activity"], "ppg": "nuttx"}
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
                 expected["nuttx-sim-ppg"] = {"ppg": "nuttx"}
+                expected["nuttx-sim-temperature"] = {"temperature": "nuttx"}
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
                 expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
                 expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
