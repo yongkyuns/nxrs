@@ -1,0 +1,55 @@
+# nRF52840 DK Cortex-M4F native std link qualification.
+name = "nrf52840-dk"
+board = "nrf52840-dk:nsh"
+target = "thumbv7em-nuttx-eabihf"
+crossdev = "arm-none-eabi-"
+machine = "ARM"
+image = "nuttx.bin"
+requires-qemu = false
+hal = {}
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "The Cortex-M4F has a single-precision FPU."
+
+[build]
+size-optimized = true
+
+[kconfig.values]
+# Match the board linker window and the hard-float Rust target.
+RAM_SIZE = 262144
+ARCH_FPU = true
+NRF52_SYSTIMER_SYSTICK = true
+SCHED_TICKLESS = true
+BUILTIN = true
+NSH_BUILTIN_APPS = true
+RAW_BINARY = true
+PTHREAD_MUTEX_TYPES = true
+DEBUG_FEATURES = true
+DEBUG_ASSERTIONS = true
+STACK_COLORATION = true
+DISABLE_PTHREAD = false
+SMP = false
+NET = false
+PTHREAD_STACK_DEFAULT = 4096
+
+[kconfig.require]
+ARCH_ARM = true
+ARCH_BOARD_NRF52840_DK = true
+ARCH_CHIP_NRF52840 = true
+ARCH_FPU = true
+BUILD_FLAT = true
+RAM_SIZE = 262144
+RAM_START = "0x20000000"
+NRF52_SYSTIMER_SYSTICK = true
+TIMER_ARCH = true
+SCHED_TICKLESS = true
+SCHED_TICKLESS_ALARM = false
+BUILTIN = true
+NSH_BUILTIN_APPS = true
+RAW_BINARY = true
+DISABLE_PTHREAD = false
+SMP = false
+NET = false

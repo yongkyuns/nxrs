@@ -64,7 +64,7 @@ fn replay_subject() {
         let sequence: u64 = fields[0].parse().unwrap();
         assert_eq!(sequence, i as u64);
         let timestamp_us = sequence * 15_625;
-        if sequence % 2 == 0 {
+        if sequence.is_multiple_of(2) {
             let acceleration =
                 [fields[2], fields[3], fields[4]].map(|value| value.parse().unwrap());
             health.imu(imu::ImuSample {
@@ -88,7 +88,7 @@ fn replay_subject() {
             })
             .value
             .ok();
-        if sequence >= 511 && (sequence - 511) % 128 == 0 {
+        if sequence >= 511 && (sequence - 511).is_multiple_of(128) {
             let category: usize = fields[5].parse().unwrap();
             let reference: f64 = fields[6].parse().unwrap();
             assert!(reference.is_finite() && reference > 0.0);
