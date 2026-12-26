@@ -167,10 +167,11 @@ pub(crate) struct ReadSummary {
 pub(crate) enum Reply {
     Ready {
         range: Range,
+        full: bool,
     },
     Commit {
         sequence: u64,
-        result: Result<(Cursor, Range), recording::Error>,
+        result: Result<(Cursor, Range, bool), recording::Error>,
     },
     Read {
         demand: HistoryDemand,
@@ -234,6 +235,7 @@ impl Storage {
                 };
                 let mut history = History::open(partition, history_id, Retention::Preserve)?;
                 let range = history.range()?;
+                let full = !range.identity_ambiguous && history.remaining_records()? == Some(0);
                 // Each boot gets a new stream namespace derived from a stable
                 // never-reused record ID. A boot with no commits has no stream.
                 let stream_id = range.next.record_id;
@@ -243,7 +245,7 @@ impl Storage {
                     .try_reserve_exact(size)
                     .map_err(|_| StorageError::Workspace)?;
                 scratch.resize(size, 0);
-                reply(Reply::Ready { range })?;
+                reply(Reply::Ready { range, full })?;
                 while !stop.load(Ordering::Acquire) {
                     let command = requests.wait(None).map_err(|_| StorageError::Worker)?;
                     if stop.load(Ordering::Acquire) {
@@ -265,7 +267,11 @@ impl Storage {
                                     &record.summary.encode(),
                                     &mut scratch,
                                 )
-                                .and_then(|cursor| history.range().map(|range| (cursor, range)));
+                                .and_then(|cursor| {
+                                    let range = history.range()?;
+                                    let full = history.remaining_records()? == Some(0);
+                                    Ok((cursor, range, full))
+                                });
                             reply(Reply::Commit {
                                 sequence: record.sequence,
                                 result,
@@ -356,7 +362,7 @@ impl Storage {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{
         num::NonZeroU32,
@@ -412,9 +418,9 @@ mod tests {
         assert_eq!(schedule.deadline(), start + Duration::from_secs(300));
     }
 
-    struct TestNor {
-        bytes: Arc<Mutex<Vec<u8>>>,
-        gate: Option<(SyncSender<()>, Receiver<()>)>,
+    pub(crate) struct TestNor {
+        pub(crate) bytes: Arc<Mutex<Vec<u8>>>,
+        pub(crate) gate: Option<(SyncSender<()>, Receiver<()>)>,
     }
     impl Partition for TestNor {
         fn geometry(&self) -> flash::Geometry {
@@ -448,7 +454,7 @@ mod tests {
             Ok(())
         }
     }
-    fn next_reply(storage: &mut Storage, wake: &Receiver<()>) -> Reply {
+    pub(crate) fn next_reply(storage: &mut Storage, wake: &Receiver<()>) -> Reply {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             if let Some(reply) = storage.poll() {
@@ -458,7 +464,7 @@ mod tests {
                 .unwrap();
         }
     }
-    fn make_summary(sequence: u64, gap: Gap) -> Scheduled {
+    pub(crate) fn make_summary(sequence: u64, gap: Gap) -> Scheduled {
         Scheduled {
             sequence,
             timestamp_us: 60_000_000 * (sequence + 1),
@@ -473,7 +479,9 @@ mod tests {
 
     #[test]
     fn slow_storage_reserves_replies_and_reopens_committed_summary() {
-        let bytes = Arc::new(Mutex::new(vec![0xff; 8192]));
+        let mut initial = vec![0xff; 8192];
+        initial[512] = 0; // Dirty unused sector: erase is necessary before commit.
+        let bytes = Arc::new(Mutex::new(initial));
         let (entered, entered_wait) = mpsc::sync_channel(1);
         let (release, release_wait) = mpsc::sync_channel(1);
         let (wake, wake_wait) = mpsc::sync_channel(4);
@@ -489,7 +497,7 @@ mod tests {
             },
         )
         .unwrap();
-        let Reply::Ready { range } = next_reply(&mut storage, &wake_wait) else {
+        let Reply::Ready { range, full: false } = next_reply(&mut storage, &wake_wait) else {
             panic!("history ready");
         };
         let cursor = range.next;
@@ -508,7 +516,7 @@ mod tests {
         assert!(!storage.read(demand));
         release.send(()).unwrap();
         assert!(
-            matches!(next_reply(&mut storage, &wake_wait), Reply::Commit { sequence: 0, result: Ok((committed, _)) } if committed == cursor)
+            matches!(next_reply(&mut storage, &wake_wait), Reply::Commit { sequence: 0, result: Ok((committed, _, false)) } if committed == cursor)
         );
         let Reply::Read {
             demand: returned,
@@ -522,7 +530,7 @@ mod tests {
         assert_eq!(read.record.meta.stream_id, 1);
         assert!(storage.commit(make_summary(2, Gap::Known(1))));
         let Reply::Commit {
-            result: Ok((second, _)),
+            result: Ok((second, _, true)),
             ..
         } = next_reply(&mut storage, &wake_wait)
         else {
@@ -534,7 +542,7 @@ mod tests {
         })
         .unwrap();
         assert!(
-            matches!(next_reply(&mut reopened, &wake_wait), Reply::Ready { range } if range.next.record_id == 3)
+            matches!(next_reply(&mut reopened, &wake_wait), Reply::Ready { range, full: true } if range.next.record_id == 3)
         );
         assert!(reopened.read(HistoryDemand {
             cursor: second,

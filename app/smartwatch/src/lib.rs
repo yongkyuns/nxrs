@@ -4,12 +4,12 @@
 mod activity;
 mod alerts;
 mod history;
-mod peer;
 mod optical;
+mod peer;
 mod runtime;
 pub use alerts::{Action, Alarm, Notice, NoticeKey};
 pub use history::{HistoryState, HistoryView};
-pub use runtime::run;
+pub use runtime::{events, run, run_with_pairing, Updates};
 
 use display::graphics::{Area, Raster};
 use display::{Display, Error, Size};
@@ -203,14 +203,15 @@ impl<D: Display> Watch<D> {
     pub fn run(
         &mut self,
         inbox: &messaging::Inbox<OwnerEvent>,
-        mut report: impl FnMut() -> Result<(Snapshot, Instant), Failure>,
+        mut report: impl FnMut(Option<Action>) -> Result<(Snapshot, Instant), Failure>,
     ) -> Result<(), Failure> {
         let mut retry_at = Instant::now();
         let mut failures = 0;
+        let mut action = None;
         loop {
             // Observe latest values on every turn. A full inbox already wakes
             // this owner, so a rejected refresh hint cannot hide a publication.
-            let (reading, next) = report()?;
+            let (reading, next) = report(action.take())?;
             let now = Instant::now();
             if now >= retry_at {
                 match self.present(reading) {
@@ -230,9 +231,7 @@ impl<D: Display> Watch<D> {
                 next.min(retry_at)
             };
             match inbox.wait(Some(deadline.saturating_duration_since(Instant::now()))) {
-                Ok(OwnerEvent::Touch(event, missed)) => {
-                    let _ = self.input(event, missed);
-                }
+                Ok(OwnerEvent::Touch(event, missed)) => action = self.input(event, missed),
                 Ok(OwnerEvent::Refresh) => {}
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(Failure::TouchClosed),

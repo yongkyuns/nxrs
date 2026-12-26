@@ -194,7 +194,8 @@ impl<'a, L: Listener> WatchPeer<'a, L> {
                 let peer = control.peer;
                 if self.current() == Some(peer) && self.pending_reply.is_none() {
                     let result = alerts.control(peer, control.payload(), wall, set_clock);
-                    clock_changed = result == Ok(Change::Clock);
+                    clock_changed =
+                        matches!(result, Ok(Change::Clock) | Err(ControlError::Clock(_)));
                     let message = reply(control.id, result);
                     match self.transfer.offer_control(peer, &message, now) {
                         Ok(_) => progressed = true,
@@ -374,5 +375,179 @@ mod tests {
             }),
             [1, 0x82, 9, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0]
         );
+    }
+    #[test]
+    #[ignore = "requires the native TLS profile and Python 3.13+ PSK support"]
+    fn actual_tls_peer_controls_and_resumes_committed_health_history() {
+        use crate::{
+            history::tests::{make_summary, next_reply, TestNor},
+            Alarm,
+        };
+        use connectivity::ble::{Link, PeripheralError};
+        use std::{
+            cell::Cell,
+            io::{self, Read, Write},
+            net::{Shutdown, TcpListener, TcpStream},
+            process::{Child, Command, Stdio},
+            sync::{mpsc, Arc, Mutex},
+            time::UNIX_EPOCH,
+        };
+
+        struct Fragmented(TcpStream);
+        impl Read for Fragmented {
+            fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+                let count = bytes.len().min(20);
+                self.0.read(&mut bytes[..count])
+            }
+        }
+        impl Write for Fragmented {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.write(&bytes[..bytes.len().min(20)])
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        impl Link for Fragmented {
+            fn abort(&mut self) {
+                let _ = self.0.shutdown(Shutdown::Both);
+            }
+        }
+        struct Loopback(TcpListener);
+        impl Listener for Loopback {
+            type Transport = Fragmented;
+            fn accept(&mut self) -> Result<Option<Fragmented>, PeripheralError> {
+                match self.0.accept() {
+                    Ok((stream, _)) => {
+                        stream
+                            .set_nonblocking(true)
+                            .map_err(|_| PeripheralError::Io)?;
+                        stream.set_nodelay(true).map_err(|_| PeripheralError::Io)?;
+                        Ok(Some(Fragmented(stream)))
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(None),
+                    Err(_) => Err(PeripheralError::Io),
+                }
+            }
+            fn idle_retry_at(&self) -> Option<Instant> {
+                Some(Instant::now() + Duration::from_millis(15))
+            }
+        }
+        struct Client(Child);
+        impl Drop for Client {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let (wake, wait) = mpsc::sync_channel(4);
+        let mut storage = Storage::start(
+            TestNor {
+                bytes: Arc::new(Mutex::new(vec![0xff; 8192])),
+                gate: None,
+            },
+            99,
+            move || {
+                let _ = wake.try_send(());
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            next_reply(&mut storage, &wait),
+            crate::history::Reply::Ready { .. }
+        ));
+        assert!(storage.commit(make_summary(0, recording::Gap::None)));
+        let crate::history::Reply::Commit {
+            result: Ok((_, range, _)),
+            ..
+        } = next_reply(&mut storage, &wait)
+        else {
+            panic!("committed summary")
+        };
+        let mut identity = tls::open().expect("select the native TLS qualification profile");
+        identity.reserve_connection_buffers(1).unwrap();
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let pairing =
+            Pairing::with_key(Loopback(listener), &identity, &[7; 32], deadline, false).unwrap();
+        let mut peer = WatchPeer::new(pairing);
+        let python =
+            std::env::var_os("NXRS_TEST_PYTHON").expect("set Python 3.13+ with TLS-PSK support");
+        let mut child = Client(
+            Command::new(python)
+                .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/peer.py"))
+                .arg(port.to_string())
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let wall = Cell::new(UNIX_EPOCH + Duration::from_secs(100));
+        let mut alerts = Alerts::default();
+        let mut first_key = None;
+        let mut sync_granted = false;
+        loop {
+            let now = Instant::now();
+            assert!(now < deadline, "watch peer timed out");
+            if let Some(crate::history::Reply::Read { demand, result }) = storage.poll() {
+                peer.history_reply(demand, result, now);
+            }
+            peer.service(now, wall.get(), &mut alerts, Some(&mut storage), |new| {
+                wall.set(new);
+                Ok(())
+            });
+            let (_, unread, notice, alarm) = alerts.view();
+            if unread == Some(2) {
+                let notice = notice.unwrap();
+                assert_eq!(notice.title(), b"CALL HOME");
+                first_key = Some(notice.key);
+                peer.dismiss(notice.key, &mut alerts, now);
+            } else if unread == Some(0) && !sync_granted {
+                let first = first_key.unwrap();
+                peer.sync_action(first.peer, false, Some(range), now);
+                sync_granted = peer.view().1;
+            } else if unread == Some(1)
+                && notice.is_some_and(|notice| notice.key.peer != first_key.unwrap().peer)
+            {
+                let notice = notice.unwrap();
+                assert_eq!(notice.title(), b"NEW PEER");
+                assert!(!peer.view().1);
+                // A local gesture captured against the retired generation cannot act now.
+                let first = first_key.unwrap();
+                peer.dismiss(first, &mut alerts, now);
+                peer.sync_action(first.peer, false, Some(range), now);
+                assert!(!peer.view().1);
+                assert_eq!(alerts.view().2.unwrap().key, notice.key);
+                assert_eq!(wall.get(), UNIX_EPOCH + Duration::from_secs(120));
+                assert_eq!(alarm, Alarm::Armed(180));
+                // Allow the independent peer to finish checking the invalid update response.
+                let _ = child.0.stdin.take().unwrap().write_all(b"done\n");
+                break;
+            }
+            let until = peer.deadline().min(deadline);
+            let wait_duration = until.saturating_duration_since(Instant::now());
+            if !wait_duration.is_zero() {
+                let _ = wait.recv_timeout(wait_duration.min(Duration::from_millis(30)));
+            }
+        }
+        // Continue owner turns until the independently parsed final response has flushed.
+        loop {
+            if let Some(status) = child.0.try_wait().unwrap() {
+                assert!(status.success());
+                break;
+            }
+            let now = Instant::now();
+            assert!(now < deadline);
+            peer.service(now, wall.get(), &mut alerts, Some(&mut storage), |new| {
+                wall.set(new);
+                Ok(())
+            });
+            if peer.deadline() > now {
+                let _ = wait.recv_timeout(Duration::from_millis(15));
+            }
+        }
+        storage.stop().unwrap();
+        assert!(sync_granted);
     }
 }

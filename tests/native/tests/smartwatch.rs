@@ -203,7 +203,7 @@ fn entry_event_loop_drains_touch_and_retires_on_closed_input() {
     let before = ALLOCATOR.snapshot();
     let mut first = true;
     assert!(matches!(
-        watch.run(&inbox, || {
+        watch.run(&inbox, |_| {
             let mut current = reading;
             if first {
                 current.steps = Some(42);
