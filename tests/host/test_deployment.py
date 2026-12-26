@@ -22,12 +22,15 @@ class DeploymentTests(unittest.TestCase):
         self.app = self.root / "app/demo/Cargo.toml"
         self.app.parent.mkdir(parents=True)
         self.app.write_text('[package]\nname="demo"\n[dependencies]\nimu={path="../../hal/imu"}\n')
-        for capability in PLATFORM.CAPABILITIES:
+        os_capabilities = {'execution', 'syslog', 'time'}
+        for capability in PLATFORM.CAPABILITIES - os_capabilities:
             directory = self.root / "hal" / capability
             directory.mkdir(parents=True)
             (directory / "Cargo.toml").write_text(
                 f'[package]\nname="nxrs-{capability}"\n[package.metadata.nxrs]\n'
                 'platforms=["mock","linux","macos","windows","nuttx"]\n')
+        (self.root / 'os').mkdir()
+        (self.root / 'os/Cargo.toml').write_text('[package]\nname="nxrs-os"\n[package.metadata.nxrs]\nplatforms=["nuttx"]\n')
         self.directory = self.root / "tests/profiles"
         self.directory.mkdir(parents=True)
         self.profile('mock', 'execution="any"\n[hal]\nimu="mock"\ngnss="mock"\n')
@@ -145,18 +148,18 @@ class DeploymentTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     PLATFORM.validate_target(profile, wrong)
 
-    def test_native_support_provider_resolves_from_shared_directory(self):
-        old = self.root / "hal/syslog"
-        shared = self.root / "shared/syslog"
-        shared.parent.mkdir()
-        old.rename(shared)
+    def test_os_package_owns_independent_native_admissions(self):
+        manifest = self.root / "os/Cargo.toml"
         self.profile('logging', '[hal]\nsyslog="nuttx"\n')
         profile = PLATFORM.resolve('logging', self.root)
-        self.assertEqual(profile['hal']['syslog'], 'nuttx')
-        lines = PLATFORM.cargo_output(profile, 'syslog', 'nuttx', self.root)
-        self.assertIn(f'cargo:rerun-if-changed={shared / "Cargo.toml"}', lines)
+        for capability in ('syslog', 'time', 'execution'):
+            lines = PLATFORM.cargo_output(profile, capability, 'nuttx', self.root)
+            self.assertIn(f'cargo:rerun-if-changed={manifest}', lines)
+            cfgs = [line for line in lines if line.startswith('cargo:rustc-cfg=')]
+            self.assertEqual(cfgs, ['cargo:rustc-cfg=platform="nuttx"'] if capability == 'syslog' else [])
+        old = self.root / 'hal/syslog'
         old.mkdir()
-        (old / 'Cargo.toml').write_bytes((shared / 'Cargo.toml').read_bytes())
+        (old / 'Cargo.toml').write_bytes(manifest.read_bytes())
         with self.assertRaisesRegex(ValueError, 'duplicate provider package'):
             PLATFORM.resolve('logging', self.root)
 

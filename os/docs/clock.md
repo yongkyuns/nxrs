@@ -29,7 +29,7 @@ unrepresentable values. `Io` can follow a native operation that already took
 effect and does not guarantee rollback. The [Rust contract](../src/clock.rs) defines
 the API.
 
-The NuttX adapter uses `libc::timespec` with a direct `clock_settime` declaration because the pinned NuttX libc omits that function. On qualified 32-bit targets it invokes `libc::adjtime` directly. LP64 NuttX has a wider native `timeval.tv_usec` than libc declares, so the target-header adapter translates that structure. The build compares the exact direct libc clock layouts and constants against the native headers. The configured clock admission and slew policy remain explicit, and no clock-control operation creates a worker.
+The NuttX adapter uses `libc::timespec` with a direct `clock_settime` declaration because the pinned NuttX libc omits that function. On qualified 32-bit targets it invokes `libc::adjtime` directly. LP64 NuttX has a wider native `timeval.tv_usec` than libc declares, so the target-header adapter translates that structure. The NuttX frontend gives ordinary target dependencies the same prepared libc source used by Rust std, preserving the checked-in Cargo lockfile. The ABI check compares the exact direct libc clock layouts and constants against native headers. The configured clock admission and slew policy remain explicit, and no clock-control operation creates a worker.
 
 ## NuttX binding
 

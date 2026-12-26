@@ -51,7 +51,7 @@ pub(crate) fn capability_directory(root: &Path, capability: &str) -> Result<Path
     let hal = root.join("hal").join(capability);
     let shared = root.join("shared").join(capability);
     let os = root.join("os");
-    if OS_CAPABILITIES.contains(&capability) && os.join("Cargo.toml").is_file() {
+    if OS_CAPABILITIES.contains(&capability) {
         if hal.join("Cargo.toml").is_file() || shared.join("Cargo.toml").is_file() {
             return Err(format!("duplicate provider package: {capability}"));
         }
