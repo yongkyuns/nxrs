@@ -10,8 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 use wire::{
-    Incoming, ReceiveStep, Receiver, CONTROL, HEADER, HISTORY_PREFIX, LIVE, MAX_BODY, META_BYTES,
-    POSITION_BYTES, RECORD, STATUS,
+    CONTROL, HEADER, HISTORY_PREFIX, Incoming, LIVE, MAX_BODY, META_BYTES, POSITION_BYTES, RECORD,
+    ReceiveStep, Receiver, STATUS,
 };
 
 pub use wire::{MAX_CONTROL_BYTES, MAX_HISTORY_CHUNK_BYTES, MAX_LIVE_BYTES};
@@ -233,6 +233,7 @@ pub struct Transfer {
     control: Output<{ HEADER + MAX_CONTROL_BYTES }>,
     live: Output<{ HEADER + MAX_BODY }>,
     live_key: Option<LiveLoss>,
+    live_flush_until: Option<Instant>,
     history: Output<{ HEADER + MAX_BODY }>,
     history_state: HistoryState,
     history_deadline: Option<Instant>,
@@ -249,6 +250,7 @@ impl Default for Transfer {
             control: Output::default(),
             live: Output::default(),
             live_key: None,
+            live_flush_until: None,
             history: Output::default(),
             history_state: HistoryState::Idle,
             history_deadline: None,
@@ -276,7 +278,7 @@ impl Transfer {
     /// An admitted live frame still has bytes or a flush outstanding.
     /// Product terminal controls that depend on these bytes must wait.
     pub fn live_pending(&self) -> bool {
-        self.live.busy()
+        self.live.busy() || self.live_flush_until.is_some()
     }
 
     /// An admitted control frame still has bytes or a flush outstanding.
@@ -323,6 +325,7 @@ impl Transfer {
             self.receiver.deadline(),
             self.control.deadline,
             self.live.deadline,
+            self.live_flush_until,
             self.history.deadline,
             self.history_deadline,
         ]
@@ -350,13 +353,9 @@ impl Transfer {
                 .connection()
                 .and_then(|connection| connection.read_wait_until());
             if pairing.notifying() {
-                let retry = pairing.notification_retry_at(poll).map(|retry| {
-                    if retry <= now {
-                        poll
-                    } else {
-                        retry
-                    }
-                });
+                let retry = pairing
+                    .notification_retry_at(poll)
+                    .map(|retry| if retry <= now { poll } else { retry });
                 input_wait.map_or(Some(poll), |deadline| {
                     Some(retry.map_or(deadline, |retry| retry.min(deadline)))
                 })
@@ -395,6 +394,7 @@ impl Transfer {
         self.control.reset();
         self.live.reset();
         self.live_key = None;
+        self.live_flush_until = None;
         self.history.reset();
         self.history_state = HistoryState::Idle;
         self.history_deadline = None;
@@ -629,7 +629,8 @@ impl Transfer {
     }
 
     fn expire_queued_live(&mut self, now: Instant) -> Option<LiveLoss> {
-        if !matches!(self.active, Some(Lane::Live)) && self.live.expired(now) {
+        let queued = self.live_flush_until.is_some() || !matches!(self.active, Some(Lane::Live));
+        if queued && self.live.expired(now) {
             self.live.reset();
             self.live_key.take()
         } else {
@@ -638,6 +639,28 @@ impl Transfer {
     }
 
     fn write_step(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<bool, Error> {
+        // TLS has accepted the preceding live frame, so its plaintext
+        // storage can hold one fresh frame while the ciphertext drains.
+        // The active lane and original deadline still protect its flush.
+        if let Some(deadline) = self.live_flush_until {
+            if now >= deadline {
+                return Err(Error::Timeout);
+            }
+            let complete = match io.flush() {
+                Ok(()) => true,
+                Err(error) if retry(&error) => false,
+                Err(error) => return Err(error.into()),
+            };
+            if now.max(Instant::now()) >= deadline {
+                return Err(Error::Timeout);
+            }
+            if complete {
+                self.live_flush_until = None;
+                self.active = None;
+            }
+            return Ok(complete);
+        }
+
         let lane = match self.active {
             Some(lane) => lane,
             None if self.control.busy() => Lane::Control,
@@ -658,6 +681,14 @@ impl Transfer {
             Lane::Live => self.live.step(io, now)?,
             Lane::History => self.history.step(io, now)?,
         };
+        if matches!(lane, Lane::Live)
+            && matches!(step, OutputStep::Progress)
+            && self.live.sent == self.live.len
+        {
+            self.live_flush_until = self.live.deadline;
+            self.live.reset();
+            self.live_key = None;
+        }
         if matches!(step, OutputStep::Complete) {
             self.active = None;
             match lane {
@@ -703,6 +734,11 @@ impl Transfer {
     }
 
     fn progress(&mut self, io: &mut impl PeerIo, now: Instant) -> Result<Turn, Error> {
+        if self.live_flush_until.is_some_and(|deadline| now >= deadline)
+            && io.peer() == self.peer
+        {
+            return Err(Error::Timeout);
+        }
         io.poll(now)?;
         let peer = io.peer();
         self.sync_peer(peer);

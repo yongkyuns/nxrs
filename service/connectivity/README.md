@@ -188,8 +188,12 @@ authenticated TLS connection.
 ### Progress and footprint
 
 There is one control, live and history output slot and one small input frame.
-Finish any immutable partial TLS frame and flush before selecting the next
-control, live or history slot, in that priority order. A slow history ACK
+Finish any immutable partial TLS frame and flush before sending the next
+control, live or history slot, in that priority order. Once TLS accepts all
+live plaintext, the same slot can hold one fresh sample while the preceding
+ciphertext drains. The original flush deadline and live-pending barrier stay
+active, so this adds no payload buffer and terminal control still follows
+delivery of all admitted live data. A slow history ACK
 does not block the other slots. A queued history chunk waits for spare
 capacity; once selected, its write/flush has a 100 ms deadline so a stalled
 partial history frame cannot monopolize the stream. At the modeled 10.5 kB/s

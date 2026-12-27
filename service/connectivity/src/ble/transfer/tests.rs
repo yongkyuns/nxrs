@@ -164,7 +164,7 @@ fn receive(
 fn drain(transfer: &mut Transfer, peer: &mut TestPeer, now: Instant) -> Result<(), Error> {
     for _ in 0..512 {
         transfer.service_peer(peer, now)?;
-        if !transfer.control.busy() && !transfer.live.busy() && !transfer.history.busy() {
+        if !transfer.control.busy() && !transfer.live_pending() && !transfer.history.busy() {
             return Ok(());
         }
     }
@@ -583,7 +583,7 @@ fn modeled_live_rate_and_expiry_with_bounded_peer_turns() {
         let mut body = reference_metadata(sample);
         body.extend_from_slice(&pcm);
         assert_eq!(peer.output, packet(4, 0, &body));
-        assert!(!transfer.live.busy());
+        assert!(!transfer.live_pending());
     }
     let state_bytes = std::mem::size_of::<Transfer>();
     println!("TRANSFER_STATE_BYTES {state_bytes}");
@@ -821,4 +821,78 @@ fn readiness_owner_continues_only_when_the_protocol_advances() {
     peer.flush_ready = true;
     assert!(transfer.service_peer(&mut peer, now).unwrap().progressed);
     assert!(!transfer.service_peer(&mut peer, now).unwrap().progressed);
+}
+
+#[test]
+fn accepted_live_frame_releases_plaintext_slot_until_flush() {
+    let now = Instant::now();
+    let mut transfer = Transfer::default();
+    let mut peer = TestPeer::new(Some(id(1)));
+    transfer.service_peer(&mut peer, now).unwrap();
+    let first_deadline = now + Duration::from_millis(100);
+    let second_deadline = now + Duration::from_millis(120);
+    transfer
+        .offer_live(id(1), meta(0), &[7; 164], first_deadline, now)
+        .unwrap();
+    peer.flush_ready = false;
+    transfer.service_peer(&mut peer, now).unwrap();
+    assert!(transfer.live_pending());
+    assert_eq!(transfer.next_deadline(), Some(first_deadline));
+    transfer
+        .offer_live(id(1), meta(320), &[8; 164], second_deadline, now)
+        .unwrap();
+    assert_eq!(
+        transfer.offer_live(id(1), meta(640), &[9; 164], second_deadline, now),
+        Err(OfferError::Busy)
+    );
+    transfer.service_peer(&mut peer, now).unwrap();
+    let mut first = reference_metadata(0);
+    first.extend_from_slice(&[7; 164]);
+    assert_eq!(peer.output, packet(4, 0, &first));
+    peer.flush_ready = true;
+    drain(&mut transfer, &mut peer, now).unwrap();
+    let mut second = reference_metadata(320);
+    second.extend_from_slice(&[8; 164]);
+    assert_eq!(
+        frames(&peer.output),
+        [(4, 0, first.as_slice()), (4, 0, second.as_slice())]
+    );
+    assert!(!transfer.live_pending());
+    assert_eq!(transfer.next_deadline(), None);
+}
+
+#[test]
+fn pending_live_flush_preserves_oldest_deadline_and_newer_loss_identity() {
+    let now = Instant::now();
+    let mut transfer = Transfer::default();
+    let mut peer = TestPeer::new(Some(id(1)));
+    transfer.service_peer(&mut peer, now).unwrap();
+    peer.flush_ready = false;
+    let deadline = now + Duration::from_millis(100);
+    transfer
+        .offer_live(id(1), meta(0), &[7; 164], deadline, now)
+        .unwrap();
+    transfer.service_peer(&mut peer, now).unwrap();
+    transfer
+        .offer_live(
+            id(1),
+            meta(320),
+            &[8; 164],
+            now + Duration::from_millis(50),
+            now,
+        )
+        .unwrap();
+    let turn = transfer
+        .service_peer(&mut peer, now + Duration::from_millis(51))
+        .unwrap();
+    assert_eq!(turn.expired_live.unwrap().first_sample, 320);
+    assert!(transfer.live_pending());
+    assert_eq!(transfer.next_deadline(), Some(deadline));
+    assert!(matches!(
+        transfer.service_peer(&mut peer, deadline),
+        Err(Error::Timeout)
+    ));
+    assert_eq!(peer.retirements, 1);
+    assert!(!transfer.live_pending());
+    assert_eq!(transfer.next_deadline(), None);
 }
