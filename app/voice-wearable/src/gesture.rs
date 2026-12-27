@@ -75,6 +75,11 @@ impl Gesture {
         if previous.is_some_and(|old| old.pressed == state.pressed) {
             return Ok(None);
         }
+        // A completed or revoked latched action needs no additional stop
+        // gesture. The next press starts a new selection.
+        if !busy && matches!(self.phase, Phase::Latched(_)) {
+            self.ready();
+        }
         let input = match (&self.phase, state.pressed) {
             (Phase::Unarmed, false) => {
                 self.ready();

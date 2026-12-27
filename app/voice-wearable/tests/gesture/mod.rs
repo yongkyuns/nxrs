@@ -1,6 +1,10 @@
 use super::*;
 
 fn edge(gesture: &mut Gesture, pressed: bool, at: u64) -> Option<Input> {
+    edge_with_busy(gesture, pressed, at, false)
+}
+
+fn edge_with_busy(gesture: &mut Gesture, pressed: bool, at: u64, busy: bool) -> Option<Input> {
     gesture
         .observe(
             button::State {
@@ -8,7 +12,7 @@ fn edge(gesture: &mut Gesture, pressed: bool, at: u64) -> Option<Input> {
                 observed_us: at,
             },
             at,
-            false,
+            busy,
         )
         .unwrap()
 }
@@ -46,7 +50,10 @@ fn deliberate_hold_confirms_each_mode_and_release_or_next_press_stops() {
             assert_eq!(edge(&mut gesture, false, now), Some(end));
         } else {
             assert_eq!(edge(&mut gesture, false, now), None);
-            assert_eq!(edge(&mut gesture, true, now + 10_000), Some(end));
+            assert_eq!(
+                edge_with_busy(&mut gesture, true, now + 10_000, true),
+                Some(end)
+            );
             assert_eq!(edge(&mut gesture, false, now + 20_000), None);
         }
         assert!(gesture.deadline().is_none());
@@ -115,10 +122,42 @@ fn rejected_push_to_talk_still_reports_release() {
     let mut gesture = Gesture::default();
     edge(&mut gesture, false, 0);
     edge(&mut gesture, true, 10);
-    assert_eq!(gesture.confirm(HOLD_US + 10, false), Some(Input::Button(true)));
+    assert_eq!(
+        gesture.confirm(HOLD_US + 10, false),
+        Some(Input::Button(true))
+    );
     gesture.reject_confirmation();
     assert_eq!(gesture.confirm(HOLD_US + 11, false), None);
-    assert_eq!(edge(&mut gesture, false, HOLD_US + 20), Some(Input::Button(false)));
+    assert_eq!(
+        edge(&mut gesture, false, HOLD_US + 20),
+        Some(Input::Button(false))
+    );
     edge(&mut gesture, true, HOLD_US + 30);
-    assert_eq!(gesture.confirm(2 * HOLD_US + 30, false), Some(Input::Button(true)));
+    assert_eq!(
+        gesture.confirm(2 * HOLD_US + 30, false),
+        Some(Input::Button(true))
+    );
+}
+
+#[test]
+fn revoked_sync_rearms_without_consuming_the_first_tap() {
+    let mut gesture = Gesture::default();
+    let mut now = 0;
+    edge(&mut gesture, false, now);
+    for _ in 0..2 {
+        for _ in 0..3 {
+            now += 10_000;
+            assert_eq!(edge(&mut gesture, true, now), None);
+            now += 40_000;
+            assert_eq!(edge(&mut gesture, false, now), None);
+        }
+        now += 10_000;
+        assert_eq!(edge(&mut gesture, true, now), None);
+        now += HOLD_US;
+        assert_eq!(gesture.confirm(now, false), Some(Input::BeginSync));
+        now += 10_000;
+        assert_eq!(edge_with_busy(&mut gesture, false, now, true), None);
+        // A disconnected peer revoked the grant. The next selection begins
+        // idle, and all three taps must belong to that new selection.
+    }
 }
