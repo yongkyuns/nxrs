@@ -21,7 +21,7 @@ Choose the smallest execution environment and device boundary that exercise the 
 
 A capability fixture can run on a physical board, in a CPU emulator, in NuttX SIM or in a host test. These are independent choices. The full Motion Tracker browser replay, for example, runs NuttX SIM with the sensor replay HALs and real NuttX display, touch and BLE interfaces.
 
-In a modeled NuttX I²C lower half, the chip protocol driver and the native resource calls above that lower half execute. The fixture implements the bus transactions in software, including when the CPU itself is emulated. To qualify MCU register-level controller behavior, use a peripheral model that supports the production MCU driver or a physical board.
+In a modeled NuttX I²C lower half, the chip protocol driver and the native resource calls above that lower half execute. The fixture implements the bus transactions in software, including when the CPU itself is emulated. For MCU register-level controller behavior, prefer instruction-level software-in-the-loop (SIL) with QEMU and a model of the selected MCU peripheral. A Cortex-M33 MPS2 image can qualify Arm instructions, exceptions and the NuttX runtime, while Nordic EasyDMA, PDM, QSPI and IPC require their own models. [QEMU's Nordic support](https://www.qemu.org/docs/master/system/arm/nrf.html) currently covers nRF51. The nRF5340 wearable builds therefore require a Nordic machine model or physical hardware for that level of testing. NuttX SIM remains useful for device-protocol and application integration tests.
 
 The [testing guide](testing.md) also describes portable unit tests, build and ABI checks, which address narrower parts of a firmware change.
 

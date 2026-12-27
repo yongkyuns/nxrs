@@ -7,7 +7,7 @@ mod peer;
 mod runtime;
 pub use alerts::{Action, Alarm, Alerts, Change, ControlError, Notice, NoticeKey};
 pub use history::{
-    HistoryPoint, HistoryState, HistoryView, PAYLOAD_FORMAT, PAYLOAD_VERSION, Recent, Summary,
+    HistoryPoint, HistoryState, HistoryView, PAYLOAD_FORMAT, PAYLOAD_VERSION, ReadSummary, Recent, Summary, read_summary,
 };
 pub use runtime::{Updates, events, run, run_with_pairing};
 

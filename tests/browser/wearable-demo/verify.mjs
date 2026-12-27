@@ -3,8 +3,17 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
 const wasm = await readFile(process.env.NXRS_WEARABLE_WASM || new URL('../../../target/wasm32-unknown-unknown/release/nxrs_wearable_browser.wasm', import.meta.url));
-async function demo() {
+async function demo(flash, app) {
   const {instance: {exports: e}} = await WebAssembly.instantiate(wasm);
+  if (flash) {
+    const p = e.flash_ptr(app);
+    assert.equal(e.flash_len(app), flash.length);
+    new Uint8Array(e.memory.buffer, p, flash.length).set(flash);
+  }
+  const flashImage = app => {
+    const p = e.flash_ptr(app);
+    return new Uint8Array(e.memory.buffer, p, e.flash_len(app)).slice();
+  };
   const state = app => {
     const pointer = e.status(app);
     return JSON.parse(new TextDecoder().decode(new Uint8Array(e.memory.buffer, pointer, e.status_len())));
@@ -12,7 +21,7 @@ async function demo() {
   const tap = (x,y) => { e.touch(0,x,y); e.touch(2,x,y); };
   const voiceTap = () => { e.button(1); e.advance(1,80); e.button(0); e.advance(1,80); };
   const hold = (ms = 350) => { e.button(1); e.advance(1,ms); e.button(0); };
-  return {e,state,tap,voiceTap,hold};
+  return {e,state,tap,voiceTap,hold,flashImage};
 }
 
 test('watch pixels, gestures, health freshness, alert and history consent', async () => {
@@ -89,4 +98,55 @@ test('voice capture and peer behavior from observed button gestures', async () =
   assert.equal(state(1).led,false); assert.equal(state(1).end,'CaptureFailed');
   const committed = state(1).committed;
   e.advance(1,60000); assert.equal(state(1).committed,committed);
+});
+
+test('watch reboot recovers flash history, revokes peer and commits a new summary', async () => {
+  const before = await demo();
+  before.e.advance(0,60000);
+  before.e.control(0,2,1);
+  before.tap(120,220); before.tap(120,110);
+  assert.equal(before.state(0).granted,true);
+  const after = await demo(before.flashImage(0),0);
+  assert.equal(after.state(0).history,1);
+  assert.equal(after.state(0).connected,false);
+  assert.equal(after.state(0).granted,false);
+  after.e.control(0,2,1);
+  after.e.control(0,6,0);
+  assert.equal(after.state(0).synced,0);
+  after.e.advance(0,60000);
+  assert.equal(after.state(0).history,2);
+  after.tap(120,220); after.tap(120,110); after.e.control(0,6,0);
+  assert.equal(after.state(0).synced,2);
+});
+
+test('voice reboot preserves committed clip bytes and discards interrupted capture state', async () => {
+  const before = await demo();
+  before.e.control(1,0,1);
+  before.e.button(1); before.e.advance(1,2200); before.e.button(0);
+  before.e.advance(1,600);
+  const committed = before.state(1).committed;
+  assert.ok(committed > 0);
+  before.voiceTap(); before.voiceTap(); before.voiceTap(); before.hold();
+  before.e.control(1,5,0);
+  const expected = new Int16Array(before.e.memory.buffer,before.e.audio_ptr(),before.e.audio_len()).slice();
+  assert.equal(expected.length,committed);
+  before.voiceTap(); // revoke the grant and stop the sync gesture
+  before.e.button(1); before.e.advance(1,2000);
+  assert.equal(before.state(1).led,true);
+  assert.ok(before.state(1).committed > 0);
+  assert.ok(before.state(1).accepted > before.state(1).committed);
+  const after = await demo(before.flashImage(1),1);
+  assert.equal(after.state(1).led,false);
+  assert.equal(after.state(1).connected,false);
+  assert.equal(after.state(1).retained,committed);
+  after.e.control(1,0,1); after.e.control(1,5,0);
+  assert.equal(after.e.audio_len(),0);
+  after.voiceTap(); after.voiceTap(); after.voiceTap(); after.hold();
+  after.e.control(1,5,0);
+  assert.deepEqual(new Int16Array(after.e.memory.buffer,after.e.audio_ptr(),after.e.audio_len()),expected);
+  after.voiceTap(); after.e.button(1); after.e.advance(1,1400); after.e.button(0);
+  after.e.advance(1,600);
+  assert.equal(after.state(1).end,'Finished');
+  assert.ok(after.state(1).retained > 0);
+  assert.notEqual(after.state(1).retained,committed);
 });

@@ -8,8 +8,10 @@ mod watch;
 
 use std::cell::RefCell;
 thread_local! {
-    static WATCH: RefCell<watch::Demo> = RefCell::new(watch::Demo::new());
-    static VOICE: RefCell<voice::Demo> = RefCell::new(voice::Demo::new());
+    static WATCH_FLASH: devices::Nor = devices::Nor::new(32);
+    static VOICE_FLASH: devices::Nor = devices::Nor::new(64);
+    static WATCH: RefCell<watch::Demo> = RefCell::new(WATCH_FLASH.with(|flash| watch::Demo::new(flash.clone())));
+    static VOICE: RefCell<voice::Demo> = RefCell::new(VOICE_FLASH.with(|flash| voice::Demo::new(flash.clone())));
     static STATUS: RefCell<String> = const { RefCell::new(String::new()) };
 }
 #[unsafe(no_mangle)]
@@ -63,4 +65,24 @@ pub extern "C" fn status(app: u32) -> *const u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn status_len() -> usize {
     STATUS.with_borrow(|buffer| buffer.len())
+}
+
+/// Export the fixed flash backing store for a reboot of the browser fixture.
+/// Restore bytes into a fresh instance before calling any app entry point.
+#[unsafe(no_mangle)]
+pub extern "C" fn flash_ptr(app: u32) -> *mut u8 {
+    if app == 0 {
+        WATCH_FLASH.with(devices::Nor::bytes)
+    } else {
+        VOICE_FLASH.with(devices::Nor::bytes)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn flash_len(app: u32) -> usize {
+    if app == 0 {
+        WATCH_FLASH.with(devices::Nor::len)
+    } else {
+        VOICE_FLASH.with(devices::Nor::len)
+    }
 }

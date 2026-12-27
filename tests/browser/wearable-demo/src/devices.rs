@@ -3,22 +3,33 @@ use audio::codec::ima_adpcm::BLOCK_BYTES;
 use connectivity::ble::transfer::{HistoryDemand, HistoryStatus};
 use flash::{Error, Geometry, Partition};
 use recording::{Record, RecordMeta};
-use std::num::NonZeroU32;
+use std::{cell::RefCell, num::NonZeroU32, rc::Rc};
 use voice_wearable::runtime::{PeerTurn, RuntimePeer};
 use voice_wearable::{AssistantPeer, Command, PeerError};
 
 const ERASE: usize = 4096;
 const PROGRAM: usize = 32;
-pub struct Nor(Vec<u8>);
+#[derive(Clone)]
+pub struct Nor(Rc<RefCell<Vec<u8>>>);
 impl Nor {
     pub fn new(sectors: usize) -> Self {
-        Self(vec![255; sectors * ERASE])
+        Self(Rc::new(RefCell::new(vec![255; sectors * ERASE])))
+    }
+
+    // The browser copies the flash bytes between independent WASM instances.
+    // The allocation is fixed for the instance lifetime.
+    pub fn bytes(&self) -> *mut u8 {
+        self.0.borrow_mut().as_mut_ptr()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.borrow().len()
     }
 }
 impl Partition for Nor {
     fn geometry(&self) -> Geometry {
         Geometry {
-            capacity: self.0.len() as u32,
+            capacity: self.len() as u32,
             program_size: PROGRAM as u32,
             erase_size: ERASE as u32,
         }
@@ -26,6 +37,7 @@ impl Partition for Nor {
     fn read(&mut self, offset: u32, output: &mut [u8]) -> Result<(), Error> {
         output.copy_from_slice(
             self.0
+                .borrow()
                 .get(offset as usize..offset as usize + output.len())
                 .ok_or(Error::Io)?,
         );
@@ -33,8 +45,8 @@ impl Partition for Nor {
     }
     fn program(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Error> {
         assert!(offset as usize % PROGRAM == 0 && bytes.len() % PROGRAM == 0);
-        let to = self
-            .0
+        let mut storage = self.0.borrow_mut();
+        let to = storage
             .get_mut(offset as usize..offset as usize + bytes.len())
             .ok_or(Error::Io)?;
         if !to.iter().zip(bytes).all(|(old, new)| old & new == *new) {
@@ -46,6 +58,7 @@ impl Partition for Nor {
     fn erase(&mut self, offset: u32, length: u32) -> Result<(), Error> {
         assert!(offset as usize % ERASE == 0 && length as usize % ERASE == 0);
         self.0
+            .borrow_mut()
             .get_mut(offset as usize..offset as usize + length as usize)
             .ok_or(Error::Io)?
             .fill(255);

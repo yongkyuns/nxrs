@@ -2,6 +2,7 @@ const $ = id => document.getElementById(id);
 const isVoice = new URLSearchParams(location.search).get('app') === 'voice';
 const app = isVoice ? 1 : 0;
 let firmware;
+let module;
 let running = true;
 let lastTick = performance.now();
 let lastDraws = -1;
@@ -38,7 +39,7 @@ function render() {
     $('alert-shortcuts').hidden = s.page !== 'Alerts';
     put('battery-value', `${s.battery}%`);
   } else {
-    for (const key of ['feedback', 'accepted', 'committed', 'message']) put(`voice-${key}`, s[key]);
+    for (const key of ['feedback', 'accepted', 'committed', 'retained', 'message']) put(`voice-${key}`, s[key]);
     put('voice-blocks', s.live_blocks);
     put('voice-end', s.end ?? '—');
     put('voice-outcome', s.outcome ?? '—');
@@ -60,6 +61,26 @@ function tick() {
 function action(fn) { tick(); fn(); render(); }
 const control = (id, command, value = 0) => $(id).addEventListener('click', () => action(() => firmware.control(app, command, value)));
 const check = (id, command) => $(id).addEventListener('change', e => action(() => firmware.control(app, command, Number(e.target.checked))));
+function reboot() {
+  const count = firmware.flash_len(app);
+  const pointer = firmware.flash_ptr(app);
+  const flash = new Uint8Array(firmware.memory.buffer, pointer, count).slice();
+  // Start a new VM. Transfer flash only, before the lazy Rust owner opens it.
+  firmware = new WebAssembly.Instance(module).exports;
+  const restored = firmware.flash_ptr(app);
+  new Uint8Array(firmware.memory.buffer, restored, firmware.flash_len(app)).set(flash);
+  const demo = $(isVoice ? 'voice-demo' : 'watch-demo');
+  for (const input of demo.querySelectorAll('input')) {
+    if (input.type === 'checkbox') input.checked = input.defaultChecked;
+    else input.value = input.defaultValue;
+  }
+  for (const select of demo.querySelectorAll('select')) select.selectedIndex = 0;
+  running = true;
+  lastTick = performance.now();
+  lastDraws = -1;
+  put('watch-pause', 'Pause clock');
+  render();
+}
 function bindWatch() {
   const canvas = $('panel');
   let pointer = null;
@@ -116,9 +137,10 @@ function bindVoice() {
 try {
   const response = await fetch('wearable.wasm');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  ({instance: {exports: firmware}} = await WebAssembly.instantiate(await response.arrayBuffer()));
+  ({module, instance: {exports: firmware}} = await WebAssembly.instantiate(await response.arrayBuffer()));
   put('demo-title', isVoice ? 'Voice wearable' : 'Smartwatch');
   (isVoice ? bindVoice : bindWatch)();
+  $(isVoice ? 'voice-reboot' : 'watch-reboot').addEventListener('click', reboot);
   $(isVoice ? 'voice-demo' : 'watch-demo').hidden = false;
   $('loading').hidden = true;
   lastTick = performance.now();

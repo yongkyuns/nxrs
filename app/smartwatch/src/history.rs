@@ -194,13 +194,13 @@ enum Command {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ReadSummary {
+pub struct ReadSummary {
     pub record: Record,
     pub bytes: [u8; PAYLOAD_BYTES],
 }
 
 impl ReadSummary {
-    fn point(self) -> HistoryPoint {
+    pub fn point(self) -> HistoryPoint {
         HistoryPoint {
             steps: (self.bytes[0] & 2 != 0)
                 .then(|| u32::from_le_bytes(self.bytes[9..13].try_into().unwrap())),
@@ -210,7 +210,7 @@ impl ReadSummary {
     }
 }
 
-fn read_summary<P: Partition>(
+pub fn read_summary<P: Partition>(
     history: &mut History<P>,
     cursor: Cursor,
 ) -> Result<ReadSummary, recording::Error> {
