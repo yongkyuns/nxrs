@@ -1,0 +1,211 @@
+--- a/NRF52840_PDM.cs
++++ b/NRF52840_PDM.cs
+@@ -12,14 +12,19 @@
+ using Antmicro.Renode.Core.Structure.Registers;
+ using Antmicro.Renode.Logging;
+ using Antmicro.Renode.Peripherals.Miscellaneous;
++using Antmicro.Renode.Peripherals.Timers;
++using Antmicro.Renode.Time;
+ using Antmicro.Renode.Utilities;
+ 
+ namespace Antmicro.Renode.Peripherals.Sound
+ {
+-    public class NRF52840_PDM : BasicDoubleWordPeripheral, IKnownSize, INRFEventProvider
++    public class NRF52840_PDM_Buffered : BasicDoubleWordPeripheral, IKnownSize, INRFEventProvider
+     {
+-        public NRF52840_PDM(IMachine machine) : base(machine)
+-        {
++        public NRF52840_PDM_Buffered(IMachine machine) : base(machine)
++        {
++            sampleTimer = new LimitTimer(machine.ClockSource, 16000, this, "samples",
++                limit: 1, direction: Direction.Ascending, eventEnabled: true);
++            sampleTimer.LimitReached += InputSamples;
+             CreateRegisters();
+             IRQ = new GPIO();
+             Reset();
+@@ -31,8 +36,7 @@
+             IRQ.Unset();
+             decoderLeft?.Reset();
+             decoderRight?.Reset();
+-            sampleThread?.Dispose();
+-            sampleThread = null;
++            sampleTimer.Reset();
+             inputFileLeft = "";
+             inputFileRight = "";
+             multiplierL = 1.0;
+@@ -152,13 +156,9 @@
+ 
+         private void InputSamples()
+         {
+-            var currentPointer = samplePtr.Value;
+-            eventStarted.Value = true;
+-            EventTriggered?.Invoke((uint)Registers.EventsStarted);
+-            UpdateInterrupts();
+-
+-            var samplesCount = (uint)maxSamplesCount.Value;
+-            var doubleWordsCount = samplesCount / 2;
++            var currentPointer = activePointer;
++            var samplesCount = activeCount;
++            var doubleWordsCount = (samplesCount + 1) / 2;
+             var preparedDoubleWords = new uint[doubleWordsCount];
+ 
+             switch(numberOfChannels)
+@@ -186,7 +186,7 @@
+                 if(index % 2 == 0)
+                 {
+                     // One sample left
+-                    preparedDoubleWords[(index / 2) - 1] = prev;
++                    preparedDoubleWords[(index / 2) - 1] = Misc.SwapBytesUShort(prev);
+                 }
+ 
+                 break;
+@@ -217,15 +217,23 @@
+                 break;
+             }
+ 
+-            foreach(uint i in preparedDoubleWords)
+-            {
+-                sysbus.WriteDoubleWord(currentPointer, i);
++            for(var i = 0; i < samplesCount / 2; i++)
++            {
++                sysbus.WriteDoubleWord(currentPointer, preparedDoubleWords[i]);
+                 currentPointer += 4;
++            }
++            if(samplesCount % 2 != 0)
++            {
++                sysbus.WriteWord(currentPointer, (ushort)preparedDoubleWords[doubleWordsCount - 1]);
+             }
+ 
+             eventEnd.Value = true;
+             EventTriggered?.Invoke((uint)Registers.EventsEnd);
+             UpdateInterrupts();
++            if(sampleTimer.Enabled)
++            {
++                LatchBuffer();
++            }
+         }
+ 
+         private void CreateRegisters()
+@@ -282,7 +290,8 @@
+                 .WithReservedBits(3, 29)
+                 .WithWriteCallback((_, __) => UpdateInterrupts());
+             Registers.Enable.Define(this, 0x0)
+-                .WithFlag(0, out enablePDM, name: "ENABLE")
++                .WithFlag(0, out enablePDM, changeCallback: (_, enabled) =>
++                    { if(!enabled) sampleTimer.Enabled = false; }, name: "ENABLE")
+                 .WithReservedBits(1, 31);
+             Registers.PdmClockControl.Define(this, 0x08400000)
+                 .WithValueField(0, 32,
+@@ -333,15 +342,6 @@
+                 .WithValueField(0, 32, out samplePtr, name: "PTR");
+             Registers.SampleBufferSize.Define(this, 0x0)
+                 .WithValueField(0, 15, out maxSamplesCount,
+-                    writeCallback: (oldval, val) =>
+-                    {
+-                        if(oldval != val && sampleThread != null)
+-                        {
+-                            // Need to restart thread to change how often it fires
+-                            this.Log(LogLevel.Debug, "Setting MaxSampleCount to {0}", val);
+-                            StartPDMThread();
+-                        }
+-                    },
+                     name: "MAXCNT")
+                 .WithReservedBits(15, 17);
+             Registers.PinSelectClk.Define(this, 0xFFFFFFFF)
+@@ -356,62 +356,46 @@
+                 .WithTaggedFlag("CONNECT", 31);
+         }
+ 
+-        private bool StartPDMThread()
+-        {
+-            StopPDMThread();
+-
+-            if(maxSamplesCount.Value == 0)
+-            {
+-                // Crate stub ManagedThread just to make clear that it was started, but just send
+-                // eventStarted Interrupt - software might configure proper value in the IRQ handler
+-                sampleThread = machine.ObtainManagedThread(InputSamples, 1);
+-                eventStarted.Value = true;
+-                EventTriggered?.Invoke((uint)Registers.EventsStarted);
+-                UpdateInterrupts();
+-                return false;
+-            }
+-            // Since we handle all samples in one go we have to calculate how often should we do it
+-            var eventFrequency = (sampleFrequency / (int)(maxSamplesCount.Value)) * numberOfChannels;
+-            sampleThread = machine.ObtainManagedThread(InputSamples, (uint)eventFrequency);
+-            sampleThread.Start();
+-            return true;
++        private void LatchBuffer()
++        {
++            // PTR and MAXCNT are double-buffered. Software can write the
++            // next descriptor as soon as STARTED has been delivered.
++            activePointer = samplePtr.Value;
++            activeCount = (uint)maxSamplesCount.Value;
++            if(activeCount == 0)
++            {
++                Stop();
++                return;
++            }
++            sampleTimer.Frequency = sampleFrequency * numberOfChannels;
++            sampleTimer.Limit = activeCount;
++            sampleTimer.ResetValue();
++            sampleTimer.Enabled = true;
++            eventStarted.Value = true;
++            EventTriggered?.Invoke((uint)Registers.EventsStarted);
++            UpdateInterrupts();
+         }
+ 
+         private void Stop()
+         {
++            sampleTimer.Enabled = false;
+             eventStopped.Value = true;
+             EventTriggered?.Invoke((uint)Registers.EventsStopped);
+             UpdateInterrupts();
+-            this.Log(LogLevel.Debug, "Event Stopped");
+         }
+ 
+         private void Start()
+         {
+-            if(!enablePDM.Value)
+-            {
+-                this.Log(LogLevel.Warning, "Trying to start samples aquisition before enabling peripheral. Will not start");
++            if(!enablePDM.Value || sampleTimer.Enabled)
++            {
+                 return;
+             }
+-
+             if(inputFileLeft == "" || (numberOfChannels == 2 && inputFileRight == ""))
+             {
+-                this.Log(LogLevel.Error, "Trying to start reception with not enough input files - please set input using `SetinputFile`. Aborting.");
++                this.Log(LogLevel.Error, "Set PDM input using SetInputFile before starting.");
+                 return;
+             }
+-
+-            StartPDMThread();
+-        }
+-
+-        private bool StopPDMThread()
+-        {
+-            if(sampleThread == null)
+-            {
+-                return false;
+-            }
+-            sampleThread.Stop();
+-            sampleThread.Dispose();
+-            sampleThread = null;
+-            return true;
++            LatchBuffer();
+         }
+ 
+         private IFlagRegisterField enablePDM;
+@@ -423,7 +407,9 @@
+         private IFlagRegisterField eventStopped;
+         private IFlagRegisterField eventStarted;
+         private IFlagRegisterField eventEnd;
+-        private IManagedThread sampleThread;
++        private readonly LimitTimer sampleTimer;
++        private ulong activePointer;
++        private uint activeCount;
+         private double multiplierR;
+ 
+         private PCMDecoder decoderLeft;

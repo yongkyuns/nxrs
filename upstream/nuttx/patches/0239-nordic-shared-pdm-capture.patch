@@ -1,0 +1,739 @@
+diff --git a/arch/arm/src/nrf53/nrf53_pdm.c b/arch/arm/src/common/nordic_pdm.c
+similarity index 87%
+rename from arch/arm/src/nrf53/nrf53_pdm.c
+rename to arch/arm/src/common/nordic_pdm.c
+index 8525bec5e471b55de09d3e8af2155b74d998b884..6ea9850df1b346a47461ef545ac842c487b49fa4 100644
+--- a/arch/arm/src/nrf53/nrf53_pdm.c
++++ b/arch/arm/src/common/nordic_pdm.c
+@@ -1,5 +1,5 @@
+ /****************************************************************************
+- * arch/arm/src/nrf53/nrf53_pdm.c
++ * arch/arm/src/common/nordic_pdm.c
+  *
+  * SPDX-License-Identifier: Apache-2.0
+  *
+@@ -40,10 +40,8 @@
+ #include <sched.h>
+ 
+ #include "arm_internal.h"
+-#include "nrf53_pdm.h"
+-#include "hardware/nrf53_pdm.h"
+-#include "hardware/nrf53_tim.h"
+-#include "hardware/nrf53_utils.h"
++#include "nordic_pdm_chip.h"
++#include "nordic_pdm_regs.h"
+ 
+ /****************************************************************************
+  * Pre-processor Definitions
+@@ -57,9 +55,6 @@
+ #define PDM_PERIOD_US     20000u
+ #define PDM_LATE_US       12000
+ #define PDM_EARLY_US      2000
+-#define PDM_TIMER(reg)    (NRF53_TIMER2_BASE + NRF53_TIM_##reg##_OFFSET)
+-#define PDM_TIMER_CAPTURE (NRF53_TIMER2_BASE + NRF53_TIM_TASKS_CAPTURE_OFFSET(0))
+-#define PDM_TIMER_CC      (NRF53_TIMER2_BASE + NRF53_TIM_CC_OFFSET(0))
+ #define PDM_STOP_TICKS    MSEC2TICK(100)
+ #define PDM_PIN_MASK      (GPIO_PIN_MASK | GPIO_PORT_MASK)
+ 
+@@ -73,7 +68,7 @@ struct pdm_queue_s
+   uint8_t count;
+ };
+ 
+-struct nrf53_pdm_s
++struct nordic_pdm_s
+ {
+   struct audio_lowerhalf_s dev;
+   struct work_s work;
+@@ -112,7 +107,7 @@ static uint32_t g_pdm_scratch[PDM_BYTES / sizeof(uint32_t)];
+  * Private Functions
+  ****************************************************************************/
+ 
+-/* The app core is one CPU; the network core does not access PDM.  Every
++/* The configured PDM controller is owned by one CPU.  Every
+  * queue, pointer and state transition below is protected by a NuttX critical
+  * section.  Only STARTED grants permission to write the next DMA pointer.
+  * A NULL active/next denotes the permanently owned scratch buffer.
+@@ -162,7 +157,7 @@ static FAR struct ap_buffer_s *pdm_pop(FAR struct pdm_queue_s *queue)
+   return apb;
+ }
+ 
+-static unsigned int pdm_owned(FAR struct nrf53_pdm_s *priv)
++static unsigned int pdm_owned(FAR struct nordic_pdm_s *priv)
+ {
+   return priv->pending.count + priv->ready.count +
+          (priv->active != NULL) + (priv->next != NULL) +
+@@ -177,7 +172,7 @@ static bool pdm_overlap(FAR struct ap_buffer_s *a,
+                      (uintptr_t)b->samp < (uintptr_t)a->samp + PDM_BYTES));
+ }
+ 
+-static bool pdm_contains(FAR struct nrf53_pdm_s *priv,
++static bool pdm_contains(FAR struct nordic_pdm_s *priv,
+                          FAR struct ap_buffer_s *apb)
+ {
+   unsigned int i;
+@@ -221,7 +216,7 @@ static bool pdm_valid(FAR struct ap_buffer_s *apb)
+          addr <= (uintptr_t)CONFIG_RAM_START + CONFIG_RAM_SIZE - PDM_BYTES;
+ }
+ 
+-static void pdm_notify(FAR struct nrf53_pdm_s *priv)
++static void pdm_notify(FAR struct nordic_pdm_s *priv)
+ {
+   /* HPWORK queues the embedded work structure and posts its semaphore.
+    * It does not allocate or execute the audio upper-half in the ISR.
+@@ -248,14 +243,14 @@ static void pdm_notify(FAR struct nrf53_pdm_s *priv)
+               priv->stopping = true;
+               if (priv->running)
+                 {
+-                  putreg32(1, NRF53_PDM_TASKS_STOP);
++                  putreg32(1, PDM_REG_TASKS_STOP);
+                 }
+             }
+         }
+     }
+ }
+ 
+-static void pdm_request_stop(FAR struct nrf53_pdm_s *priv, uint16_t fault)
++static void pdm_request_stop(FAR struct nordic_pdm_s *priv, uint16_t fault)
+ {
+   if (fault != 0 && priv->fault == 0)
+     {
+@@ -267,7 +262,7 @@ static void pdm_request_stop(FAR struct nrf53_pdm_s *priv, uint16_t fault)
+       priv->stopping = true;
+       if (priv->running)
+         {
+-          putreg32(1, NRF53_PDM_TASKS_STOP);
++          putreg32(1, PDM_REG_TASKS_STOP);
+         }
+     }
+ 
+@@ -277,7 +272,7 @@ static void pdm_request_stop(FAR struct nrf53_pdm_s *priv, uint16_t fault)
+     }
+ }
+ 
+-static void pdm_begin(FAR struct nrf53_pdm_s *priv)
++static void pdm_begin(FAR struct nordic_pdm_s *priv)
+ {
+   if (!priv->started || priv->running || priv->stopping ||
+       priv->pending.count != PDM_BUFFERS)
+@@ -285,18 +280,18 @@ static void pdm_begin(FAR struct nrf53_pdm_s *priv)
+       return;
+     }
+ 
+-  pdm_clear(NRF53_PDM_EVENTS_STARTED);
+-  pdm_clear(NRF53_PDM_EVENTS_END);
+-  pdm_clear(NRF53_PDM_EVENTS_STOPPED);
+-  nrf53_clrpend(NRF53_IRQ_PDM);
++  pdm_clear(PDM_REG_EVENTS_STARTED);
++  pdm_clear(PDM_REG_EVENTS_END);
++  pdm_clear(PDM_REG_EVENTS_STOPPED);
++  PDM_CLEAR_PENDING(PDM_IRQ);
+   priv->warmup = PDM_WARMUP;
+   priv->first_started = true;
+   priv->running = true;
+-  putreg32((uintptr_t)g_pdm_scratch, NRF53_PDM_SAMPLE_PTR);
+-  putreg32(PDM_SAMPLES, NRF53_PDM_SAMPLE_MAXCNT);
+-  putreg32(PDM_ENABLE, NRF53_PDM_ENABLE);
+-  putreg32(PDM_INT_CAPTURE, NRF53_PDM_INTENSET);
+-  up_enable_irq(NRF53_IRQ_PDM);
++  putreg32((uintptr_t)g_pdm_scratch, PDM_REG_SAMPLE_PTR);
++  putreg32(PDM_SAMPLES, PDM_REG_SAMPLE_MAXCNT);
++  putreg32(PDM_ENABLE, PDM_REG_ENABLE);
++  putreg32(PDM_INT_CAPTURE, PDM_REG_INTENSET);
++  up_enable_irq(PDM_IRQ);
+   /* TIMER2 is reserved by Kconfig.  Run it at 1 MHz without an IRQ or
+    * dependency on scheduler ticks, which can be lost if IRQs are masked.
+    */
+@@ -310,15 +305,15 @@ static void pdm_begin(FAR struct nrf53_pdm_s *priv)
+   putreg32(1, PDM_TIMER(TASKS_CLEAR));
+   priv->end_time = 0;
+   putreg32(1, PDM_TIMER(TASKS_START));
+-  putreg32(1, NRF53_PDM_TASKS_START);
++  putreg32(1, PDM_REG_TASKS_START);
+ }
+ 
+ static int pdm_interrupt(int irq, FAR void *context, FAR void *arg)
+ {
+-  FAR struct nrf53_pdm_s *priv = arg;
++  FAR struct nordic_pdm_s *priv = arg;
+   irqstate_t flags = enter_critical_section();
+-  bool stopped = pdm_event(NRF53_PDM_EVENTS_STOPPED);
+-  bool started = pdm_event(NRF53_PDM_EVENTS_STARTED);
++  bool stopped = pdm_event(PDM_REG_EVENTS_STOPPED);
++  bool started = pdm_event(PDM_REG_EVENTS_STARTED);
+   uint32_t now;
+   int32_t late;
+ 
+@@ -328,10 +323,10 @@ static int pdm_interrupt(int irq, FAR void *context, FAR void *arg)
+        * STOPPED is the hardware barrier for both active and next pointers.
+        */
+ 
+-      putreg32(PDM_INT_ALL, NRF53_PDM_INTENCLR);
+-      putreg32(0, NRF53_PDM_ENABLE);
+-      up_disable_irq(NRF53_IRQ_PDM);
+-      pdm_clear(NRF53_PDM_EVENTS_END);
++      putreg32(PDM_INT_ALL, PDM_REG_INTENCLR);
++      putreg32(0, PDM_REG_ENABLE);
++      up_disable_irq(PDM_IRQ);
++      pdm_clear(PDM_REG_EVENTS_END);
+       putreg32(1, PDM_TIMER(TASKS_STOP));
+       priv->running = false;
+       pdm_request_stop(priv, priv->stopping ? 0 : EIO);
+@@ -386,14 +381,14 @@ static int pdm_interrupt(int irq, FAR void *context, FAR void *arg)
+                * it is explicitly enqueued.  Stop on starvation.
+                */
+ 
+-              putreg32((uintptr_t)g_pdm_scratch, NRF53_PDM_SAMPLE_PTR);
++              putreg32((uintptr_t)g_pdm_scratch, PDM_REG_SAMPLE_PTR);
+               pdm_request_stop(priv, EOVERFLOW);
+               goto out;
+             }
+         }
+ 
+       putreg32(priv->next == NULL ? (uintptr_t)g_pdm_scratch :
+-               (uintptr_t)priv->next->samp, NRF53_PDM_SAMPLE_PTR);
++               (uintptr_t)priv->next->samp, PDM_REG_SAMPLE_PTR);
+       if (priv->ready.count != 0)
+         {
+           pdm_notify(priv);
+@@ -407,7 +402,7 @@ out:
+ 
+ static void pdm_worker(FAR void *arg)
+ {
+-  FAR struct nrf53_pdm_s *priv = arg;
++  FAR struct nordic_pdm_s *priv = arg;
+   FAR struct ap_buffer_s *apb;
+   irqstate_t flags;
+   uint16_t reason;
+@@ -579,7 +574,7 @@ static int pdm_getcaps(FAR struct audio_lowerhalf_s *dev, int type,
+ static int pdm_configure(FAR struct audio_lowerhalf_s *dev,
+                          FAR const struct audio_caps_s *caps)
+ {
+-  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  FAR struct nordic_pdm_s *priv = (FAR struct nordic_pdm_s *)dev;
+   irqstate_t flags;
+   int ret = OK;
+ 
+@@ -612,7 +607,7 @@ static int pdm_configure(FAR struct audio_lowerhalf_s *dev,
+ 
+ static int pdm_start(FAR struct audio_lowerhalf_s *dev)
+ {
+-  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  FAR struct nordic_pdm_s *priv = (FAR struct nordic_pdm_s *)dev;
+   irqstate_t flags = enter_critical_section();
+   int ret = OK;
+ 
+@@ -632,7 +627,7 @@ static int pdm_start(FAR struct audio_lowerhalf_s *dev)
+ 
+ static int pdm_stop(FAR struct audio_lowerhalf_s *dev)
+ {
+-  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  FAR struct nordic_pdm_s *priv = (FAR struct nordic_pdm_s *)dev;
+   irqstate_t flags = enter_critical_section();
+   int ret;
+ 
+@@ -686,7 +681,7 @@ static int pdm_alloc(FAR struct audio_lowerhalf_s *dev,
+ static int pdm_free(FAR struct audio_lowerhalf_s *dev,
+                     FAR struct audio_buf_desc_s *desc)
+ {
+-  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  FAR struct nordic_pdm_s *priv = (FAR struct nordic_pdm_s *)dev;
+   irqstate_t flags;
+   bool owned;
+ 
+@@ -710,7 +705,7 @@ static int pdm_free(FAR struct audio_lowerhalf_s *dev,
+ static int pdm_enqueue(FAR struct audio_lowerhalf_s *dev,
+                         FAR struct ap_buffer_s *apb)
+ {
+-  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  FAR struct nordic_pdm_s *priv = (FAR struct nordic_pdm_s *)dev;
+   irqstate_t flags;
+   int ret = OK;
+ 
+@@ -777,7 +772,7 @@ static int pdm_ioctl(FAR struct audio_lowerhalf_s *dev, int cmd,
+ 
+ static int pdm_reserve(FAR struct audio_lowerhalf_s *dev)
+ {
+-  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  FAR struct nordic_pdm_s *priv = (FAR struct nordic_pdm_s *)dev;
+   irqstate_t flags = enter_critical_section();
+   int ret = OK;
+ 
+@@ -797,7 +792,7 @@ static int pdm_reserve(FAR struct audio_lowerhalf_s *dev)
+ 
+ static int pdm_release(FAR struct audio_lowerhalf_s *dev)
+ {
+-  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  FAR struct nordic_pdm_s *priv = (FAR struct nordic_pdm_s *)dev;
+   int ret = pdm_stop(dev);
+   irqstate_t flags;
+ 
+@@ -820,7 +815,7 @@ static int pdm_release(FAR struct audio_lowerhalf_s *dev)
+ 
+ static int pdm_shutdown(FAR struct audio_lowerhalf_s *dev)
+ {
+-  FAR struct nrf53_pdm_s *priv = (FAR struct nrf53_pdm_s *)dev;
++  FAR struct nordic_pdm_s *priv = (FAR struct nordic_pdm_s *)dev;
+   irqstate_t flags = enter_critical_section();
+ 
+   priv->orphaned = true;
+@@ -852,7 +847,7 @@ static const struct audio_ops_s g_pdm_ops =
+   .release       = pdm_release,
+ };
+ 
+-static struct nrf53_pdm_s g_pdm =
++static struct nordic_pdm_s g_pdm =
+ {
+   .dev.ops = &g_pdm_ops,
+   .retired = SEM_INITIALIZER(0),
+@@ -863,10 +858,10 @@ static struct nrf53_pdm_s g_pdm =
+  ****************************************************************************/
+ 
+ FAR struct audio_lowerhalf_s *
+-nrf53_pdm_initialize(nrf53_pinset_t clkpin, nrf53_pinset_t dinpin,
++PDM_INITIALIZE(PDM_PINSET clkpin, PDM_PINSET dinpin,
+                      bool rising_edge)
+ {
+-  FAR struct nrf53_pdm_s *priv = &g_pdm;
++  FAR struct nordic_pdm_s *priv = &g_pdm;
+ 
+   if (priv->initialised || (clkpin & PDM_PIN_MASK) == (dinpin & PDM_PIN_MASK) ||
+       (GPIO_PORT_DECODE(clkpin) == 1 && GPIO_PIN_DECODE(clkpin) >= 16) ||
+@@ -879,36 +874,36 @@ nrf53_pdm_initialize(nrf53_pinset_t clkpin, nrf53_pinset_t dinpin,
+            GPIO_OUTPUT | GPIO_VALUE_ZERO;
+   dinpin = (dinpin & (PDM_PIN_MASK | GPIO_DRIVE_MASK | GPIO_MODE_MASK)) |
+            GPIO_INPUT;
+-  if (nrf53_gpio_config(clkpin) < 0)
++  if (PDM_GPIO_CONFIG(clkpin) < 0)
+     {
+       return NULL;
+     }
+ 
+-  if (nrf53_gpio_config(dinpin) < 0)
++  if (PDM_GPIO_CONFIG(dinpin) < 0)
+     {
+-      nrf53_gpio_unconfig(clkpin);
++      PDM_GPIO_UNCONFIG(clkpin);
+       return NULL;
+     }
+ 
+-  putreg32(0, NRF53_PDM_ENABLE);
+-  putreg32(PDM_INT_ALL, NRF53_PDM_INTENCLR);
+-  putreg32(clkpin & PDM_PIN_MASK, NRF53_PDM_PSEL_CLK);
+-  putreg32(dinpin & PDM_PIN_MASK, NRF53_PDM_PSEL_DIN);
+-  putreg32(PDM_MCLK_PCLK32M, NRF53_PDM_MCLKCONFIG);
+-  putreg32(PDM_CLK_1280KHZ, NRF53_PDM_PDMCLKCTRL);
+-  putreg32(PDM_RATIO_80, NRF53_PDM_RATIO);
++  putreg32(0, PDM_REG_ENABLE);
++  putreg32(PDM_INT_ALL, PDM_REG_INTENCLR);
++  putreg32(clkpin & PDM_PIN_MASK, PDM_REG_PSEL_CLK);
++  putreg32(dinpin & PDM_PIN_MASK, PDM_REG_PSEL_DIN);
++  PDM_CLOCK_INIT();
++  putreg32(PDM_CLK_1280KHZ, PDM_REG_PDMCLKCTRL);
++  putreg32(PDM_RATIO_80, PDM_REG_RATIO);
+   putreg32(PDM_MODE_MONO | (rising_edge ? PDM_MODE_LEFT_RISING : 0),
+-           NRF53_PDM_MODE);
+-  putreg32(PDM_GAIN_DEFAULT, NRF53_PDM_GAINL);
++           PDM_REG_MODE);
++  putreg32(PDM_GAIN_DEFAULT, PDM_REG_GAINL);
+   nxsem_set_protocol(&priv->retired, SEM_PRIO_NONE);
+-  if (irq_attach(NRF53_IRQ_PDM, pdm_interrupt, priv) < 0)
++  if (irq_attach(PDM_IRQ, pdm_interrupt, priv) < 0)
+     {
+-      nrf53_gpio_unconfig(clkpin);
+-      nrf53_gpio_unconfig(dinpin);
++      PDM_GPIO_UNCONFIG(clkpin);
++      PDM_GPIO_UNCONFIG(dinpin);
+       return NULL;
+     }
+ 
+-  up_disable_irq(NRF53_IRQ_PDM);
++  up_disable_irq(PDM_IRQ);
+   priv->initialised = true;
+   return &priv->dev;
+ }
+diff --git a/arch/arm/src/nrf53/hardware/nrf53_pdm.h b/arch/arm/src/common/nordic_pdm_regs.h
+similarity index 54%
+rename from arch/arm/src/nrf53/hardware/nrf53_pdm.h
+rename to arch/arm/src/common/nordic_pdm_regs.h
+index 0b915bdb2b234f82ebe9e92b04d172528194579c..e6e5e9ce57918e6fa243d6dc42719e4e082cfd15 100644
+--- a/arch/arm/src/nrf53/hardware/nrf53_pdm.h
++++ b/arch/arm/src/common/nordic_pdm_regs.h
+@@ -1,5 +1,5 @@
+ /****************************************************************************
+- * arch/arm/src/nrf53/hardware/nrf53_pdm.h
++ * arch/arm/src/common/nordic_pdm_regs.h
+  *
+  * SPDX-License-Identifier: Apache-2.0
+  *
+@@ -20,28 +20,25 @@
+  *
+  ****************************************************************************/
+ 
+-#ifndef __ARCH_ARM_SRC_NRF53_HARDWARE_NRF53_PDM_H
+-#define __ARCH_ARM_SRC_NRF53_HARDWARE_NRF53_PDM_H
++#ifndef __ARCH_ARM_SRC_COMMON_NORDIC_PDM_REGS_H
++#define __ARCH_ARM_SRC_COMMON_NORDIC_PDM_REGS_H
+ 
+-#include "hardware/nrf53_memorymap.h"
+-
+-#define NRF53_PDM_TASKS_START       (NRF53_PDM0_BASE + 0x000)
+-#define NRF53_PDM_TASKS_STOP        (NRF53_PDM0_BASE + 0x004)
+-#define NRF53_PDM_EVENTS_STARTED    (NRF53_PDM0_BASE + 0x100)
+-#define NRF53_PDM_EVENTS_STOPPED    (NRF53_PDM0_BASE + 0x104)
+-#define NRF53_PDM_EVENTS_END        (NRF53_PDM0_BASE + 0x108)
+-#define NRF53_PDM_INTENSET          (NRF53_PDM0_BASE + 0x304)
+-#define NRF53_PDM_INTENCLR          (NRF53_PDM0_BASE + 0x308)
+-#define NRF53_PDM_ENABLE            (NRF53_PDM0_BASE + 0x500)
+-#define NRF53_PDM_PDMCLKCTRL        (NRF53_PDM0_BASE + 0x504)
+-#define NRF53_PDM_MODE              (NRF53_PDM0_BASE + 0x508)
+-#define NRF53_PDM_GAINL             (NRF53_PDM0_BASE + 0x518)
+-#define NRF53_PDM_RATIO             (NRF53_PDM0_BASE + 0x520)
+-#define NRF53_PDM_PSEL_CLK          (NRF53_PDM0_BASE + 0x540)
+-#define NRF53_PDM_PSEL_DIN          (NRF53_PDM0_BASE + 0x544)
+-#define NRF53_PDM_MCLKCONFIG        (NRF53_PDM0_BASE + 0x54c)
+-#define NRF53_PDM_SAMPLE_PTR        (NRF53_PDM0_BASE + 0x560)
+-#define NRF53_PDM_SAMPLE_MAXCNT     (NRF53_PDM0_BASE + 0x564)
++#define PDM_REG_TASKS_START       (PDM_REG_BASE + 0x000)
++#define PDM_REG_TASKS_STOP        (PDM_REG_BASE + 0x004)
++#define PDM_REG_EVENTS_STARTED    (PDM_REG_BASE + 0x100)
++#define PDM_REG_EVENTS_STOPPED    (PDM_REG_BASE + 0x104)
++#define PDM_REG_EVENTS_END        (PDM_REG_BASE + 0x108)
++#define PDM_REG_INTENSET          (PDM_REG_BASE + 0x304)
++#define PDM_REG_INTENCLR          (PDM_REG_BASE + 0x308)
++#define PDM_REG_ENABLE            (PDM_REG_BASE + 0x500)
++#define PDM_REG_PDMCLKCTRL        (PDM_REG_BASE + 0x504)
++#define PDM_REG_MODE              (PDM_REG_BASE + 0x508)
++#define PDM_REG_GAINL             (PDM_REG_BASE + 0x518)
++#define PDM_REG_RATIO             (PDM_REG_BASE + 0x520)
++#define PDM_REG_PSEL_CLK          (PDM_REG_BASE + 0x540)
++#define PDM_REG_PSEL_DIN          (PDM_REG_BASE + 0x544)
++#define PDM_REG_SAMPLE_PTR        (PDM_REG_BASE + 0x560)
++#define PDM_REG_SAMPLE_MAXCNT     (PDM_REG_BASE + 0x564)
+ 
+ #define PDM_INT_STARTED             (1 << 0)
+ #define PDM_INT_STOPPED             (1 << 1)
+@@ -54,6 +51,5 @@
+ #define PDM_MODE_LEFT_RISING        (1 << 1)
+ #define PDM_GAIN_DEFAULT            0x28
+ #define PDM_RATIO_80                1
+-#define PDM_MCLK_PCLK32M            0
+ 
+-#endif /* __ARCH_ARM_SRC_NRF53_HARDWARE_NRF53_PDM_H */
++#endif /* __ARCH_ARM_SRC_COMMON_NORDIC_PDM_REGS_H */
+diff --git a/arch/arm/src/nrf52/CMakeLists.txt b/arch/arm/src/nrf52/CMakeLists.txt
+index 1367365f175a8ce80eb12d16ce49f79e855e2bd8..ca79e6ae7571757436082e1e53a5c281fee54524 100644
+--- a/arch/arm/src/nrf52/CMakeLists.txt
++++ b/arch/arm/src/nrf52/CMakeLists.txt
+@@ -128,6 +128,10 @@ if(CONFIG_NRF52_PWM)
+   list(APPEND SRCS nrf52_pwm.c)
+ endif()
+ 
++if(CONFIG_NRF52_PDM)
++  list(APPEND SRCS ../common/nordic_pdm.c)
++endif()
++
+ if(CONFIG_NRF52_SAADC)
+   list(APPEND SRCS nrf52_adc.c)
+ endif()
+diff --git a/arch/arm/src/nrf52/Kconfig b/arch/arm/src/nrf52/Kconfig
+index 53a090c2b198b7ab957143aa6a5545fcf15144df..556e69b36483cd195f993729b8f629e50367b354 100644
+--- a/arch/arm/src/nrf52/Kconfig
++++ b/arch/arm/src/nrf52/Kconfig
+@@ -253,6 +253,19 @@ config NRF52_SAADC
+ 	bool "SAADC"
+ 	default n
+ 
++config NRF52_PDM
++	bool "PDM microphone capture"
++	default n
++	depends on ARCH_CHIP_NRF52840 && NRF52_HFCLK_XTAL
++	depends on AUDIO && !AUDIO_MULTI_SESSION && !AUDIO_EXCLUDE_STOP
++	depends on SCHED_HPWORK && !SMP && !NRF52_TIMER2
++	select AUDIO_DRIVER_SPECIFIC_BUFFERS
++	---help---
++		Support 16 kHz mono signed PCM16 input using EasyDMA. The
++		board registers the lower half and specifies pins and edge.
++		The microphone must support a 1.28 MHz clock.
++		TIMER2 is dedicated to capture deadline checking.
++
+ config NRF52_TIMER0
+ 	bool "TIMER0"
+ 	select NRF52_TIMER
+diff --git a/arch/arm/src/nrf52/Make.defs b/arch/arm/src/nrf52/Make.defs
+index a8eb228fdc687d43aff339e81f091dd7f99a1359..d02ad4cff61b1bc50dd4d24511f74b1682692467 100644
+--- a/arch/arm/src/nrf52/Make.defs
++++ b/arch/arm/src/nrf52/Make.defs
+@@ -119,6 +119,10 @@ ifeq ($(CONFIG_NRF52_PWM),y)
+ CHIP_CSRCS += nrf52_pwm.c
+ endif
+ 
++ifeq ($(CONFIG_NRF52_PDM),y)
++CHIP_CSRCS += nordic_pdm.c
++endif
++
+ ifeq ($(CONFIG_NRF52_SAADC),y)
+ CHIP_CSRCS += nrf52_adc.c
+ endif
+diff --git a/arch/arm/src/nrf52/nordic_pdm_chip.h b/arch/arm/src/nrf52/nordic_pdm_chip.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c7508f4224ec45475dd55dbeebb46944039b75a
+--- /dev/null
++++ b/arch/arm/src/nrf52/nordic_pdm_chip.h
+@@ -0,0 +1,44 @@
++/****************************************************************************
++ * arch/arm/src/nrf52/nordic_pdm_chip.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.  The
++ * ASF licenses this file to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance with the
++ * License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
++ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
++ * License for the specific language governing permissions and limitations
++ * under the License.
++ *
++ ****************************************************************************/
++
++#ifndef __ARCH_ARM_SRC_NRF52_NORDIC_PDM_CHIP_H
++#define __ARCH_ARM_SRC_NRF52_NORDIC_PDM_CHIP_H
++
++#include "nrf52_pdm.h"
++#include "hardware/nrf52_tim.h"
++#include "hardware/nrf52_utils.h"
++
++/* Chip-specific addresses and pin operations for the shared PDM IP. */
++
++#define PDM_REG_BASE      NRF52_PDM_BASE
++#define PDM_IRQ           NRF52_IRQ_PDM
++#define PDM_PINSET        nrf52_pinset_t
++#define PDM_INITIALIZE    nrf52_pdm_initialize
++#define PDM_GPIO_CONFIG   nrf52_gpio_config
++#define PDM_GPIO_UNCONFIG nrf52_gpio_unconfig
++#define PDM_CLEAR_PENDING nrf52_clrpend
++#define PDM_CLOCK_INIT()  ((void)0)
++#define PDM_TIMER(reg)    (NRF52_TIMER2_BASE + NRF52_TIM_##reg##_OFFSET)
++#define PDM_TIMER_CAPTURE (NRF52_TIMER2_BASE + NRF52_TIM_TASKS_CAPTURE_OFFSET(0))
++#define PDM_TIMER_CC      (NRF52_TIMER2_BASE + NRF52_TIM_CC_OFFSET(0))
++
++#endif /* __ARCH_ARM_SRC_NRF52_NORDIC_PDM_CHIP_H */
+diff --git a/arch/arm/src/nrf52/nrf52_pdm.h b/arch/arm/src/nrf52/nrf52_pdm.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1fdf8c259a15d5c2f18c7839112d4a10a55ef526
+--- /dev/null
++++ b/arch/arm/src/nrf52/nrf52_pdm.h
+@@ -0,0 +1,42 @@
++/****************************************************************************
++ * arch/arm/src/nrf52/nrf52_pdm.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.  The
++ * ASF licenses this file to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance with the
++ * License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
++ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
++ * License for the specific language governing permissions and limitations
++ * under the License.
++ *
++ ****************************************************************************/
++
++#ifndef __ARCH_ARM_SRC_NRF52_NRF52_PDM_H
++#define __ARCH_ARM_SRC_NRF52_NRF52_PDM_H
++
++#include <nuttx/config.h>
++#include <stdbool.h>
++#include <nuttx/audio/audio.h>
++#include "nrf52_gpio.h"
++
++/* Initialize the single PDM input for 16 kHz mono signed PCM16.
++ * The board owns the two pins and microphone select edge.  Supply the GPIO
++ * port and pin encodings, optionally with drive/mode settings.  The driver
++ * sets clock output-low and data input.  Register the returned lower half
++ * with audio_register().  NULL indicates initialization failure.
++ */
++
++FAR struct audio_lowerhalf_s *
++nrf52_pdm_initialize(nrf52_pinset_t clkpin, nrf52_pinset_t dinpin,
++                     bool rising_edge);
++
++#endif /* __ARCH_ARM_SRC_NRF52_NRF52_PDM_H */
+diff --git a/arch/arm/src/nrf53/CMakeLists.txt b/arch/arm/src/nrf53/CMakeLists.txt
+index c8f2121ca04d4ba19136df32f609a6fc8e060acb..f66e2901c03a8030acffda1524e591c6a969961b 100644
+--- a/arch/arm/src/nrf53/CMakeLists.txt
++++ b/arch/arm/src/nrf53/CMakeLists.txt
+@@ -92,7 +92,7 @@ if(CONFIG_NRF53_PWM)
+ endif()
+ 
+ if(CONFIG_NRF53_PDM)
+-  list(APPEND SRCS nrf53_pdm.c)
++  list(APPEND SRCS ../common/nordic_pdm.c)
+ endif()
+ 
+ if(CONFIG_NRF53_SAADC)
+diff --git a/arch/arm/src/nrf53/Make.defs b/arch/arm/src/nrf53/Make.defs
+index 581a0d453979e6b3a1737f6fd3cb17aea342b3e8..8455158d0e9fcc88e05b0dac04cc5eaa6e962f7a 100644
+--- a/arch/arm/src/nrf53/Make.defs
++++ b/arch/arm/src/nrf53/Make.defs
+@@ -78,7 +78,7 @@ CHIP_CSRCS += nrf53_pwm.c
+ endif
+ 
+ ifeq ($(CONFIG_NRF53_PDM),y)
+-CHIP_CSRCS += nrf53_pdm.c
++CHIP_CSRCS += nordic_pdm.c
+ endif
+ 
+ ifeq ($(CONFIG_NRF53_SAADC),y)
+diff --git a/arch/arm/src/nrf53/nordic_pdm_chip.h b/arch/arm/src/nrf53/nordic_pdm_chip.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..16ad72364371a6dca5c3f8b622df163c0a81c451
+--- /dev/null
++++ b/arch/arm/src/nrf53/nordic_pdm_chip.h
+@@ -0,0 +1,44 @@
++/****************************************************************************
++ * arch/arm/src/nrf53/nordic_pdm_chip.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.  The
++ * ASF licenses this file to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance with the
++ * License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
++ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
++ * License for the specific language governing permissions and limitations
++ * under the License.
++ *
++ ****************************************************************************/
++
++#ifndef __ARCH_ARM_SRC_NRF53_NORDIC_PDM_CHIP_H
++#define __ARCH_ARM_SRC_NRF53_NORDIC_PDM_CHIP_H
++
++#include "nrf53_pdm.h"
++#include "hardware/nrf53_tim.h"
++#include "hardware/nrf53_utils.h"
++
++/* Chip-specific addresses and pin operations for the shared PDM IP. */
++
++#define PDM_REG_BASE      NRF53_PDM0_BASE
++#define PDM_IRQ           NRF53_IRQ_PDM
++#define PDM_PINSET        nrf53_pinset_t
++#define PDM_INITIALIZE    nrf53_pdm_initialize
++#define PDM_GPIO_CONFIG   nrf53_gpio_config
++#define PDM_GPIO_UNCONFIG nrf53_gpio_unconfig
++#define PDM_CLEAR_PENDING nrf53_clrpend
++#define PDM_CLOCK_INIT()  putreg32(0, NRF53_PDM0_BASE + 0x54c)
++#define PDM_TIMER(reg)    (NRF53_TIMER2_BASE + NRF53_TIM_##reg##_OFFSET)
++#define PDM_TIMER_CAPTURE (NRF53_TIMER2_BASE + NRF53_TIM_TASKS_CAPTURE_OFFSET(0))
++#define PDM_TIMER_CC      (NRF53_TIMER2_BASE + NRF53_TIM_CC_OFFSET(0))
++
++#endif /* __ARCH_ARM_SRC_NRF53_NORDIC_PDM_CHIP_H */
+diff --git a/boards/arm/nrf52/nrf52840-dk/Kconfig b/boards/arm/nrf52/nrf52840-dk/Kconfig
+index 48937128ab864ddd7287387ef6ec722edba72769..8a9b5aac88862d048c05fc739d5dc9909b3ae62c 100644
+--- a/boards/arm/nrf52/nrf52840-dk/Kconfig
++++ b/boards/arm/nrf52/nrf52840-dk/Kconfig
+@@ -16,4 +16,22 @@ config NRF52840DK_BTNLEDS_GPIO
+ 	---help---
+ 		Export board LEDS and buttons as GPIOs.
+ 
++if NRF52_PDM
++
++config NRF52840DK_PDM_CLK_PIN
++	int "PDM clock pin (P0.03 or P0.04)"
++	range 3 4
++	default 3
++
++config NRF52840DK_PDM_DIN_PIN
++	int "PDM data pin (P0.03 or P0.04)"
++	range 3 4
++	default 4
++
++config NRF52840DK_PDM_RISING_EDGE
++	bool "Sample PDM data on the rising clock edge"
++	default y
++
++endif # NRF52_PDM
++
+ endif
+diff --git a/boards/arm/nrf52/nrf52840-dk/src/nrf52_bringup.c b/boards/arm/nrf52/nrf52840-dk/src/nrf52_bringup.c
+index a69090e174bd22bdf9c05d5d7a033d788380876b..2b3847b28b1a6830a5d62613ae7d26f23289b274 100644
+--- a/boards/arm/nrf52/nrf52840-dk/src/nrf52_bringup.c
++++ b/boards/arm/nrf52/nrf52840-dk/src/nrf52_bringup.c
+@@ -67,6 +67,22 @@
+ #  include "nrf52_ieee802154.h"
+ #endif
+ 
++#ifdef CONFIG_NRF52_PDM
++#  include <nuttx/audio/audio.h>
++#  include "nrf52_pdm.h"
++#  if CONFIG_NRF52840DK_PDM_CLK_PIN == CONFIG_NRF52840DK_PDM_DIN_PIN
++#    error "PDM clock and data pins must be distinct"
++#  endif
++#  if defined(CONFIG_ADC) && defined(CONFIG_NRF52_SAADC)
++#    error "The PDM reference pins overlap the ADC inputs"
++#  endif
++#  ifdef CONFIG_NRF52840DK_PDM_RISING_EDGE
++#    define PDM_RISING_EDGE true
++#  else
++#    define PDM_RISING_EDGE false
++#  endif
++#endif
++
+ #include "nrf52840-dk.h"
+ 
+ /****************************************************************************
+@@ -145,6 +161,9 @@ static void nrf52_i2ctool(void)
+ 
+ int nrf52_bringup(void)
+ {
++#ifdef CONFIG_NRF52_PDM
++  FAR struct audio_lowerhalf_s *pdm;
++#endif
+   int ret;
+ 
+ #ifdef CONFIG_FS_PROCFS
+@@ -179,6 +198,24 @@ int nrf52_bringup(void)
+     }
+ #endif
+ 
++#ifdef CONFIG_NRF52_PDM
++  pdm = nrf52_pdm_initialize(
++      GPIO_PORT0 | GPIO_PIN(CONFIG_NRF52840DK_PDM_CLK_PIN),
++      GPIO_PORT0 | GPIO_PIN(CONFIG_NRF52840DK_PDM_DIN_PIN), PDM_RISING_EDGE);
++  if (pdm == NULL)
++    {
++      syslog(LOG_ERR, "ERROR: Failed to initialize PDM audio\n");
++      return -ENODEV;
++    }
++
++  ret = audio_register("pcm_in0", pdm);
++  if (ret < 0)
++    {
++      syslog(LOG_ERR, "ERROR: Failed to register PDM audio: %d\n", ret);
++      return ret;
++    }
++#endif
++
+ #ifdef CONFIG_INPUT_BUTTONS
+   /* Register the BUTTON driver */
+ 

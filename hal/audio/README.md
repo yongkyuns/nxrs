@@ -266,7 +266,12 @@ starvation, lost worker notification, STOP timeout, last close, and over
 register test with the pinned NuttX submodule and host C compiler, run
 
 ```sh
-python3 tests/nuttx-std/test-patches.py PatchSeriesTests.test_nrf53_pdm_direct_dma_ownership
+python3 tests/nuttx-std/test-patches.py PatchSeriesTests.test_nordic_pdm_direct_dma_ownership
 ```
 
-Physical DK testing remains pending.
+The nRF52840 DK uses the same capture state machine with its own native
+register, GPIO and clock bindings. The [Renode test](../../tests/nuttx-std/renode/README.md#ordered-pdm-microphone)
+exercises the actual nRF52840 image with modeled PDM EasyDMA and an independent
+PCM input. It sustained 50.000 blocks/s with a maximum virtual completion gap
+of 20.020 ms over 250 blocks and recovered from deliberate starvation. Both
+Nordic native builds passed the ABI checks. Physical DK testing remains pending.

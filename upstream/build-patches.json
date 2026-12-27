@@ -198,7 +198,8 @@
       "0235-sim-shared-memory-size.patch",
       "0236-nrf53-rptun-start-order.patch",
       "0237-rptun-retire-active-rpmsg.patch",
-      "0238-nrf52-rtc-tickless-deadlines.patch"
+      "0238-nrf52-rtc-tickless-deadlines.patch",
+      "0239-nordic-shared-pdm-capture.patch"
     ]
   },
   "mcuboot": {
