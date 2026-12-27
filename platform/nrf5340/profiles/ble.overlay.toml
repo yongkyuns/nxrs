@@ -5,7 +5,7 @@ hal = { ble = "nuttx" }
 # The last 32 KiB of application-core SRAM is shared with the network core.
 RAM_SIZE = 491520
 NRF53_NET_BOOT = true
-NRF53_NET_POWER_ON_BOOT = true
+NRF53_NET_POWER_ON_BOOT = false
 NRF53_NET_GPIO_ALLOW_ALL = false
 RPTUN = true
 DEV_SIMPLE_ADDRENV = true
@@ -34,7 +34,7 @@ BTSAK = false
 [kconfig.require]
 RAM_SIZE = 491520
 NRF53_NET_BOOT = true
-NRF53_NET_POWER_ON_BOOT = true
+NRF53_NET_POWER_ON_BOOT = false
 NRF53_NET_GPIO_ALLOW_ALL = false
 RPTUN = true
 DEV_SIMPLE_ADDRENV = true

@@ -1,0 +1,443 @@
+Subject: [PATCH] nrf53: hold network core until RPTUN resource publication
+
+The app core previously released the network core before the shared resource
+table was initialized, and the network core polled a published base address
+that could precede table initialization. Let RPTUN own release, publish the
+complete table before starting the peer, and reject an absent table on the
+network core. Wake the RX worker when installing its callback, even if a
+notification arrived early. Retire any running callback before removing its
+owner, and propagate callback registration/removal failures.
+
+diff --git a/arch/arm/src/nrf53/Kconfig b/arch/arm/src/nrf53/Kconfig
+index 501bb2d3..4c17a97d 100644
+--- a/arch/arm/src/nrf53/Kconfig
++++ b/arch/arm/src/nrf53/Kconfig
+@@ -105,6 +105,7 @@ if NRF53_NET_BOOT
+ config NRF53_NET_POWER_ON_BOOT
+ 	bool "nRF53 Power Net core on App core boot"
+ 	default y
++	depends on !RPTUN
+ 
+ config NRF53_NET_GPIO_ALLOW_ALL
+ 	bool "nRF53 allow all GPIO for Net core"
+diff --git a/arch/arm/src/nrf53/nrf53_cpunet.c b/arch/arm/src/nrf53/nrf53_cpunet.c
+index 82f79f5c..2cc4c3a9 100644
+--- a/arch/arm/src/nrf53/nrf53_cpunet.c
++++ b/arch/arm/src/nrf53/nrf53_cpunet.c
+@@ -27,6 +27,7 @@
+ #include <nuttx/config.h>
+ 
+ #include <stdbool.h>
++#include <arch/barriers.h>
+ 
+ #include "arm_internal.h"
+ #include "hardware/nrf53_reset.h"
+@@ -67,6 +68,13 @@ void nrf53_cpunet_power(bool enable)
+ 
+ void nrf53_cpunet_boot(void)
+ {
++#ifdef CONFIG_RPTUN
++  /* RPTUN owns network-core release after publishing the resource table. */
++
++  nrf53_cpunet_power(false);
++  UP_DSB();
++#endif
++
+ #ifdef CONFIG_NRF53_NET_GPIO_ALLOW_ALL
+   /* Allow all GPIO for the Net core for now */
+ 
+diff --git a/arch/arm/src/nrf53/nrf53_rptun.c b/arch/arm/src/nrf53/nrf53_rptun.c
+index de2db4c4..d79fcdd2 100644
+--- a/arch/arm/src/nrf53/nrf53_rptun.c
++++ b/arch/arm/src/nrf53/nrf53_rptun.c
+@@ -27,6 +27,9 @@
+ #include <nuttx/config.h>
+ 
+ #include <nuttx/debug.h>
++#include <arch/barriers.h>
++#include <nuttx/irq.h>
++#include <nuttx/clock.h>
+ 
+ #include <nuttx/nuttx.h>
+ #include <nuttx/kthread.h>
+@@ -93,6 +96,9 @@ struct nrf53_rptun_dev_s
+   rptun_callback_t            callback;
+   void                       *arg;
+   bool                        master;
++  bool                        callback_active;
++  bool                        retiring;
++  bool                        retire_waiter;
+   struct nrf53_rptun_shmem_s *shmem;
+   char                        cpuname[RPMSG_NAME_SIZE + 1];
+ };
+@@ -146,6 +152,7 @@ static struct nrf53_rptun_shmem_s g_shmem __attribute__((section(".shmem")));
+ 
+ struct nrf53_rptun_dev_s          g_rptun_dev;
+ static sem_t                      g_nrf53_rx_sig = SEM_INITIALIZER(0);
++static sem_t                      g_nrf53_rx_idle = SEM_INITIALIZER(0);
+ 
+ /****************************************************************************
+  * Private Functions
+@@ -189,10 +196,8 @@ nrf53_rptun_get_resource(struct rptun_dev_s *dev)
+     {
+       /* Perform initial setup */
+ 
++      memset(priv->shmem, 0, sizeof(*priv->shmem));
+       rsc = &priv->shmem->rsc;
+-
+-      priv->shmem->base             = (uintptr_t)priv->shmem;
+-
+       rsc->rsc_tbl_hdr.ver          = 1;
+       rsc->rsc_tbl_hdr.num          = 2;
+       rsc->rsc_tbl_hdr.reserved[0]  = 0;
+@@ -234,15 +239,23 @@ nrf53_rptun_get_resource(struct rptun_dev_s *dev)
+       rsc->carveout.pa              = FW_RSC_U32_ADDR_ANY;
+       rsc->carveout.len             = VRING_SIZE * VRING_NR * VRINGS + 512;
+       memcpy(rsc->carveout.name, "vdev0buffer", 11);
++
++      /* Publish readiness only after the complete resource table. */
++
++      UP_DMB();
++      priv->shmem->base = (uintptr_t)priv->shmem;
+     }
+   else
+     {
+-      /* TODO: use IPC */
++      /* The master holds this core off until the table is published. */
+ 
+-      while (priv->shmem->base == 0)
++      if (priv->shmem->base != (uintptr_t)priv->shmem)
+         {
+-          nxsched_usleep(100);
++          priv->shmem = NULL;
++          return NULL;
+         }
++
++      UP_DMB();
+     }
+ 
+   return &priv->shmem->rsc.rsc_tbl_hdr;
+@@ -274,6 +287,20 @@ static bool nrf53_rptun_is_master(struct rptun_dev_s *dev)
+ 
+ static int nrf53_rptun_start(struct rptun_dev_s *dev)
+ {
++#ifdef CONFIG_NRF53_APPCORE
++  struct nrf53_rptun_dev_s *priv = container_of(dev,
++                                   struct nrf53_rptun_dev_s, rptun);
++
++  if (priv->shmem == NULL ||
++      priv->shmem->base != (uintptr_t)priv->shmem)
++    {
++      return -EINVAL;
++    }
++
++  UP_DSB();
++  nrf53_cpunet_power(true);
++#endif
++
+   return 0;
+ }
+ 
+@@ -283,6 +310,19 @@ static int nrf53_rptun_start(struct rptun_dev_s *dev)
+ 
+ static int nrf53_rptun_stop(struct rptun_dev_s *dev)
+ {
++#ifdef CONFIG_NRF53_APPCORE
++  struct nrf53_rptun_dev_s *priv = container_of(dev,
++                                   struct nrf53_rptun_dev_s, rptun);
++
++  nrf53_cpunet_power(false);
++  UP_DSB();
++  if (priv->shmem != NULL)
++    {
++      priv->shmem->base = 0;
++      priv->shmem = NULL;
++    }
++#endif
++
+   return 0;
+ }
+ 
+@@ -305,6 +345,20 @@ static int nrf53_rptun_notify(struct rptun_dev_s *dev, uint32_t vqid)
+   return 0;
+ }
+ 
++static void nrf53_rptun_wake(void)
++{
++  irqstate_t flags = enter_critical_section();
++  int count;
++
++  nxsem_get_value(&g_nrf53_rx_sig, &count);
++  if (count < 1)
++    {
++      nxsem_post(&g_nrf53_rx_sig);
++    }
++
++  leave_critical_section(flags);
++}
++
+ /****************************************************************************
+  * Name: nrf53_rptun_register_callback
+  ****************************************************************************/
+@@ -316,10 +370,65 @@ static int nrf53_rptun_register_callback(struct rptun_dev_s *dev,
+   struct nrf53_rptun_dev_s *priv = container_of(dev,
+                                  struct nrf53_rptun_dev_s, rptun);
+ 
+-  priv->callback = callback;
+-  priv->arg      = arg;
++  struct timespec duration = {CONFIG_RPTUN_CMD_TIMEOUT_MS / 1000,
++                              CONFIG_RPTUN_CMD_TIMEOUT_MS % 1000 * 1000000L};
++  struct timespec deadline;
++  struct timespec now;
++  irqstate_t flags = enter_critical_section();
++  int ret;
+ 
+-  return 0;
++  if (callback != NULL)
++    {
++      if (priv->retiring || priv->callback_active)
++        {
++          leave_critical_section(flags);
++          return -EBUSY;
++        }
++
++      priv->callback = callback;
++      priv->arg = arg;
++      leave_critical_section(flags);
++
++      /* A remote notification may have arrived before registration. */
++
++      nrf53_rptun_wake();
++      return OK;
++    }
++
++  if (priv->retire_waiter)
++    {
++      leave_critical_section(flags);
++      return -EBUSY;
++    }
++
++  priv->callback = NULL;
++  priv->arg = NULL;
++  priv->retiring = true;
++  priv->retire_waiter = true;
++  clock_systime_timespec(&deadline);
++  clock_timespec_add(&deadline, &duration, &deadline);
++  while (priv->callback_active)
++    {
++      leave_critical_section(flags);
++      clock_systime_timespec(&now);
++      ret = clock_timespec_compare(&now, &deadline) >= 0 ? -ETIMEDOUT :
++            nxsem_clockwait_uninterruptible(&g_nrf53_rx_idle,
++                                             CLOCK_MONOTONIC, &deadline);
++      flags = enter_critical_section();
++      if (ret < 0 && priv->callback_active)
++        {
++          /* Admission stays closed. The owner can retry retirement. */
++
++          priv->retire_waiter = false;
++          leave_critical_section(flags);
++          return ret;
++        }
++    }
++
++  priv->retire_waiter = false;
++  priv->retiring = false;
++  leave_critical_section(flags);
++  return OK;
+ }
+ 
+ #ifdef CONFIG_NRF53_APPCORE
+@@ -367,7 +476,7 @@ static void nrf53_ipc_master_callback(int id, void *arg)
+     {
+       case RPTUN_IPC_CHAN_MASTER_RX:
+         {
+-          nxsem_post(&g_nrf53_rx_sig);
++          nrf53_rptun_wake();
+           break;
+         }
+ 
+@@ -406,7 +515,7 @@ static void nrf53_ipc_slave_callback(int id, void *arg)
+     {
+       case RPTUN_IPC_CHAN_SLAVE_RX:
+         {
+-          nxsem_post(&g_nrf53_rx_sig);
++          nrf53_rptun_wake();
+           break;
+         }
+ 
+@@ -454,21 +563,50 @@ static void nrf53_rptun_ipc_net(struct nrf53_rptun_dev_s *dev)
+  * Name: nrf53_rptun_thread
+  ****************************************************************************/
+ 
+-static int nrf53_rptun_thread(int argc, char *argv[])
++static void nrf53_rptun_dispatch(struct nrf53_rptun_dev_s *dev)
+ {
+-  struct nrf53_rptun_dev_s *dev = &g_rptun_dev;
++  rptun_callback_t callback;
++  void *arg;
++  irqstate_t flags = enter_critical_section();
++
++  callback = dev->callback;
++  arg = dev->arg;
++  if (callback != NULL)
++    {
++      dev->callback_active = true;
++    }
+ 
+-  while (1)
++  leave_critical_section(flags);
++  if (callback != NULL)
+     {
+-      if (dev->callback != NULL)
++      callback(arg, RPTUN_NOTIFY_ALL);
++      flags = enter_critical_section();
++      dev->callback_active = false;
++      if (dev->retiring)
+         {
+-          dev->callback(dev->arg, RPTUN_NOTIFY_ALL);
++          int count;
++          nxsem_get_value(&g_nrf53_rx_idle, &count);
++          if (count < 1)
++            {
++              nxsem_post(&g_nrf53_rx_idle);
++            }
+         }
+ 
+-      nxsem_wait(&g_nrf53_rx_sig);
++      leave_critical_section(flags);
+     }
++}
+ 
+-  return 0;
++static int nrf53_rptun_thread(int argc, char *argv[])
++{
++  struct nrf53_rptun_dev_s *dev = &g_rptun_dev;
++  int ret;
++
++  while ((ret = nxsem_wait_uninterruptible(&g_nrf53_rx_sig)) == OK)
++    {
++      nrf53_rptun_dispatch(dev);
++    }
++
++  return ret;
+ }
+ 
+ /****************************************************************************
+@@ -479,6 +617,7 @@ int nrf53_rptun_init(const char *cpuname)
+ {
+   struct nrf53_rptun_dev_s *dev = &g_rptun_dev;
+   int                       ret = OK;
++  pid_t                     pid;
+ 
+   /* Initialize IPC */
+ 
+@@ -487,7 +626,8 @@ int nrf53_rptun_init(const char *cpuname)
+   /* The App core always master */
+ 
+ #ifdef CONFIG_NRF53_APPCORE
+-  memset(&g_shmem, 0, sizeof(struct nrf53_rptun_shmem_s));
++  nrf53_cpunet_power(false);
++  UP_DSB();
+   dev->master = true;
+ #else
+   dev->master = false;
+@@ -508,22 +648,23 @@ int nrf53_rptun_init(const char *cpuname)
+   dev->rptun.ops = &g_nrf53_rptun_ops;
+   strncpy(dev->cpuname, cpuname, RPMSG_NAME_SIZE);
+ 
+-  ret = rptun_initialize(&dev->rptun);
+-  if (ret < 0)
+-    {
+-      ipcerr("ERROR: rptun_initialize failed %d!\n", ret);
+-      goto errout;
+-    }
+-
+-  /* Create rptun RX thread */
++  /* The RX worker must exist before RPTUN can release the remote core. */
+ 
+   ret = kthread_create("nrf53-rptun", CONFIG_RPTUN_PRIORITY,
+                        CONFIG_RPTUN_STACKSIZE, nrf53_rptun_thread, NULL);
+   if (ret < 0)
+     {
+       ipcerr("ERROR: kthread_create failed %d\n", ret);
++      return ret;
++    }
++
++  pid = ret;
++  ret = rptun_initialize(&dev->rptun);
++  if (ret < 0)
++    {
++      kthread_delete(pid);
++      ipcerr("ERROR: rptun_initialize failed %d!\n", ret);
+     }
+ 
+-errout:
+   return ret;
+ }
+diff --git a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
+index 95273f30..72aac9db 100644
+--- a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
++++ b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
+@@ -226,10 +226,14 @@ int nrf53_bringup(void)
+ 
+ #ifdef CONFIG_RPTUN
+ #ifdef CONFIG_NRF53_APPCORE
+-  nrf53_rptun_init("netcore");
++  ret = nrf53_rptun_init("netcore");
+ #else
+-  nrf53_rptun_init("appcore");
++  ret = nrf53_rptun_init("appcore");
+ #endif
++  if (ret < 0)
++    {
++      syslog(LOG_ERR, "ERROR: nrf53_rptun_init failed: %d\n", ret);
++    }
+ #endif
+ 
+ #if defined(CONFIG_TIMER) && defined(CONFIG_NRF53_TIMER)
+diff --git a/drivers/rptun/rptun.c b/drivers/rptun/rptun.c
+index 58a213f8..4d809154 100644
+--- a/drivers/rptun/rptun.c
++++ b/drivers/rptun/rptun.c
+@@ -850,7 +850,14 @@ static int rptun_do_start(FAR struct remoteproc *rproc)
+ 
+   /* Register callback to mbox for receiving remote message */
+ 
+-  RPTUN_REGISTER_CALLBACK(priv->dev, rptun_callback, priv);
++  if (priv->dev->ops->register_callback != NULL)
++    {
++      ret = RPTUN_REGISTER_CALLBACK(priv->dev, rptun_callback, priv);
++      if (ret < 0)
++        {
++          remoteproc_shutdown(rproc);
++        }
++    }
+ 
+   return ret;
+ }
+@@ -917,6 +924,7 @@ static int rptun_dev_start(FAR struct rptun_priv_s *priv)
+ static int rptun_dev_stop(FAR struct remoteproc *rproc)
+ {
+   FAR struct rptun_priv_s *priv = rproc->priv;
++  int ret;
+ 
+   if (priv->rproc.state == RPROC_OFFLINE)
+     {
+@@ -939,7 +947,15 @@ static int rptun_dev_stop(FAR struct remoteproc *rproc)
+       priv->pid = -EINVAL;
+     }
+ 
+-  RPTUN_UNREGISTER_CALLBACK(priv->dev);
++  if (priv->dev->ops->register_callback != NULL)
++    {
++      ret = RPTUN_UNREGISTER_CALLBACK(priv->dev);
++      if (ret < 0)
++        {
++          return ret;
++        }
++    }
++
+   rptun_remove_devices(priv);
+   remoteproc_shutdown(rproc);
+ 

@@ -188,8 +188,9 @@ python3 tests/nuttx-std/nordic-rptun/sim_hci.py \
 
 On Apple Silicon, both native SIM images passed 142 ABI checks and the target
 math check. The run passed delayed binding, recursive timeout, late ACK
-rejection, all seven available TX buffers held and returned, and 100 close/open
-cycles. The VirtIO-lite provider also compiled with the native SIM headers.
+rejection, TX-credit exhaustion and recovery, and 100 close/open cycles.
+The credit test identifies the returned local buffer by address, so a late
+remote credit cannot be mistaken for a local release. The VirtIO-lite provider also compiled with the native SIM headers.
 
 A lifetime barrier for remote-core destruction, host command retirement after
 a real transport failure, and physical HCI packet and reconnect tests remain
@@ -199,12 +200,35 @@ sizes a region once and reuses a matching extent (page-rounded on macOS).
 concurrent openers. The SIM board does not model the nRF5340 IPC registers
 or reset timing.
 
+## Nordic startup ordering
+
+For the nRF5340 RPTUN profile the native BSP keeps the network core off while
+preparing the shared resource table. It publishes the shared base after the
+complete table and barriers, then releases the core through RPTUN start. The
+network core rejects an unavailable table instead of polling. Callback
+registration wakes the RX worker to handle early notifications. Retirement
+closes callback admission and waits for the active dispatch using the existing
+RPTUN command deadline; a failed retirement retains the owner for retry.
+
+The native-source model exercises app and network core branches, worker
+creation failure, resource publication and release ordering, early RX wake,
+concurrent callback retirement, timeout and retry:
+
+```sh
+python3 tests/nuttx-std/test-patches.py PatchSeriesTests.test_nrf53_rptun_start_order
+```
+
+The connected voice build linked both cores with 391,068 B of application
+flash, 29,040 B of private static SRAM and a 225,336 B controller image. Both
+cores passed their native ABI and math checks. Three successive two-process
+SIM runs passed the HCI tests, including 300 total close/open cycles.
+
 ## Hardware qualification still needed
 
 - Boot both images with unique device identity and proper GPIO ownership.
 - Verify IPC readiness, bounded network-core startup, restart and shutdown.
-  The HCI endpoint readiness wait is bounded. The Nordic resource table
-  is still published separately from network-core release.
+  The native resource-table publication and callback lifecycle are modeled.
+  Forceoff completion and warm reset timing need physical measurements.
 - Verify BLE discovery, connections, GATT data, pairing, resource pressure
   and power on the actual hardware. Integrate the existing portable BLE HAL
   only after its native Bluetooth contract has passed this qualification.

@@ -1821,6 +1821,38 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                                         text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_nrf53_rptun_start_order(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        driver = source / "arch/arm/src/nrf53"
+        transport = (driver / "nrf53_rptun.c").read_text()
+        power = (driver / "nrf53_cpunet.c").read_text()
+        types = []
+        for name in ("nrf53_rptun_shmem_s", "nrf53_rptun_dev_s"):
+            begin = transport.index(f"struct {name}\n{{")
+            types.append(transport[begin:transport.index("};", begin) + 2])
+        (self.base / "nrf53-rptun-types.h").write_text("\n".join(types))
+        functions = [function_definition(power, "void nrf53_cpunet_boot(")]
+        for name in ("nrf53_rptun_get_resource(", "nrf53_rptun_start(",
+                     "nrf53_rptun_stop(", "nrf53_rptun_wake(",
+                     "nrf53_rptun_register_callback(", "nrf53_rptun_dispatch(",
+                     "nrf53_rptun_init("):
+            signature = ("static struct resource_table *\n" if name.startswith("nrf53_rptun_get_resource") else
+                         "static void " if name.startswith(("nrf53_rptun_wake", "nrf53_rptun_dispatch")) else
+                         "int " if name.startswith("nrf53_rptun_init") else "static int ")
+            functions.append(function_definition(transport, signature + name))
+        (self.base / "nrf53-rptun-functions.h").write_text("\n".join(functions))
+        for role in ("app", "net"):
+            with self.subTest(role=role):
+                binary = self.base / f"nrf53-rptun-{role}"
+                flags = ["-DCONFIG_NRF53_APPCORE"] if role == "app" else []
+                subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                                "-Wno-unused-function", "-Wno-unused-parameter", "-pthread", *flags,
+                                "-I", str(self.base), str(ROOT / "tests/nuttx-std/nrf53-rptun-start.c"),
+                                "-o", str(binary)], check=True)
+                subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_sim_shared_memory_reopen(self):
         source, _, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)

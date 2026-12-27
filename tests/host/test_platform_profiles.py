@@ -415,7 +415,7 @@ class FirmwareFrontendTests(unittest.TestCase):
             self.assertEqual(radio["resolved-composition"]["graph"],
                              original["resolved-composition"]["graph"])
             self.assert_native(native_settings(radio), "RAM_SIZE=491520", "NRF53_NET_BOOT=y",
-                               "RPTUN=y", "BLUETOOTH_RPMSG=y", "NET_TCP=y", "PREALLOC_MQ_MSGS=32")
+                               "NRF53_NET_POWER_ON_BOOT=n", "RPTUN=y", "BLUETOOTH_RPMSG=y", "NET_TCP=y", "PREALLOC_MQ_MSGS=32")
 
     def test_nrf5340_lcd_uses_dedicated_checked_spim3(self):
         data = PLATFORM_CONFIG.resolve("nrf5340-dk-lcd")
