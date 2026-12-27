@@ -129,21 +129,27 @@ class PatchSeriesTests(unittest.TestCase):
                 subprocess.run([str(executable)], check=True, timeout=10)
 
     def test_nrf53_twim_dma_completion(self):
-        relative = Path("arch/arm/src/nrf53/nrf53_i2c.c")
         source = self.base / "nuttx"
-        native = source / relative
-        native.parent.mkdir(parents=True)
-        for path in [relative, relative.with_name("Kconfig")]:
-            shutil.copyfile(ROOT / "external/nuttx" / path, source / path)
-        patch = ROOT / "upstream/nuttx/patches/0211-nrf53-twim-dma-completion.patch"
-        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
-                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
-        implementation = native.read_text()
+        arch = Path("arch/arm/src")
+        paths = [arch / "nrf53/nrf53_i2c.c"]
+        paths.extend(arch / family / name for family in ("nrf52", "nrf53")
+                     for name in ("Kconfig", "Make.defs", "CMakeLists.txt"))
+        for path in paths:
+            destination = source / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / "external/nuttx" / path, destination)
+        for name in ("0211-nrf53-twim-dma-completion.patch", "0241-nordic-shared-twim-completion.patch"):
+            patch = ROOT / "upstream/nuttx/patches" / name
+            subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                           env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        implementation = (source / arch / "common/nordic_twim.c").read_text()
         (self.base / "nrf53-twim-implementation.h").write_text(
             implementation[implementation.index("/* The interrupt-driven path owns"):])
-        regs = (ROOT / "external/nuttx" / relative.parent / "hardware/nrf53_twi.h").read_text()
+        adapter = (source / arch / "nrf53/nordic_twim_chip.h").read_text()
+        adapter = adapter[adapter.index("#define NORDIC_TWIM_REG"):adapter.rindex("#endif")]
+        regs = (ROOT / "external/nuttx" / arch / "nrf53/hardware/nrf53_twi.h").read_text()
         (self.base / "nrf53-twim-registers.h").write_text(
-            regs[regs.index("#define NRF53_TWIM_TASKS_STARTRX_OFFSET"):regs.rindex("#endif")])
+            regs[regs.index("#define NRF53_TWIM_TASKS_STARTRX_OFFSET"):regs.rindex("#endif")] + adapter)
         for polled, flags in [
             (False, []),
             (True, ["-DCONFIG_I2C_POLLED", "-Wno-unused-function", "-Wno-unused-variable",

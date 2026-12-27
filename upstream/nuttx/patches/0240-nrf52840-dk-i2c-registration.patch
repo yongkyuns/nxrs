@@ -1,0 +1,107 @@
+diff --git a/boards/arm/nrf52/nrf52840-dk/include/board.h b/boards/arm/nrf52/nrf52840-dk/include/board.h
+--- a/boards/arm/nrf52/nrf52840-dk/include/board.h
++++ b/boards/arm/nrf52/nrf52840-dk/include/board.h
+@@ -136,8 +136,10 @@
+  *    I2C0_SDA - P0.26
+  */
+ 
+-#define BOARD_I2C0_SCL_PIN (GPIO_OUTPUT | GPIO_PORT0 | GPIO_PIN(27))
+-#define BOARD_I2C0_SDA_PIN (GPIO_INPUT  | GPIO_PORT0 | GPIO_PIN(26))
++#define BOARD_I2C0_SCL_PIN (GPIO_INPUT | GPIO_FLOAT | \
++                            GPIO_DRIVE_S0D1 | GPIO_PORT0 | GPIO_PIN(27))
++#define BOARD_I2C0_SDA_PIN (GPIO_INPUT | GPIO_FLOAT | \
++                            GPIO_DRIVE_S0D1 | GPIO_PORT0 | GPIO_PIN(26))
+ 
+ /* PWM Pins *****************************************************************/
+ 
+diff --git a/boards/arm/nrf52/nrf52840-dk/src/nrf52_bringup.c b/boards/arm/nrf52/nrf52840-dk/src/nrf52_bringup.c
+--- a/boards/arm/nrf52/nrf52840-dk/src/nrf52_bringup.c
++++ b/boards/arm/nrf52/nrf52840-dk/src/nrf52_bringup.c
+@@ -30,6 +30,10 @@
+ #include <syslog.h>
+ 
+ #include <nuttx/fs/fs.h>
++
++#if defined(CONFIG_NRF52_I2C0_MASTER) && defined(CONFIG_I2C_DRIVER)
++#  include "nrf52_i2c.h"
++#endif
+ 
+ #ifdef CONFIG_USBMONITOR
+ #  include <nuttx/usb/usbmonitor.h>
+@@ -104,47 +108,25 @@
+  *
+  ****************************************************************************/
+ 
+-#if defined(CONFIG_I2C) && defined(CONFIG_SYSTEM_I2CTOOL)
+-static void nrf52_i2c_register(int bus)
++#if defined(CONFIG_NRF52_I2C0_MASTER) && defined(CONFIG_I2C_DRIVER)
++static int nrf52_i2c_register(void)
+ {
+   struct i2c_master_s *i2c;
+   int ret;
+ 
+-  i2c = nrf52_i2cbus_initialize(bus);
++  i2c = nrf52_i2cbus_initialize(0);
+   if (i2c == NULL)
+     {
+-      syslog(LOG_ERR, "ERROR: Failed to get I2C%d interface\n", bus);
+-    }
+-  else
+-    {
+-      ret = i2c_register(i2c, bus);
+-      if (ret < 0)
+-        {
+-          syslog(LOG_ERR, "ERROR: Failed to register I2C%d driver: %d\n",
+-                 bus, ret);
+-          nrf52_i2cbus_uninitialize(i2c);
+-        }
+-    }
+-}
+-#endif
+-
+-/****************************************************************************
+- * Name: nrf52_i2ctool
+- *
+- * Description:
+- *   Register I2C drivers for the I2C tool.
+- *
+- ****************************************************************************/
+-
+-#if defined(CONFIG_I2C) && defined(CONFIG_SYSTEM_I2CTOOL)
+-static void nrf52_i2ctool(void)
+-{
+-#ifdef CONFIG_NRF52_I2C0
+-  nrf52_i2c_register(0);
+-#endif
+-#ifdef CONFIG_NRF52_I2C1
+-  nrf52_i2c_register(1);
+-#endif
++      return -ENODEV;
++    }
++
++  ret = i2c_register(i2c, 0);
++  if (ret < 0)
++    {
++      nrf52_i2cbus_uninitialize(i2c);
++    }
++
++  return ret;
+ }
+ #endif
+ 
+@@ -176,6 +158,15 @@
+              "ERROR: Failed to mount the PROC filesystem: %d\n",  ret);
+     }
+ #endif /* CONFIG_FS_PROCFS */
++
++#if defined(CONFIG_NRF52_I2C0_MASTER) && defined(CONFIG_I2C_DRIVER)
++  ret = nrf52_i2c_register();
++  if (ret < 0)
++    {
++      syslog(LOG_ERR, "ERROR: Failed to register I2C0: %d\n", ret);
++      return ret;
++    }
++#endif
+ 
+ #ifdef CONFIG_USERLED
+   /* Register the LED driver */

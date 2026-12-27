@@ -89,7 +89,7 @@ class Console:
             self.until(marker)
 
 
-def verify_records(path):
+def verify_records(path, clip_count=3, warmup_blocks=0):
     raw = path.read_bytes()
     assert len(raw) == SLOTS * ERASE, len(raw)
     expected_id = 1
@@ -117,9 +117,13 @@ def verify_records(path):
         if fmt == 1:
             assert count and count % SAMPLES == 0 and first == current_samples
             assert length == count // SAMPLES * BLOCK
-            clip = stream
+            if current_samples == 0:
+                assert stream == record_id * 2
+                clip = stream
+            else:
+                assert stream == clip and timestamp > batch_times[-1][1]
             for index in range(count // SAMPLES):
-                source_block = current_samples // SAMPLES + index
+                source_block = warmup_blocks + current_samples // SAMPLES + index
                 block = payload[index * BLOCK:(index + 1) * BLOCK]
                 assert block == struct.pack("<hBB", 100 + source_block, 0, 0) + bytes(160), (
                     record_id, source_block, block[:4]
@@ -127,12 +131,12 @@ def verify_records(path):
             batch_times.append((first, timestamp))
             current_samples += count
         else:
-            assert fmt == 2 and count == 1 and length == 17 and stream == clip + 1
+            assert fmt == 2 and count == 1 and length == 17 and stream == clip + 1 and first == 0
             committed, missing, reason = struct.unpack("<QQB", payload)
             assert reason == 1 and committed == current_samples and committed >= SAMPLES
             assert missing == 2**64 - 1
             clips.append((clip, committed))
-            if len(clips) == 3:
+            if clip_count == 3 and len(clips) == 3:
                 assert len(batch_times) >= 6 and committed >= 140 * SAMPLES, (batch_times, committed)
                 intervals = []
                 for (first, start), (last, end) in zip(batch_times, batch_times[1:]):
@@ -148,8 +152,9 @@ def verify_records(path):
             current_samples = 0
             batch_times.clear()
         expected_id += 1
-    assert len(clips) == 3 and current_samples == 0, clips
+    assert len(clips) == clip_count and current_samples == 0, clips
     print(f"voice-lab: verified {len(clips)} committed clips, exact PCM block bytes: {clips}")
+    return clips
 
 
 def main(image):

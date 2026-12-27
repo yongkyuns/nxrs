@@ -204,6 +204,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf52840-dk-rtc": {},
                             "nrf52840-dk-pdm": {"audio": "nuttx"},
                             "nrf52840-dk-ble-renode": {"ble": "nuttx"},
+                            "nrf52840-dk-voice-renode": dict.fromkeys(
+                                ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},

@@ -1,0 +1,1245 @@
+diff --git a/arch/arm/src/nrf53/nrf53_i2c.c b/arch/arm/src/common/nordic_twim.c
+similarity index 70%
+rename from arch/arm/src/nrf53/nrf53_i2c.c
+rename to arch/arm/src/common/nordic_twim.c
+index 95fe3a7059b5111b3898efba2dd74b6060f6eb4c..3691c5e7fe5ccc1913be86e05297a8e05f2ffd2b 100644
+--- a/arch/arm/src/nrf53/nrf53_i2c.c
++++ b/arch/arm/src/common/nordic_twim.c
+@@ -1,5 +1,5 @@
+ /****************************************************************************
+- * arch/arm/src/nrf53/nrf53_i2c.c
++ * arch/arm/src/common/nordic_twim.c
+  *
+  * SPDX-License-Identifier: Apache-2.0
+  *
+@@ -40,11 +40,7 @@
+ #include <arch/board/board.h>
+ 
+ #include "arm_internal.h"
+-#include "nrf53_gpio.h"
+-#include "nrf53_i2c.h"
+-
+-#include "hardware/nrf53_twi.h"
+-#include "hardware/nrf53_utils.h"
++#include "nordic_twim_chip.h"
+ 
+ /****************************************************************************
+  * Private Types
+@@ -56,7 +52,7 @@
+ 
+ #ifndef CONFIG_I2C_POLLED
+ 
+-enum nrf53_i2c_state_e
++enum nordic_twim_state_e
+ {
+   I2C_IDLE = 0,
+   I2C_ACTIVE,
+@@ -64,7 +60,7 @@ enum nrf53_i2c_state_e
+   I2C_STOPPED
+ };
+ 
+-struct nrf53_i2c_group_s
++struct nordic_twim_group_s
+ {
+   int count;                     /* Message descriptors up to the next STOP */
+   size_t txlen;
+@@ -74,7 +70,7 @@ struct nrf53_i2c_group_s
+ 
+ #endif
+ 
+-struct nrf53_i2c_priv_s
++struct nordic_twim_priv_s
+ {
+   const struct i2c_ops_s *ops;
+   uint32_t                base;
+@@ -88,8 +84,8 @@ struct nrf53_i2c_priv_s
+   uint8_t                 msgc;
+   struct i2c_msg_s       *msgv;
+   uint8_t                *ptr;
+-#  ifdef CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE
+-  uint8_t                 copy_buf[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE];
++#  ifdef NORDIC_TWIM_COPY_BUF_SIZE
++  uint8_t                 copy_buf[NORDIC_TWIM_COPY_BUF_SIZE];
+ #  endif
+   int                     dcnt;
+   uint16_t                flags;
+@@ -97,7 +93,7 @@ struct nrf53_i2c_priv_s
+ #else
+   uint32_t                irq;
+   sem_t                   sem_isr;
+-  enum nrf53_i2c_state_e  state;
++  enum nordic_twim_state_e  state;
+   int                     status;   /* First transfer error, until STOPPED */
+   uint8_t                *dma_buf;  /* Permanent per-bus EasyDMA storage */
+   uint8_t                *packed;   /* Larger, owned transfer if needed */
+@@ -108,22 +104,22 @@ struct nrf53_i2c_priv_s
+  * Private Function Prototypes
+  ****************************************************************************/
+ 
+-static inline void nrf53_i2c_putreg(struct nrf53_i2c_priv_s *priv,
++static inline void nordic_twim_putreg(struct nordic_twim_priv_s *priv,
+                                     uint32_t offset,
+                                     uint32_t value);
+-static inline uint32_t nrf53_i2c_getreg(struct nrf53_i2c_priv_s *priv,
++static inline uint32_t nordic_twim_getreg(struct nordic_twim_priv_s *priv,
+                                         uint32_t offset);
+-static int nrf53_i2c_transfer(struct i2c_master_s *dev,
++static int nordic_twim_transfer(struct i2c_master_s *dev,
+                               struct i2c_msg_s *msgs,
+                               int count);
+ #ifdef CONFIG_I2C_RESET
+-static int nrf53_i2c_reset(struct i2c_master_s *dev);
++static int nordic_twim_reset(struct i2c_master_s *dev);
+ #endif
+ #ifndef CONFIG_I2C_POLLED
+-static int nrf53_i2c_isr(int irq, void *context, void *arg);
++static int nordic_twim_isr(int irq, void *context, void *arg);
+ #endif
+-static int nrf53_i2c_deinit(struct nrf53_i2c_priv_s *priv);
+-static int nrf53_i2c_init(struct nrf53_i2c_priv_s *priv);
++static int nordic_twim_deinit(struct nordic_twim_priv_s *priv);
++static int nordic_twim_init(struct nordic_twim_priv_s *priv);
+ 
+ /****************************************************************************
+  * Private Data
+@@ -131,107 +127,107 @@ static int nrf53_i2c_init(struct nrf53_i2c_priv_s *priv);
+ 
+ /* I2C operations */
+ 
+-static const struct i2c_ops_s g_nrf53_i2c_ops =
++static const struct i2c_ops_s g_nordic_twim_ops =
+ {
+-  .transfer = nrf53_i2c_transfer
++  .transfer = nordic_twim_transfer
+ #ifdef CONFIG_I2C_RESET
+-  , .reset  = nrf53_i2c_reset
++  , .reset  = nordic_twim_reset
+ #endif
+ };
+ 
+ /* I2C0 (TWI0) device */
+ 
+-#ifdef CONFIG_NRF53_I2C0_MASTER
++#ifdef NORDIC_TWIM_PORT0
+ 
+ #ifndef CONFIG_I2C_POLLED
+-static uint8_t g_nrf53_i2c0_dma[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE]
++static uint8_t g_nordic_twim0_dma[NORDIC_TWIM_COPY_BUF_SIZE]
+   aligned_data(4);
+ #endif
+ 
+-static struct nrf53_i2c_priv_s g_nrf53_i2c0_priv =
++static struct nordic_twim_priv_s g_nordic_twim0_priv =
+ {
+-  .ops     = &g_nrf53_i2c_ops,
+-  .base    = NRF53_TWIM0_BASE,
++  .ops     = &g_nordic_twim_ops,
++  .base    = NORDIC_TWIM0_BASE,
+   .scl_pin = BOARD_I2C0_SCL_PIN,
+   .sda_pin = BOARD_I2C0_SDA_PIN,
+   .refs    = 0,
+   .lock    = NXMUTEX_INITIALIZER,
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr = SEM_INITIALIZER(0),
+-  .irq     = NRF53_IRQ_SERIAL0,
+-  .dma_buf = g_nrf53_i2c0_dma,
++  .irq     = NORDIC_TWIM0_IRQ,
++  .dma_buf = g_nordic_twim0_dma,
+ #endif
+ };
+ #endif
+ 
+ /* I2C1 (TWI1) device */
+ 
+-#ifdef CONFIG_NRF53_I2C1_MASTER
++#ifdef NORDIC_TWIM_PORT1
+ #ifndef CONFIG_I2C_POLLED
+-static uint8_t g_nrf53_i2c1_dma[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE]
++static uint8_t g_nordic_twim1_dma[NORDIC_TWIM_COPY_BUF_SIZE]
+   aligned_data(4);
+ #endif
+ 
+-static struct nrf53_i2c_priv_s g_nrf53_i2c1_priv =
++static struct nordic_twim_priv_s g_nordic_twim1_priv =
+ {
+-  .ops     = &g_nrf53_i2c_ops,
+-  .base    = NRF53_TWIM1_BASE,
++  .ops     = &g_nordic_twim_ops,
++  .base    = NORDIC_TWIM1_BASE,
+   .scl_pin = BOARD_I2C1_SCL_PIN,
+   .sda_pin = BOARD_I2C1_SDA_PIN,
+   .refs    = 0,
+   .lock    = NXMUTEX_INITIALIZER,
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr = SEM_INITIALIZER(0),
+-  .irq     = NRF53_IRQ_SERIAL1,
+-  .dma_buf = g_nrf53_i2c1_dma,
++  .irq     = NORDIC_TWIM1_IRQ,
++  .dma_buf = g_nordic_twim1_dma,
+ #endif
+ };
+ #endif
+ 
+ /* I2C2 (TWI3) device */
+ 
+-#ifdef CONFIG_NRF53_I2C2_MASTER
++#ifdef NORDIC_TWIM_PORT2
+ #ifndef CONFIG_I2C_POLLED
+-static uint8_t g_nrf53_i2c2_dma[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE]
++static uint8_t g_nordic_twim2_dma[NORDIC_TWIM_COPY_BUF_SIZE]
+   aligned_data(4);
+ #endif
+ 
+-static struct nrf53_i2c_priv_s g_nrf53_i2c2_priv =
++static struct nordic_twim_priv_s g_nordic_twim2_priv =
+ {
+-  .ops     = &g_nrf53_i2c_ops,
+-  .base    = NRF53_TWIM2_BASE,
++  .ops     = &g_nordic_twim_ops,
++  .base    = NORDIC_TWIM2_BASE,
+   .scl_pin = BOARD_I2C2_SCL_PIN,
+   .sda_pin = BOARD_I2C2_SDA_PIN,
+   .refs    = 0,
+   .lock    = NXMUTEX_INITIALIZER,
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr = SEM_INITIALIZER(0),
+-  .irq     = NRF53_IRQ_SERIAL2,
+-  .dma_buf = g_nrf53_i2c2_dma,
++  .irq     = NORDIC_TWIM2_IRQ,
++  .dma_buf = g_nordic_twim2_dma,
+ #endif
+ };
+ #endif
+ 
+ /* I2C3 (TWI3) device */
+ 
+-#ifdef CONFIG_NRF53_I2C3_MASTER
++#ifdef NORDIC_TWIM_PORT3
+ #ifndef CONFIG_I2C_POLLED
+-static uint8_t g_nrf53_i2c3_dma[CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE]
++static uint8_t g_nordic_twim3_dma[NORDIC_TWIM_COPY_BUF_SIZE]
+   aligned_data(4);
+ #endif
+ 
+-static struct nrf53_i2c_priv_s g_nrf53_i2c3_priv =
++static struct nordic_twim_priv_s g_nordic_twim3_priv =
+ {
+-  .ops     = &g_nrf53_i2c_ops,
+-  .base    = NRF53_TWIM3_BASE,
++  .ops     = &g_nordic_twim_ops,
++  .base    = NORDIC_TWIM3_BASE,
+   .scl_pin = BOARD_I2C3_SCL_PIN,
+   .sda_pin = BOARD_I2C3_SDA_PIN,
+   .refs    = 0,
+   .lock    = NXMUTEX_INITIALIZER,
+ #ifndef CONFIG_I2C_POLLED
+   .sem_isr = SEM_INITIALIZER(0),
+-  .irq     = NRF53_IRQ_SERIAL3,
+-  .dma_buf = g_nrf53_i2c3_dma,
++  .irq     = NORDIC_TWIM3_IRQ,
++  .dma_buf = g_nordic_twim3_dma,
+ #endif
+ };
+ #endif
+@@ -241,14 +237,14 @@ static struct nrf53_i2c_priv_s g_nrf53_i2c3_priv =
+  ****************************************************************************/
+ 
+ /****************************************************************************
+- * Name: nrf53_i2c_putreg
++ * Name: nordic_twim_putreg
+  *
+  * Description:
+  *   Put a 32-bit register value by offset
+  *
+  ****************************************************************************/
+ 
+-static inline void nrf53_i2c_putreg(struct nrf53_i2c_priv_s *priv,
++static inline void nordic_twim_putreg(struct nordic_twim_priv_s *priv,
+                                     uint32_t offset,
+                                     uint32_t value)
+ {
+@@ -256,21 +252,21 @@ static inline void nrf53_i2c_putreg(struct nrf53_i2c_priv_s *priv,
+ }
+ 
+ /****************************************************************************
+- * Name: nrf53_i2c_getreg
++ * Name: nordic_twim_getreg
+  *
+  * Description:
+  *   Get a 32-bit register value by offset
+  *
+  ****************************************************************************/
+ 
+-static inline uint32_t nrf53_i2c_getreg(struct nrf53_i2c_priv_s *priv,
++static inline uint32_t nordic_twim_getreg(struct nordic_twim_priv_s *priv,
+                                         uint32_t offset)
+ {
+   return getreg32(priv->base + offset);
+ }
+ 
+ /****************************************************************************
+- * Name: nrf53_i2c_transfer
++ * Name: nordic_twim_transfer
+  *
+  * Description:
+  *   Generic I2C transfer function
+@@ -278,14 +274,14 @@ static inline uint32_t nrf53_i2c_getreg(struct nrf53_i2c_priv_s *priv,
+  ****************************************************************************/
+ 
+ #ifdef CONFIG_I2C_POLLED
+-static int nrf53_i2c_transfer(struct i2c_master_s *dev,
++static int nordic_twim_transfer(struct i2c_master_s *dev,
+                               struct i2c_msg_s *msgs,
+                               int count)
+ {
+-  struct nrf53_i2c_priv_s *priv = (struct nrf53_i2c_priv_s *)dev;
++  struct nordic_twim_priv_s *priv = (struct nordic_twim_priv_s *)dev;
+   uint32_t regval = 0;
+   int      ret = OK;
+-#ifndef CONFIG_NRF53_I2C_MASTER_DISABLE_NOSTART
++#ifndef NORDIC_TWIM_DISABLE_NOSTART
+   uint8_t *pack_buf = NULL;
+ #endif
+ 
+@@ -344,7 +340,7 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+ 
+       /* Write TWI frequency */
+ 
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_FREQUENCY_OFFSET, regval);
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(FREQUENCY), regval);
+ 
+       /* Save the new I2C frequency */
+ 
+@@ -368,11 +364,11 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+       /* Write TWI address */
+ 
+       regval = priv->addr;
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_ADDRESS_OFFSET, regval);
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(ADDRESS), regval);
+ 
+       if ((priv->flags & I2C_M_READ) == 0)
+         {
+-#ifndef CONFIG_NRF53_I2C_MASTER_DISABLE_NOSTART
++#ifndef NORDIC_TWIM_DISABLE_NOSTART
+           /* Check if we need to combine messages */
+ 
+           if (priv->msgc > 1)
+@@ -387,7 +383,7 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+ 
+                   if ((priv->msgv[0].length +
+                        priv->msgv[1].length) <=
+-                      CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE)
++                      NORDIC_TWIM_COPY_BUF_SIZE)
+                     {
+                       pack_buf = priv->copy_buf;
+                     }
+@@ -436,22 +432,22 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+            */
+ 
+           regval = (uint32_t)priv->ptr;
+-          DEBUGASSERT(priv->dcnt == 0 || nrf53_easydma_valid(regval));
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_TXDPTR_OFFSET, regval);
++          DEBUGASSERT(priv->dcnt == 0 || NORDIC_TWIM_DMA_VALID(regval));
++          nordic_twim_putreg(priv, NORDIC_TWIM_REG(TXDPTR), regval);
+ 
+           /* Write number of bytes in TXD buffer */
+ 
+           regval = priv->dcnt;
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_TXDMAXCNT_OFFSET, regval);
++          nordic_twim_putreg(priv, NORDIC_TWIM_REG(TXDMAXCNT), regval);
+ 
+           /* Shortcut from LASTTX to STOP */
+ 
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_SHORTS_OFFSET,
++          nordic_twim_putreg(priv, NORDIC_TWIM_REG(SHORTS),
+                            TWIM_SHORTS_LASTTX_STOP);
+ 
+           /* Start TX sequence */
+ 
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_TASKS_STARTTX_OFFSET, 1);
++          nordic_twim_putreg(priv, NORDIC_TWIM_REG(TASKS_STARTTX), 1);
+         }
+       else
+         {
+@@ -460,41 +456,41 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+            */
+ 
+           regval = (uint32_t)priv->ptr;
+-          DEBUGASSERT(priv->dcnt == 0 || nrf53_easydma_valid(regval));
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_RXDPTR_OFFSET, regval);
++          DEBUGASSERT(priv->dcnt == 0 || NORDIC_TWIM_DMA_VALID(regval));
++          nordic_twim_putreg(priv, NORDIC_TWIM_REG(RXDPTR), regval);
+ 
+           /* Write number of bytes in RXD buffer */
+ 
+           regval = priv->dcnt;
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_RXDMAXCNT_OFFSET, regval);
++          nordic_twim_putreg(priv, NORDIC_TWIM_REG(RXDMAXCNT), regval);
+ 
+           /* Shortcuts from LASTRX to STOP */
+ 
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_SHORTS_OFFSET,
++          nordic_twim_putreg(priv, NORDIC_TWIM_REG(SHORTS),
+                            TWIM_SHORTS_LASTRX_STOP);
+ 
+           /* Start RX sequence */
+ 
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_TASKS_STARTRX_OFFSET, 1);
++          nordic_twim_putreg(priv, NORDIC_TWIM_REG(TASKS_STARTRX), 1);
+         }
+ 
+       /* Wait for stop event */
+ 
+       while (1)
+         {
+-          regval = nrf53_i2c_getreg(priv,
+-                                    NRF53_TWIM_ERRORSRC_OFFSET) & 0x7;
++          regval = nordic_twim_getreg(priv,
++                                    NORDIC_TWIM_REG(ERRORSRC)) & 0x7;
+           if (regval != 0)
+             {
+               i2cerr("Error SRC: 0x%08" PRIx32 "\n", regval);
+               ret = -1;
+-              nrf53_i2c_putreg(priv,
+-                              NRF53_TWIM_ERRORSRC_OFFSET, 0x7);
++              nordic_twim_putreg(priv,
++                              NORDIC_TWIM_REG(ERRORSRC), 0x7);
+               goto errout;
+             }
+ 
+-          if (nrf53_i2c_getreg(priv,
+-                              NRF53_TWIM_EVENTS_STOPPED_OFFSET) == 1)
++          if (nordic_twim_getreg(priv,
++                              NORDIC_TWIM_REG(EVENTS_STOPPED)) == 1)
+             {
+               break;
+             }
+@@ -502,7 +498,7 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+ 
+       /* Clear event */
+ 
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET, 0);
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(EVENTS_STOPPED), 0);
+ 
+       /* Next message */
+ 
+@@ -512,7 +508,7 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+   while (priv->msgc > 0);
+ 
+ errout:
+-#ifndef CONFIG_NRF53_I2C_MASTER_DISABLE_NOSTART
++#ifndef NORDIC_TWIM_DISABLE_NOSTART
+   if (pack_buf != NULL && pack_buf != priv->copy_buf)
+     {
+       kmm_free(pack_buf);
+@@ -535,7 +531,7 @@ errout:
+                               TWIM_ERRORSRC_DNACK)
+ #define TWIM_MAX_BYTES       65535
+ 
+-static uint32_t nrf53_i2c_frequency(uint32_t frequency)
++static uint32_t nordic_twim_frequency(uint32_t frequency)
+ {
+   switch (frequency)
+     {
+@@ -550,8 +546,8 @@ static uint32_t nrf53_i2c_frequency(uint32_t frequency)
+     }
+ }
+ 
+-static int nrf53_i2c_group(const struct i2c_msg_s *msgs, int count,
+-                           struct nrf53_i2c_group_s *group)
++static int nordic_twim_group(const struct i2c_msg_s *msgs, int count,
++                           struct nordic_twim_group_s *group)
+ {
+   bool read = (msgs[0].flags & I2C_M_READ) != 0;
+   bool repeated = false;
+@@ -561,7 +557,7 @@ static int nrf53_i2c_group(const struct i2c_msg_s *msgs, int count,
+   memset(group, 0, sizeof(*group));
+   group->read_first = read;
+   if (msgs[0].flags & I2C_M_NOSTART ||
+-      nrf53_i2c_frequency(msgs[0].frequency) == 0)
++      nordic_twim_frequency(msgs[0].frequency) == 0)
+     {
+       return -EINVAL;
+     }
+@@ -589,7 +585,7 @@ static int nrf53_i2c_group(const struct i2c_msg_s *msgs, int count,
+         {
+           if (msg->flags & I2C_M_NOSTART)
+             {
+-#ifdef CONFIG_NRF53_I2C_MASTER_DISABLE_NOSTART
++#ifdef NORDIC_TWIM_DISABLE_NOSTART
+               return -ENOTSUP;
+ #endif
+               if (read != next_read)
+@@ -630,31 +626,31 @@ static int nrf53_i2c_group(const struct i2c_msg_s *msgs, int count,
+ 
+ /* Event readback synchronizes the clear with the peripheral. */
+ 
+-static void nrf53_i2c_ack(struct nrf53_i2c_priv_s *priv, uint32_t offset)
++static void nordic_twim_ack(struct nordic_twim_priv_s *priv, uint32_t offset)
+ {
+-  nrf53_i2c_putreg(priv, offset, 0);
+-  (void)nrf53_i2c_getreg(priv, offset);
++  nordic_twim_putreg(priv, offset, 0);
++  (void)nordic_twim_getreg(priv, offset);
+ }
+ 
+ /* Abort only once.  Do not disable the peripheral until STOPPED. */
+ 
+-static void nrf53_i2c_stop(struct nrf53_i2c_priv_s *priv)
++static void nordic_twim_stop(struct nordic_twim_priv_s *priv)
+ {
+   if (priv->state == I2C_ACTIVE)
+     {
+-      uint32_t shorts = nrf53_i2c_getreg(priv, NRF53_TWIM_SHORTS_OFFSET);
++      uint32_t shorts = nordic_twim_getreg(priv, NORDIC_TWIM_REG(SHORTS));
+       bool requested =
+         ((shorts & TWIM_SHORTS_LASTTX_STOP) &&
+-         nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_LASTTX_OFFSET)) ||
++         nordic_twim_getreg(priv, NORDIC_TWIM_REG(EVENTS_LASTTX))) ||
+         ((shorts & TWIM_SHORTS_LASTRX_STOP) &&
+-         nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_LASTRX_OFFSET));
++         nordic_twim_getreg(priv, NORDIC_TWIM_REG(EVENTS_LASTRX)));
+ 
+       priv->state = I2C_STOPPING;
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_SHORTS_OFFSET, 0);
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(SHORTS), 0);
+       if (!requested &&
+-          !nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET))
++          !nordic_twim_getreg(priv, NORDIC_TWIM_REG(EVENTS_STOPPED)))
+         {
+-          nrf53_i2c_putreg(priv, NRF53_TWIM_TASKS_STOP_OFFSET, 1);
++          nordic_twim_putreg(priv, NORDIC_TWIM_REG(TASKS_STOP), 1);
+         }
+     }
+ }
+@@ -664,21 +660,21 @@ static void nrf53_i2c_stop(struct nrf53_i2c_priv_s *priv)
+  * from an abandoned transfer cannot access a caller's message or buffer.
+  */
+ 
+-static int nrf53_i2c_isr(int irq, void *context, void *arg)
++static int nordic_twim_isr(int irq, void *context, void *arg)
+ {
+-  struct nrf53_i2c_priv_s *priv = arg;
+-  bool stopped = nrf53_i2c_getreg(priv,
+-                                 NRF53_TWIM_EVENTS_STOPPED_OFFSET) != 0;
+-  bool error = nrf53_i2c_getreg(priv, NRF53_TWIM_EVENTS_ERROR_OFFSET) != 0;
++  struct nordic_twim_priv_s *priv = arg;
++  bool stopped = nordic_twim_getreg(priv,
++                                 NORDIC_TWIM_REG(EVENTS_STOPPED)) != 0;
++  bool error = nordic_twim_getreg(priv, NORDIC_TWIM_REG(EVENTS_ERROR)) != 0;
+   uint32_t source;
+ 
+   if (error || stopped)
+     {
+-      source = nrf53_i2c_getreg(priv, NRF53_TWIM_ERRORSRC_OFFSET) &
++      source = nordic_twim_getreg(priv, NORDIC_TWIM_REG(ERRORSRC)) &
+                TWIM_ERRORS;
+-      nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_ERROR_OFFSET);
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_ERRORSRC_OFFSET, TWIM_ERRORS);
+-      (void)nrf53_i2c_getreg(priv, NRF53_TWIM_ERRORSRC_OFFSET);
++      nordic_twim_ack(priv, NORDIC_TWIM_REG(EVENTS_ERROR));
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(ERRORSRC), TWIM_ERRORS);
++      (void)nordic_twim_getreg(priv, NORDIC_TWIM_REG(ERRORSRC));
+       if (priv->state == I2C_ACTIVE || priv->state == I2C_STOPPING)
+         {
+           if ((error || source) && priv->status == OK)
+@@ -696,16 +692,16 @@ static int nrf53_i2c_isr(int irq, void *context, void *arg)
+ 
+           if ((error || source) && !stopped)
+             {
+-              nrf53_i2c_stop(priv);
++              nordic_twim_stop(priv);
+             }
+         }
+     }
+ 
+   if (stopped)
+     {
+-      nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET);
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_SHORTS_OFFSET, 0);
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_INTENCLR_OFFSET, TWIM_TRANSFER_INTS);
++      nordic_twim_ack(priv, NORDIC_TWIM_REG(EVENTS_STOPPED));
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(SHORTS), 0);
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(INTENCLR), TWIM_TRANSFER_INTS);
+       if (priv->state == I2C_ACTIVE || priv->state == I2C_STOPPING)
+         {
+           priv->state = I2C_STOPPED;
+@@ -721,7 +717,7 @@ static int nrf53_i2c_isr(int irq, void *context, void *arg)
+  * A later STOPPED interrupt permits the next owner to reclaim the buffer.
+  */
+ 
+-static int nrf53_i2c_reap(struct nrf53_i2c_priv_s *priv)
++static int nordic_twim_reap(struct nordic_twim_priv_s *priv)
+ {
+   irqstate_t flags = enter_critical_section();
+ 
+@@ -742,9 +738,9 @@ static int nrf53_i2c_reap(struct nrf53_i2c_priv_s *priv)
+   return OK;
+ }
+ 
+-static int nrf53_i2c_execute(struct nrf53_i2c_priv_s *priv,
++static int nordic_twim_execute(struct nordic_twim_priv_s *priv,
+                              struct i2c_msg_s *msgs,
+-                             const struct nrf53_i2c_group_s *group)
++                             const struct nordic_twim_group_s *group)
+ {
+   uint8_t *buffer = priv->dma_buf;
+   size_t total = group->txlen + group->rxlen;
+@@ -754,13 +750,13 @@ static int nrf53_i2c_execute(struct nrf53_i2c_priv_s *priv,
+   uint32_t task;
+   uint32_t freq = msgs[0].frequency;
+   uint32_t wire_us;
+-  uint32_t timeout = MSEC2TICK(CONFIG_NRF53_I2C_MASTER_TIMEOUT_MS);
++  uint32_t timeout = MSEC2TICK(NORDIC_TWIM_TIMEOUT_MS);
+   irqstate_t flags;
+   int ret;
+   int i;
+   bool stopped;
+ 
+-  if (total > CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE)
++  if (total > NORDIC_TWIM_COPY_BUF_SIZE)
+     {
+       priv->packed = kmm_malloc(total);
+       if (priv->packed == NULL)
+@@ -784,8 +780,8 @@ static int nrf53_i2c_execute(struct nrf53_i2c_priv_s *priv,
+ 
+   if (priv->freq != freq)
+     {
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_FREQUENCY_OFFSET,
+-                        nrf53_i2c_frequency(freq));
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(FREQUENCY),
++                        nordic_twim_frequency(freq));
+       priv->freq = freq;
+     }
+ 
+@@ -799,22 +795,22 @@ static int nrf53_i2c_execute(struct nrf53_i2c_priv_s *priv,
+     }
+ 
+   wire_us = (9ull * (total + 2) * USEC_PER_SEC + freq - 1) / freq;
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_ADDRESS_OFFSET, msgs[0].addr);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_TXDPTR_OFFSET, (uintptr_t)buffer);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_TXDMAXCNT_OFFSET, group->txlen);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_RXDPTR_OFFSET, (uintptr_t)rx);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_RXDMAXCNT_OFFSET, group->rxlen);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(ADDRESS), msgs[0].addr);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(TXDPTR), (uintptr_t)buffer);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(TXDMAXCNT), group->txlen);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(RXDPTR), (uintptr_t)rx);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(RXDMAXCNT), group->rxlen);
+ 
+   if (group->read_first)
+     {
+-      task = NRF53_TWIM_TASKS_STARTRX_OFFSET;
++      task = NORDIC_TWIM_REG(TASKS_STARTRX);
+       shorts = group->txlen ?
+                TWIM_SHORTS_LASTRX_STARTTX | TWIM_SHORTS_LASTTX_STOP :
+                TWIM_SHORTS_LASTRX_STOP;
+     }
+   else
+     {
+-      task = NRF53_TWIM_TASKS_STARTTX_OFFSET;
++      task = NORDIC_TWIM_REG(TASKS_STARTTX);
+       shorts = group->rxlen ?
+                TWIM_SHORTS_LASTTX_STARTRX | TWIM_SHORTS_LASTRX_STOP :
+                TWIM_SHORTS_LASTTX_STOP;
+@@ -829,29 +825,29 @@ static int nrf53_i2c_execute(struct nrf53_i2c_priv_s *priv,
+   if (ret < 0 && ret != -EAGAIN)
+     {
+       leave_critical_section(flags);
+-      nrf53_i2c_reap(priv);
++      nordic_twim_reap(priv);
+       return ret;
+     }
+ 
+-  nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_ERROR_OFFSET);
+-  nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_STOPPED_OFFSET);
+-  nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_LASTTX_OFFSET);
+-  nrf53_i2c_ack(priv, NRF53_TWIM_EVENTS_LASTRX_OFFSET);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_ERRORSRC_OFFSET, TWIM_ERRORS);
+-  (void)nrf53_i2c_getreg(priv, NRF53_TWIM_ERRORSRC_OFFSET);
+-  nrf53_clrpend(priv->irq);
++  nordic_twim_ack(priv, NORDIC_TWIM_REG(EVENTS_ERROR));
++  nordic_twim_ack(priv, NORDIC_TWIM_REG(EVENTS_STOPPED));
++  nordic_twim_ack(priv, NORDIC_TWIM_REG(EVENTS_LASTTX));
++  nordic_twim_ack(priv, NORDIC_TWIM_REG(EVENTS_LASTRX));
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(ERRORSRC), TWIM_ERRORS);
++  (void)nordic_twim_getreg(priv, NORDIC_TWIM_REG(ERRORSRC));
++  NORDIC_TWIM_CLEAR_PENDING(priv->irq);
+   priv->status = OK;
+   priv->state = I2C_ACTIVE;
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_SHORTS_OFFSET, shorts);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_INTENSET_OFFSET, TWIM_TRANSFER_INTS);
+-  nrf53_i2c_putreg(priv, task, 1);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(SHORTS), shorts);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(INTENSET), TWIM_TRANSFER_INTS);
++  nordic_twim_putreg(priv, task, 1);
+   if (total == 0)
+     {
+       /* nrfx's nonblocking zero-length address probe explicitly starts
+        * and then stops the controller; no LAST byte is guaranteed.
+        */
+ 
+-      nrf53_i2c_stop(priv);
++      nordic_twim_stop(priv);
+     }
+ 
+   leave_critical_section(flags);
+@@ -872,7 +868,7 @@ static int nrf53_i2c_execute(struct nrf53_i2c_priv_s *priv,
+           priv->status = ret;
+         }
+ 
+-      nrf53_i2c_stop(priv);
++      nordic_twim_stop(priv);
+     }
+ 
+   leave_critical_section(flags);
+@@ -906,14 +902,14 @@ static int nrf53_i2c_execute(struct nrf53_i2c_priv_s *priv,
+   if (ret == OK)
+     {
+       if ((group->txlen || !group->read_first) &&
+-          nrf53_i2c_getreg(priv, NRF53_TWIM_TXDAMOUNT_OFFSET) !=
++          nordic_twim_getreg(priv, NORDIC_TWIM_REG(TXDAMOUNT)) !=
+           group->txlen)
+         {
+           ret = -EIO;
+         }
+ 
+       if ((group->rxlen || group->read_first) &&
+-          nrf53_i2c_getreg(priv, NRF53_TWIM_RXDAMOUNT_OFFSET) !=
++          nordic_twim_getreg(priv, NORDIC_TWIM_REG(RXDAMOUNT)) !=
+           group->rxlen)
+         {
+           ret = -EIO;
+@@ -932,15 +928,15 @@ static int nrf53_i2c_execute(struct nrf53_i2c_priv_s *priv,
+         }
+     }
+ 
+-  nrf53_i2c_reap(priv);
++  nordic_twim_reap(priv);
+   return ret;
+ }
+ 
+-static int nrf53_i2c_transfer(struct i2c_master_s *dev,
++static int nordic_twim_transfer(struct i2c_master_s *dev,
+                               struct i2c_msg_s *msgs, int count)
+ {
+-  struct nrf53_i2c_priv_s *priv = (struct nrf53_i2c_priv_s *)dev;
+-  struct nrf53_i2c_group_s group;
++  struct nordic_twim_priv_s *priv = (struct nordic_twim_priv_s *)dev;
++  struct nordic_twim_group_s group;
+   int ret;
+   int i;
+ 
+@@ -951,7 +947,7 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+ 
+   for (i = 0; i < count; i += group.count)
+     {
+-      ret = nrf53_i2c_group(&msgs[i], count - i, &group);
++      ret = nordic_twim_group(&msgs[i], count - i, &group);
+       if (ret < 0)
+         {
+           return ret;
+@@ -964,13 +960,13 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+       return ret;
+     }
+ 
+-  ret = priv->refs > 0 ? nrf53_i2c_reap(priv) : -ENODEV;
++  ret = priv->refs > 0 ? nordic_twim_reap(priv) : -ENODEV;
+   for (i = 0; ret == OK && i < count; i += group.count)
+     {
+-      ret = nrf53_i2c_group(&msgs[i], count - i, &group);
++      ret = nordic_twim_group(&msgs[i], count - i, &group);
+       if (ret == OK)
+         {
+-          ret = nrf53_i2c_execute(priv, &msgs[i], &group);
++          ret = nordic_twim_execute(priv, &msgs[i], &group);
+         }
+     }
+ 
+@@ -981,7 +977,7 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+ #endif
+ 
+ /****************************************************************************
+- * Name: nrf53_i2c_reset
++ * Name: nordic_twim_reset
+  *
+  * Description:
+  *   Perform an I2C bus reset in an attempt to break loose stuck I2C devices.
+@@ -995,45 +991,45 @@ static int nrf53_i2c_transfer(struct i2c_master_s *dev,
+  ****************************************************************************/
+ 
+ #ifdef CONFIG_I2C_RESET
+-static int nrf53_i2c_reset(struct i2c_master_s *dev)
++static int nordic_twim_reset(struct i2c_master_s *dev)
+ {
+ #error not implemented
+ }
+ #endif
+ 
+ /****************************************************************************
+- * Name: nrf53_i2c_init
++ * Name: nordic_twim_init
+  *
+  * Description:
+  *   Setup the I2C hardware, ready for operation with defaults
+  *
+  ****************************************************************************/
+ 
+-static int nrf53_i2c_init(struct nrf53_i2c_priv_s *priv)
++static int nordic_twim_init(struct nordic_twim_priv_s *priv)
+ {
+   uint32_t regval;
+   int ret;
+ 
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_ENABLE_OFFSET, TWIM_ENABLE_DIS);
+-  ret = nrf53_gpio_config(priv->scl_pin);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(ENABLE), TWIM_ENABLE_DIS);
++  ret = NORDIC_TWIM_GPIO_CONFIG(priv->scl_pin);
+   if (ret < 0)
+     {
+       return ret;
+     }
+ 
+-  ret = nrf53_gpio_config(priv->sda_pin);
++  ret = NORDIC_TWIM_GPIO_CONFIG(priv->sda_pin);
+   if (ret < 0)
+     {
+-      nrf53_gpio_unconfig(priv->scl_pin);
++      NORDIC_TWIM_GPIO_UNCONFIG(priv->scl_pin);
+       return ret;
+     }
+ 
+   regval = (GPIO_PIN_DECODE(priv->scl_pin) << TWIM_PSELSCL_PIN_SHIFT) |
+            (GPIO_PORT_DECODE(priv->scl_pin) << TWIM_PSELSCL_PORT_SHIFT);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSCL_OFFSET, regval);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(PSELSCL), regval);
+   regval = (GPIO_PIN_DECODE(priv->sda_pin) << TWIM_PSELSDA_PIN_SHIFT) |
+            (GPIO_PORT_DECODE(priv->sda_pin) << TWIM_PSELSDA_PORT_SHIFT);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSDA_OFFSET, regval);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(PSELSDA), regval);
+   priv->freq = 0;
+ 
+ #ifndef CONFIG_I2C_POLLED
+@@ -1042,39 +1038,39 @@ static int nrf53_i2c_init(struct nrf53_i2c_priv_s *priv)
+   ret = nxsem_set_protocol(&priv->sem_isr, SEM_PRIO_NONE);
+   if (ret == OK)
+     {
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_INTENCLR_OFFSET, TWIM_TRANSFER_INTS);
+-      ret = irq_attach(priv->irq, nrf53_i2c_isr, priv);
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(INTENCLR), TWIM_TRANSFER_INTS);
++      ret = irq_attach(priv->irq, nordic_twim_isr, priv);
+     }
+ 
+   if (ret < 0)
+     {
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSCL_OFFSET, TWIM_PSELSCL_RESET);
+-      nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSDA_OFFSET, TWIM_PSELSDA_RESET);
+-      nrf53_gpio_unconfig(priv->sda_pin);
+-      nrf53_gpio_unconfig(priv->scl_pin);
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(PSELSCL), TWIM_PSELSCL_RESET);
++      nordic_twim_putreg(priv, NORDIC_TWIM_REG(PSELSDA), TWIM_PSELSDA_RESET);
++      NORDIC_TWIM_GPIO_UNCONFIG(priv->sda_pin);
++      NORDIC_TWIM_GPIO_UNCONFIG(priv->scl_pin);
+       return ret;
+     }
+ 
+-  nrf53_clrpend(priv->irq);
++  NORDIC_TWIM_CLEAR_PENDING(priv->irq);
+   up_enable_irq(priv->irq);
+ #endif
+ 
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_ENABLE_OFFSET, TWIM_ENABLE_EN);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(ENABLE), TWIM_ENABLE_EN);
+   return OK;
+ }
+ 
+ /****************************************************************************
+- * Name: nrf53_i2c_deinit
++ * Name: nordic_twim_deinit
+  *
+  * Description:
+  *   Shutdown the I2C hardware
+  *
+  ****************************************************************************/
+ 
+-static int nrf53_i2c_deinit(struct nrf53_i2c_priv_s *priv)
++static int nordic_twim_deinit(struct nordic_twim_priv_s *priv)
+ {
+ #ifndef CONFIG_I2C_POLLED
+-  int ret = nrf53_i2c_reap(priv);
++  int ret = nordic_twim_reap(priv);
+ 
+   if (ret < 0)
+     {
+@@ -1085,11 +1081,11 @@ static int nrf53_i2c_deinit(struct nrf53_i2c_priv_s *priv)
+   irq_detach(priv->irq);
+ #endif
+ 
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_ENABLE_OFFSET, TWIM_ENABLE_DIS);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSCL_OFFSET, TWIM_PSELSCL_RESET);
+-  nrf53_i2c_putreg(priv, NRF53_TWIM_PSELSDA_OFFSET, TWIM_PSELSDA_RESET);
+-  nrf53_gpio_unconfig(priv->scl_pin);
+-  nrf53_gpio_unconfig(priv->sda_pin);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(ENABLE), TWIM_ENABLE_DIS);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(PSELSCL), TWIM_PSELSCL_RESET);
++  nordic_twim_putreg(priv, NORDIC_TWIM_REG(PSELSDA), TWIM_PSELSDA_RESET);
++  NORDIC_TWIM_GPIO_UNCONFIG(priv->scl_pin);
++  NORDIC_TWIM_GPIO_UNCONFIG(priv->sda_pin);
+   return OK;
+ }
+ 
+@@ -1098,16 +1094,16 @@ static int nrf53_i2c_deinit(struct nrf53_i2c_priv_s *priv)
+  ****************************************************************************/
+ 
+ /****************************************************************************
+- * Name: nrf53_i2cbus_initialize
++ * Name: NORDIC_TWIM_INITIALIZE
+  *
+  * Description:
+  *   Initialize one I2C bus
+  *
+  ****************************************************************************/
+ 
+-struct i2c_master_s *nrf53_i2cbus_initialize(int port)
++struct i2c_master_s *NORDIC_TWIM_INITIALIZE(int port)
+ {
+-  struct nrf53_i2c_priv_s *priv = NULL;
++  struct nordic_twim_priv_s *priv = NULL;
+   int ret;
+ 
+   i2cinfo("I2C INITIALIZE port=%d\n", port);
+@@ -1116,34 +1112,34 @@ struct i2c_master_s *nrf53_i2cbus_initialize(int port)
+ 
+   switch (port)
+     {
+-#ifdef CONFIG_NRF53_I2C0_MASTER
++#ifdef NORDIC_TWIM_PORT0
+       case 0:
+         {
+-          priv = (struct nrf53_i2c_priv_s *)&g_nrf53_i2c0_priv;
++          priv = (struct nordic_twim_priv_s *)&g_nordic_twim0_priv;
+           break;
+         }
+ #endif
+ 
+-#ifdef CONFIG_NRF53_I2C1_MASTER
++#ifdef NORDIC_TWIM_PORT1
+       case 1:
+         {
+-          priv = (struct nrf53_i2c_priv_s *)&g_nrf53_i2c1_priv;
++          priv = (struct nordic_twim_priv_s *)&g_nordic_twim1_priv;
+           break;
+         }
+ #endif
+ 
+-#ifdef CONFIG_NRF53_I2C2_MASTER
++#ifdef NORDIC_TWIM_PORT2
+       case 2:
+         {
+-          priv = (struct nrf53_i2c_priv_s *)&g_nrf53_i2c2_priv;
++          priv = (struct nordic_twim_priv_s *)&g_nordic_twim2_priv;
+           break;
+         }
+ #endif
+ 
+-#ifdef CONFIG_NRF53_I2C3_MASTER
++#ifdef NORDIC_TWIM_PORT3
+       case 3:
+         {
+-          priv = (struct nrf53_i2c_priv_s *)&g_nrf53_i2c3_priv;
++          priv = (struct nordic_twim_priv_s *)&g_nordic_twim3_priv;
+           break;
+         }
+ #endif
+@@ -1166,12 +1162,12 @@ struct i2c_master_s *nrf53_i2cbus_initialize(int port)
+ 
+   if (priv->refs == 0)
+     {
+-      ret = nrf53_i2c_init(priv);
++      ret = nordic_twim_init(priv);
+     }
+ #ifndef CONFIG_I2C_POLLED
+   else
+     {
+-      ret = nrf53_i2c_reap(priv);
++      ret = nordic_twim_reap(priv);
+     }
+ #endif
+ 
+@@ -1185,16 +1181,16 @@ struct i2c_master_s *nrf53_i2cbus_initialize(int port)
+ }
+ 
+ /****************************************************************************
+- * Name: nrf53_i2cbus_uninitialize
++ * Name: NORDIC_TWIM_UNINITIALIZE
+  *
+  * Description:
+  *   Uninitialize an I2C bus
+  *
+  ****************************************************************************/
+ 
+-int nrf53_i2cbus_uninitialize(struct i2c_master_s *dev)
++int NORDIC_TWIM_UNINITIALIZE(struct i2c_master_s *dev)
+ {
+-  struct nrf53_i2c_priv_s *priv = (struct nrf53_i2c_priv_s *)dev;
++  struct nordic_twim_priv_s *priv = (struct nordic_twim_priv_s *)dev;
+   int ret;
+ 
+   if (priv == NULL)
+@@ -1216,7 +1212,7 @@ int nrf53_i2cbus_uninitialize(struct i2c_master_s *dev)
+     {
+       /* On failed STOP retain the last reference and all DMA ownership. */
+ 
+-      ret = nrf53_i2c_deinit(priv);
++      ret = nordic_twim_deinit(priv);
+     }
+ 
+   if (ret == OK)
+diff --git a/arch/arm/src/nrf52/CMakeLists.txt b/arch/arm/src/nrf52/CMakeLists.txt
+index ca79e6ae7571757436082e1e53a5c281fee54524..a7038335d7cc9671f1f2634a0bf8852e37c0f286 100644
+--- a/arch/arm/src/nrf52/CMakeLists.txt
++++ b/arch/arm/src/nrf52/CMakeLists.txt
+@@ -83,7 +83,11 @@ if(CONFIG_NRF52_SPI_MASTER)
+ endif()
+ 
+ if(CONFIG_NRF52_I2C_MASTER)
+-  list(APPEND SRCS nrf52_i2c.c)
++  if(CONFIG_ARCH_CHIP_NRF52840 AND NOT CONFIG_I2C_POLLED)
++    list(APPEND SRCS ../common/nordic_twim.c)
++  else()
++    list(APPEND SRCS nrf52_i2c.c)
++  endif()
+ endif()
+ 
+ if(CONFIG_I2C_BITBANG)
+diff --git a/arch/arm/src/nrf52/Kconfig b/arch/arm/src/nrf52/Kconfig
+index 556e69b36483cd195f993729b8f629e50367b354..17e85a589763d63f9412ac3456e7e7c9d84e19ce 100644
+--- a/arch/arm/src/nrf52/Kconfig
++++ b/arch/arm/src/nrf52/Kconfig
+@@ -804,16 +804,26 @@ config NRF52_I2C_MASTER_DISABLE_NOSTART
+ 		transfers.  Enable this at your own risk!
+ 
+ config NRF52_I2C_MASTER_COPY_BUF_SIZE
+-	int "Static buffer size for NOSTART flag support"
+-	depends on !NRF52_I2C_MASTER_DISABLE_NOSTART
++	int "Static I2C transfer buffer size"
++	depends on !NRF52_I2C_MASTER_DISABLE_NOSTART || (ARCH_CHIP_NRF52840 && !I2C_POLLED)
++	default 128 if ARCH_CHIP_NRF52840 && !I2C_POLLED
+ 	default 4
+-	---help---
+-		To combine two i2c messages that are part of a
+-		single transaction (NO_STOP-NO_START) the nrf52
+-		hardware requires these be joined into a single
+-		transfer. This static buffer will be used if the
+-		transaction will fit otherwise it will fall back
+-		on malloc.
++	range 1 131070 if ARCH_CHIP_NRF52840 && !I2C_POLLED
++	---help---
++		For the interrupt-driven nRF52840 path, reserve EasyDMA storage
++		per bus for both write and read data. Larger transfers retain
++		owned storage until STOPPED. Other paths use this buffer for
++		combining continuous write messages.
++
++config NRF52_I2C_MASTER_TIMEOUT_MS
++	int "I2C transfer and stop timeout margin (milliseconds)"
++	depends on ARCH_CHIP_NRF52840 && !I2C_POLLED
++	default 50
++	range 1 10000
++	---help---
++		Additional time beyond wire time for clock stretching,
++		interrupt delivery and STOP. Retain DMA storage if STOPPED
++		is missing.
+ 
+ config NRF52_I2C_MASTER_WORKAROUND_400KBPS_TIMING
+ 	bool "Master 400Kbps timing anomaly workaround"
+diff --git a/arch/arm/src/nrf52/Make.defs b/arch/arm/src/nrf52/Make.defs
+index d02ad4cff61b1bc50dd4d24511f74b1682692467..704fbcbef07cf94ed4be42a83cd69c6f462a3176 100644
+--- a/arch/arm/src/nrf52/Make.defs
++++ b/arch/arm/src/nrf52/Make.defs
+@@ -78,8 +78,16 @@ CHIP_CSRCS += nrf52_spi.c
+ endif
+ 
+ ifeq ($(CONFIG_NRF52_I2C_MASTER),y)
++ifeq ($(CONFIG_ARCH_CHIP_NRF52840),y)
++ifneq ($(CONFIG_I2C_POLLED),y)
++CHIP_CSRCS += nordic_twim.c
++else
+ CHIP_CSRCS += nrf52_i2c.c
+ endif
++else
++CHIP_CSRCS += nrf52_i2c.c
++endif
++endif
+ 
+ ifeq ($(CONFIG_I2C_BITBANG),y)
+ CHIP_CSRCS += nrf52_i2c_bitbang.c
+diff --git a/arch/arm/src/nrf52/nordic_twim_chip.h b/arch/arm/src/nrf52/nordic_twim_chip.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..49240c3f83901c8b61a16746912eecd3e8560a02
+--- /dev/null
++++ b/arch/arm/src/nrf52/nordic_twim_chip.h
+@@ -0,0 +1,60 @@
++/****************************************************************************
++ * arch/arm/src/nrf52/nordic_twim_chip.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.  The
++ * ASF licenses this file to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance with the
++ * License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
++ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
++ * License for the specific language governing permissions and limitations
++ * under the License.
++ *
++ ****************************************************************************/
++
++#ifndef __ARCH_ARM_SRC_NRF52_NORDIC_TWIM_CHIP_H
++#define __ARCH_ARM_SRC_NRF52_NORDIC_TWIM_CHIP_H
++
++#include "nrf52_gpio.h"
++#include "nrf52_i2c.h"
++#include "hardware/nrf52_twi.h"
++#include "hardware/nrf52_utils.h"
++
++#define NORDIC_TWIM_REG(reg)     NRF52_TWIM_##reg##_OFFSET
++#define NORDIC_TWIM_INITIALIZE   nrf52_i2cbus_initialize
++#define NORDIC_TWIM_UNINITIALIZE nrf52_i2cbus_uninitialize
++#define NORDIC_TWIM_GPIO_CONFIG  nrf52_gpio_config
++#define NORDIC_TWIM_GPIO_UNCONFIG nrf52_gpio_unconfig
++#define NORDIC_TWIM_CLEAR_PENDING nrf52_clrpend
++#define NORDIC_TWIM_DMA_VALID    nrf52_easydma_valid
++#ifdef CONFIG_NRF52_I2C_MASTER_COPY_BUF_SIZE
++#  define NORDIC_TWIM_COPY_BUF_SIZE CONFIG_NRF52_I2C_MASTER_COPY_BUF_SIZE
++#endif
++#ifdef CONFIG_NRF52_I2C_MASTER_DISABLE_NOSTART
++#  define NORDIC_TWIM_DISABLE_NOSTART 1
++#endif
++#ifndef CONFIG_I2C_POLLED
++#  define NORDIC_TWIM_TIMEOUT_MS CONFIG_NRF52_I2C_MASTER_TIMEOUT_MS
++#endif
++
++#ifdef CONFIG_NRF52_I2C0_MASTER
++#  define NORDIC_TWIM_PORT0 1
++#  define NORDIC_TWIM0_BASE NRF52_TWIM0_BASE
++#  define NORDIC_TWIM0_IRQ NRF52_IRQ_SPI_TWI_0
++#endif
++
++#ifdef CONFIG_NRF52_I2C1_MASTER
++#  define NORDIC_TWIM_PORT1 1
++#  define NORDIC_TWIM1_BASE NRF52_TWIM1_BASE
++#  define NORDIC_TWIM1_IRQ NRF52_IRQ_SPI_TWI_1
++#endif
++
++#endif /* __ARCH_ARM_SRC_NRF52_NORDIC_TWIM_CHIP_H */
+diff --git a/arch/arm/src/nrf53/CMakeLists.txt b/arch/arm/src/nrf53/CMakeLists.txt
+index f66e2901c03a8030acffda1524e591c6a969961b..6ffd3e47025640328fbb2f07f7a0fe73bb142004 100644
+--- a/arch/arm/src/nrf53/CMakeLists.txt
++++ b/arch/arm/src/nrf53/CMakeLists.txt
+@@ -72,7 +72,7 @@ if(CONFIG_NRF53_SPI_MASTER)
+ endif()
+ 
+ if(CONFIG_NRF53_I2C_MASTER)
+-  list(APPEND SRCS nrf53_i2c.c)
++  list(APPEND SRCS ../common/nordic_twim.c)
+ endif()
+ 
+ if(CONFIG_NRF53_TIMER)
+diff --git a/arch/arm/src/nrf53/Make.defs b/arch/arm/src/nrf53/Make.defs
+index 8455158d0e9fcc88e05b0dac04cc5eaa6e962f7a..c562dcbd749a2ce302ffc540435ca0d2e150adfc 100644
+--- a/arch/arm/src/nrf53/Make.defs
++++ b/arch/arm/src/nrf53/Make.defs
+@@ -59,7 +59,7 @@ CHIP_CSRCS += nrf53_spi.c
+ endif
+ 
+ ifeq ($(CONFIG_NRF53_I2C_MASTER),y)
+-CHIP_CSRCS += nrf53_i2c.c
++CHIP_CSRCS += nordic_twim.c
+ endif
+ 
+ ifeq ($(CONFIG_NRF53_TIMER),y)
+diff --git a/arch/arm/src/nrf53/nordic_twim_chip.h b/arch/arm/src/nrf53/nordic_twim_chip.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..871104792ca657b6892e49fb2d677a295c409d80
+--- /dev/null
++++ b/arch/arm/src/nrf53/nordic_twim_chip.h
+@@ -0,0 +1,72 @@
++/****************************************************************************
++ * arch/arm/src/nrf53/nordic_twim_chip.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * Licensed to the Apache Software Foundation (ASF) under one or more
++ * contributor license agreements.  See the NOTICE file distributed with
++ * this work for additional information regarding copyright ownership.  The
++ * ASF licenses this file to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance with the
++ * License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
++ * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.  See the
++ * License for the specific language governing permissions and limitations
++ * under the License.
++ *
++ ****************************************************************************/
++
++#ifndef __ARCH_ARM_SRC_NRF53_NORDIC_TWIM_CHIP_H
++#define __ARCH_ARM_SRC_NRF53_NORDIC_TWIM_CHIP_H
++
++#include "nrf53_gpio.h"
++#include "nrf53_i2c.h"
++#include "hardware/nrf53_twi.h"
++#include "hardware/nrf53_utils.h"
++
++#define NORDIC_TWIM_REG(reg)     NRF53_TWIM_##reg##_OFFSET
++#define NORDIC_TWIM_INITIALIZE   nrf53_i2cbus_initialize
++#define NORDIC_TWIM_UNINITIALIZE nrf53_i2cbus_uninitialize
++#define NORDIC_TWIM_GPIO_CONFIG  nrf53_gpio_config
++#define NORDIC_TWIM_GPIO_UNCONFIG nrf53_gpio_unconfig
++#define NORDIC_TWIM_CLEAR_PENDING nrf53_clrpend
++#define NORDIC_TWIM_DMA_VALID    nrf53_easydma_valid
++#ifdef CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE
++#  define NORDIC_TWIM_COPY_BUF_SIZE CONFIG_NRF53_I2C_MASTER_COPY_BUF_SIZE
++#endif
++#ifdef CONFIG_NRF53_I2C_MASTER_DISABLE_NOSTART
++#  define NORDIC_TWIM_DISABLE_NOSTART 1
++#endif
++#ifndef CONFIG_I2C_POLLED
++#  define NORDIC_TWIM_TIMEOUT_MS CONFIG_NRF53_I2C_MASTER_TIMEOUT_MS
++#endif
++
++#ifdef CONFIG_NRF53_I2C0_MASTER
++#  define NORDIC_TWIM_PORT0 1
++#  define NORDIC_TWIM0_BASE NRF53_TWIM0_BASE
++#  define NORDIC_TWIM0_IRQ NRF53_IRQ_SERIAL0
++#endif
++
++#ifdef CONFIG_NRF53_I2C1_MASTER
++#  define NORDIC_TWIM_PORT1 1
++#  define NORDIC_TWIM1_BASE NRF53_TWIM1_BASE
++#  define NORDIC_TWIM1_IRQ NRF53_IRQ_SERIAL1
++#endif
++
++#ifdef CONFIG_NRF53_I2C2_MASTER
++#  define NORDIC_TWIM_PORT2 1
++#  define NORDIC_TWIM2_BASE NRF53_TWIM2_BASE
++#  define NORDIC_TWIM2_IRQ NRF53_IRQ_SERIAL2
++#endif
++
++#ifdef CONFIG_NRF53_I2C3_MASTER
++#  define NORDIC_TWIM_PORT3 1
++#  define NORDIC_TWIM3_BASE NRF53_TWIM3_BASE
++#  define NORDIC_TWIM3_IRQ NRF53_IRQ_SERIAL3
++#endif
++
++#endif /* __ARCH_ARM_SRC_NRF53_NORDIC_TWIM_CHIP_H */
