@@ -1,4 +1,4 @@
-/* Exercise the actual native nRF53 tickless timer against a 24-bit RTC.
+/* Exercise the actual native Nordic tickless timer against a 24-bit RTC.
  * The model controls register timing, sticky events and NVIC delivery.
  * This checks deadlines and ownership, not measured RTC/IRQ latency.
  */
@@ -270,6 +270,6 @@ int main(void)
   long_and_wrapped_alarms();
   near_past_and_stale_events();
   missed_compare();
-  puts("nRF53 RTC tickless absolute deadlines and overflow passed");
+  puts("Nordic RTC tickless absolute deadlines and overflow passed");
   return 0;
 }

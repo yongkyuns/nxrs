@@ -14,14 +14,26 @@ Choose the smallest execution environment and device boundary that exercise the 
 
 | Approach | Use it to verify | Trade-offs |
 | --- | --- | --- |
-| CPU instruction emulation (QEMU or ESP-EMU) | Target image boot, CPU-specific code, interrupt and scheduler interactions, native ABI, modeled peripheral I/O | Runs the actual target instructions. Execution and device emulation consume host time. Coverage depends on the MCU and peripheral models. |
+| CPU instruction emulation (Renode, QEMU or ESP-EMU) | Target image boot, CPU-specific code, interrupt and scheduler interactions, native ABI, modeled peripheral I/O | Runs the actual target instructions. Execution and device emulation consume host time. Coverage depends on the MCU and peripheral models. |
 | NuttX SIM (native or WebAssembly) | NuttX scheduler, synchronization, POSIX calls, resource ownership, chip protocols and native driver interfaces | Compiles for the host CPU or WebAssembly and avoids instruction-by-instruction simulation. Device models supply lower-level inputs. The current browser port has one simulated CPU and a virtual clock advancing at idle. |
 | Capability HAL fixture (mock or replay) | Application and service contracts, data processing, overload, faults and lifecycle, using controlled typed inputs | Fast, portable and repeatable. The selected mock or replay capability supplies data at its public API, skipping its physical device protocol and driver path. |
 | Physical board | Actual pin wiring, bus bandwidth, device interrupts, CPU cycles, memory use, radio operation and persistent storage | Measures the deployed configuration. Requires hardware and a defined workload. |
 
 A capability fixture can run on a physical board, in a CPU emulator, in NuttX SIM or in a host test. These are independent choices. The full Motion Tracker browser replay, for example, runs NuttX SIM with the sensor replay HALs and real NuttX display, touch and BLE interfaces.
 
-In a modeled NuttX I²C lower half, the chip protocol driver and the native resource calls above that lower half execute. The fixture implements the bus transactions in software, including when the CPU itself is emulated. For MCU register-level controller behavior, prefer instruction-level software-in-the-loop (SIL) with QEMU and a model of the selected MCU peripheral. A Cortex-M33 MPS2 image can qualify Arm instructions, exceptions and the NuttX runtime, while Nordic EasyDMA, PDM, QSPI and IPC require their own models. [QEMU's Nordic support](https://www.qemu.org/docs/master/system/arm/nrf.html) currently covers nRF51. The nRF5340 wearable builds therefore require a Nordic machine model or physical hardware for that level of testing. NuttX SIM remains useful for device-protocol and application integration tests.
+In a modeled NuttX I²C lower half, the chip protocol driver and the native resource calls above that lower half execute. The fixture implements the bus transactions in software, including when the CPU itself is emulated. For MCU register-level controller behavior, use instruction-level software-in-the-loop (SIL) with a model of the selected MCU peripheral. NXRS uses QEMU for ESP32-S3 and Arm MPS2 tests, and Renode for nRF52840 Nordic MCU tests. The Nordic RTC test checks the actual tickless scheduler and interrupt wake path; PDM, flash, radio and nRF5340 dual-core coverage depend on their respective models. NuttX SIM remains useful for device-protocol and application integration tests.
+
+## Build and run
+
+All three NuttX execution environments start with `cargo nxrs build`. Select the board and device bindings using the profile and test overlays. The host runner then loads the build artifact and connects the modeled devices. App and service code use ordinary capability APIs in each environment.
+
+| Execution | Build target | Run and connect devices |
+| --- | --- | --- |
+| Renode | Native Nordic NuttX ELF | Renode board description and monitor commands |
+| QEMU | Native target NuttX image | QEMU machine and device adapters |
+| NuttX SIM | Native host or WebAssembly NuttX executable | SIM runner and native lower-half interfaces |
+
+Reuse the test profile when the selected devices match. Keep emulator-specific machine definitions, model fixes and host adapters in the corresponding test fixtures.
 
 The [testing guide](testing.md) also describes portable unit tests, build and ABI checks, which address narrower parts of a firmware change.
 
@@ -60,6 +72,7 @@ See the [reproducible firmware build and playback verification](../../tests/brow
 
 ## Pick a fixture to start
 
+- [Run Nordic firmware in Renode](../../tests/nuttx-std/renode/README.md) to exercise native RTC interrupts and tickless wake.
 - [Build firmware for QEMU](firmware.md) to boot a target image and explore the NuttX shell.
 - [Native NuttX SIM qualification](../../docs/nuttx-sim.md) runs modeled devices and fault/recovery scenarios on a host.
 - [Sensor playback](../../tools/sensor-playback.md) provides recorded measurements through normal capability sessions, including on physical hardware.

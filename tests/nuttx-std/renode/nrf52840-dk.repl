@@ -1,0 +1,8 @@
+using "platforms/boards/nrf52840dk_nrf52840.repl"
+
+// Match the UART mode selected by the NuttX nRF52 serial driver.
+uart0:
+    easyDMA: false
+
+uart1:
+    easyDMA: false

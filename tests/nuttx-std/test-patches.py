@@ -98,27 +98,35 @@ class PatchSeriesTests(unittest.TestCase):
                 with self.subTest(flags=flags, case=case):
                     subprocess.run([str(binary), case], check=True, timeout=10)
 
-    def test_nrf53_rtc_tickless_deadlines(self):
-        relative = Path("arch/arm/src/nrf53/nrf53_tickless_rtc.c")
-        source = self.base / "nuttx"
-        native = source / relative
-        native.parent.mkdir(parents=True)
-        for path in [relative, relative.with_name("Kconfig")]:
-            shutil.copyfile(ROOT / "external/nuttx" / path, source / path)
-        patch = ROOT / "upstream/nuttx/patches/0210-nrf53-rtc-tickless-deadlines.patch"
-        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
-                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
-        implementation = native.read_text()
-        (self.base / "nrf53-rtc-implementation.h").write_text(
-            implementation[implementation.index("#define RTC_FREQUENCY"):])
-        executable = self.base / "nrf53-rtc"
-        subprocess.run([
-            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-            "-Wno-unused-parameter", "-fsanitize=address,undefined",
-            "-fno-sanitize-recover=all", "-I", str(self.base),
-            str(ROOT / "tests/nuttx-std/nrf53-rtc.c"), "-o", str(executable),
-        ], check=True, timeout=30)
-        subprocess.run([str(executable)], check=True, timeout=10)
+    def test_nordic_rtc_tickless_deadlines(self):
+        # The two native RTC drivers implement the same alarm contract. Reuse
+        # the existing register/IRQ oracle, normalizing only family prefixes.
+        for family, patch_name in (
+            ("nrf53", "0210-nrf53-rtc-tickless-deadlines.patch"),
+            ("nrf52", "0238-nrf52-rtc-tickless-deadlines.patch"),
+        ):
+            with self.subTest(family=family):
+                relative = Path(f"arch/arm/src/{family}/{family}_tickless_rtc.c")
+                source = self.base / family
+                native = source / relative
+                native.parent.mkdir(parents=True)
+                for path in [relative, relative.with_name("Kconfig")]:
+                    shutil.copyfile(ROOT / "external/nuttx" / path, source / path)
+                patch = ROOT / "upstream/nuttx/patches" / patch_name
+                subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                               env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+                implementation = native.read_text()
+                implementation = implementation[implementation.index("#define RTC_FREQUENCY"):]
+                (self.base / "nrf53-rtc-implementation.h").write_text(
+                    implementation.replace(family, "nrf53").replace(family.upper(), "NRF53"))
+                executable = self.base / f"{family}-rtc"
+                subprocess.run([
+                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-parameter", "-fsanitize=address,undefined",
+                    "-fno-sanitize-recover=all", "-I", str(self.base),
+                    str(ROOT / "tests/nuttx-std/nrf53-rtc.c"), "-o", str(executable),
+                ], check=True, timeout=30)
+                subprocess.run([str(executable)], check=True, timeout=10)
 
     def test_nrf53_twim_dma_completion(self):
         relative = Path("arch/arm/src/nrf53/nrf53_i2c.c")
