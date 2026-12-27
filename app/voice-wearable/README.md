@@ -219,7 +219,11 @@ samples and sustained 49.745–49.751 blocks/s. The batch-start timestamps give
 The original 10 ms simulator scheduler tick rounded a 20 ms fake-audio
 sleep to 30 ms (33.37 blocks/s). The shared audio fixture now selects the
 native tickless 100 µs clock. This measures source block observation, before
-encoding and commit. Physical PDM timing remains separate.
+encoding and commit. Physical PDM timing remains separate. The
+[Renode Nordic qualification](../../tests/nuttx-std/renode/README.md#voice-recording-and-reboot)
+runs the normal voice entry with native PDM, button, LED and TWIM plus modeled
+raw storage. It verifies two committed recordings and history recovery across
+modeled boots.
 
 Native task stack high-water was 13,840 bytes for the voice owner, 1,824
 for the button, 3,600 for microphone acquisition and 1,216 for the fake

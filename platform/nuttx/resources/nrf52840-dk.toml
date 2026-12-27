@@ -1,0 +1,15 @@
+# Arduino I2C on the nRF52840 DK uses fixed P0.26 SDA and P0.27 SCL.
+pin-namespace = "nrf52-gpio-port-pin"
+
+[resources.i2c0]
+kind = "i2c"
+device = "/dev/i2c0"
+reserved-pins = [26, 27]
+[resources.i2c0.kconfig]
+ARCH_CHIP_NRF52840 = "y"
+NRF52_I2C0_MASTER = "y"
+NRF52_SPI0_MASTER = "n"
+I2C = "y"
+I2C_DRIVER = "y"
+I2C_POLLED = "n"
+BOARD_LATE_INITIALIZE = "y"

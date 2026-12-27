@@ -199,7 +199,9 @@
       "0236-nrf53-rptun-start-order.patch",
       "0237-rptun-retire-active-rpmsg.patch",
       "0238-nrf52-rtc-tickless-deadlines.patch",
-      "0239-nordic-shared-pdm-capture.patch"
+      "0239-nordic-shared-pdm-capture.patch",
+      "0240-nrf52840-dk-i2c-registration.patch",
+      "0241-nordic-shared-twim-completion.patch"
     ]
   },
   "mcuboot": {

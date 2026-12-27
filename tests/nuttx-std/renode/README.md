@@ -116,3 +116,37 @@ command exit codes. This tests the real Nordic UART, H4, NuttX BLE host and
 Rust GATT HAL. The controller and peer exchange are modeled. Product TLS
 pairing, protected credential provisioning and physical radio behavior require
 separate qualification.
+
+## Voice recording and reboot
+
+The ordinary voice wearable runs on the native Nordic PDM, GPIO button and
+LED drivers, the shared bounded TWIM driver and the nPM1300 power gauge.
+The fixture supplies a register response for external power and a separate
+external RAMMTD region for settings and recordings. RAMMTD simulates NOR
+program and erase behavior through the ordinary NuttX MTD interfaces. The
+runner retains only those external bytes between fresh Renode machines.
+
+```sh
+cargo nxrs build --app voice-wearable --profile nrf52840-dk-voice-renode \
+  --target-c-source tests/nuttx-std/voice/renode_init.c \
+  --out target/nordic-voice
+
+python3 tests/nuttx-std/renode/voice.py \
+  --image target/nordic-voice/nuttx/nuttx \
+  --out target/nordic-voice-test --rtc-source NRF52840_RTC.cs \
+  --pdm-source NRF52840_PDM.cs --platforms /path/to/renode/platforms
+```
+
+The test denies recording without power, then admits a held-button recording
+and observes the indicator, microphone worker retirement and CPU WFI. The
+same independent record oracle checks ADPCM blocks, sample offsets, stream
+identity and CRCs across both boots. The test-only TWIM model implements DMA
+transfers and repeated START/STOP at the device protocol boundary; it does
+not simulate electrical bus timing. The shared native driver keeps its
+bounded DMA ownership and failure recovery on both Nordic families.
+
+Measured nRF52840 qualification: 18,880 samples in each of two committed
+clips, preserved first clip after the second boot, and 4 KiB initialization
+stack with 2,352 bytes used. The model does not qualify physical SPI/QSPI NOR,
+radio or protected credential custody. Product authenticated pairing remains
+unavailable until its selected providers are qualified.

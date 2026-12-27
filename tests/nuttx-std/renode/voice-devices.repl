@@ -1,0 +1,7 @@
+// External power fixture connected to the actual nRF52840 TWI0 controller.
+pmic: Mocks.DummyI2CSlave @ twi0 0x6b
+
+// External NOR lower-half backing for settings and recordings. The runner
+// supplies erased bytes or the previously committed image before boot.
+voice_storage: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x14000

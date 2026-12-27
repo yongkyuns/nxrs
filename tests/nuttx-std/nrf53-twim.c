@@ -175,8 +175,8 @@ int main(void)
 
 static uint8_t *dma_ptr(uint32_t address, size_t len)
 {
-  uint8_t *base = owned_heap ? owned_heap : g_nrf53_i2c1_dma;
-  size_t capacity = owned_heap ? owned_size : sizeof(g_nrf53_i2c1_dma);
+  uint8_t *base = owned_heap ? owned_heap : g_nordic_twim1_dma;
+  size_t capacity = owned_heap ? owned_size : sizeof(g_nordic_twim1_dma);
   uint32_t offset = address - (uint32_t)(uintptr_t)base;
   assert(offset <= capacity && len <= capacity - offset);
   return base + offset;
@@ -228,7 +228,7 @@ static void script(enum action first, enum action second, unsigned length)
 static int nxsem_tickwait_uninterruptible(sem_t *sem, uint32_t delay)
 {
   assert(!critical && !in_irq && delay && script_position < script_length);
-  assert(g_nrf53_i2c1_priv.lock);
+  assert(g_nordic_twim1_priv.lock);
   waits++;
   enum action next = actions[script_position++];
   if (expected_shorts)
@@ -347,7 +347,7 @@ static void test_quarantine(struct i2c_master_s *dev)
   memset(data, 0x3f, sizeof(data));
   struct i2c_msg_s read = message(I2C_M_READ, data, sizeof(data));
   fail_alloc = true;
-  assert(dev->ops->transfer(dev, &read, 1) == -ENOMEM && !g_nrf53_i2c1_priv.lock);
+  assert(dev->ops->transfer(dev, &read, 1) == -ENOMEM && !g_nordic_twim1_priv.lock);
   fail_alloc = false;
   script(CANCEL, CANCEL, 2);
   assert(dev->ops->transfer(dev, &read, 1) == -ECANCELED && dma_active);

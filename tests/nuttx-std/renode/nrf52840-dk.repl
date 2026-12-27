@@ -6,3 +6,13 @@ uart0:
 
 uart1:
     easyDMA: false
+
+// The DK pushbuttons are active-low with pull-ups.
+sw0:
+    invert: true
+sw1:
+    invert: true
+sw2:
+    invert: true
+sw3:
+    invert: true
