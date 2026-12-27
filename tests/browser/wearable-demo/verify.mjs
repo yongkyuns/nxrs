@@ -84,7 +84,10 @@ test('voice capture and peer behavior from observed button gestures', async () =
   // Replaced peers cannot use the local grant.
   e.control(1,0,0); e.control(1,0,1); assert.equal(e.audio_len(),0); e.control(1,5,0);
   assert.equal(e.audio_len(),0);
-  voiceTap(); // stop latched sync gesture
+  // The disconnected grant is retired; a fresh three-tap selection can sync again.
+  voiceTap(); voiceTap(); voiceTap(); hold();
+  e.control(1,5,0); assert.equal(e.audio_len(),state(1).committed);
+  voiceTap(); // stop the new active grant
   voiceTap(); hold(); e.advance(1,1200); voiceTap();
   assert.equal(state(1).outcome,'LocalOnly');
   assert.equal(state(1).end,'Finished');
