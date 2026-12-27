@@ -29,3 +29,20 @@ config ESP32S3_M5_CORES3_CAMERA
 	depends on ESP32S3_I2C0_MASTER_MODE && BOARD_LATE_INITIALIZE
 	---help---
 		Enable the camera using AW9523 P1_0 and register the RGB565 sensor.
+
+config ESP32S3_M5_CORES3_MIC
+	bool "Register the built-in CoreS3 microphones (qualification)"
+	depends on BOARD_LATE_INITIALIZE && ESP32S3_I2C0_MASTER_MODE
+	depends on AUDIO_ES7210 && ESPRESSIF_I2S0
+	depends on ESPRESSIF_I2S0_RX && !ESPRESSIF_I2S0_TX
+	depends on ESPRESSIF_I2S0_MCLK && ESPRESSIF_I2S0_ROLE_MASTER
+	depends on ESP32S3_I2C0_SDAPIN = 12 && ESP32S3_I2C0_SCLPIN = 11
+	depends on ESPRESSIF_I2S0_MCLKPIN = 0
+	depends on ESPRESSIF_I2S0_BCLKPIN = 34
+	depends on ESPRESSIF_I2S0_WSPIN = 33 && ESPRESSIF_I2S0_DINPIN = 14
+	default n
+	---help---
+		Enable the ALDO2 microphone rail, probe ES7210 at address 0x40,
+		and register /dev/audio/pcm_in0. The speaker is not enabled.
+		Use two-channel, 16-bit PCM. Physical capture needs qualification.
+		This endpoint and its native bus references live until reset.

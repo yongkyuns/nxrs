@@ -17,6 +17,9 @@
 #ifdef CONFIG_ESP32S3_M5_CORES3_LCD
 int cores3_lcd_bus_initialize(void);
 #endif
+#ifdef CONFIG_ESP32S3_M5_CORES3_MIC
+int cores3_microphone_initialize(void);
+#endif
 #ifdef CONFIG_ESP32S3_M5_CORES3_TOUCH
 int cores3_touch_initialize(void);
 #endif
@@ -162,6 +165,10 @@ void board_late_initialize(void)
     {
       syslog(LOG_ERR, "CoreS3 camera registration failed: %d\n", camera);
     }
+#endif
+#ifdef CONFIG_ESP32S3_M5_CORES3_MIC
+  int mic = cores3_microphone_initialize();
+  if (mic < 0) syslog(LOG_ERR, "CoreS3 microphone registration failed: %d\n", mic);
 #endif
 #ifdef CONFIG_ESP32S3_M5_CORES3_TOUCH
   int touch = cores3_touch_initialize();
