@@ -1,0 +1,3 @@
+# Native BLE/TLS qualification; physical radio and protected credentials remain pending.
+extends = "nrf5340-dk-smartwatch"
+overlays = ["ble.overlay.toml", "ble-tls.overlay.toml"]

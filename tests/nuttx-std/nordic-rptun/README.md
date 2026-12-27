@@ -82,7 +82,7 @@ queue entries); this needs a measured resource budget before use.
 ## NXRS BLE host link test
 
 The explicit `nrf5340-dk-ble` [test profile](../../profiles/nrf5340-dk-ble.toml)
-uses the [shared BLE qualification overlay](../../profiles/nrf5340-dk-ble.overlay.toml)
+uses the [shared BLE qualification overlay](../../../platform/nrf5340/profiles/ble.overlay.toml)
 for the same native app-core host and RPTUN layout through the regular NXRS
 firmware builder. It reserves 32 message queue nodes for the pinned host's
 command and connection queues, uses one LPWORK thread and leaves network-core
@@ -101,6 +101,22 @@ The image linked with 274,952 B of flash and 18,604 B of private static SRAM.
 All 134 native ABI checks and the hard-float math check passed. The ELF
 includes `gatt_client_main`, the existing scan and GATT adapters,
 `rpmsghci_register`, and `nrf53_rptun_init`. No new BLE transport was needed.
+
+Build either wearable with the same native BLE host and TLS provider:
+
+```sh
+cargo nxrs build --app smartwatch --profile nrf5340-dk-smartwatch-connected
+cargo nxrs build --app voice-wearable --profile nrf5340-dk-voice-connected
+```
+
+The firmware builder also links the network-core controller from the same pinned
+NuttX sources. Find it at `network-core/nuttx/nuttx.bin` inside the application
+build output. `network-core.json` records its address (`0x01000000`), size,
+SHA-256 and native-link-only qualification. The application and controller
+images are covered by `binaries.sha256`.
+
+The offline profiles remain the wearable defaults while hardware IPC startup,
+radio identity, entropy and protected credential custody are unqualified.
 
 The existing TLS endpoint also linked with pinned Mbed TLS 4.3.0 in a
 temporary SDK-only test configuration using IPv4, TCP, loopback and socket

@@ -267,6 +267,9 @@ one-shot allocation and failure rollback. No physical DK run was performed.
 The profile selects local recording without BLE or TLS. The
 [connected-link comparison](../../tests/rtos-characterization/WEARABLE-RESULTS.md#connected-product-link-cost)
 includes the native BLE/TLS and network-core controller image costs.
+The explicit `nrf5340-dk-voice-connected` profile builds both core images for
+[native BLE/TLS link qualification](../../tests/nuttx-std/nordic-rptun/README.md#nxrs-ble-host-link-test).
+The default remains offline pending hardware startup and credential qualification.
 Protected credential storage and a qualified entropy source remain gates
 for authenticated sessions.
 The existing authenticated peer test covers the portable protocol on the host.

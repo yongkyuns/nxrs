@@ -171,7 +171,7 @@ class CatalogGeometryTests(unittest.TestCase):
         self.assertIn("CONFIG_ARCH_CHIP_NRF5340_CPUAPP=y", config)
         self.assertIn(f"CONFIG_RAM_SIZE={ram['size']}", config)
         self.assertEqual(layout["physical_resources"][0]["size"], ram["size"])
-        radio = tomllib.loads((REPOSITORY / "tests/profiles/nrf5340-dk-ble.overlay.toml").read_text())
+        radio = tomllib.loads((REPOSITORY / "platform/nrf5340/profiles/ble.overlay.toml").read_text())
         self.assertEqual(radio["kconfig"]["require"]["RAM_SIZE"], ram["size"] - shared)
         self.assertTrue(radio["kconfig"]["require"]["RPTUN"])
 

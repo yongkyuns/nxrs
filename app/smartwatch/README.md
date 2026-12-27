@@ -121,6 +121,9 @@ static SRAM total. Runtime heap, stack high-water, sensor timing, physical
 panel output and power consumption require physical qualification.
 The [connected-link comparison](../../tests/rtos-characterization/WEARABLE-RESULTS.md#connected-product-link-cost)
 includes the native BLE/TLS and network-core controller image costs.
+The explicit `nrf5340-dk-smartwatch-connected` profile builds both core images for
+[native BLE/TLS link qualification](../../tests/nuttx-std/nordic-rptun/README.md#nxrs-ble-host-link-test).
+The default remains offline pending hardware startup and credential qualification.
 
 ## Resource and lifecycle contract
 
