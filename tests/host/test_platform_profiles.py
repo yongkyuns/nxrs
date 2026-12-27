@@ -204,6 +204,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf52840-dk-rtc": {},
                             "nrf52840-dk-pdm": {"audio": "nuttx"},
                             "nrf52840-dk-ble-renode": {"ble": "nuttx"},
+                            "nrf52840-dk-watch-renode": dict.fromkeys(
+                                ("display", "touch", "temperature", "flash", "settings"), "nuttx"),
                             "nrf52840-dk-voice-renode": dict.fromkeys(
                                 ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
                             "mps2-an521-std-overhead": {},

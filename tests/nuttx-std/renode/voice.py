@@ -75,20 +75,24 @@ def qualify(args):
     backing = args.out / "erased.bin"
     backing.write_bytes(bytes([255]) * (SETTINGS + RECORDS))
     first = None
+    previous_settings = None
     for cycle in range(1, 3):
         backing = boot(args, platform, models, pcm, backing, args.out / f"boot-{cycle}")
         records = args.out / f"records-{cycle}.bin"
-        records.write_bytes(backing.read_bytes()[SETTINGS:])
+        raw = backing.read_bytes()
+        records.write_bytes(raw[SETTINGS:])
         clips = verify_records(records, clip_count=cycle, warmup_blocks=3)
         assert all(samples >= 320 * 40 for _, samples in clips), clips
         current = records.read_bytes()
         if first is not None:
+            assert previous_settings == raw[:SETTINGS]
             # Every programmed record from the preceding boot must be intact.
             for offset in range(0, RECORDS, 4096):
                 previous = first[offset:offset + 4096]
                 if previous != bytes([255]) * 4096:
                     assert current[offset:offset + 4096] == previous
         first = current
+        previous_settings = raw[:SETTINGS]
     print("PASS ordinary voice recording, idle wake, and committed history across two modeled boots")
 
 

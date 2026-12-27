@@ -14,6 +14,9 @@ MODELS = {
             "01af5ef22286f0a7c2f73cd2fa1e00ee7b6c4cf3a68a26bff1effb9e9bae2b4a",
             "0002-nrf52840-pdm-buffer-ownership.patch"),
     "twim": ("I2C", "NRF52840_I2C", "NRF52840_TWIM", 2, None, None),
+    "max30208": ("Sensors", "MAX30208", "MAX30208_AutoIncrement", 0,
+                 "576287be3864637d2083b177d4eb5257a9ca3e1a0122e82de83f232c3ecfe354",
+                 "0003-max30208-register-autoincrement.patch"),
 }
 
 

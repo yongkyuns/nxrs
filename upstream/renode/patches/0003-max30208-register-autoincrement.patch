@@ -1,0 +1,27 @@
+--- a/MAX30208.cs
++++ b/MAX30208.cs
+@@ -18,9 +18,9 @@
+ 
+ namespace Antmicro.Renode.Peripherals.Sensors
+ {
+-    public class MAX30208 : II2CPeripheral, IProvidesRegisterCollection<ByteRegisterCollection>, ITemperatureSensor, IGPIOReceiver
++    public class MAX30208_AutoIncrement : II2CPeripheral, IProvidesRegisterCollection<ByteRegisterCollection>, ITemperatureSensor, IGPIOReceiver
+     {
+-        public MAX30208(IMachine machine)
++        public MAX30208_AutoIncrement(IMachine machine)
+         {
+             RegistersCollection = new ByteRegisterCollection(this);
+             this.machine = machine;
+@@ -70,6 +70,12 @@
+             for(var i = 0; i < count; ++i)
+             {
+                 result[i] = RegistersCollection.Read((byte)((int)registerAddress));
++                // The FIFO data port streams samples. Other multi-byte reads
++                // advance through consecutive register addresses.
++                if(registerAddress != Registers.FIFOData)
++                {
++                    registerAddress = (Registers)((byte)registerAddress + 1);
++                }
+             }
+             return result;
+         }

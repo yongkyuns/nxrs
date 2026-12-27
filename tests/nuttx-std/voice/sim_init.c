@@ -13,7 +13,7 @@
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <unistd.h>
-#include "storage_fixture.h"
+#include "recording_fixture.h"
 
 static uint8_t g_settings[16384];
 static uint8_t g_records[65536];
@@ -70,8 +70,10 @@ static int register_devices(void)
   /* Explicit volatile fixture initialization; independent storage regions. */
   memset(g_settings, 0xff, sizeof(g_settings));
   memset(g_records, 0xff, sizeof(g_records));
-  int ret = voice_register_storage(g_settings, sizeof(g_settings),
-                                   g_records, sizeof(g_records));
+  int ret = recording_fixture_register(g_settings, sizeof(g_settings),
+                                   g_records, sizeof(g_records),
+                                   "voice.history-id", "/dev/voice-flash",
+                                   "/dev/voice-records");
   if (ret >= 0)
     {
       ret = i2c_register(&g_i2c, 0);

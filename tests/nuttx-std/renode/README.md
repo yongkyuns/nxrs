@@ -129,6 +129,7 @@ runner retains only those external bytes between fresh Renode machines.
 ```sh
 cargo nxrs build --app voice-wearable --profile nrf52840-dk-voice-renode \
   --target-c-source tests/nuttx-std/voice/renode_init.c \
+  --target-c-source tests/nuttx-std/recording/recording_fixture.c \
   --out target/nordic-voice
 
 python3 tests/nuttx-std/renode/voice.py \
@@ -150,3 +151,40 @@ clips, preserved first clip after the second boot, and 4 KiB initialization
 stack with 2,352 bytes used. The model does not qualify physical SPI/QSPI NOR,
 radio or protected credential custody. Product authenticated pairing remains
 unavailable until its selected providers are qualified.
+
+## Smartwatch display, temperature and history
+
+The normal smartwatch entry uses the same Nordic TWIM controller and the
+MAX30208 model, which supplies a 36.25°C reading. The display uses the same
+native LCDDEV lower half as NuttX SIM, with its framebuffer stored outside
+MCU RAM. The fixture injects test touch samples through NuttX UINPUT and shares
+the MTD registration helper with Voice Wearable and the SIM tests. Optional
+IMU and optical capabilities are unavailable in this profile.
+
+Obtain the pinned [MAX30208 model source](https://github.com/renode/renode-infrastructure/blob/137582ff0564c25f0bf3ea24870018c87a66f88c/src/Emulator/Peripherals/Peripherals/Sensors/MAX30208.cs).
+The local model correction advances consecutive register reads and preserves
+the FIFO data port's streaming behavior.
+
+```sh
+cargo nxrs build --app smartwatch --profile nrf52840-dk-watch-renode \
+  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
+  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
+  --target-c-source tests/nuttx-std/smartwatch/renode_init.c \
+  --target-c-source tests/nuttx-std/recording/recording_fixture.c \
+  --out target/nordic-watch
+
+python3 tests/nuttx-std/renode/watch.py \
+  --image target/nordic-watch/nuttx/nuttx \
+  --out target/nordic-watch-test --rtc-source NRF52840_RTC.cs \
+  --temperature-source MAX30208.cs --platforms /path/to/renode/platforms
+```
+
+The runner observes Home and Activity tab pixels after the native touch event,
+WFI transitions, and a real one-minute summary on each boot. It checks validity
+flags, the temperature, source/record identity and CRCs; the previous record
+remains intact after the new boot. Both boots used 2,344 bytes of the 4 KiB
+initialization stack, 4,736 bytes of the smartwatch task stack and 1,576
+bytes of the history worker stack. The display, touch and raw storage models
+supply the native lower-half interfaces. Physical SPI display, touch wiring,
+optical/IMU sensing, protected credential provisioning and RF remain separate
+qualification.

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sim_console import command, console
 
 
-def verify_history(path, count):
+def verify_history(path, count, temperature_only=False):
     raw = path.read_bytes()
     assert len(raw) == 8192
     for index in range(count):
@@ -28,8 +28,12 @@ def verify_history(path, count):
         assert stamp > 0
         payload = sector[68:68 + length]
         flags, utc, steps, pulse, temperature = struct.unpack("<BQIHh", payload)
-        assert flags == (0b1111 if index == 0 else 0b1011)
-        assert utc > 0 and steps == index and pulse == (60 if index == 0 else 0)
+        if temperature_only:
+            assert flags in (0b1000, 0b1001) and steps == 0 and pulse == 0
+            assert (utc > 0) == bool(flags & 1)
+        else:
+            assert flags == (0b1111 if index == 0 else 0b1011)
+            assert utc > 0 and steps == index and pulse == (60 if index == 0 else 0)
         assert temperature == 3625
         assert footer[8:24] == header[8:24] and footer[24:28] == header[64:68]
         assert struct.unpack("<I", header[64:68])[0] == zlib.crc32(header[:64])
