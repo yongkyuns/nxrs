@@ -537,6 +537,69 @@ fn stage_sources(root: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
+// The nRF5340's radio runs a separate NuttX image on the network core.
+// Build it from the same pinned sources as the application-core host.
+fn nrf5340_network_core(
+    root: &Path,
+    out: &Path,
+    tools: &Tools,
+    jobs: usize,
+    reused: bool,
+) -> Result<Vec<PathBuf>> {
+    let controller = out.join("network-core");
+    let nuttx = controller.join("nuttx");
+    let config = nuttx.join(".config");
+    if !reused {
+        fs::create_dir(&controller).map_err(|error| error.to_string())?;
+        stage_sources(root, &controller)?;
+        let config_tools = nuttx_config::ConfigTools::prepare(root, &tools.path)?;
+        let command = |name: &str| config_tools.command(tools.command(name));
+        nuttx_config::seed(&nuttx, "nrf5340-dk:rpmsghci_sdc_cpunet", command)?;
+        // Correct the upstream seed's RAM size and remove its example address.
+        nuttx_config::configure(&config, &BTreeMap::from([
+            ("RAM_SIZE".into(), "65536".into()),
+            ("NRF53_SDC_PUB_ADDR".into(), "0".into()),
+            ("NRF53_SDC_FICR_STATIC_ADDR".into(), "n".into()),
+        ]))?;
+        run(command("make").current_dir(&nuttx).arg("olddefconfig"))?;
+    }
+    let requirements = [
+        "CONFIG_ARCH_CHIP_NRF5340_CPUNET=y", "CONFIG_RAM_START=0x21000000",
+        "CONFIG_RAM_SIZE=65536", "CONFIG_NRF53_SOFTDEVICE_CONTROLLER=y",
+        "CONFIG_BLUETOOTH_RPMSG_SERVER=y", "CONFIG_RPTUN=y",
+        "CONFIG_NRF53_SDC_PUB_ADDR=0", "CONFIG_NRF53_SDC_FICR_STATIC_ADDR=n",
+        "CONFIG_RAW_BINARY=y",
+    ].map(str::to_owned);
+    required(&read(&config)?, &requirements)?;
+    run(tools.command("make").current_dir(&nuttx)
+        .args([format!("-j{jobs}"), format!("CROSSDEV={}", tools.prefix)]))?;
+    required(&read(&config)?, &requirements)?;
+    let elf = nuttx.join("nuttx");
+    let image = nuttx.join("nuttx.bin");
+    let symbols = tools.symbols(&elf)?;
+    require_symbols(&symbols, &[("nrf53_rpmsghci_server_initialize", "Tt"),
+        ("mpsl_init", "Tt"), ("sdc_enable", "Tt")])?;
+    if !symbols.lines().any(|line| {
+        let mut fields = line.split_whitespace();
+        fields.next().and_then(|address| u64::from_str_radix(address, 16).ok()) == Some(0x01000000)
+            && fields.last() == Some("_stext")
+    }) {
+        return Err("network-core image must start at 0x01000000".into());
+    }
+    let size = image.metadata().map_err(|error| error.to_string())?.len();
+    if size == 0 || size > 256 * 1024 {
+        return Err("network-core image does not fit 256 KiB flash".into());
+    }
+    let receipt = out.join("network-core.json");
+    write_json(&receipt, &json!({
+        "schema": 1, "file": "network-core/nuttx/nuttx.bin",
+        "address": 0x01000000u32, "size": size, "sha256": hash(&image)?,
+        "qualification": "native-link-only",
+    }))?;
+    println!("NuttX network-core image: {}", image.display());
+    Ok(vec![elf, image, config, receipt])
+}
+
 fn stage_application(root: &Path, out: &Path) -> Result<PathBuf> {
     let entry = out.join("apps/examples/nxrs_std_app");
     fs::create_dir_all(&entry).map_err(|e| e.to_string())?;
@@ -1102,7 +1165,12 @@ fn build_or_prepare(
         "diagnostic_unwind":env::var_os("NXRS_NUTTX_DIAGNOSTIC_UNWIND"),
         "native_environment":native_environment_identity(radio, |name| env::var_os(name))
     });
+    let network_core = firmware && board.starts_with("nrf5340-dk:")
+        && p.binding("ble") == "nuttx";
     let mut cache_directories = vec!["nuttx", "apps", ".nxrs-link-cache"];
+    if network_core {
+        cache_directories.push("network-core");
+    }
     if p.native_board().is_some() {
         cache_directories.push("board");
     }
@@ -1472,6 +1540,15 @@ fn build_or_prepare(
     };
     let linked = finalized.verify(&nuttx)?;
     configuration.validate(p, &linked.config)?;
+    let controller_inputs = if network_core {
+        required(&linked.config, &[
+            "CONFIG_ARCH_CHIP_NRF5340_CPUAPP=y".into(), "CONFIG_RAM_SIZE=491520".into(),
+            "CONFIG_RPTUN=y".into(), "CONFIG_BLUETOOTH_RPMSG=y".into(),
+        ])?;
+        nrf5340_network_core(root, &out, &tools, jobs, reused)?
+    } else {
+        vec![]
+    };
     check.arg("--require-finalized-context");
     run(&mut check)?;
     let mut check_math = tools.command("python3");
@@ -1671,6 +1748,7 @@ fn build_or_prepare(
     inputs.extend(board_inputs);
     inputs.extend(iram_inputs);
     inputs.extend(radio_inputs);
+    inputs.extend(controller_inputs);
     inputs.extend(sources);
     for file in fs::read_dir(&entry).map_err(|e| e.to_string())? {
         let path = file.map_err(|e| e.to_string())?.path();
@@ -1944,7 +2022,7 @@ fn clear_success_evidence(out: &Path) -> Result<()> {
 }
 
 fn reset_output(out: &Path) -> Result<()> {
-    for name in ["nuttx", "apps", "cargo", "toolchain", "configuration", "native-resources", ".nxrs-link-cache"] {
+    for name in ["nuttx", "apps", "cargo", "toolchain", "configuration", "native-resources", ".nxrs-link-cache", "network-core"] {
         crate::remove_dir(&out.join(name))?;
     }
     for entry in fs::read_dir(out).map_err(|e| e.to_string())? {
@@ -2693,11 +2771,13 @@ mod rebuild_tests {
             "std-source.json",
             "provider-selection.json",
             "resolved.config",
+            "network-core.json",
             "operator-key.pem",
         ] {
             fs::write(temp.0.join(name), "old").unwrap();
         }
         fs::create_dir(temp.0.join("nuttx")).unwrap();
+        fs::create_dir(temp.0.join("network-core")).unwrap();
         reset_output(&temp.0).unwrap();
         for name in [
             "binaries.sha256",
@@ -2706,6 +2786,8 @@ mod rebuild_tests {
             "provider-selection.json",
             "resolved.config",
             "nuttx",
+            "network-core",
+            "network-core.json",
         ] {
             assert!(!temp.0.join(name).exists());
         }
@@ -2719,6 +2801,9 @@ mod rebuild_tests {
         let out = &temp.0;
         fs::create_dir(out.join("nuttx")).unwrap();
         fs::write(out.join("nuttx/retained.o"), "native object").unwrap();
+        fs::create_dir_all(out.join("network-core/nuttx")).unwrap();
+        fs::write(out.join("network-core/nuttx/retained.o"), "controller object").unwrap();
+        fs::write(out.join("network-core.json"), "old controller receipt").unwrap();
         fs::write(out.join("std-patch.json"), "SDK input receipt").unwrap();
         fs::write(out.join("abi-report.json"), "old success").unwrap();
         fs::write(out.join("binaries.sha256"), "old image digest").unwrap();
@@ -2728,6 +2813,8 @@ mod rebuild_tests {
         save_link_evidence(out, &elf).unwrap();
         clear_success_evidence(out).unwrap();
         assert!(out.join("nuttx/retained.o").is_file());
+        assert!(out.join("network-core/nuttx/retained.o").is_file());
+        assert!(!out.join("network-core.json").exists());
         assert!(out.join("std-patch.json").is_file());
         assert!(!out.join("abi-report.json").exists());
         assert!(!out.join("binaries.sha256").exists());

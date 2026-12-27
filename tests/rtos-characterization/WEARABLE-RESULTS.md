@@ -106,9 +106,9 @@ isolated from application builds.
 
 To compare wearables with the connected Motion Tracker, both ordinary product
 entries were linked at `0ea3347d` with the native Nordic BLE host/RPMsg and
-Mbed TLS 4.3.0. The shared [BLE qualification overlay](../profiles/nrf5340-dk-ble.overlay.toml)
+Mbed TLS 4.3.0. The shared [BLE qualification overlay](../../platform/nrf5340/profiles/ble.overlay.toml)
 selects the 480 KiB private app-core RAM region and 32 KiB RPMsg window. The
-[link-only TLS overlay](../profiles/nrf5340-wearable-connected-link.overlay.toml)
+[link-only TLS overlay](../../platform/nrf5340/profiles/ble-tls.overlay.toml)
 adds the existing TLS provider. The SDK and toolchain pins match the Nordic
 links above. All 142 ABI witnesses and target math checks passed on both links.
 
@@ -145,12 +145,12 @@ and patch from this report available and the ordinary Nordic native build tools:
 ```sh
 git apply --unidiff-zero tests/rtos-characterization/wearable-connectivity-link.patch
 cargo nxrs build smartwatch-nrf5340 \
-  --overlay tests/profiles/nrf5340-dk-ble.overlay.toml \
-  --overlay tests/profiles/nrf5340-wearable-connected-link.overlay.toml \
+  --overlay platform/nrf5340/profiles/ble.overlay.toml \
+  --overlay platform/nrf5340/profiles/ble-tls.overlay.toml \
   --out target/nrf5340-watch-connected-link
 cargo nxrs build voice_wearable-nrf5340 \
-  --overlay tests/profiles/nrf5340-dk-ble.overlay.toml \
-  --overlay tests/profiles/nrf5340-wearable-connected-link.overlay.toml \
+  --overlay platform/nrf5340/profiles/ble.overlay.toml \
+  --overlay platform/nrf5340/profiles/ble-tls.overlay.toml \
   --out target/nrf5340-voice-connected-link
 # Discard the link-retention edits before ordinary product builds.
 git apply --reverse --unidiff-zero tests/rtos-characterization/wearable-connectivity-link.patch

@@ -1,4 +1,4 @@
-# Link-only BLE/TLS measurement; combine with nrf5340-dk-ble.overlay.toml.
+# Link-only BLE/TLS measurement; combine with ble.overlay.toml.
 # Native entropy and credential custody remain to be qualified.
 hal = { tls = "nuttx" }
 

@@ -192,6 +192,10 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk-imu": {"imu": "nuttx"},
                             "nrf5340-dk-voice-offline": dict.fromkeys(
                                 ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
+                            "nrf5340-dk-voice-connected": dict.fromkeys(
+                                ("audio", "button", "led", "battery", "flash", "settings", "ble", "tls"), "nuttx"),
+                            "nrf5340-dk-smartwatch-connected": dict.fromkeys(
+                                ("display", "imu", "ppg", "temperature", "battery", "flash", "settings", "ble", "tls"), "nuttx"),
                             "nrf5340-dk-rtc": {},
                             "nrf5340-recording-lab": {"flash": "nuttx"},
                             "nrf5340-dk-smartwatch": dict.fromkeys(
@@ -400,6 +404,17 @@ class FirmwareFrontendTests(unittest.TestCase):
             self.assertNotIn("flash", profile["hal"])
             self.assertNotIn("settings", profile["hal"])
             self.assertNotIn("NRF53_QSPI", native_settings(profile))
+
+    def test_nrf5340_connected_wearables_keep_product_resources(self):
+        for offline, connected in (("smartwatch", "smartwatch-connected"),
+                                   ("voice-offline", "voice-connected")):
+            original = PLATFORM_CONFIG.resolve(f"nrf5340-dk-{offline}")
+            radio = PLATFORM_CONFIG.resolve(f"nrf5340-dk-{connected}")
+            self.assertEqual(radio["hal"], {**original["hal"], "ble": "nuttx", "tls": "nuttx"})
+            self.assertEqual(radio["resolved-composition"]["graph"],
+                             original["resolved-composition"]["graph"])
+            self.assert_native(native_settings(radio), "RAM_SIZE=491520", "NRF53_NET_BOOT=y",
+                               "RPTUN=y", "BLUETOOTH_RPMSG=y", "NET_TCP=y", "PREALLOC_MQ_MSGS=32")
 
     def test_nrf5340_lcd_uses_dedicated_checked_spim3(self):
         data = PLATFORM_CONFIG.resolve("nrf5340-dk-lcd")
