@@ -113,9 +113,7 @@ The existing GATT fixture scans, connects, discovers, writes and reads back
 100 independent 20-byte values, disconnects and joins its workers. Renode
 runs it twice on one firmware boot; the host checks all 200 values and the
 command exit codes. This tests the real Nordic UART, H4, NuttX BLE host and
-Rust GATT HAL. The controller and peer exchange are modeled. Product TLS
-pairing, protected credential provisioning and physical radio behavior require
-separate qualification.
+Rust GATT HAL. The controller and peer exchange are modeled. The authenticated wearable test below exercises the same H4 controller with the actual TLS peers; physical radio and protected provisioning remain separate.
 
 ## Voice recording and reboot
 
@@ -149,8 +147,7 @@ bounded DMA ownership and failure recovery on both Nordic families.
 Measured nRF52840 qualification: 18,880 samples in each of two committed
 clips, preserved first clip after the second boot, and 4 KiB initialization
 stack with 2,352 bytes used. The model does not qualify physical SPI/QSPI NOR,
-radio or protected credential custody. Product authenticated pairing remains
-unavailable until its selected providers are qualified.
+radio or protected credential custody. The connected fixture below exercises authenticated pairing with modeled credentials and entropy.
 
 ## Smartwatch display, temperature and history
 
@@ -188,3 +185,86 @@ bytes of the history worker stack. The display, touch and raw storage models
 supply the native lower-half interfaces. Physical SPI display, touch wiring,
 optical/IMU sensing, protected credential provisioning and RF remain separate
 qualification.
+
+## Authenticated wearable BLE
+
+Use the same voice and watch device profiles, plus the shared H4 and
+connected-test overlays. The qualification executable calls the ordinary
+product composition with a modeled credential store and a bounded
+host-random entropy device. The actual Rust BLE and TLS providers perform
+the authentication and transfer. The normal product entry still requires
+its admitted protected credential and hardware entropy providers.
+
+Use Python 3.13 or newer with TLS-PSK support and the same pinned Bumble
+peer dependencies as the tracker tests. Build the voice and watch targets
+with the existing native helpers. The H4 overlay is also used by the
+standalone GATT test above.
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/renode/wearable-peer/Cargo.toml \
+  --bin voice_wearable --features voice,probe --stack-size 24576 \
+  --profile nrf52840-dk-voice-renode \
+  --overlay tests/profiles/nrf52840-dk-h4.overlay.toml \
+  --overlay tests/nuttx-std/renode/wearable-peer/peer.overlay.toml \
+  --target-c-source tests/nuttx-std/voice/renode_init.c \
+  --target-c-source tests/nuttx-std/recording/recording_fixture.c \
+  --target-c-source tests/nuttx-std/tracker-sim/h4_init.c \
+  --target-c-source tests/nuttx-std/renode/wearable-peer/init.c \
+  --out target/nordic-voice-peer
+
+cargo nxrs build --manifest-path tests/nuttx-std/renode/wearable-peer/Cargo.toml \
+  --bin smartwatch --features watch,probe --stack-size 12288 \
+  --profile nrf52840-dk-watch-renode \
+  --overlay tests/profiles/nrf52840-dk-h4.overlay.toml \
+  --overlay tests/nuttx-std/renode/wearable-peer/peer.overlay.toml \
+  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
+  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
+  --target-c-source tests/nuttx-std/smartwatch/renode_init.c \
+  --target-c-source tests/nuttx-std/recording/recording_fixture.c \
+  --target-c-source tests/nuttx-std/tracker-sim/h4_init.c \
+  --target-c-source tests/nuttx-std/renode/wearable-peer/init.c \
+  --out target/nordic-watch-peer
+```
+
+Run the two product scenarios with the pinned model sources described above.
+
+```sh
+python3 tests/nuttx-std/renode/wearable-peer/qualify.py \
+  --app voice --image target/nordic-voice-peer/nuttx/nuttx \
+  --out target/nordic-voice-peer-test --rtc-source NRF52840_RTC.cs \
+  --pdm-source NRF52840_PDM.cs --platforms /path/to/renode/platforms
+
+python3 tests/nuttx-std/renode/wearable-peer/qualify.py \
+  --app watch --image target/nordic-watch-peer/nuttx/nuttx \
+  --out target/nordic-watch-peer-test --rtc-source NRF52840_RTC.cs \
+  --temperature-source MAX30208.cs --platforms /path/to/renode/platforms
+```
+
+The independent peer uses TLS 1.2 PSK with AES-128-GCM, exercises wrong-key
+rejection, reconnect and renewed local history consent. The voice scenario
+verifies ordered live audio through GATT notifications, sends an authenticated
+assistant reply, then verifies the complete committed clip and its terminal
+record through the supported GATT read/write transport. The watch scenario
+verifies notifications, local touch consent, a real minute summary and resumed
+history. The QEMU tracker fixture uses the same BLE peer transport. The connected overlay uses
+1 Mbaud and 256-byte IOBs to negotiate ATT MTU 247, allowing a full live
+audio frame's 239 ciphertext bytes in a single notification.
+
+In Renode 1.17.1, voice delivered 5,440 contiguous samples at approximately 50 blocks/s,
+recovered all 2,788 committed audio bytes and verified its terminal record.
+The watch delivered a notification and touch dismissal, and recovered a
+36.25°C minute record after reauthentication. Both rejected the incorrect
+key, required fresh local consent and retired the connection worker. Voice
+uses immediate cumulative notification ACKs in this reproducible test; the
+15 ms cadence and multi-notification history frames need further modeled
+link qualification ([#756](https://github.com/yongkyuns/nxrs/issues/756));
+select those test conditions with `--voice-ack-ms 15` and
+`--voice-history-notifications`.
+
+Renode models the H4 controller and legacy-mode UART1 transport. Physical
+nRF52840 UART1 uses UARTE; the selected legacy model tests the native serial
+driver contract. The mocked credential store and host-generated entropy
+exercise the app's admission contract and actual TLS protocol without
+establishing physical storage protection or Nordic RNG quality. Native
+nRF5340 application/network-core execution, RF throughput, electrical
+timing and physical current measurements remain separate qualifications.

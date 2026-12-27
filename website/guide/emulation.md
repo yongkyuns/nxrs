@@ -23,7 +23,7 @@ A capability fixture can run on a physical board, in a CPU emulator, in NuttX SI
 
 In a modeled NuttX I²C lower half, the chip protocol driver and the native resource calls above that lower half execute. The fixture implements the bus transactions in software, including when the CPU itself is emulated. For MCU register-level controller behavior, use instruction-level software-in-the-loop (SIL) with a model of the selected MCU peripheral. NXRS uses QEMU for ESP32-S3 and Arm MPS2 tests, and Renode for nRF52840 Nordic MCU tests. NuttX SIM remains useful for device-protocol and application integration tests.
 
-The [Nordic Renode tests](../../tests/nuttx-std/renode/README.md) exercise native tickless wake, PDM EasyDMA and UART H4 BLE. Voice Wearable records over native PDM and GPIO. Smartwatch uses native TWIM temperature, LCDDEV and UINPUT. Both retain records through modeled external MTD across fresh boots. Physical flash, display and radio behavior and nRF5340 dual-core execution need their respective models or hardware.
+The [Nordic Renode tests](../../tests/nuttx-std/renode/README.md) exercise native tickless wake, PDM EasyDMA and UART H4 BLE. Voice Wearable records over native PDM and GPIO. Smartwatch uses native TWIM temperature, LCDDEV and UINPUT. Both retain records through modeled external MTD across fresh boots. Their connected qualification uses the same H4/TLS peer with modeled credentials and entropy, and tests authenticated recording transfer and reconnect. Physical credential and RNG providers, flash, display, radio behavior and nRF5340 dual-core execution need their respective models or hardware.
 
 ## Build and run
 

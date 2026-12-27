@@ -8,6 +8,11 @@ use std::{
 
 pub(crate) struct Source(File);
 impl Source {
+    #[cfg(feature = "probe")]
+    pub(crate) fn fixture(file: File) -> Self {
+        Self(file)
+    }
+
     pub(crate) fn open(path: &str, flags: i32) -> Result<Self, crate::Error> {
         OpenOptions::new()
             .read(true)

@@ -146,17 +146,26 @@ pub fn events() -> (Updates, messaging::Inbox<OwnerEvent>) {
 /// Normal entry uses only commissioned protected credentials and the selected
 /// real BLE/TLS providers. Local watch operation remains available otherwise.
 pub fn run() -> Result<(), Failure> {
+    run_with_providers(settings::open_credentials, tls::open)
+}
+
+/// Compose the same product with caller-supplied credential and TLS providers.
+/// The credential store must satisfy the normal protected-custody policy.
+pub fn run_with_providers<C: settings::CredentialStore>(
+    open_credentials: impl FnOnce() -> Result<C, settings::Error>,
+    open_tls: impl FnOnce() -> Result<tls::Identity, tls::Error>,
+) -> Result<(), Failure> {
     let (updates, inbox) = events();
     let mut key = [0; 32];
     let prepared = (|| {
         if !ble::AVAILABLE {
             return None;
         }
-        let mut credentials = settings::open_credentials().ok()?;
+        let mut credentials = open_credentials().ok()?;
         if !peer::commissioned_key(&mut credentials, &mut key) {
             return None;
         }
-        let mut identity = tls::open().ok()?;
+        let mut identity = open_tls().ok()?;
         identity.reserve_connection_buffers(1).ok()?;
         let signal = updates.clone();
         let listener = peer::listen(move || signal.notify()).ok()?;

@@ -2663,6 +2663,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-renode-wearable-peer"
+version = "0.1.0"
+dependencies = [
+ "nxrs-device",
+ "nxrs-settings",
+ "nxrs-smartwatch",
+ "nxrs-tls",
+ "nxrs-voice-wearable",
+]
+
+[[package]]
 name = "nxrs-rt-bench"
 version = "0.1.0"
 dependencies = [

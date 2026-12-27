@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ble;
+pub mod entry;
 mod gesture;
 pub use gesture::Gesture;
 mod peer;

@@ -9,7 +9,7 @@ pub use alerts::{Action, Alarm, Alerts, Change, ControlError, Notice, NoticeKey}
 pub use history::{
     HistoryPoint, HistoryState, HistoryView, PAYLOAD_FORMAT, PAYLOAD_VERSION, ReadSummary, Recent, Summary, read_summary,
 };
-pub use runtime::{Updates, events, run, run_with_pairing};
+pub use runtime::{Updates, events, run, run_with_pairing, run_with_providers};
 
 use display::graphics::{Area, Raster};
 use display::{Display, Error, Size};
