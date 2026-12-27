@@ -2,19 +2,19 @@
 
 How can a pendant or ring capture voice on demand, preserve recordings offline and sync when the user allows it? Try the same Rust product owner that runs on Nordic firmware alongside a paired phone that receives and decodes audio.
 
-The real gesture recognizer, ordered-record admission, IMA ADPCM codec, clip commit and assistant reply policy execute in WebAssembly. A prerecorded synthesized command supplies actual 16 kHz PCM samples. The phone displays a waveform from the received IMA blocks and returns a controlled timer reply. The browser exercises the authenticated application peer contract with deterministic delivery intervals. Native BLE/TLS, microphone timing, AI recognition and hardware power states have separate qualification.
+The real gesture recognizer, ordered-record admission, IMA ADPCM codec, clip commit and assistant reply policy execute in WebAssembly. Choose a prerecorded synthesized command or your live microphone. Both supply ordered 16 kHz PCM blocks to the same recorder. The phone displays a waveform from the received IMA blocks. The sample command has a controlled timer reply; live microphone input defaults to recording without a scripted reply. The browser exercises the authenticated application peer contract with deterministic delivery intervals. Native BLE/TLS, microphone timing, AI recognition and hardware power states have separate qualification.
 
 ## Try the wearable
 
 <!-- wearable-demo -->
 
-1. Pair the phone and hold the physical button or **Hold button** for at least 300 ms. The LED turns on, and the phone receives the decoded audio waveform and sample duration. Release after a few seconds to commit the clip. The assistant sends its modeled five-minute timer reply.
+1. Pair the phone. Select **Live microphone** and allow browser access, or leave **Sample command** selected. Hold the physical button or **Hold button** for at least 300 ms. The LED turns on, and the phone receives the decoded audio waveform and sample duration. Release after a few seconds to commit the clip. Browser microphone capture is released when the recording stops; the audio stays in this demo. With the sample command, the assistant sends its modeled five-minute timer reply.
 2. Tap once, then hold for at least 300 ms within 1.2 seconds. Release to leave memo capture running. Tap again to stop. Two taps followed by a hold selects extended capture. Both record locally.
 3. Select **Request last clip** before granting sync and observe the denial. Tap three times, then hold and release to grant the current session access. Request the clip again. The phone assembles actual committed records in bounded chunks. Disconnect partway through, reconnect, and request again before and after granting fresh local consent. Progress resumes at the retained byte offset. Play the decoded audio once the terminal record is received.
 4. Disconnect during push-to-talk, congest the link or disable the assistant reply. The local capture continues and the owner reports the delivery failure or reply timeout. Clear **Sufficient battery power** or use the microphone fault control during capture to exercise retirement.
 5. Expand **Device fault and restart controls** to cancel, advance simulated time or restart the device. The previous committed clip remains readable from modeled NOR flash after fresh local consent. The phone keeps its downloaded audio across disconnect and device restart.
 
-The LED and microphone readout show the capture lifecycle. The [Renode qualification](../../tests/nuttx-std/renode/README.md#authenticated-wearable-ble) separately runs the native Nordic PDM driver and actual authenticated H4/GATT/TLS exchange. The browser models the microphone and application peer while retaining clip validation, deadlines and local consent in the Rust owner.
+The LED and microphone readout show the capture lifecycle. The [Renode qualification](../../tests/nuttx-std/renode/README.md#authenticated-wearable-ble) separately runs the native Nordic PDM driver and actual authenticated H4/GATT/TLS exchange. The browser supplies either sample audio or live microphone blocks and models the application peer while retaining clip validation, deadlines and local consent in the Rust owner.
 
 ## How the application is composed
 
@@ -26,7 +26,7 @@ The LED and microphone readout show the capture lifecycle. The [Renode qualifica
 | Authenticated peer, transfer and history requests | [Connectivity service](../../service/connectivity/) |
 | Button, LED, battery, microphone and raw flash | [HALs](hardware.md) selected by the profile |
 
-The application supplies its recording and command policy. Device ownership, cancellation and native resource retirement belong to the HALs. The [browser fixture](../../tests/browser/wearable-demo/) operates at the portable application and peer boundaries, using modeled PCM capture and flash. The native app runtime, scheduler and radio are qualified separately.
+The application supplies its recording and command policy. Device ownership, cancellation and native resource retirement belong to the HALs. The [browser fixture](../../tests/browser/wearable-demo/) operates at the portable application and peer boundaries, using sample or microphone PCM and modeled flash. The native app runtime, scheduler and radio are qualified separately.
 
 ## Run the firmware example
 

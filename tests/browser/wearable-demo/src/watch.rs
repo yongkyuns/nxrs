@@ -2,6 +2,7 @@ use crate::panel::Panel;
 use crate::{
     devices::Nor,
     phone::{self, Download},
+    sensors::{self, Scenario},
 };
 use connectivity::ble::transfer::HistoryStatus;
 use health_service::{Health, PulseInput};
@@ -42,10 +43,10 @@ pub struct Demo {
     dismiss_requested: bool,
     notice_status: &'static str,
     utc_base: u64,
-    moving: bool,
+    scenario: Scenario,
+    sample_index: usize,
     sensors: bool,
     contact: bool,
-    pulse_source: u32,
     raw_accel: VecDeque<f32>,
     raw_optical: VecDeque<Option<f32>>,
     battery: u8,
@@ -93,10 +94,10 @@ impl Demo {
             dismiss_requested: false,
             notice_status: "No notification",
             utc_base: EPOCH,
-            moving: false,
+            scenario: Scenario::Rest,
+            sample_index: 0,
             sensors: true,
             contact: true,
-            pulse_source: 60,
             raw_accel: VecDeque::new(),
             raw_optical: VecDeque::new(),
             battery: 82,
@@ -159,17 +160,26 @@ impl Demo {
             {
                 self.receive_history();
             }
+            if self.sample_index == sensors::SAMPLE_COUNT {
+                if self.sensors {
+                    self.restart_recording(self.now.saturating_sub(1));
+                } else {
+                    self.sample_index = 0;
+                }
+            }
+            let index = self.sample_index;
+            self.sample_index += 1;
             if self.sensors {
                 let sequence = self.now / PERIOD;
-                let sample =
-                    crate::sensors::wrist(self.now, self.moving, self.contact, self.pulse_source);
+                let sample = sensors::wrist(self.scenario, index, self.contact);
                 self.health.imu(imu::ImuSample {
                     sequence,
                     timestamp_us: self.now,
                     is_capture_time: true,
                     sample_interval_us: PERIOD as u32,
                     accel_mps2: sample.acceleration,
-                    gyro_rps: sample.angular_rate,
+                    // The E4 does not record gyroscope data. Health uses acceleration.
+                    gyro_rps: [0.0; 3],
                 });
                 self.health.pulse(PulseInput {
                     sequence,
@@ -177,14 +187,21 @@ impl Demo {
                     sample_interval_us: PERIOD as u32,
                     value: sample.optical,
                 });
-                if self.now.is_multiple_of(1_000_000) {
+                if index == 0 || self.now.is_multiple_of(1_000_000) {
                     self.health.skin_temperature(self.now, sample.temperature);
                 }
                 if self.raw_accel.len() == 75 {
                     self.raw_accel.pop_front();
                     self.raw_optical.pop_front();
                 }
-                self.raw_accel.push_back(sample.acceleration[2]);
+                self.raw_accel.push_back(
+                    sample
+                        .acceleration
+                        .iter()
+                        .map(|axis| axis * axis)
+                        .sum::<f32>()
+                        .sqrt(),
+                );
                 self.raw_optical.push_back(sample.optical);
             }
             if self.now >= self.next_summary {
@@ -219,9 +236,26 @@ impl Demo {
         self.now = until;
         self.present();
     }
+    // Excerpts are separate captures. Do not join step or pulse detection
+    // across a source change or a loop boundary.
+    fn restart_recording(&mut self, at: u64) {
+        self.sample_index = 0;
+        self.health.imu_stopped(at);
+        self.health.pulse_stopped(at);
+        self.health.skin_temperature(at, None);
+        self.raw_accel.clear();
+        self.raw_optical.clear();
+    }
     pub fn control(&mut self, command: u32, value: u32) {
         match command {
-            0 => self.moving = value != 0,
+            0 => {
+                if let Some(scenario) =
+                    Scenario::select(value).filter(|scenario| *scenario != self.scenario)
+                {
+                    self.scenario = scenario;
+                    self.restart_recording(self.now);
+                }
+            }
             1 => {
                 self.sensors = value != 0;
                 if !self.sensors {
@@ -304,7 +338,6 @@ impl Demo {
                     self.health.skin_temperature(self.now + 1, None);
                 }
             }
-            11 => self.pulse_source = if value == 90 { 90 } else { 60 },
             _ => {}
         }
         self.present();

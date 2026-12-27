@@ -6,6 +6,9 @@ import base64
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
+import struct
+import wave
 import os
 from pathlib import Path
 import re
@@ -72,8 +75,10 @@ def check_wearable_demos(page, url, output):
     check_demo_theme(page, watch)
     watch.locator('#watch-inputs summary').click()
     watch.locator('#watch-pause').click()
+    watch.locator('#activity').select_option('1')
+    watch.locator('#activity').select_option('0')
     watch.locator('#watch-minute').click()
-    expect(watch.locator('#watch-pulse')).to_have_text(re.compile(r'(59|60|61) bpm'))
+    expect(watch.locator('#watch-pulse')).to_have_text(re.compile(r'(7[0-9]|8[0-9]) bpm'))
     watch.locator('#skin-contact').uncheck()
     expect(watch.locator('#watch-pulse')).to_have_text('Unavailable')
     watch.locator('#skin-contact').check()
@@ -95,7 +100,7 @@ def check_wearable_demos(page, url, output):
     watch.locator('#watch-sync').click()
     expect(watch.locator('#watch-synced')).to_have_text('2')
     expect(watch.locator('#watch-records tr')).to_have_count(2)
-    expect(watch.locator('#watch-records')).to_contain_text('36.25')
+    expect(watch.locator('#watch-records')).to_contain_text(re.compile(r'31\.[678][0-9]'))
     watch.locator('#watch-connect').uncheck()
     expect(watch.locator('#watch-grant')).to_have_text('Denied')
     watch.locator('#watch-reboot').click()
@@ -157,6 +162,98 @@ def check_wearable_demos(page, url, output):
     page.locator('.wearable-demo').scroll_into_view_if_needed()
     page.screenshot(path=output / 'voice-wearable-mobile.png')
     page.set_viewport_size({'width': 1440, 'height': 1000})
+
+
+def check_live_microphone(page, url, output):
+    # Chromium's real getUserMedia and AudioWorklet path receives a
+    # known tone from its fake input device. Observe tracks and decoded playback.
+    page.add_init_script("""(() => {
+        if (!location.pathname.endsWith('/demos/wearable/') || !navigator.mediaDevices || !window.AudioContext) return;
+        window.microphoneTracks = [];
+        const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = async (...args) => {
+            const stream = await capture(...args);
+            microphoneTracks.push(...stream.getTracks());
+            return stream;
+        };
+        const createBuffer = AudioContext.prototype.createBuffer;
+        AudioContext.prototype.createBuffer = function(...args) {
+            return window.receivedClip = createBuffer.apply(this, args);
+        }; })()""")
+    page.goto(url + 'guide/voice-wearable/')
+    embed = page.locator('.wearable-demo')
+    embed.locator('summary').click()
+    voice = embed.locator('iframe').element_handle().content_frame()
+    expect(voice.locator('#voice-feedback')).to_have_text('Idle')
+    voice.locator('#voice-connect').check()
+    voice.locator('#voice-source').select_option('microphone')
+    expect(voice.locator('#voice-source-status')).to_contain_text('Microphone ready', timeout=15000)
+    assert voice.evaluate("microphoneTracks.length === 1 && microphoneTracks[0].readyState === 'ended'")
+    expect(voice.locator('#voice-reply')).not_to_be_checked()
+    voice.locator('#voice-hold').click()
+    expect(voice.locator('#voice-microphone')).to_have_text('Capturing', timeout=10000)
+    voice.wait_for_function("Number(document.querySelector('#voice-accepted').textContent) >= 16000")
+    assert voice.evaluate("microphoneTracks.some(t => t.readyState === 'live')")
+    embed.locator('iframe').screenshot(path=output / 'voice-live-microphone.png')
+    voice.locator('#voice-hold').click()
+    expect(voice.locator('#voice-microphone')).to_have_text('Idle (closed)')
+    assert voice.evaluate("microphoneTracks.every(t => t.readyState === 'ended')")
+    voice.locator('#voice-inputs summary').click()
+    voice.locator('#voice-idle').click() # expire the unanswered live command
+    for _ in range(3):
+        voice.locator('#voice-tap').click()
+    voice.locator('#voice-hold').click()
+    page.wait_for_timeout(450)
+    voice.locator('#voice-hold').click()
+    voice.locator('#voice-sync').click()
+    expect(voice.locator('#voice-play')).to_be_enabled()
+    voice.locator('#voice-play').click()
+    voice.wait_for_function('window.receivedClip != null')
+    decoded = voice.evaluate("""() => {
+        const d = receivedClip.getChannelData(0);
+        let crossings = 0, peak = 0;
+        for (let i = 1; i < d.length; i++) {
+            if (d[i] >= 0 && d[i-1] < 0) crossings++;
+            peak = Math.max(peak, Math.abs(d[i]));
+        }
+        return {samples: d.length, rate: receivedClip.sampleRate,
+                frequency: crossings * receivedClip.sampleRate / d.length, peak};
+    }""")
+    assert decoded['rate'] == 16000 and decoded['samples'] >= 16000, decoded
+    assert 400 < decoded['frequency'] < 480 and decoded['peak'] > 0.03, decoded
+    # Reboot during a second recording must release the host input.
+    voice.locator('#voice-tap').click()
+    voice.locator('#voice-hold').click()
+    expect(voice.locator('#voice-microphone')).to_have_text('Capturing')
+    voice.locator('#voice-reboot').click()
+    expect(voice.locator('#voice-feedback')).to_have_text('Idle')
+    expect(voice.locator('#voice-source')).to_have_value('sample')
+    assert voice.evaluate("microphoneTracks.every(t => t.readyState === 'ended')")
+    # A backgrounded document cannot continue a live recording.
+    voice.locator('#voice-source').select_option('microphone')
+    expect(voice.locator('#voice-source-status')).to_contain_text('Microphone ready')
+    voice.locator('#voice-hold').click()
+    expect(voice.locator('#voice-microphone')).to_have_text('Capturing')
+    voice.evaluate("""() => {
+        Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+    }""")
+    expect(voice.locator('#voice-source')).to_have_value('sample')
+    expect(voice.locator('#voice-end')).to_have_text('CaptureFailed')
+    assert voice.evaluate("microphoneTracks.every(t => t.readyState === 'ended')")
+    # A denied permission leaves the sample mode usable with visible feedback.
+    voice.evaluate("""() => {
+        navigator.mediaDevices.getUserMedia = async () => {
+            throw new DOMException('Permission denied', 'NotAllowedError');
+        };
+    }""")
+    voice.locator('#voice-source').select_option('microphone')
+    expect(voice.locator('#voice-source-status')).to_contain_text('Microphone unavailable')
+    expect(voice.locator('#voice-source')).to_have_value('sample')
+    assert voice.evaluate("microphoneTracks.every(t => t.readyState === 'ended')")
+    embed.locator('summary').click()
+    (output / 'voice-microphone.json').write_text(json.dumps(decoded, indent=2) + '\n')
 
 
 def check_imu_demo(page, url, site, output):
@@ -550,7 +647,15 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
     try:
         with sync_playwright() as p:
-            launch = {'headless': True, 'args': ['--no-sandbox']}
+            microphone_file = output / 'microphone-test.wav'
+            with wave.open(str(microphone_file), 'wb') as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(16000)
+                samples = (round(6000 * math.sin(math.tau * 440 * i / 16000)) for i in range(48000))
+                audio.writeframes(struct.pack('<48000h', *samples))
+            launch = {'headless': True, 'args': ['--no-sandbox', '--use-fake-device-for-media-stream',
+                      '--use-fake-ui-for-media-stream', f'--use-file-for-fake-audio-capture={microphone_file.resolve()}']}
             if os.environ.get('NXRS_CHROMIUM'):
                 launch['executable_path'] = os.environ['NXRS_CHROMIUM']
             browser = p.chromium.launch(**launch)
@@ -767,7 +872,9 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             report['checks'].append('native rustdoc symbol search finds and opens an item in another crate')
 
             check_wearable_demos(page, url, output)
-            report['checks'].append('wearable demos: rendered wearable and paired phone, notification acknowledgement, received health and audio, restart retention and responsive theme')
+            report['checks'].append('wearable demos: recorded health, received audio, peer interactions, restart retention and responsive theme')
+            check_live_microphone(page, url, output)
+            report['checks'].append('live microphone through browser audio capture, ordered recording, decoding, release on stop/reboot and permission refusal')
             check_imu_demo(page, url, site, output)
             check_camera_demo(page, url, output)
             check_tracker_roundtrip(page, url, output)
