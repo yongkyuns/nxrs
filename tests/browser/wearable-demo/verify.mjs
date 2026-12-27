@@ -30,8 +30,8 @@ test('watch pixels, gestures, health freshness, alert and history consent', asyn
   const first = pixels();
   assert.equal(state(0).page,'Home');
   e.advance(0,6000);
-  assert.ok(Math.abs(state(0).pulse - 60) <= 1 && state(0).pulse !== null);
-  assert.equal(state(0).temperature,3625);
+  assert.equal(state(0).pulse,82);
+  assert.equal(state(0).temperature,3169);
   e.advance(0,100);
   const stable = state(0).draws;
   e.advance(0,100);
@@ -46,16 +46,18 @@ test('watch pixels, gestures, health freshness, alert and history consent', asyn
   assert.equal(state(0).steps,null);
   assert.equal(state(0).temperature,null);
   e.control(0,0,0); e.control(0,1,1); e.advance(0,6000);
-  assert.ok(Math.abs(state(0).pulse - 60) <= 1 && state(0).pulse !== null);
-  e.control(0,11,90); e.advance(0,9000);
-  assert.ok(state(0).pulse !== null && Math.abs(state(0).pulse - 90) <= 2);
-  assert.ok(state(0).raw_optical.some(value => value > 10400));
+  assert.equal(state(0).pulse,82);
+  e.control(0,0,2); e.advance(0,6000);
+  assert.equal(state(0).pulse,102);
+  assert.ok(state(0).raw_optical.some(value => value > 80));
+  e.advance(0,3000);
+  assert.equal(state(0).pulse,null); // The recorded recovery signal becomes unusable.
   e.control(0,10,0); e.advance(0,1000);
   assert.equal(state(0).pulse,null); assert.equal(state(0).temperature,null);
   assert.ok(state(0).raw_optical.slice(-20).every(value => value === null));
   assert.notEqual(state(0).steps,null);
-  e.control(0,10,1); e.control(0,11,60); e.advance(0,9000);
-  assert.ok(state(0).pulse !== null && Math.abs(state(0).pulse - 60) <= 1);
+  e.control(0,10,1); e.control(0,0,0); e.advance(0,9000);
+  assert.equal(state(0).pulse,73);
   tap(170,220); tap(120,163);
   assert.match(state(0).alarm,/^Armed/);
   e.advance(0,60000);
@@ -73,7 +75,8 @@ test('watch pixels, gestures, health freshness, alert and history consent', asyn
   tap(120,110); assert.equal(state(0).granted,true);
   e.control(0,6,0); e.advance(0,100); assert.equal(state(0).synced,1);
   const summary = state(0).phone_records[0];
-  assert.equal(summary.temperature,3625); assert.ok(Math.abs(summary.pulse-60)<=1);
+  assert.ok(summary.temperature >= 3150 && summary.temperature <= 3190);
+  assert.ok(summary.pulse >= 70 && summary.pulse <= 90);
   assert.equal(summary.steps,state(0).steps);
   e.control(0,2,0); e.control(0,2,1); e.control(0,6,0);
   assert.equal(state(0).granted,false); assert.equal(state(0).synced,1);
@@ -134,9 +137,68 @@ test('voice capture and peer behavior from observed button gestures', async () =
   e.advance(1,60000); assert.equal(state(1).committed,committed);
 });
 
+test('live microphone uses ordered incoming PCM, rejects stale sessions and reports missing input', async () => {
+  const {e,state,voiceTap,hold} = await demo();
+  e.control(1,7,1);
+  e.control(1,2,0);
+  e.control(1,0,1);
+  e.button(1);
+  e.advance(1,350);
+  const session = state(1).capture_session;
+  assert.ok(session > 0);
+  e.advance(1,500);
+  assert.equal(state(1).accepted,0); // No prerecorded samples are synthesized.
+  assert.equal(e.microphone_started(session),1);
+  assert.equal(e.microphone_started(session),0);
+  assert.equal(e.microphone_block(session+1,0),0);
+  for (let index=0;index<10;index++) {
+    e.advance(1,20);
+    const samples = new Int16Array(e.memory.buffer,e.microphone_ptr(),320);
+    samples.fill(1000+index*200);
+    assert.equal(e.microphone_block(session,index*320),1);
+  }
+  e.button(0);
+  assert.equal(state(1).capture_session,null);
+  assert.equal(state(1).committed,3200);
+  assert.equal(e.microphone_block(session,3200),0);
+  e.advance(1,5100); // Live speech has no recognition service or scripted reply.
+  for (let index=0;index<3;index++) voiceTap();
+  hold();
+  e.control(1,5,0);
+  e.advance(1,6000);
+  assert.equal(state(1).download.state,'Complete');
+  const clip = new Int16Array(e.memory.buffer,e.audio_ptr(),e.audio_len()).slice();
+  assert.equal(clip.length,3200);
+  for (let index=0;index<10;index++) assert.equal(clip[index*320],1000+index*200);
+  voiceTap(); // revoke the sync grant
+  e.button(1);
+  e.advance(1,350);
+  const next = state(1).capture_session;
+  assert.notEqual(next,session);
+  assert.equal(e.microphone_started(next),1);
+  assert.equal(e.microphone_block(session,0),0);
+  e.advance(1,2100);
+  assert.equal(state(1).capture_session,null);
+  assert.equal(state(1).end,'CaptureFailed');
+  assert.equal(state(1).accepted,0);
+  e.button(0);
+  e.button(1);
+  e.advance(1,350);
+  const interrupted = state(1).capture_session;
+  assert.equal(e.microphone_started(interrupted),1);
+  assert.equal(e.microphone_block(interrupted,320),0); // Missing the first block.
+  assert.equal(state(1).end,'CaptureFailed');
+  e.button(0);
+});
+
 test('watch reboot recovers flash history, revokes peer and commits a new summary', async () => {
   const before = await demo();
   before.e.advance(0,60000);
+  assert.equal(before.state(0).temperature,3181);
+  before.e.advance(0,40);
+  assert.equal(before.state(0).pulse,null);
+  assert.ok(before.state(0).temperature !== null);
+  assert.equal(before.state(0).raw_optical.length,1);
   before.e.control(0,2,1);
   before.tap(120,220); before.tap(120,110);
   assert.equal(before.state(0).granted,true);

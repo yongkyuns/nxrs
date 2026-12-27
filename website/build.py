@@ -284,8 +284,10 @@ class Site:
             marker = '<!-- wearable-demo -->'
             if content.count(marker) != 1:
                 raise ValueError('the wearable guide must contain one demo marker')
-            url = self.url(wearable_demo.ROUTE) + '?app=' + wearable_demo.GUIDES[page['source']]
-            embed = self.env.get_template('wearable-demo.html').render(demo_url=url, title=page['title'])
+            app = wearable_demo.GUIDES[page['source']]
+            url = self.url(wearable_demo.ROUTE) + '?app=' + app
+            embed = self.env.get_template('wearable-demo.html').render(
+                demo_url=url, title=page['title'], microphone=app == 'voice')
             content = content.replace(marker, embed)
         if page['section'] == 'Rust API reference':
             marker = '<!-- api-catalog -->'

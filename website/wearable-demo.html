@@ -1,5 +1,5 @@
 <details class="wearable-demo">
   <summary>Start browser demo</summary>
-  <iframe title="{{ title }}" data-src="{{ demo_url }}"></iframe>
+  <iframe title="{{ title }}" data-src="{{ demo_url }}"{% if microphone %} allow="microphone"{% endif %}></iframe>
 </details>
 <p><a href="{{ demo_url }}">Open the demo on its own page</a></p>

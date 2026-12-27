@@ -14,6 +14,7 @@ use voice_wearable::{
 
 const PCM: &[u8] = include_bytes!("../sample.pcm");
 const PERIOD: u64 = 20_000;
+const MICROPHONE_TIMEOUT: u64 = 2_000_000;
 
 pub struct Demo {
     voice: Voice<'static, Nor, Peer>,
@@ -23,6 +24,10 @@ pub struct Demo {
     active: Option<SessionId>,
     next_block: u64,
     first_sample: u64,
+    live_input: bool,
+    microphone_ready: bool,
+    microphone_deadline: u64,
+    microphone_input: [i16; SAMPLES_PER_BLOCK],
     pressed: bool,
     reply_enabled: bool,
     reply_at: Option<u64>,
@@ -81,6 +86,10 @@ impl Demo {
             active: None,
             next_block: 0,
             first_sample: 0,
+            live_input: false,
+            microphone_ready: false,
+            microphone_deadline: 0,
+            microphone_input: [0; SAMPLES_PER_BLOCK],
             pressed: false,
             reply_enabled: true,
             reply_at: None,
@@ -110,6 +119,8 @@ impl Demo {
                 self.active = Some(id);
                 self.first_sample = 0;
                 self.next_block = self.now + PERIOD;
+                self.microphone_ready = false;
+                self.microphone_deadline = self.now + MICROPHONE_TIMEOUT;
                 self.message = "Microphone opened".into();
             }
             Directive::Stop(id) => {
@@ -130,7 +141,11 @@ impl Demo {
                 ));
             }
         }
-        self.reply_at = self.voice.peer_mut().finished.map(|_| self.now + 500_000);
+        self.reply_at = if self.reply_enabled {
+            self.voice.peer_mut().finished.map(|_| self.now + 500_000)
+        } else {
+            None
+        };
         self.message = "Microphone released".into();
     }
     fn input(&mut self, input: Input) {
@@ -163,7 +178,11 @@ impl Demo {
         loop {
             let gesture_at = self.gesture.deadline().unwrap_or(u64::MAX);
             let capture_at = if self.active.is_some() {
-                self.next_block
+                if self.live_input {
+                    self.microphone_deadline
+                } else {
+                    self.next_block
+                }
             } else {
                 u64::MAX
             };
@@ -186,7 +205,11 @@ impl Demo {
                 }
             }
             if capture_at == event {
-                self.capture();
+                if self.live_input {
+                    self.microphone_fault(self.active.map_or(0, SessionId::get));
+                } else {
+                    self.capture();
+                }
             }
             if reply_at == event {
                 self.reply_at = None;
@@ -225,16 +248,67 @@ impl Demo {
                 *sample = i16::from_le_bytes(bytes.try_into().unwrap());
             }
         }
+        self.admit(id, self.first_sample, self.next_block, samples);
+    }
+
+    fn admit(
+        &mut self,
+        id: SessionId,
+        first_sample: u64,
+        timestamp_us: u64,
+        samples: [i16; SAMPLES_PER_BLOCK],
+    ) {
         let block = OrderedBlock {
-            first_sample: self.first_sample,
-            timestamp_us: self.now,
+            first_sample,
+            timestamp_us,
             samples,
         };
         let result = self.voice.block(id, &block, self.now);
-        self.first_sample += SAMPLES_PER_BLOCK as u64;
+        if result.admitted {
+            self.first_sample += SAMPLES_PER_BLOCK as u64;
+        }
         self.next_block += PERIOD;
         self.directive(result.directive);
     }
+
+    pub fn microphone_ptr(&mut self) -> *mut i16 {
+        self.microphone_input.as_mut_ptr()
+    }
+
+    pub fn microphone_started(&mut self, session: u64) -> bool {
+        if !self.live_input
+            || self.microphone_ready
+            || self.active.is_none_or(|id| id.get() != session)
+        {
+            return false;
+        }
+        self.microphone_ready = true;
+        self.next_block = self.now + PERIOD;
+        self.microphone_deadline = self.now + MICROPHONE_TIMEOUT;
+        true
+    }
+
+    // Browser blocks arrive as events. Anchor their sample clock at the
+    // microphone start and preserve 20 ms spacing across delivery jitter.
+    pub fn microphone_block(&mut self, session: u64, first_sample: u64) -> bool {
+        let Some(id) = self
+            .active
+            .filter(|id| self.live_input && self.microphone_ready && id.get() == session)
+        else {
+            return false;
+        };
+        self.microphone_deadline = self.now + MICROPHONE_TIMEOUT;
+        self.admit(id, first_sample, self.next_block, self.microphone_input);
+        self.active == Some(id)
+    }
+
+    pub fn microphone_fault(&mut self, session: u64) {
+        if let Some(id) = self.active.filter(|id| id.get() == session) {
+            let directive = self.voice.capture_timeout(id, self.now);
+            self.directive(directive);
+        }
+    }
+
     pub fn control(&mut self, command: u32, value: u32) {
         match command {
             0 => {
@@ -263,13 +337,8 @@ impl Demo {
             3 => self.voice.peer_mut().stalled = value != 0,
             4 => self.input(Input::Cancel),
             5 => self.sync(),
-            6 => {
-                if let Some(id) = self.active.take() {
-                    let directive = self.voice.capture_timeout(id, self.now);
-                    self.active = Some(id);
-                    self.directive(directive);
-                }
-            }
+            6 => self.microphone_fault(self.active.map_or(0, SessionId::get)),
+            7 if self.active.is_none() => self.live_input = value != 0,
             _ => {}
         }
     }
@@ -363,6 +432,8 @@ impl Demo {
         json!({
             "feedback": format!("{feedback:?}"),
             "led": self.active.is_some(),
+            "capture_session": self.active.map(SessionId::get),
+            "live_input": self.live_input,
             "pressed": self.pressed,
             "time": self.now / 1000,
             "battery_ok": self.battery_ok,
