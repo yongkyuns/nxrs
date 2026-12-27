@@ -302,9 +302,13 @@ class PatchSeriesTests(unittest.TestCase):
         self.assertTrue(patches)
         names = {marker, *extra_files}
         for patch in patches:
-            names.update(line.split("\t", 2)[2] for line in subprocess.check_output(
-                ["git", "apply", "--numstat", str(patch)], text=True,
-            ).splitlines())
+            directions = ([], ["--reverse"]) if any(
+                line.startswith("rename from ") for line in patch.read_text().splitlines()
+            ) else ([],)
+            for direction in directions:
+                names.update(line.split("\t", 2)[2] for line in subprocess.check_output(
+                    ["git", "apply", "--numstat", *direction, str(patch)], text=True,
+                ).splitlines())
         original = {}
         for name in names:
             if not (upstream / name).is_file():
@@ -341,7 +345,10 @@ class PatchSeriesTests(unittest.TestCase):
                         self.assertEqual(hashes["before"], latest.get(name, original.get(name)))
                         latest[name] = hashes["after"]
                 for name, after in latest.items():
-                    self.assertEqual(after, digest(source / name))
+                    if after is None:
+                        self.assertFalse((source / name).exists(), name)
+                    else:
+                        self.assertEqual(after, digest(source / name), name)
                 for name, before in original.items():
                     self.assertEqual(digest(upstream / name), before)
                 if component == "nuttx":

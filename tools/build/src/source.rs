@@ -2,6 +2,7 @@
 use crate::{archive, hash, output, read_json, run, write_json, Result};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeSet,
     fs,
     path::{Component, Path},
     process::{Command, Stdio},
@@ -102,10 +103,25 @@ pub fn patch(source: &Path, patch: &Path) -> Result<Value> {
         )
     };
     let stats = apply(&["--numstat"])?;
+    // Git's forward numstat lists only the destination of a rename.
+    // Include the old path so its removal is recorded and validated.
+    let stats = if fs::read(&patch)
+        .map_err(|e| e.to_string())?
+        .split(|byte| *byte == b'\n')
+        .any(|line| line.starts_with(b"rename from "))
+    {
+        format!(
+            "{}\n{}",
+            stats.trim_end_matches('\n'),
+            apply(&["--reverse", "--numstat"])?
+        )
+    } else {
+        stats
+    };
     let paths = stats
         .lines()
         .map(|line| line.splitn(3, '\t').nth(2).ok_or("invalid patch numstat"))
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+        .collect::<std::result::Result<BTreeSet<_>, _>>()?;
     if paths.is_empty() {
         return Err("patch has no source changes".into());
     }
