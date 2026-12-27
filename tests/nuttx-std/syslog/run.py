@@ -17,10 +17,13 @@ def main():
     parser.add_argument("--qemu-data", type=Path)
     parser.add_argument("--log", type=Path, required=True)
     parser.add_argument("--raw", action="store_true")
+    parser.add_argument("--wall-clock", action="store_true", help="omit instruction counting for a scheduling check")
     args = parser.parse_args()
     command = [args.qemu, "-machine", args.machine, "-display", "none",
                "-serial", "stdio", "-monitor", "none", "-nic", "none",
-               "-no-reboot", "-icount", "shift=3,sleep=off"]
+               "-no-reboot"]
+    if not args.wall_clock:
+        command.extend(["-icount", "shift=3,sleep=off"])
     if args.machine == "esp32s3":
         command.extend(["-smp", "2", "-snapshot", "-drive",
                         f"file={args.image.resolve()},if=mtd,format=raw"])
@@ -36,7 +39,7 @@ def main():
         started = time.monotonic()
         sent = False
         try:
-            while time.monotonic() - started < 120:
+            while time.monotonic() - started < 240:
                 if not selector.select(timeout=0.25):
                     if process.poll() is not None:
                         raise RuntimeError("QEMU exited before completion")
@@ -59,6 +62,20 @@ def main():
                     rows = re.findall(rb"SYSLOG_BENCH [^\r\n]+", data)
                     assert len(rows) == 9, "missing measurement rows"
                     for row in rows:
+                        print(row.decode())
+                    formats = re.findall(rb"SYSLOG_FORMAT [^\r\n]+", data)
+                    expected = {(case, mode) for case in (
+                        "text32", "text64", "text128", "text256", "i32", "u32",
+                        "i64", "u64", "hex32", "f32", "f64", "imu", "gnss",
+                    ) for mode in ("native", "rust")}
+                    expected.update((case, "fixed") for case in ("f32", "f64", "imu", "gnss"))
+                    if args.raw:
+                        expected.clear()
+                    actual = [(case.decode(), mode.decode()) for case, mode in re.findall(
+                        rb"SYSLOG_FORMAT case=(\w+) mode=(\w+)", data)]
+                    assert set(actual) == expected and len(actual) == len(expected), "missing or duplicate format comparison"
+                    for row in formats:
+                        assert b"rust_allocator_calls=0" in row, "missing Rust allocation check"
                         print(row.decode())
                     stack = re.search(rb"SYSLOG_MIN_STACK [^\r\n]+", data)
                     assert stack, "missing minimum-stack measurement"

@@ -13,6 +13,9 @@ command = "syslog_probe"
 stack-size = 16384
 
 [dependencies]
+libc = { version = "=0.2.191", default-features = false }
+nxrs-allocation-probe = { path = "../../allocation-probe" }
 log = "0.4"
 nxrs-log-router = { path = "../../../service/logging" }
 nxrs-os = { path = "../../../os", features = ["probe"] }
+nxrs-text = { path = "../../../shared/text" }

@@ -1,14 +1,21 @@
 //! Exercise the native syslog call and the production logger on NuttX.
 use log::LevelFilter;
+use nxrs_allocation_probe::Tracking;
 use os::execution::probe::snapshot;
 use os::syslog::Priority;
+use std::alloc::System;
 use std::io::{self, Read};
-use std::sync::{Arc, Barrier};
+use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::Instant;
 
+mod formats;
+
 const ITERATIONS: usize = 10_000;
 const STACK: usize = 16 * 1024;
+
+#[global_allocator]
+static ALLOCATOR: Tracking<System> = Tracking::new(System);
 
 // The previous raw publication is a test-only comparison, using identical
 // message bytes and the same native RAMLOG channel.
@@ -85,22 +92,27 @@ fn minimum_stack() {
 fn concurrent(reader: &mut impl Read) {
     let _ = drain(reader);
     for _ in 0..20 {
-        let barrier = Arc::new(Barrier::new(2));
-        let workers = [b'A', b'B'].map(|tag| {
-            let barrier = barrier.clone();
-            thread::Builder::new()
-                .stack_size(STACK)
-                .spawn(move || {
-                    let mut message = [tag; 256];
-                    for index in 0..4 {
-                        message[0] = b'0' + index;
-                        message[255] = b'\n';
-                        barrier.wait();
-                        os::syslog::write(Priority::Info, &message).unwrap();
-                    }
-                })
-                .unwrap()
-        });
+        // One FIFO per direction preserves the peer's readiness notification
+        // even if the peer is preempted before receiving it. A shared native
+        // condition-variable semaphore can lose a wake across barrier generations.
+        let (a_ready, a_wait) = sync_channel(1);
+        let (b_ready, b_wait) = sync_channel(1);
+        let workers =
+            [(b'A', a_ready, b_wait), (b'B', b_ready, a_wait)].map(|(tag, ready, peer)| {
+                thread::Builder::new()
+                    .stack_size(STACK)
+                    .spawn(move || {
+                        let mut message = [tag; 256];
+                        for index in 0..4 {
+                            message[0] = b'0' + index;
+                            message[255] = b'\n';
+                            ready.send(()).unwrap();
+                            peer.recv().unwrap();
+                            os::syslog::write(Priority::Info, &message).unwrap();
+                        }
+                    })
+                    .unwrap()
+            });
         for worker in workers {
             worker.join().unwrap();
         }
@@ -169,6 +181,15 @@ fn main() {
             size,
             |message| log::info!(target: "probe", "{}", std::str::from_utf8(&message[..message.len()-1]).unwrap()),
         );
+    }
+    if !raw {
+        let before = ALLOCATOR.snapshot();
+        let control = Box::new(std::hint::black_box([0u8; 32]));
+        std::hint::black_box(&control);
+        drop(control);
+        let after = ALLOCATOR.snapshot();
+        assert!(after.alloc > before.alloc && after.dealloc > before.dealloc);
+        formats::compare_all(&mut reader);
     }
     minimum_stack();
     concurrent(&mut reader);

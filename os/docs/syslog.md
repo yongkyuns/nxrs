@@ -51,6 +51,26 @@ rejects alternate console/file/stream/remote channels and dynamic channel
 registration; the ordinary console remains independent. Build support validates
 the effective target configuration and supplies the actual device path.
 
+For embedded diagnostic logging, pass arguments directly to `log` macros.
+Preformatting with `format!` or building a `String` allocates before the logger
+sees the record. Primitive integer formatting has low measured overhead. Rust floating-point
+formatting with explicit precision can require several kilobytes of task
+stack, even for one short record. Where the measurement range and precision are
+known, the existing [`text::FixedDecimal`](../../shared/text/src/lib.rs) display type uses bounded fixed-point
+formatting (zero through seven fractional places). For example, Motion Tracker
+uses it for navigation diagnostics.
+
+```rust
+use text::FixedDecimal;
+log::info!("samples={samples} acceleration={:.3}", FixedDecimal(f64::from(acceleration)));
+```
+
+This type requires the scaled rounded magnitude to fit in `u64`. Use ordinary
+floating point formatting where its wider range or precision is required and
+qualify the calling task's stack. High-rate sensor data belongs in the existing
+binary telemetry path. The native formatting comparison is in the
+[qualification report](../../tests/nuttx-std/syslog/README.md).
+
 The native formatter's buffer is on the calling task's stack. The ring is
 static; opening a reader allocates native descriptor and reader state. Linux
 and macOS system logging may involve libc or daemon I/O, and the NuttX formatter

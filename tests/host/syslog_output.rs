@@ -187,6 +187,12 @@ fn own() {
     facade::init(LevelFilter::Debug).unwrap();
     log::debug!(target: "filter", "enabled");
     assert_native(1, LOG_DEBUG, b"[DEBUG filter] enabled\n");
+    unsafe { test_reset() };
+    let value = std::hint::black_box(-12.375f32);
+    let position = std::hint::black_box(37.1259765625f64);
+    let count = std::hint::black_box(u64::MAX);
+    no_alloc(|| log::info!(target: "numeric", "f32={value:.3} f64={position:.7} count={count}"));
+    assert_native(1, LOG_INFO, b"[INFO numeric] f32=-12.375 f64=37.1259766 count=18446744073709551615\n");
 }
 unsafe extern "C" fn pause_first_native_write() {
     WRITE_ENTERED.wait();
