@@ -1884,6 +1884,12 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                 else:
                     types, functions = types.split("/****************************************************************************\n * Inline Functions")
                     functions = functions[functions.index("static inline void"):]
+                    transport = (source / "drivers/rpmsg/rpmsg.c").read_text()
+                    (self.base / "rpmsg-retirement-functions.h").write_text("\n".join(
+                        function_definition(transport, signature) for signature in (
+                            "FAR struct rpmsg_device *rpmsg_acquire(",
+                            "bool rpmsg_closing(", "void rpmsg_release(",
+                            "int rpmsg_device_drain(")))
                 (self.base / "rpmsghci-types.h").write_text(types)
                 (self.base / "rpmsghci-functions.h").write_text(functions)
                 binary = self.base / f"rpmsghci-{label}"

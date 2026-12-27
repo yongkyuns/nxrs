@@ -196,7 +196,8 @@
       "0233-rpmsghci-reply-ownership.patch",
       "0234-rpmsghci-bounded-startup.patch",
       "0235-sim-shared-memory-size.patch",
-      "0236-nrf53-rptun-start-order.patch"
+      "0236-nrf53-rptun-start-order.patch",
+      "0237-rptun-retire-active-rpmsg.patch"
     ]
   },
   "mcuboot": {

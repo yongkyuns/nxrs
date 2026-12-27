@@ -192,9 +192,7 @@ rejection, TX-credit exhaustion and recovery, and 100 close/open cycles.
 The credit test identifies the returned local buffer by address, so a late
 remote credit cannot be mistaken for a local release. The VirtIO-lite provider also compiled with the native SIM headers.
 
-A lifetime barrier for remote-core destruction, host command retirement after
-a real transport failure, and physical HCI packet and reconnect tests remain
-required. The SIM board has its own shared-memory startup. Its POSIX allocator now
+The SIM board has its own shared-memory startup. Its POSIX allocator now
 sizes a region once and reuses a matching extent (page-rounded on macOS).
 `PatchSeriesTests.test_sim_shared_memory_reopen` checks separate and
 concurrent openers. The SIM board does not model the nRF5340 IPC registers
@@ -219,9 +217,31 @@ python3 tests/nuttx-std/test-patches.py PatchSeriesTests.test_nrf53_rptun_start_
 ```
 
 The connected voice build linked both cores with 391,068 B of application
-flash, 29,040 B of private static SRAM and a 225,336 B controller image. Both
-cores passed their native ABI and math checks. Three successive two-process
+flash, 29,040 B of private static SRAM and a 225,336 B controller image. The
+Rust application core passed 142 ABI checks and its math check; the C
+controller passed its native link. Three successive two-process
 SIM runs passed the HCI tests, including 300 total close/open cycles.
+
+## Controller restart
+
+The same SIM runner now terminates and restarts the emulated controller once
+while the application core waits for an exhausted TX credit, and again while
+an HCI command awaits its acknowledgment. Before the retirement fix, the
+first case asserted in OpenAMP while trying to send a name-service destroy
+message with no available credit. Both interrupted operations now return
+`-ENOTCONN`, and the client opens the new endpoint and exchanges a command.
+
+RPTUN serializes lifecycle operations and closes admission before waiting for
+HCI users and the existing RX worker. A failed retirement retains the link
+for retry. Endpoint cleanup during full link reset is local; the normal
+bus-managed removal behavior is preserved. The source model also tests
+retirement timeout and retry after a held operation releases the link.
+No additional runtime workers are required.
+
+The test exercises the actual native RPTUN, VirtIO and HCI proxies with an
+emulated controller. Recovery of the full Bluetooth host and GATT sessions
+across a network-core reset, actual IPC timing and non-RPTUN removal remain
+outside this qualification.
 
 ## Hardware qualification still needed
 
