@@ -1,0 +1,24 @@
+diff --git a/app/smartwatch/src/peer.rs b/app/smartwatch/src/peer.rs
+index efb2af1a..5d0ec154 100644
+--- a/app/smartwatch/src/peer.rs
++++ b/app/smartwatch/src/peer.rs
+@@ -29 +29 @@ pub(crate) fn commissioned_key(store: &mut impl CredentialStore, key: &mut [u8;
+-    let valid = store.protection() == CredentialProtection::OsProtected
++    let valid = std::hint::black_box(store.protection()) == CredentialProtection::OsProtected
+diff --git a/app/smartwatch/src/runtime.rs b/app/smartwatch/src/runtime.rs
+index 67d053b9..b2948595 100644
+--- a/app/smartwatch/src/runtime.rs
++++ b/app/smartwatch/src/runtime.rs
+@@ -155 +155 @@ pub fn run() -> Result<(), Failure> {
+-        let mut credentials = settings::open_credentials().ok()?;
++        let mut credentials = std::hint::black_box(settings::open_credentials()).ok()?;
+diff --git a/app/voice-wearable/src/main.rs b/app/voice-wearable/src/main.rs
+index 5c05b085..ee596a45 100644
+--- a/app/voice-wearable/src/main.rs
++++ b/app/voice-wearable/src/main.rs
+@@ -65 +65 @@ fn assistant_key(
+-    if store.protection() != CredentialProtection::OsProtected {
++    if std::hint::black_box(store.protection()) != CredentialProtection::OsProtected {
+@@ -104 +104 @@ fn commissioned_key(key: &mut [u8; 32]) -> Result<(), AssistantError> {
+-    let mut store = settings::open_credentials().map_err(AssistantError::Settings)?;
++    let mut store = std::hint::black_box(settings::open_credentials()).map_err(AssistantError::Settings)?;

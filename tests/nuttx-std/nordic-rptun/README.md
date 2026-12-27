@@ -82,7 +82,8 @@ queue entries); this needs a measured resource budget before use.
 ## NXRS BLE host link test
 
 The explicit `nrf5340-dk-ble` [test profile](../../profiles/nrf5340-dk-ble.toml)
-uses the same native app-core host and RPTUN layout through the regular NXRS
+uses the [shared BLE qualification overlay](../../profiles/nrf5340-dk-ble.overlay.toml)
+for the same native app-core host and RPTUN layout through the regular NXRS
 firmware builder. It reserves 32 message queue nodes for the pinned host's
 command and connection queues, uses one LPWORK thread and leaves network-core
 GPIO permissions under app-core ownership. The ordinary nRF5340 profile is
@@ -104,7 +105,9 @@ includes `gatt_client_main`, the existing scan and GATT adapters,
 The existing TLS endpoint also linked with pinned Mbed TLS 4.3.0 in a
 temporary SDK-only test configuration using IPv4, TCP, loopback and socket
 options. It used 482,420 B of flash and 22,220 B of private static SRAM.
-The effective chip selection has no qualified nRF53 entropy source, and the
+The [connected wearable link measurements](../../rtos-characterization/WEARABLE-RESULTS.md#connected-product-link-cost)
+include the actual watch and voice product code. The effective chip selection
+has no qualified nRF53 entropy source, and the
 linked TLS admission function returns false. The pinned app-core BSP exposes
 no CryptoCell entropy driver or hardware `/dev/random`. The app-core default
 software `/dev/urandom` source is unsuitable for TLS. CryptoCell 312 is the

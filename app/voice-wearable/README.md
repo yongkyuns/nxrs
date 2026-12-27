@@ -264,8 +264,11 @@ The image was 204,960 bytes and linked static SRAM was 9,936 bytes
 heap and runtime high-water; the entry stack reservation is 24 KiB. A native
 model checks the actual board registration, independent partition geometry,
 one-shot allocation and failure rollback. No physical DK run was performed.
-The profile selects local recording without BLE or TLS. Protected credential
-storage and a qualified entropy source remain gates for authenticated sessions.
+The profile selects local recording without BLE or TLS. The
+[connected-link comparison](../../tests/rtos-characterization/WEARABLE-RESULTS.md#connected-product-link-cost)
+includes the native BLE/TLS and network-core controller image costs.
+Protected credential storage and a qualified entropy source remain gates
+for authenticated sessions.
 The existing authenticated peer test covers the portable protocol on the host.
 
 Still to qualify on the reference hardware: provisioning, input/LED, PDM,

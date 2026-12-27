@@ -119,6 +119,8 @@ RTC idle path executing WFI. Native DMA storage includes 512 bytes for each
 of the two SPI masters and QSPI, and 128 bytes for I2C. These are part of the
 static SRAM total. Runtime heap, stack high-water, sensor timing, physical
 panel output and power consumption require physical qualification.
+The [connected-link comparison](../../tests/rtos-characterization/WEARABLE-RESULTS.md#connected-product-link-cost)
+includes the native BLE/TLS and network-core controller image costs.
 
 ## Resource and lifecycle contract
 
