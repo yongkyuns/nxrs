@@ -21,7 +21,9 @@ Choose the smallest execution environment and device boundary that exercise the 
 
 A capability fixture can run on a physical board, in a CPU emulator, in NuttX SIM or in a host test. These are independent choices. The full Motion Tracker browser replay, for example, runs NuttX SIM with the sensor replay HALs and real NuttX display, touch and BLE interfaces.
 
-In a modeled NuttX I²C lower half, the chip protocol driver and the native resource calls above that lower half execute. The fixture implements the bus transactions in software, including when the CPU itself is emulated. For MCU register-level controller behavior, use instruction-level software-in-the-loop (SIL) with a model of the selected MCU peripheral. NXRS uses QEMU for ESP32-S3 and Arm MPS2 tests, and Renode for nRF52840 Nordic MCU tests. The Nordic tests exercise the actual tickless scheduler and interrupt wake path, ordered PDM EasyDMA and the native UART H4 BLE host. The ordinary Voice Wearable also records on native PDM and GPIO with modeled external MTD storage across two boots. Physical flash, radio and nRF5340 dual-core coverage depend on their respective models. NuttX SIM remains useful for device-protocol and application integration tests.
+In a modeled NuttX I²C lower half, the chip protocol driver and the native resource calls above that lower half execute. The fixture implements the bus transactions in software, including when the CPU itself is emulated. For MCU register-level controller behavior, use instruction-level software-in-the-loop (SIL) with a model of the selected MCU peripheral. NXRS uses QEMU for ESP32-S3 and Arm MPS2 tests, and Renode for nRF52840 Nordic MCU tests. NuttX SIM remains useful for device-protocol and application integration tests.
+
+The [Nordic Renode tests](../../tests/nuttx-std/renode/README.md) exercise native tickless wake, PDM EasyDMA and UART H4 BLE. Voice Wearable records over native PDM and GPIO. Smartwatch uses native TWIM temperature, LCDDEV and UINPUT. Both retain records through modeled external MTD across fresh boots. Physical flash, display and radio behavior and nRF5340 dual-core execution need their respective models or hardware.
 
 ## Build and run
 
@@ -33,7 +35,13 @@ All three NuttX execution environments start with `cargo nxrs build`. Select the
 | QEMU | Native target NuttX image | QEMU machine and device adapters |
 | NuttX SIM | Native host or WebAssembly NuttX executable | SIM runner and native lower-half interfaces |
 
-Reuse the test profile when the selected devices match. Keep emulator-specific machine definitions, model fixes and host adapters in the corresponding test fixtures.
+The flow is the same for each environment:
+
+1. Resolve the app, profile and any overlays with the existing build tool.
+2. Build the firmware against the selected NuttX configuration and device bindings.
+3. Launch the matching runner with the build output and test inputs.
+
+Reuse the test profile when the selected devices match. Keep emulator-specific machine definitions, model fixes and host adapters in the corresponding test fixtures. The shared recording storage registration and LCDDEV panel fixture, for example, are compiled into both Nordic Renode and NuttX SIM images. Only the runner supplies the emulator's memory and input transport.
 
 The [testing guide](testing.md) also describes portable unit tests, build and ABI checks, which address narrower parts of a firmware change.
 
@@ -72,7 +80,7 @@ See the [reproducible firmware build and playback verification](../../tests/brow
 
 ## Pick a fixture to start
 
-- [Run Nordic firmware in Renode](../../tests/nuttx-std/renode/README.md) to exercise native RTC interrupts and tickless wake.
+- [Run Nordic firmware in Renode](../../tests/nuttx-std/renode/README.md) to exercise native RTC interrupts, PDM, BLE H4, and the wearable application tests.
 - [Build firmware for QEMU](firmware.md) to boot a target image and explore the NuttX shell.
 - [Native NuttX SIM qualification](../../docs/nuttx-sim.md) runs modeled devices and fault/recovery scenarios on a host.
 - [Sensor playback](../../tools/sensor-playback.md) provides recorded measurements through normal capability sessions, including on physical hardware.

@@ -288,6 +288,7 @@ cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
   --target-c-source tests/nuttx-std/display/lcddev_lab.c \
   --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
   --target-c-source tests/nuttx-std/smartwatch/history_init.c \
+  --target-c-source tests/nuttx-std/recording/recording_fixture.c \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/ppg/sim_init.c \
   --target-c-source tests/nuttx-std/temperature/sim_init.c \
@@ -305,6 +306,15 @@ Whole-SIM heap returned to 1,398,048 bytes after each run, 512 bytes above its
 first-use baseline, with peak 1,892,136 bytes and no retained watch tasks.
 The refactor has the same heap peak, warm usage and storage stack high-water.
 These measurements apply to the fixture without a synthetic injector thread.
+The shared display model now allocates its 115,200-byte panel buffer once
+on SIM. The same two-summary and full-storage test passed with a 2,007,344-byte
+whole-SIM peak and 1,513,256-byte warm baseline, again 512 bytes above first
+use and with no retained watch tasks.
+
+The [Renode Nordic test](../../tests/nuttx-std/renode/README.md#smartwatch-display-temperature-and-history)
+runs the ordinary watch entry with native TWIM temperature, modeled LCDDEV,
+UINPUT and raw MTD. It checks tab pixels, idle wake and one-minute summaries
+across two modeled boots.
 
 Physical timing, panel/touch, power policy, secure credential provisioning and
 native radio admission remain [#718](https://github.com/yongkyuns/nxrs/issues/718)

@@ -1,0 +1,8 @@
+// The ordinary MAX30208 temperature driver uses the native TWIM0 controller.
+skin: Sensors.MAX30208_AutoIncrement @ twi0 0x50
+
+// Independent external storage and the native LCDDEV model's RGB565 panel.
+watch_storage: Memory.MappedMemory @ sysbus 0x60000000
+    size: 0x6000
+watch_panel: Memory.MappedMemory @ sysbus 0x60020000
+    size: 0x1c400 // panel bytes rounded up to the guest page size

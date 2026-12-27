@@ -207,7 +207,8 @@ flash and checks exact encoded block bytes and terminal sample counts.
 
 ```sh
 cargo nxrs build --app voice-wearable --profile nuttx-sim-voice \
-  --target-c-source tests/nuttx-std/voice/sim_init.c --out target/nuttx-sim-voice
+  --target-c-source tests/nuttx-std/voice/sim_init.c \
+  --target-c-source tests/nuttx-std/recording/recording_fixture.c --out target/nuttx-sim-voice
 python3 tests/nuttx-std/voice/sim.py target/nuttx-sim-voice/nuttx/nuttx
 ```
 

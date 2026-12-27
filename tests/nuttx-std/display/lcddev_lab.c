@@ -5,6 +5,7 @@
 #include <nuttx/lcd/lcd.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
 #include <time.h>
@@ -12,7 +13,8 @@
 #define WIDTH 240
 #define HEIGHT 240
 
-static uint16_t g_pixels[HEIGHT][WIDTH];
+static uint16_t (*g_pixels)[WIDTH];
+static bool g_owned_pixels;
 static uint16_t g_run[WIDTH];
 static int g_power;
 static unsigned int g_draws;
@@ -116,8 +118,28 @@ static struct lcd_dev_s g_dev =
     .setpower = set_power,
   };
 
+int lcd_lab_set_storage(uint16_t *pixels)
+{
+  if (g_pixels != NULL || pixels == NULL)
+    {
+      return -EINVAL;
+    }
+
+  g_pixels = (uint16_t (*)[WIDTH])pixels;
+  return 0;
+}
+
 int board_lcd_initialize(void)
 {
+  if (g_pixels == NULL)
+    {
+      g_pixels = calloc(HEIGHT, sizeof(*g_pixels));
+      if (g_pixels == NULL)
+        {
+          return -ENOMEM;
+        }
+      g_owned_pixels = true;
+    }
   return 0;
 }
 
@@ -128,11 +150,17 @@ struct lcd_dev_s *board_lcd_getdev(int devno)
 
 void board_lcd_uninitialize(void)
 {
+  if (g_owned_pixels)
+    {
+      free(g_pixels);
+    }
+  g_pixels = NULL;
+  g_owned_pixels = false;
 }
 
 void lcd_lab_reset(void)
 {
-  memset(g_pixels, 0, sizeof(g_pixels));
+  memset(g_pixels, 0, HEIGHT * sizeof(*g_pixels));
   g_draws = 0;
   g_power = 0;
   g_wrong_format = false;

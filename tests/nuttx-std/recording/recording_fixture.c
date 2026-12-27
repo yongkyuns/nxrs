@@ -1,7 +1,6 @@
-/* Shared raw NOR lower-half fixture for the ordinary voice entry. */
-#ifndef VOICE_STORAGE_FIXTURE_H
-#define VOICE_STORAGE_FIXTURE_H
+/* Shared raw NOR lower-half fixture for ordinary recording apps. */
 #include <nuttx/config.h>
+#include <nuttx/fs/fs.h>
 #include <nuttx/mtd/configdata.h>
 #include <nuttx/mtd/mtd.h>
 #include <errno.h>
@@ -10,17 +9,23 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#include "recording_fixture.h"
 
-static int provision_history(void)
+static int provision_history(const char *key)
 {
   const uint8_t provisioned[8] = {99};
   uint8_t history[8];
   struct config_data_s record =
   {
-    .name = "voice.history-id",
     .configdata = history,
     .len = sizeof(history),
   };
+  if (strlen(key) >= sizeof(record.name))
+    {
+      return -EINVAL;
+    }
+
+  strcpy(record.name, key);
   int fd = open("/dev/config", O_RDWR);
   if (fd < 0)
     {
@@ -50,8 +55,10 @@ static int provision_history(void)
   return ret;
 }
 
-static int voice_register_storage(uint8_t *settings_memory, size_t settings_size,
-                                  uint8_t *record_memory, size_t record_size)
+int recording_fixture_register(uint8_t *settings_memory, size_t settings_size,
+                               uint8_t *record_memory, size_t record_size,
+                               const char *key, const char *raw,
+                               const char *partition)
 {
   struct mtd_dev_s *settings = rammtd_initialize(settings_memory, settings_size);
   struct mtd_dev_s *records = rammtd_initialize(record_memory, record_size);
@@ -63,18 +70,16 @@ static int voice_register_storage(uint8_t *settings_memory, size_t settings_size
   int ret = mtdconfig_register(settings);
   if (ret >= 0)
     {
-      ret = provision_history();
+      ret = provision_history(key);
     }
   if (ret >= 0)
     {
-      ret = register_mtddriver("/dev/voice-flash", records, 0666, NULL);
+      ret = register_mtddriver(raw, records, 0666, NULL);
     }
   if (ret >= 0)
     {
-      ret = register_mtdpartition("/dev/voice-records", 0666,
-                                  "/dev/voice-flash", 0,
+      ret = register_mtdpartition(partition, 0666, raw, 0,
                                   record_size / CONFIG_RAMMTD_BLOCKSIZE);
     }
   return ret;
 }
-#endif
