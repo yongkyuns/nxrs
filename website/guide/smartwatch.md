@@ -1,20 +1,20 @@
 # Smartwatch in the browser
 
-How can a wearable keep its display responsive while sensors and a phone supply new data? Try the NXRS smartwatch with a real 240 × 240 RGB565 application display, touch gestures, activity and optical health processing. You can also set an alarm, save summaries and interact with a modeled phone.
+How can a wearable keep its display responsive while sensors and a phone supply new data? Try the actual NXRS smartwatch display and a paired phone that receives committed health summaries, sends notifications and acknowledges their dismissal.
 
-The browser executes the portable Rust application presentation, alert policy, health algorithms and recording service in WebAssembly. The panel, sensor observations, clock, NOR flash and authenticated peer are modeled. Native NuttX SIM tests exercise the actual device and acquisition paths. The demo illustrates product behavior; it cannot measure Nordic interrupt timing, radio performance, sleep current or health accuracy.
+The browser runs the portable Rust display, gesture, health and recording code in WebAssembly. Deterministic sensor models supply 25 Hz wrist acceleration, angular rate and optical pulse counts, with a one-second skin temperature observation. The phone consumes the actual encoded health records. This tests application behavior at the device and authenticated peer boundaries. Nordic peripheral timing, Bluetooth and TLS execution, and health accuracy require their respective native tests.
 
 ## Try the watch
 
 <!-- wearable-demo -->
 
-1. Open **Start browser demo**. Tap a tab or swipe up or down across the screen. The same gesture recognizer drives the actual strip-rendered display.
-2. Wait for the resting pulse to stabilize at 60 bpm. Select **Walking** and observe the step count rise while pulse becomes unavailable. Return to rest to recover pulse. Disconnect the sensors to see missing estimates instead of fabricated measurements.
-3. Open **Alerts**. Tap the alarm card to arm a one-minute alarm. Advance the clock by one minute and acknowledge the fired alarm on the watch. This works offline.
-4. Connect the modeled phone and send a notification. Tap it on the watch to request dismissal. The peer acknowledges the request. The phone can also set the watch clock and arm or clear an alarm. Disconnecting clears the phone's notification state, while local alarms remain active.
-5. Advance a minute with health data available. Open **Activity**, tap **View History**, and inspect the retained points. Return to the activity page and tap the sync control to grant history access. Select **Request history** on the phone. Disconnect and reconnect, then repeat the request to check that the old grant has expired. Select **Restart device** to reopen the modeled flash with a fresh watch instance and recover the stored summaries.
+1. Open **Start browser demo**. Tap a tab or swipe across the rendered watch display. Wait for the resting pulse to stabilize around 60 bpm.
+2. Select **Walking**. The wrist model supplies three-axis acceleration, angular rate and optical motion interference. Steps increase while the health service suppresses pulse. Return to rest, select **90 bpm · elevated**, and wait for the new estimate. Clear **Skin contact** to remove optical and temperature observations while retaining motion data. Expand **Sensor and device controls** to inspect the raw traces or disconnect all sensors.
+3. Open **Alerts**, tap the alarm card and advance one minute. The alarm fires offline. Pair the phone, send a notification, and dismiss it on the watch. The phone shows the actual dismissal request until you acknowledge it. Remote alarm and clock commands are in the phone's additional controls.
+4. Advance a minute with health data available. Open **Activity** and tap the watch's **View History** area. Grant sync on the watch, then select **Request history** on the phone. Read the received timestamp, steps, pulse and temperature in the phone's table. Missing fields stay absent. Disconnect and reconnect, then request history before and after granting access again. Previously received records remain on the phone.
+5. Use **Restart device** to reopen modeled NOR flash in a fresh WebAssembly instance. The watch recovers its committed summaries and the phone keeps its received archive. **Pause simulation** freezes the device and scenario clock for inspection.
 
-The battery slider supplies a modeled gauge reading. **Pause clock** holds simulated time for inspection. Expand **Display transfers** to see how unchanged regions avoid writes during steady operation. A clock advance demonstrates deadline and wake behavior at the application boundary. The Nordic firmware uses a native tickless RTC and idle wait-for-interrupt path. The browser does not run that power-management hardware or implement sleep-stage monitoring.
+The deterministic synthetic model uses physiological waveform shapes, selectable pulse rate and motion interference. It is appropriate for demonstrating signal processing, missing-data handling and transfer consent. The [Renode tests](../../tests/nuttx-std/renode/README.md#authenticated-wearable-ble) separately exercise the native Nordic device paths and authenticated BLE/TLS exchange. Physical sensor accuracy and sleep current remain separate measurements.
 
 ## How the application is composed
 

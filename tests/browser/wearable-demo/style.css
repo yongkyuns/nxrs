@@ -2,10 +2,10 @@
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
 main{padding:16px;max-width:850px;margin:auto}
-section:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
-.device-column,.controls{min-width:0}
+main>section:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.device-column,.phone-column{min-width:0}
 .watch-case{max-width:282px;margin:0 auto;background:#26333b;border:5px solid #536169;padding:13px;border-radius:42px;box-shadow:0 4px 12px #0003}
-canvas{width:100%;height:auto;display:block;border-radius:24px;touch-action:none;image-rendering:pixelated;cursor:pointer;background:#0841}
+#panel{width:100%;height:auto;display:block;border-radius:24px;touch-action:none;image-rendering:pixelated;cursor:pointer;background:#0841}
 .pendant{width:160px;height:210px;margin:20px auto;background:#29343d;border:3px solid #65737c;border-radius:80px;display:flex;flex-direction:column;align-items:center;justify-content:space-around;box-shadow:0 4px 12px #0003}
 .lanyard{width:35px;height:8px;border-radius:5px;background:#111a20;margin-top:8px}
 .indicator{height:12px;width:12px;border-radius:50%;background:#62766b;border:1px solid #192b23}
@@ -32,4 +32,26 @@ label{display:block;margin:8px 0 3px}
 dt{color:var(--muted)}dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:4px 5px;border-bottom:1px solid var(--line)}
 [role=status]{font-size:13px;color:var(--muted);min-height:20px;margin:8px 0}
-@media(max-width:560px){section:not([hidden]){grid-template-columns:1fr;gap:12px}.device-column{border-bottom:1px solid var(--line);padding-bottom:10px}}
+@media(max-width:560px){main>section:not([hidden]){grid-template-columns:1fr;gap:12px}.device-column{border-bottom:1px solid var(--line);padding-bottom:10px}}
+
+.phone-case{background:var(--surface);border:2px solid var(--line);border-radius:18px;padding:14px;box-shadow:var(--shadow);overflow:hidden}
+.phone-header{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px}
+.connection,.tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+.connection::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.connection[data-connected=true]{color:var(--blue)}.connection[data-connected=true]::before{background:var(--blue)}
+.tag{border:1px solid var(--line);border-radius:5px;padding:4px 8px}.tag[data-granted=true]{color:var(--blue);border-color:var(--blue)}
+.pair{margin:9px 0 12px}.phone-section{padding:12px 0;border-top:1px solid var(--line)}
+h3{font-size:14px;margin:0 0 8px}.phone-section label{font-size:13px}.phone-section button,.phone-section select{font-size:13px}
+.row.inline{align-items:center}.row.inline select{flex:1;min-width:108px;width:auto}
+.primary{background:var(--blue);border-color:var(--blue);color:var(--bg);font-weight:600}.primary:hover{outline:2px solid var(--blue)}
+.notice,.recording,.assistant-state{display:flex;flex-direction:column;gap:4px;background:var(--surface-soft);border-radius:8px;padding:10px;margin:8px 0;font-size:13px;min-width:0}
+.notice span,.assistant-state span{color:var(--muted);font-size:12px}.recording button{align-self:start;margin-top:4px}
+.transfer{display:flex;flex-direction:column;gap:4px;margin:12px 0;font-size:13px}.transfer progress{width:100%;height:7px;accent-color:var(--blue)}
+.history-heading{color:var(--muted);font-size:13px;margin-top:12px}.history-heading strong{font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums;margin-right:3px}
+.empty{font-size:13px;color:var(--muted);padding:10px;background:var(--surface-soft);border-radius:8px}
+.history-list{max-height:186px;overflow:auto;margin-top:6px}.history-list td,.history-list th{padding:6px 3px;white-space:nowrap;font-size:12px}.history-list th{position:sticky;top:0;background:var(--surface)}
+#voice-waveform{display:block;width:100%;height:auto;background:var(--surface-soft);border-radius:8px}
+.gestures th{font-weight:500;color:var(--muted)}.device-readouts{padding-top:10px;border-top:1px solid var(--line)}
+@media(max-width:560px){.phone-case{padding:12px}.device-column{border-bottom:0}.phone-column{margin-top:4px}}
+
+.signal canvas{width:100%;height:auto;background:var(--surface-soft);border:1px solid var(--line);border-radius:4px;display:block}.signal label{font-size:12px;color:var(--muted)}

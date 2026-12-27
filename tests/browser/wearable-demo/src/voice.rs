@@ -1,12 +1,15 @@
-use crate::devices::{Nor, Peer};
-use audio::{OrderedBlock, SAMPLES_PER_BLOCK, codec::ima_adpcm};
-use connectivity::ble::transfer::HistoryDemand;
-use recording::{Cursor, History, Retention};
-use serde_json::{Value, json};
+use crate::{
+    devices::{Nor, Peer},
+    phone::Download,
+};
+use audio::{codec::ima_adpcm, OrderedBlock, SAMPLES_PER_BLOCK};
+use connectivity::ble::transfer::HistoryStatus;
+use recording::{Cursor, Gap, History, Retention};
+use serde_json::{json, Value};
 use std::num::NonZeroU32;
 use voice_wearable::{
-    ClipEnd, Directive, END_BYTES, END_FORMAT, Gesture, Input, MAX_BATCH_BYTES, Reply, SessionId,
-    VERSION, Voice,
+    ClipEnd, Directive, Gesture, Input, Reply, SessionId, Voice, END_BYTES, END_FORMAT,
+    MAX_BATCH_BYTES, VERSION,
 };
 
 const PCM: &[u8] = include_bytes!("../sample.pcm");
@@ -24,7 +27,11 @@ pub struct Demo {
     reply_enabled: bool,
     reply_at: Option<u64>,
     battery_ok: bool,
+    download: Download,
+    receiving: Vec<i16>,
     playback: Vec<i16>,
+    saved_clip: Option<u64>,
+    saved_end: Option<ClipEnd>,
     last_clip: Option<(u64, u64, u64)>,
     message: String,
 }
@@ -78,7 +85,11 @@ impl Demo {
             reply_enabled: true,
             reply_at: None,
             battery_ok: true,
+            download: Download::default(),
+            receiving: Vec::new(),
             playback: Vec::new(),
+            saved_clip: None,
+            saved_end: None,
             last_clip,
             message: if last_clip.is_some() {
                 "Recovered committed clip".into()
@@ -158,7 +169,12 @@ impl Demo {
             };
             let reply_at = self.reply_at.unwrap_or(u64::MAX);
             let deadline = self.voice.next_deadline_us().unwrap_or(u64::MAX);
-            let event = gesture_at.min(capture_at).min(reply_at).min(deadline);
+            let download_at = self.download.deadline().unwrap_or(u64::MAX);
+            let event = gesture_at
+                .min(capture_at)
+                .min(reply_at)
+                .min(deadline)
+                .min(download_at);
             if event > until {
                 break;
             }
@@ -174,10 +190,24 @@ impl Demo {
             }
             if reply_at == event {
                 self.reply_at = None;
-                let command = self.voice.peer_mut().finished.take();
-                if let Some(command) = command.filter(|_| self.reply_enabled) {
-                    self.voice.reply(command, Reply::Timer(300), self.now);
+                if let Some(command) = self
+                    .voice
+                    .peer_mut()
+                    .finished
+                    .filter(|_| self.reply_enabled)
+                {
+                    let accepted = self.voice.reply(command, Reply::Timer(300), self.now);
+                    let peer = self.voice.peer_mut();
+                    peer.finished = None;
+                    peer.activity = if accepted {
+                        "Timer set · 5 min"
+                    } else {
+                        "Reply refused"
+                    };
                 }
+            }
+            if download_at == event {
+                self.receive_history();
             }
         }
         self.now = until;
@@ -214,17 +244,14 @@ impl Demo {
                     self.generation += 1;
                     NonZeroU32::new(self.generation)
                 };
-                let target = self.voice.peer_mut();
-                target.generation = peer;
-                target.finished = None;
-                target.history = None;
-                self.playback.clear();
+                self.voice.peer_mut().connect(peer);
+                self.download.interrupt();
                 self.reply_at = None;
                 self.voice.tick(self.now);
                 self.message = if value == 0 {
                     "Phone disconnected"
                 } else {
-                    "Modeled phone connected"
+                    "Phone paired"
                 }
                 .into();
             }
@@ -247,7 +274,6 @@ impl Demo {
         }
     }
     fn sync(&mut self) {
-        self.playback.clear();
         let Some(peer) = self.voice.peer_mut().generation else {
             self.message = "Connect phone first".into();
             return;
@@ -256,45 +282,75 @@ impl Demo {
             self.message = "Record a clip first".into();
             return;
         };
-        for id in first..=last {
-            let demand = HistoryDemand {
-                peer,
-                id: id as u32,
-                cursor: Cursor {
-                    history_id: 99,
-                    record_id: id,
-                },
-                offset: 0,
-            };
-            if self.voice.serve_history(demand, self.now).is_err() {
-                self.message = "History transfer failed".into();
-                self.playback.clear();
-                return;
-            }
-            match self.voice.peer_mut().history.take() {
-                Some(Ok((record, bytes)))
-                    if record.meta.payload_format == voice_wearable::AUDIO_FORMAT =>
+        if self.download.start(peer, 99, first, last + 1, self.now) {
+            self.receiving.clear();
+        }
+        self.message = "Phone requested recording".into();
+    }
+
+    fn receive_history(&mut self) {
+        let Some(demand) = self.download.request() else {
+            return;
+        };
+        let result = self.voice.serve_history(demand, self.now);
+        let response = self.voice.peer_mut().history.take();
+        let Some(response) = response.filter(|_| result.is_ok()) else {
+            self.download.fail(HistoryStatus::Unavailable);
+            self.message = "History transfer failed".into();
+            return;
+        };
+        if let Some((record, bytes)) = self.download.accept(response, self.now) {
+            let clip = self.download.first_record_id() * 2;
+            if record.meta.payload_format == voice_wearable::AUDIO_FORMAT {
+                if record.meta.stream_id != clip
+                    || self.download.complete()
+                    || record.meta.payload_version != VERSION
+                    || record.meta.missing_before != Gap::None
+                    || record.meta.first_sample != self.receiving.len() as u64
+                    || bytes.len() % ima_adpcm::BLOCK_BYTES != 0
+                    || u64::from(record.meta.sample_count)
+                        != (bytes.len() / ima_adpcm::BLOCK_BYTES * SAMPLES_PER_BLOCK) as u64
                 {
-                    for encoded in bytes.chunks_exact(ima_adpcm::BLOCK_BYTES) {
-                        let mut block = [0; SAMPLES_PER_BLOCK];
-                        ima_adpcm::decode(encoded.try_into().unwrap(), &mut block).unwrap();
-                        self.playback.extend_from_slice(&block);
+                    self.download.fail(HistoryStatus::Corrupt);
+                    return;
+                }
+                for encoded in bytes.chunks_exact(ima_adpcm::BLOCK_BYTES) {
+                    let mut block = [0; SAMPLES_PER_BLOCK];
+                    if ima_adpcm::decode(encoded.try_into().unwrap(), &mut block).is_err() {
+                        self.download.fail(HistoryStatus::Corrupt);
+                        return;
                     }
+                    self.receiving.extend_from_slice(&block);
                 }
-                Some(Ok(_)) => {}
-                Some(Err(status)) => {
-                    self.message = format!("History: {status:?}");
-                    self.playback.clear();
-                    return;
+            } else if record.meta.payload_format == END_FORMAT
+                && self.download.complete()
+                && record.meta.stream_id == clip + 1
+                && record.meta.first_sample == 0
+                && record.meta.sample_count == 1
+                && record.meta.missing_before == Gap::None
+                && record.meta.payload_version == VERSION
+            {
+                if let Some(end) = bytes
+                    .as_slice()
+                    .try_into()
+                    .ok()
+                    .and_then(ClipEnd::decode)
+                    .filter(|end| end.committed_samples == self.receiving.len() as u64)
+                {
+                    self.playback = std::mem::take(&mut self.receiving);
+                    self.saved_clip = Some(record.meta.stream_id / 2);
+                    self.saved_end = Some(end);
+                    self.message = "Phone received and decoded the committed clip".into();
+                } else {
+                    self.download.fail(HistoryStatus::Corrupt);
                 }
-                None => {
-                    self.message = "No response".into();
-                    self.playback.clear();
-                    return;
-                }
+            } else {
+                self.download.fail(HistoryStatus::Corrupt);
             }
         }
-        self.message = "Phone received and decoded the committed clip".into();
+        if !self.download.complete() && self.download.deadline().is_none() {
+            self.message = self.download.message();
+        }
     }
     pub fn audio(&self) -> &[i16] {
         &self.playback
@@ -304,6 +360,27 @@ impl Demo {
         let progress = self.voice.progress();
         let completion = self.voice.completion().copied();
         let peer = self.voice.peer_mut();
-        json!({"feedback":format!("{feedback:?}"),"led":self.active.is_some(),"pressed":self.pressed,"time":self.now/1000,"battery_ok":self.battery_ok,"connected":peer.generation.is_some(),"live_blocks":peer.live_blocks,"accepted":completion.map_or(progress.accepted_samples,|c|c.accepted_samples),"committed":completion.map_or(progress.committed_samples,|c|c.end.committed_samples),"end":completion.map(|c|format!("{:?}",c.end.reason)),"outcome":completion.map(|c|format!("{:?}",c.live)),"playback":self.playback.len(),"retained":self.last_clip.map(|(_, _, samples)| samples).unwrap_or_default(),"message":self.message})
+        json!({
+            "feedback": format!("{feedback:?}"),
+            "led": self.active.is_some(),
+            "pressed": self.pressed,
+            "time": self.now / 1000,
+            "battery_ok": self.battery_ok,
+            "connected": peer.generation.is_some(),
+            "live_blocks": peer.live_blocks,
+            "phone_activity": if peer.activity.is_empty() { "Disconnected" } else { peer.activity },
+            "waveform": peer.waveform,
+            "received_samples": u64::from(peer.live_blocks) * SAMPLES_PER_BLOCK as u64,
+            "download": self.download.view(),
+            "archive_id": self.saved_clip,
+            "archive_end": self.saved_end.map(|end| format!("{:?}", end.reason)),
+            "accepted": completion.map_or(progress.accepted_samples, |c| c.accepted_samples),
+            "committed": completion.map_or(progress.committed_samples, |c| c.end.committed_samples),
+            "end": completion.map(|c| format!("{:?}", c.end.reason)),
+            "outcome": completion.map(|c| format!("{:?}", c.live)),
+            "playback": self.playback.len(),
+            "retained": self.last_clip.map(|(_, _, samples)| samples).unwrap_or_default(),
+            "message": self.message,
+        })
     }
 }

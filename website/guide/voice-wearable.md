@@ -1,20 +1,20 @@
 # Voice wearable in the browser
 
-How can a pendant or ring capture voice on demand, preserve recordings offline and sync only when the user allows it? Try the same Rust product owner that runs on the Nordic firmware. The browser models the single button, status LED, 16 kHz microphone, battery, raw flash and authenticated phone peer.
+How can a pendant or ring capture voice on demand, preserve recordings offline and sync when the user allows it? Try the same Rust product owner that runs on Nordic firmware alongside a paired phone that receives and decodes audio.
 
-The real gesture recognizer, ordered-record admission, IMA ADPCM codec, clip commit and assistant reply policy execute in WebAssembly. A short synthesized spoken command supplies the PCM input. The phone is a controlled peer with a fixed timer reply. Physical Bluetooth, microphone capture timing, AI speech recognition and hardware power states require separate tests.
+The real gesture recognizer, ordered-record admission, IMA ADPCM codec, clip commit and assistant reply policy execute in WebAssembly. A prerecorded synthesized command supplies actual 16 kHz PCM samples. The phone displays a waveform from the received IMA blocks and returns a controlled timer reply. The browser exercises the authenticated application peer contract with deterministic delivery intervals. Native BLE/TLS, microphone timing, AI recognition and hardware power states have separate qualification.
 
 ## Try the wearable
 
 <!-- wearable-demo -->
 
-1. Connect the modeled phone. Press and hold the pendant button for at least 300 ms. The LED turns on and the microphone opens. Release after a few seconds. The last clip commits, the microphone closes and the assistant returns its modeled timer reply.
-2. Tap once, then hold for at least 300 ms within 1.2 seconds. Release to leave memo capture running. Tap again to stop. Two taps followed by a hold selects extended capture instead. Both record locally and do not send live assistant audio.
-3. Select **Request last clip** before granting sync. The owner denies access. Tap three times, then hold and release to grant the current phone access. Request the clip again and play the actual PCM decoded from the committed IMA blocks. A new recording, local stop or peer replacement revokes the grant.
-4. Disconnect the phone during push-to-talk. Observe local capture continue and the final assistant outcome become pending. Try link congestion and an absent assistant reply to see how the same owner handles delivery failure and timeout. Reconnect for another command.
-5. Clear **Sufficient battery power** during capture or select **Microphone timeout** to see capture terminate. Restore power and try again. **Cancel** discards an uncommitted tail while retaining previously committed batches. Use **Restart device** to reopen modeled flash in a fresh instance, then connect, grant sync and retrieve the last clip with a durable terminal record. Restart during capture drops the staging buffer and the unfinished command.
+1. Pair the phone and hold the physical button or **Hold button** for at least 300 ms. The LED turns on, and the phone receives the decoded audio waveform and sample duration. Release after a few seconds to commit the clip. The assistant sends its modeled five-minute timer reply.
+2. Tap once, then hold for at least 300 ms within 1.2 seconds. Release to leave memo capture running. Tap again to stop. Two taps followed by a hold selects extended capture. Both record locally.
+3. Select **Request last clip** before granting sync and observe the denial. Tap three times, then hold and release to grant the current session access. Request the clip again. The phone assembles actual committed records in bounded chunks. Disconnect partway through, reconnect, and request again before and after granting fresh local consent. Progress resumes at the retained byte offset. Play the decoded audio once the terminal record is received.
+4. Disconnect during push-to-talk, congest the link or disable the assistant reply. The local capture continues and the owner reports the delivery failure or reply timeout. Clear **Sufficient battery power** or use the microphone fault control during capture to exercise retirement.
+5. Expand **Device fault and restart controls** to cancel, advance simulated time or restart the device. The previous committed clip remains readable from modeled NOR flash after fresh local consent. The phone keeps its downloaded audio across disconnect and device restart.
 
-The LED and **Microphone** readout show the actual capture lifecycle. When idle, the microphone remains closed. **Advance 1 minute** advances the modeled device clock; an idle owner performs no sample work and a reply deadline can expire. A new deliberate button action wakes the application behavior. On Nordic, idle CPU execution uses the native tickless RTC path. The browser illustrates these waits and wake events without representing hardware sleep residency or current.
+The LED and microphone readout show the capture lifecycle. The [Renode qualification](../../tests/nuttx-std/renode/README.md#authenticated-wearable-ble) separately runs the native Nordic PDM driver and actual authenticated H4/GATT/TLS exchange. The browser models the microphone and application peer while retaining clip validation, deadlines and local consent in the Rust owner.
 
 ## How the application is composed
 

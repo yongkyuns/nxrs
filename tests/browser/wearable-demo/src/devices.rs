@@ -1,9 +1,13 @@
 //! Modeled flash and a peer above its authenticated transport boundary.
-use audio::codec::ima_adpcm::BLOCK_BYTES;
+use crate::phone::{self, Chunk};
+use audio::{
+    codec::ima_adpcm::{self, BLOCK_BYTES},
+    SAMPLES_PER_BLOCK,
+};
 use connectivity::ble::transfer::{HistoryDemand, HistoryStatus};
 use flash::{Error, Geometry, Partition};
-use recording::{Record, RecordMeta};
-use std::{cell::RefCell, num::NonZeroU32, rc::Rc};
+use recording::{Gap, Record, RecordMeta};
+use std::{cell::RefCell, collections::VecDeque, num::NonZeroU32, rc::Rc};
 use voice_wearable::runtime::{PeerTurn, RuntimePeer};
 use voice_wearable::{AssistantPeer, Command, PeerError};
 
@@ -71,10 +75,26 @@ pub struct Peer {
     pub generation: Option<NonZeroU32>,
     pub live_blocks: u32,
     pub finished: Option<Command>,
-    pub history: Option<Result<(Record, Vec<u8>), HistoryStatus>>,
+    pub history: Option<Result<Chunk, HistoryStatus>>,
+    pub waveform: VecDeque<u16>,
+    pub activity: &'static str,
+    active: Option<Command>,
     pub stalled: bool,
 }
 impl Peer {
+    pub fn connect(&mut self, generation: Option<NonZeroU32>) {
+        self.generation = generation;
+        self.active = None;
+        self.finished = None;
+        self.history = None;
+        self.activity = if generation.is_some() {
+            "Ready"
+        } else {
+            "Disconnected"
+        };
+        self.live_blocks = 0;
+        self.waveform.clear();
+    }
     fn check(&self, command: Command) -> Result<(), PeerError> {
         if self.generation != Some(command.peer) {
             Err(PeerError::Closed)
@@ -92,28 +112,64 @@ impl AssistantPeer for Peer {
     fn begin(&mut self, command: Command, _: u64) -> Result<(), PeerError> {
         self.check(command)?;
         self.live_blocks = 0;
+        self.waveform.clear();
         self.finished = None;
+        self.active = Some(command);
+        self.activity = "Receiving live audio";
         Ok(())
     }
     fn offer(
         &mut self,
         command: Command,
-        _: RecordMeta,
-        _: &[u8; BLOCK_BYTES],
-        _: u64,
-        _: u64,
+        meta: RecordMeta,
+        encoded: &[u8; BLOCK_BYTES],
+        deadline: u64,
+        now: u64,
     ) -> Result<(), PeerError> {
         self.check(command)?;
+        if self.active != Some(command)
+            || now >= deadline
+            || meta.stream_id != command.clip_id
+            || meta.first_sample != u64::from(self.live_blocks) * SAMPLES_PER_BLOCK as u64
+            || meta.sample_count != SAMPLES_PER_BLOCK as u32
+            || meta.missing_before != Gap::None
+            || meta.payload_format != voice_wearable::AUDIO_FORMAT
+            || meta.payload_version != voice_wearable::VERSION
+        {
+            return Err(PeerError::Io);
+        }
+        let mut pcm = [0; SAMPLES_PER_BLOCK];
+        ima_adpcm::decode(encoded, &mut pcm).map_err(|_| PeerError::Io)?;
+        if self.waveform.len() == 60 {
+            self.waveform.pop_front();
+        }
+        self.waveform.push_back(
+            pcm.iter()
+                .map(|sample| sample.unsigned_abs())
+                .max()
+                .unwrap(),
+        );
         self.live_blocks += 1;
         Ok(())
     }
-    fn finish(&mut self, command: Command, _: u64, _: u64) -> Result<(), PeerError> {
+    fn finish(&mut self, command: Command, samples: u64, _: u64) -> Result<(), PeerError> {
         self.check(command)?;
+        if self.active != Some(command)
+            || samples != u64::from(self.live_blocks) * SAMPLES_PER_BLOCK as u64
+        {
+            return Err(PeerError::Io);
+        }
+        self.active = None;
         self.finished = Some(command);
+        self.activity = "Audio complete";
         Ok(())
     }
-    fn abort(&mut self, _: Command, _: u64) {
-        self.finished = None;
+    fn abort(&mut self, command: Command, _: u64) {
+        if self.active == Some(command) || self.finished == Some(command) {
+            self.active = None;
+            self.finished = None;
+            self.activity = "Interrupted";
+        }
     }
     fn revoke_history(&mut self, _: NonZeroU32, _: u64) {
         self.history = None;
@@ -138,7 +194,7 @@ impl RuntimePeer for Peer {
         if self.stalled {
             return Err(PeerError::Full);
         }
-        self.history = Some(reply.map(|(record, bytes)| (record, bytes.to_vec())));
+        self.history = Some(reply.and_then(|(record, bytes)| phone::chunk(demand, record, bytes)));
         Ok(())
     }
 }

@@ -1,13 +1,18 @@
-use crate::devices::Nor;
 use crate::panel::Panel;
+use crate::{
+    devices::Nor,
+    phone::{self, Download},
+};
+use connectivity::ble::transfer::HistoryStatus;
 use health_service::{Health, PulseInput};
 use nxrs_smartwatch::{
-    Action, Alerts, HistoryState, PAYLOAD_FORMAT, PAYLOAD_VERSION, SCREEN, Snapshot, Summary,
-    Watch, read_summary,
+    read_summary, Action, Alerts, HistoryState, Snapshot, Summary, Watch, PAYLOAD_FORMAT,
+    PAYLOAD_VERSION, SCREEN,
 };
 use recording::{Gap, History, RecordMeta, Retention};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
+    collections::{BTreeMap, VecDeque},
     num::NonZeroU32,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -30,10 +35,19 @@ pub struct Demo {
     next_summary: u64,
     summaries: u32,
     last_summary: Option<u64>,
-    synced: u32,
+    download: Download,
+    phone_records: BTreeMap<u64, Value>,
+    notice_id: u32,
+    phone_notice: Option<(u32, &'static str)>,
+    dismiss_requested: bool,
+    notice_status: &'static str,
     utc_base: u64,
     moving: bool,
     sensors: bool,
+    contact: bool,
+    pulse_source: u32,
+    raw_accel: VecDeque<f32>,
+    raw_optical: VecDeque<Option<f32>>,
     battery: u8,
     scratch: [u8; 32],
     message: &'static str,
@@ -72,10 +86,19 @@ impl Demo {
             next_summary: MINUTE,
             summaries,
             last_summary: None,
-            synced: 0,
+            download: Download::default(),
+            phone_records: BTreeMap::new(),
+            notice_id: 0,
+            phone_notice: None,
+            dismiss_requested: false,
+            notice_status: "No notification",
             utc_base: EPOCH,
             moving: false,
             sensors: true,
+            contact: true,
+            pulse_source: 60,
+            raw_accel: VecDeque::new(),
+            raw_optical: VecDeque::new(),
             battery: 82,
             scratch: [0; 32],
             message: if summaries > 0 {
@@ -129,32 +152,40 @@ impl Demo {
         while self.next_sample <= until {
             self.now = self.next_sample;
             self.next_sample += PERIOD;
+            if self
+                .download
+                .deadline()
+                .is_some_and(|deadline| deadline <= self.now)
+            {
+                self.receive_history();
+            }
             if self.sensors {
                 let sequence = self.now / PERIOD;
-                let phase = (self.now % 600_000) as f32 / 600_000.0 * std::f32::consts::TAU;
-                let z = if self.moving {
-                    9.8 + 2.5 * phase.sin()
-                } else {
-                    9.8
-                };
+                let sample =
+                    crate::sensors::wrist(self.now, self.moving, self.contact, self.pulse_source);
                 self.health.imu(imu::ImuSample {
                     sequence,
                     timestamp_us: self.now,
                     is_capture_time: true,
                     sample_interval_us: PERIOD as u32,
-                    accel_mps2: [0., 0., z],
-                    gyro_rps: [0.; 3],
+                    accel_mps2: sample.acceleration,
+                    gyro_rps: sample.angular_rate,
                 });
-                let angle = (self.now % 1_000_000) as f32 / 1_000_000.0 * std::f32::consts::TAU;
                 self.health.pulse(PulseInput {
                     sequence,
                     timestamp_us: self.now,
                     sample_interval_us: PERIOD as u32,
-                    value: Some(10_000. + 500. * angle.sin()),
+                    value: sample.optical,
                 });
                 if self.now.is_multiple_of(1_000_000) {
-                    self.health.skin_temperature(self.now, Some(36.25));
+                    self.health.skin_temperature(self.now, sample.temperature);
                 }
+                if self.raw_accel.len() == 75 {
+                    self.raw_accel.pop_front();
+                    self.raw_optical.pop_front();
+                }
+                self.raw_accel.push_back(sample.acceleration[2]);
+                self.raw_optical.push_back(sample.optical);
             }
             if self.now >= self.next_summary {
                 self.update();
@@ -197,6 +228,8 @@ impl Demo {
                     self.health.imu_stopped(self.now);
                     self.health.pulse_stopped(self.now);
                     self.health.skin_temperature(self.now + 1, None);
+                    self.raw_accel.clear();
+                    self.raw_optical.clear();
                 }
             }
             2 => {
@@ -208,14 +241,17 @@ impl Demo {
                 };
                 self.alerts.observe_peer(self.peer);
                 self.reading.history.granted = false;
-                self.synced = 0;
+                self.download.interrupt();
+                self.phone_notice = None;
+                self.dismiss_requested = false;
+                self.notice_status = "No notification";
                 self.message = if value != 0 {
-                    "Modeled phone connected"
+                    "Phone paired"
                 } else {
                     "Phone disconnected"
                 };
             }
-            3 => self.phone_notice(false),
+            3 => self.send_notice(value),
             4 => self.battery = value.min(100) as u8,
             5 => {
                 if let Some(peer) = self.peer {
@@ -233,22 +269,18 @@ impl Demo {
                 }
             }
             6 => {
-                if self.reading.history.granted && self.peer.is_some() {
+                if let Some(peer) = self.peer.filter(|_| self.reading.history.granted) {
                     let range = self.history.range().unwrap();
-                    self.synced = (range.first.record_id..range.next.record_id)
-                        .filter(|id| {
-                            read_summary(
-                                &mut self.history,
-                                recording::Cursor {
-                                    history_id: 1,
-                                    record_id: *id,
-                                },
-                            )
-                            .is_ok()
-                        })
-                        .count() as u32;
-                    self.message = "Modeled phone read committed summaries";
+                    self.download.start(
+                        peer,
+                        range.first.history_id,
+                        range.first.record_id,
+                        range.next.record_id,
+                        self.now,
+                    );
+                    self.message = "Phone requested health history";
                 } else {
+                    self.download.fail(HistoryStatus::Unavailable);
                     self.message = "History unavailable until granted on watch";
                 }
             }
@@ -264,27 +296,91 @@ impl Demo {
                         .unwrap();
                 }
             }
+            9 => self.acknowledge_dismissal(),
+            10 => {
+                self.contact = value != 0;
+                if !self.contact {
+                    self.health.pulse_stopped(self.now);
+                    self.health.skin_temperature(self.now + 1, None);
+                }
+            }
+            11 => self.pulse_source = if value == 90 { 90 } else { 60 },
             _ => {}
         }
         self.present();
     }
-    fn phone_notice(&mut self, clear: bool) {
-        if let Some(peer) = self.peer {
-            let data: &[u8] = if clear {
-                b"\x01\x01\x00\x00\x00\x00\x00\x00"
-            } else {
-                b"\x01\x01\x01\x00\x07\x00\x00\x00MEETING AT 10"
-            };
-            self.alerts
-                .control(peer, data, self.utc(), |_| unreachable!())
-                .unwrap();
-            self.message = if clear {
-                "Phone acknowledged dismissal"
-            } else {
-                "Phone sent a notification"
-            };
+    fn send_notice(&mut self, selection: u32) {
+        let Some(peer) = self.peer else {
+            self.message = "Connect phone first";
+            return;
+        };
+        let title = match selection {
+            1 => "CALL HOME",
+            2 => "PICK UP GROCERIES",
+            _ => "MEETING AT 10",
+        };
+        self.notice_id += 1;
+        let mut payload = vec![1, 1, 1, 0];
+        payload.extend_from_slice(&self.notice_id.to_le_bytes());
+        payload.extend_from_slice(title.as_bytes());
+        if self
+            .alerts
+            .control(peer, &payload, self.utc(), |_| unreachable!())
+            .is_ok()
+        {
+            self.phone_notice = Some((self.notice_id, title));
+            self.dismiss_requested = false;
+            self.notice_status = "Delivered";
+            self.message = "Phone sent a notification";
+        }
+    }
+
+    fn acknowledge_dismissal(&mut self) {
+        let Some(peer) = self.peer.filter(|_| self.dismiss_requested) else {
+            return;
+        };
+        if self
+            .alerts
+            .control(
+                peer,
+                b"\x01\x01\x00\x00\x00\x00\x00\x00",
+                self.utc(),
+                |_| unreachable!(),
+            )
+            .is_ok()
+        {
+            self.phone_notice = None;
+            self.dismiss_requested = false;
+            self.notice_status = "Dismissed";
+            self.message = "Phone acknowledged dismissal";
+        }
+    }
+
+    fn receive_history(&mut self) {
+        let Some(demand) = self.download.request() else {
+            return;
+        };
+        let response = if self.peer == Some(demand.peer) && self.reading.history.granted {
+            read_summary(&mut self.history, demand.cursor)
+                .map_err(|_| HistoryStatus::Corrupt)
+                .and_then(|summary| phone::chunk(demand, summary.record, &summary.bytes))
         } else {
-            self.message = "Connect the modeled phone first";
+            Err(HistoryStatus::Unavailable)
+        };
+        if let Some((record, bytes)) = self.download.accept(response, self.now) {
+            // Independent consumer decoding of the actual received record bytes.
+            let flags = bytes[0];
+            self.phone_records.insert(record.cursor.record_id, json!({
+                "id":record.cursor.record_id,
+                "minute":(flags & 1 != 0).then(|| u64::from_le_bytes(bytes[1..9].try_into().unwrap())),
+                "steps":(flags & 2 != 0).then(|| u32::from_le_bytes(bytes[9..13].try_into().unwrap())),
+                "pulse":(flags & 4 != 0).then(|| u16::from_le_bytes(bytes[13..15].try_into().unwrap())),
+                "temperature":(flags & 8 != 0).then(|| i16::from_le_bytes(bytes[15..17].try_into().unwrap())),
+                "gap":format!("{:?}",record.meta.missing_before),
+            }));
+            if self.download.complete() {
+                self.message = "Phone received committed summaries";
+            }
         }
     }
     pub fn touch(&mut self, event: u32, x: u16, y: u16) {
@@ -295,9 +391,19 @@ impl Demo {
             _ => touch::Event::Released,
         };
         match self.watch.input(e, event == 3) {
-            Some(Action::Dismiss(key)) if self.alerts.dismiss(key).is_some() => {
-                self.alerts.dismiss_admitted(key);
-                self.phone_notice(true);
+            Some(Action::Dismiss(key)) => {
+                if let Some(bytes) = self.alerts.dismiss(key) {
+                    let id = u32::from_le_bytes(bytes[2..].try_into().unwrap());
+                    if bytes[..2] == [1, 0x81]
+                        && self.peer == Some(key.peer)
+                        && self.phone_notice.is_some_and(|(notice, _)| notice == id)
+                    {
+                        self.alerts.dismiss_admitted(key);
+                        self.dismiss_requested = true;
+                        self.notice_status = "Dismissal requested";
+                        self.message = "Watch requested dismissal; phone can acknowledge";
+                    }
+                }
             }
             Some(Action::Alarm(alarm)) => {
                 let _ = self.alerts.alarm_action(alarm, self.utc());
@@ -305,7 +411,7 @@ impl Demo {
             Some(Action::History { peer, granted }) if self.peer == Some(peer) => {
                 self.reading.history.granted = !granted;
                 if granted {
-                    self.synced = 0;
+                    self.download.interrupt();
                 }
             }
             _ => {}
@@ -316,6 +422,29 @@ impl Demo {
         self.watch.display().pixels().as_ptr()
     }
     pub fn status(&self) -> Value {
-        json!({"page": format!("{:?}", self.watch.page()), "steps": self.reading.steps, "pulse": self.reading.heart_rate_bpm, "temperature": self.reading.temperature_centi_c, "battery":self.battery, "connected":self.peer.is_some(), "alarm":format!("{:?}",self.reading.alarm), "notice":self.reading.notice.map(|n|String::from_utf8_lossy(n.title()).into_owned()), "history":self.summaries, "granted":self.reading.history.granted, "synced":self.synced, "time":self.now/1000, "draws":self.watch.display().writes, "bytes":self.watch.display().bytes, "message":self.message})
+        json!({
+            "page": format!("{:?}", self.watch.page()),
+            "steps": self.reading.steps,
+            "pulse": self.reading.heart_rate_bpm,
+            "temperature": self.reading.temperature_centi_c,
+            "battery": self.battery,
+            "connected": self.peer.is_some(),
+            "alarm": format!("{:?}", self.reading.alarm),
+            "notice": self.reading.notice.map(|n| String::from_utf8_lossy(n.title()).into_owned()),
+            "history": self.summaries,
+            "granted": self.reading.history.granted,
+            "synced": self.phone_records.len(),
+            "phone_records": self.phone_records.values().collect::<Vec<_>>(),
+            "phone_notice": self.phone_notice.map(|(_, title)| title),
+            "notice_status": self.notice_status,
+            "dismiss_requested": self.dismiss_requested,
+            "download": self.download.view(),
+            "raw_accel": self.raw_accel,
+            "raw_optical": self.raw_optical,
+            "time": self.now / 1000,
+            "draws": self.watch.display().writes,
+            "bytes": self.watch.display().bytes,
+            "message": self.message,
+        })
     }
 }
