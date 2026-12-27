@@ -1821,6 +1821,35 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                                         text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_rpmsghci_reply_ownership(self):
+        source, _, _, _ = self.fixture("nuttx")
+        driver = source / "drivers/wireless/bluetooth"
+        header = driver / "bt_rpmsghci.h"
+        baseline_header = header.read_text()
+        baseline = (driver / "bt_rpmsghci.c").read_text()
+        self.assertEqual(self.apply("nuttx", source).returncode, 0)
+        for label, text, flags in (("stock", baseline_header, ["-DSTOCK"]),
+                                   ("patched", header.read_text(), [])):
+            with self.subTest(label=label):
+                types = text[text.index("#define RPMSGHCI_NAME_PREFIX"):text.index("/****************************************************************************\n * Internal function prototypes")]
+                if label == "stock":
+                    functions = "\n".join(function_definition(baseline, signature)
+                                          for signature in ("static int rpmsghci_send(",
+                                                            "static int rpmsghci_default_handler("))
+                else:
+                    types, functions = types.split("/****************************************************************************\n * Inline Functions")
+                    functions = functions[functions.index("static inline void"):]
+                (self.base / "rpmsghci-types.h").write_text(types)
+                (self.base / "rpmsghci-functions.h").write_text(functions)
+                binary = self.base / f"rpmsghci-{label}"
+                subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                                "-Wno-unused-function", "-Wno-unused-parameter",
+                                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                                *flags, "-I", str(self.base),
+                                str(ROOT / "tests/nuttx-std/rpmsghci-reply.c"),
+                                "-o", str(binary)], check=True)
+                subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_bluetooth_advertising_errors(self):
         source, _, _, _ = self.fixture("nuttx")
         ioctl = source / "wireless/bluetooth/bt_ioctl.c"

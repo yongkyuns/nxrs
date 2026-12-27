@@ -192,7 +192,8 @@
       "0221-nrf5340-dk-qspi-partitions.patch",
       "0230-es7210-startup-errors.patch",
       "0231-esp32s3-i2s-rx-eof-length.patch",
-      "0232-audio-input-reservation.patch"
+      "0232-audio-input-reservation.patch",
+      "0233-rpmsghci-reply-ownership.patch"
     ]
   },
   "mcuboot": {

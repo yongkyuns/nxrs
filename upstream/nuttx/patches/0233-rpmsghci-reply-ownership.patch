@@ -1,0 +1,788 @@
+Subject: [PATCH] bluetooth: retain RPMsg HCI replies in pending requests
+
+A successful rpmsg_send_nocopy transfers the transmit buffer to OpenAMP.
+Both HCI proxies subsequently read its result rather than the reply, so a
+reused buffer can report the wrong controller status. Keep the response in
+the caller's pending record, match the echoed command and a local token,
+and detach before destroying the waiter. No peer-supplied pointer is used.
+Bound pending slots and reject truncated or oversized data before copying.
+The registered server remains alive across endpoint release.
+
+diff --git a/drivers/wireless/bluetooth/bt_rpmsghci.c b/drivers/wireless/bluetooth/bt_rpmsghci.c
+index dec5f4f2..b02b26b8 100644
+--- a/drivers/wireless/bluetooth/bt_rpmsghci.c
++++ b/drivers/wireless/bluetooth/bt_rpmsghci.c
+@@ -57,6 +57,7 @@ struct rpmsghci_s
+   struct rpmsg_endpoint ept;
+   FAR const char       *cpuname;
+   FAR const char       *name;
++  struct rpmsghci_pending_s pending;
+ };
+ 
+ /****************************************************************************
+@@ -87,66 +88,6 @@ static const rpmsg_ept_cb g_rpmsghci_handler[] =
+  * Private Functions
+  ****************************************************************************/
+ 
+-/****************************************************************************
+- * Name: rpmsghci_get_tx_payload_buffer
+- ****************************************************************************/
+-
+-static FAR void *
+-rpmsghci_get_tx_payload_buffer(FAR struct rpmsghci_s *priv,
+-                               FAR uint32_t *len)
+-{
+-  return rpmsg_get_tx_payload_buffer(&priv->ept, len, true);
+-}
+-
+-/****************************************************************************
+- * Name: rpmsghci_send
+- *
+- * Description:
+- *   Send the rpmsg data and wait for ACK.
+- *
+- * Parameters:
+- *   priv    - rpmsg device handle
+- *   command - the command, RPMSGHCI_OPEN, RPMSGHCI_CLOSE, RPMSGHCI_SEND,
+- *                          RPMSGHCI_IOCTL
+- *   msg     - the message header
+- *   len     - length of the payload
+- *
+- * Returned Values:
+- *   OK on success; A negated errno value is returned on any failure.
+- *
+- ****************************************************************************/
+-
+-static int rpmsghci_send(FAR struct rpmsghci_s *priv, uint32_t command,
+-                         FAR struct rpmsghci_header_s *msg, int len)
+-{
+-  struct rpmsghci_cookie_s cookie;
+-  int                      ret = OK;
+-
+-  memset(&cookie, 0, sizeof(struct rpmsghci_cookie_s));
+-  nxsem_init(&cookie.sem, 0, 0);
+-
+-  msg->command = command;
+-  msg->result  = -ENXIO;
+-  msg->cookie  = (uintptr_t)&cookie;
+-
+-  ret = rpmsg_send_nocopy(&priv->ept, msg, len);
+-  if (ret < 0)
+-    {
+-      rpmsg_release_tx_buffer(&priv->ept, msg);
+-      goto errout;
+-    }
+-
+-  ret = rpmsg_wait(&priv->ept, &cookie.sem);
+-  if (ret >= 0)
+-    {
+-      ret = msg->result;
+-    }
+-
+-errout:
+-  nxsem_destroy(&cookie.sem);
+-  return ret;
+-}
+-
+ /****************************************************************************
+  * Name: rpmsghci_bt_open
+  *
+@@ -163,25 +104,10 @@ errout:
+ 
+ static int rpmsghci_bt_open(struct bt_driver_s *btdev)
+ {
+-  FAR struct rpmsghci_s      *priv = NULL;
+-  FAR struct rpmsghci_open_s *msg  = NULL;
+-  uint32_t                    space = 0;
+-
+-  /* Get RPMSG-HCI data */
+-
+-  DEBUGASSERT(btdev != NULL);
+-  priv = (FAR struct rpmsghci_s *)btdev;
+-
+-  /* Perform the rpmsg write */
+-
+-  msg = rpmsghci_get_tx_payload_buffer(priv, &space);
+-  if (msg == NULL)
+-    {
+-      return -ENOMEM;
+-    }
++  FAR struct rpmsghci_s *priv = (FAR struct rpmsghci_s *)btdev;
+ 
+-  return rpmsghci_send(priv, RPMSGHCI_OPEN, &msg->header,
+-                       sizeof(struct rpmsghci_open_s));
++  return rpmsghci_request(&priv->ept, &priv->pending, RPMSGHCI_OPEN,
++                          0, NULL, 0);
+ }
+ 
+ /****************************************************************************
+@@ -200,25 +126,9 @@ static int rpmsghci_bt_open(struct bt_driver_s *btdev)
+ 
+ static void rpmsghci_bt_close(struct bt_driver_s *btdev)
+ {
+-  FAR struct rpmsghci_s       *priv  = NULL;
+-  FAR struct rpmsghci_close_s *msg   = NULL;
+-  uint32_t                     space = 0;
+-
+-  /* Get RPMSG-HCI data */
+-
+-  DEBUGASSERT(btdev != NULL);
+-  priv = (FAR struct rpmsghci_s *)btdev;
++  FAR struct rpmsghci_s *priv = (FAR struct rpmsghci_s *)btdev;
+ 
+-  /* Perform the rpmsg write */
+-
+-  msg = rpmsghci_get_tx_payload_buffer(priv, &space);
+-  if (msg == NULL)
+-    {
+-      return;
+-    }
+-
+-  rpmsghci_send(priv, RPMSGHCI_CLOSE, &msg->header,
+-                sizeof(struct rpmsghci_close_s));
++  rpmsghci_request(&priv->ept, &priv->pending, RPMSGHCI_CLOSE, 0, NULL, 0);
+ }
+ 
+ /****************************************************************************
+@@ -241,35 +151,15 @@ static void rpmsghci_bt_close(struct bt_driver_s *btdev)
+ static int rpmsghci_bt_send(struct bt_driver_s *btdev, uint8_t type,
+                             void *data, size_t len)
+ {
+-  FAR struct rpmsghci_s      *priv  = NULL;
+-  FAR struct rpmsghci_data_s *msg   = NULL;
+-  uint32_t                    space = 0;
+-
+-  wlinfo("rpmsghci_bt_send %d\n", type);
+-
+-  /* Get RPMSG-HCI data */
+-
+-  DEBUGASSERT(btdev != NULL);
+-  priv = (FAR struct rpmsghci_s *)btdev;
++  FAR struct rpmsghci_s *priv = (FAR struct rpmsghci_s *)btdev;
+ 
+   if (data == NULL)
+     {
+       return -EINVAL;
+     }
+ 
+-  /* Perform the rpmsg write */
+-
+-  msg = rpmsghci_get_tx_payload_buffer(priv, &space);
+-  if (msg == NULL)
+-    {
+-      return -ENOMEM;
+-    }
+-
+-  DEBUGASSERT(sizeof(struct rpmsghci_data_s) - 1 + len <= space);
+-  memcpy(msg->data, data, len);
+-  msg->type = type;
+-  return rpmsghci_send(priv, RPMSGHCI_SEND, &msg->header,
+-                       sizeof(struct rpmsghci_data_s) -1 + len);
++  return rpmsghci_request(&priv->ept, &priv->pending, RPMSGHCI_SEND,
++                          type, data, len);
+ }
+ 
+ /****************************************************************************
+@@ -320,16 +210,9 @@ static int rpmsghci_default_handler(FAR struct rpmsg_endpoint *ept,
+                                     FAR void *data, size_t len,
+                                     uint32_t src, FAR void *priv)
+ {
+-  FAR struct rpmsghci_header_s *header = data;
+-  FAR struct rpmsghci_cookie_s *cookie = NULL;
+-
+-  if (header->cookie != 0)
+-    {
+-      cookie = (FAR struct rpmsghci_cookie_s *)(uintptr_t)header->cookie;
+-      return rpmsg_post(ept, &cookie->sem);
+-    }
++  FAR struct rpmsghci_s *client = priv;
+ 
+-  return 0;
++  return rpmsghci_ack(ept, &client->pending, data, len);
+ }
+ 
+ /****************************************************************************
+@@ -361,6 +244,11 @@ static int rpmsghci_recv_handler(FAR struct rpmsg_endpoint *ept,
+   DEBUGASSERT(priv);
+   client = priv;
+ 
++  if (len < sizeof(struct rpmsghci_data_s) - 1)
++    {
++      return -EINVAL;
++    }
++
+   wlinfo("rpmsghci_recv_handler %d\n", msg->type);
+ 
+   ret = bt_netdev_receive(&client->btdev, msg->type, msg->data,
+@@ -394,14 +282,36 @@ static int rpmsghci_client_ept_cb(FAR struct rpmsg_endpoint *ept,
+                                   uint32_t src, FAR void *priv)
+ {
+   FAR struct rpmsghci_header_s *header  = data;
+-  uint32_t                      command = header->command;
++  uint32_t                      command;
+ 
+-  if (command < nitems(g_rpmsghci_handler))
++  /* The HCI result travels in the reply. OpenAMP's callback status
++   * describes RX-buffer ownership, including malformed frames.
++   */
++
++  if (len >= sizeof(*header))
+     {
+-      return g_rpmsghci_handler[command](ept, data, len, src, priv);
++      command = header->command;
++      if (command < nitems(g_rpmsghci_handler))
++        {
++          g_rpmsghci_handler[command](ept, data, len, src, priv);
++        }
+     }
+ 
+-  return -EINVAL;
++  return OK;
++}
++
++static void rpmsghci_client_bound(FAR struct rpmsg_endpoint *ept)
++{
++  FAR struct rpmsghci_s *priv = ept->priv;
++
++  rpmsghci_bound(&priv->pending);
++}
++
++static void rpmsghci_client_unbind(FAR struct rpmsg_endpoint *ept)
++{
++  FAR struct rpmsghci_s *priv = ept->priv;
++
++  rpmsghci_cancel(ept, &priv->pending);
+ }
+ 
+ /****************************************************************************
+@@ -431,9 +341,14 @@ static void rpmsghci_client_created(FAR struct rpmsg_device *rdev,
+       snprintf(eptname, RPMSG_NAME_SIZE, "%s%s", RPMSGHCI_NAME_PREFIX,
+                priv->name);
+       priv->ept.priv = priv;
+-      rpmsg_create_ept(&priv->ept, rdev, eptname,
+-                       RPMSG_ADDR_ANY, RPMSG_ADDR_ANY,
+-                       rpmsghci_client_ept_cb, NULL);
++      priv->ept.ns_bound_cb = rpmsghci_client_bound;
++      rpmsghci_bound(&priv->pending);
++      if (rpmsg_create_ept(&priv->ept, rdev, eptname,
++                           RPMSG_ADDR_ANY, RPMSG_ADDR_ANY,
++                           rpmsghci_client_ept_cb, rpmsghci_client_unbind) < 0)
++        {
++          rpmsghci_cancel(&priv->ept, &priv->pending);
++        }
+     }
+ }
+ 
+@@ -460,6 +375,7 @@ static void rpmsghci_client_destroy(FAR struct rpmsg_device *rdev,
+ 
+   if (!strcmp(priv->cpuname, rpmsg_get_cpuname(rdev)))
+     {
++      rpmsghci_cancel(&priv->ept, &priv->pending);
+       rpmsg_destroy_ept(&priv->ept);
+     }
+ }
+@@ -519,11 +435,12 @@ FAR struct bt_driver_s *rpmsghci_register(FAR const char *cpuname,
+ 
+   /* Register the device with the openamp */
+ 
+-  rpmsg_register_callback(priv,
+-                          rpmsghci_client_created,
+-                          rpmsghci_client_destroy,
+-                          NULL,
+-                          NULL);
++  if (rpmsg_register_callback(priv, rpmsghci_client_created,
++                              rpmsghci_client_destroy, NULL, NULL) < 0)
++    {
++      kmm_free(priv);
++      return NULL;
++    }
+ 
+   return &priv->btdev;
+ }
+diff --git a/drivers/wireless/bluetooth/bt_rpmsghci.h b/drivers/wireless/bluetooth/bt_rpmsghci.h
+index 806eed64..12cd7532 100644
+--- a/drivers/wireless/bluetooth/bt_rpmsghci.h
++++ b/drivers/wireless/bluetooth/bt_rpmsghci.h
+@@ -28,6 +28,13 @@
+  ****************************************************************************/
+ 
+ #include <stdint.h>
++#include <stdbool.h>
++#include <errno.h>
++#include <limits.h>
++#include <string.h>
++
++#include <nuttx/irq.h>
++#include <nuttx/rpmsg/rpmsg.h>
+ 
+ #include <nuttx/compiler.h>
+ #include <nuttx/semaphore.h>
+@@ -44,6 +51,7 @@
+ #define RPMSGHCI_SEND            2 /* Data to a HCI controller */
+ #define RPMSGHCI_IOCTL           3 /* Device ioctl */
+ #define RPMSGHCI_RECV            4 /* Data from a HCI controller */
++#define RPMSGHCI_MAX_PENDING     4
+ 
+ /****************************************************************************
+  * Public Types
+@@ -53,7 +61,17 @@
+ 
+ struct rpmsghci_cookie_s
+ {
+-  sem_t sem;
++  sem_t    sem;
++  uint64_t token;
++  uint32_t command;
++  int32_t  result;
++};
++
++struct rpmsghci_pending_s
++{
++  uint64_t next_token;
++  bool bound;
++  FAR struct rpmsghci_cookie_s *slots[RPMSGHCI_MAX_PENDING];
+ };
+ 
+ begin_packed_struct struct rpmsghci_header_s
+@@ -87,6 +105,191 @@ begin_packed_struct struct rpmsghci_ioctl_s
+   char                     buf[1];
+ } end_packed_struct;
+ 
++/****************************************************************************
++ * Inline Functions
++ ****************************************************************************/
++
++/* The sender owns the pending record. The peer only echoes an integer token.
++ * OpenAMP owns the transmit buffer after a successful no-copy send.
++ */
++
++static inline void
++rpmsghci_bound(FAR struct rpmsghci_pending_s *pending)
++{
++  irqstate_t flags = enter_critical_section();
++  pending->bound = true;
++  leave_critical_section(flags);
++}
++
++static inline int
++rpmsghci_request(FAR struct rpmsg_endpoint *ept,
++                 FAR struct rpmsghci_pending_s *pending, uint32_t command,
++                 uint8_t type, FAR const void *data, size_t len)
++{
++  struct rpmsghci_cookie_s cookie;
++  FAR struct rpmsghci_data_s *msg;
++  size_t prefix = data == NULL ? sizeof(struct rpmsghci_header_s) :
++                                sizeof(struct rpmsghci_data_s) - 1;
++  uint32_t space;
++  irqstate_t flags;
++  int slot;
++  int ret;
++
++  if (len > INT_MAX - prefix)
++    {
++      return -EMSGSIZE;
++    }
++
++  ret = nxsem_init(&cookie.sem, 0, 0);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  flags = enter_critical_section();
++  if (!pending->bound || !is_rpmsg_ept_ready(ept))
++    {
++      ret = -ENOTCONN;
++      goto admission_failed;
++    }
++
++  for (slot = 0; slot < RPMSGHCI_MAX_PENDING; slot++)
++    {
++      if (pending->slots[slot] == NULL)
++        {
++          break;
++        }
++    }
++
++  if (slot == RPMSGHCI_MAX_PENDING || pending->next_token == UINT64_MAX)
++    {
++      ret = -EBUSY;
++      goto admission_failed;
++    }
++
++  cookie.token = ++pending->next_token;
++  cookie.command = command;
++  cookie.result = -ENXIO;
++  pending->slots[slot] = &cookie;
++  leave_critical_section(flags);
++
++  msg = rpmsg_get_tx_payload_buffer(ept, &space, true);
++  if (msg == NULL)
++    {
++      ret = -ENOMEM;
++      goto completed;
++    }
++
++  flags = enter_critical_section();
++  ret = pending->slots[slot] == &cookie ? OK : cookie.result;
++  leave_critical_section(flags);
++  if (ret < 0)
++    {
++      rpmsg_release_tx_buffer(ept, msg);
++      goto completed;
++    }
++
++  if (prefix + len > space)
++    {
++      rpmsg_release_tx_buffer(ept, msg);
++      ret = -EMSGSIZE;
++      goto completed;
++    }
++
++  msg->header.command = command;
++  msg->header.result = -ENXIO;
++  msg->header.cookie = cookie.token;
++  if (data != NULL)
++    {
++      msg->type = type;
++      memcpy(msg->data, data, len);
++    }
++
++  ret = rpmsg_send_nocopy(ept, msg, prefix + len);
++  if (ret < 0)
++    {
++      rpmsg_release_tx_buffer(ept, msg);
++    }
++  else
++    {
++      ret = rpmsg_wait(ept, &cookie.sem);
++    }
++
++completed:
++  flags = enter_critical_section();
++  if (pending->slots[slot] == &cookie)
++    {
++      pending->slots[slot] = NULL;
++    }
++
++  if (ret >= 0 || cookie.result == -ENOTCONN)
++    {
++      ret = cookie.result;
++    }
++
++admission_failed:
++  leave_critical_section(flags);
++  nxsem_destroy(&cookie.sem);
++  return ret;
++}
++
++static inline int
++rpmsghci_ack(FAR struct rpmsg_endpoint *ept,
++             FAR struct rpmsghci_pending_s *pending,
++             FAR const struct rpmsghci_header_s *header, size_t len)
++{
++  FAR struct rpmsghci_cookie_s *cookie;
++  irqstate_t flags;
++  int ret = OK;
++  int slot;
++
++  if (len != sizeof(*header))
++    {
++      return -EINVAL;
++    }
++
++  flags = enter_critical_section();
++  for (slot = 0; slot < RPMSGHCI_MAX_PENDING; slot++)
++    {
++      cookie = pending->slots[slot];
++      if (cookie != NULL && cookie->token == header->cookie &&
++          cookie->command == header->command)
++        {
++          cookie->result = header->result;
++          pending->slots[slot] = NULL;
++          ret = rpmsg_post(ept, &cookie->sem);
++          break;
++        }
++    }
++
++  leave_critical_section(flags);
++  return ret;
++}
++
++static inline void
++rpmsghci_cancel(FAR struct rpmsg_endpoint *ept,
++                FAR struct rpmsghci_pending_s *pending)
++{
++  FAR struct rpmsghci_cookie_s *cookie;
++  irqstate_t flags;
++  int slot;
++
++  flags = enter_critical_section();
++  pending->bound = false;
++  for (slot = 0; slot < RPMSGHCI_MAX_PENDING; slot++)
++    {
++      cookie = pending->slots[slot];
++      if (cookie != NULL)
++        {
++          cookie->result = -ENOTCONN;
++          pending->slots[slot] = NULL;
++          rpmsg_post(ept, &cookie->sem);
++        }
++    }
++
++  leave_critical_section(flags);
++}
++
+ /****************************************************************************
+  * Internal function prototypes
+  ****************************************************************************/
+diff --git a/drivers/wireless/bluetooth/bt_rpmsghci_server.c b/drivers/wireless/bluetooth/bt_rpmsghci_server.c
+index fd18a031..25bc1c65 100644
+--- a/drivers/wireless/bluetooth/bt_rpmsghci_server.c
++++ b/drivers/wireless/bluetooth/bt_rpmsghci_server.c
+@@ -49,6 +49,7 @@ struct rpmsghci_server_s
+   struct rpmsg_endpoint   ept;
+   FAR struct bt_driver_s *btdev;
+   FAR const char         *name;
++  struct rpmsghci_pending_s pending;
+ };
+ 
+ /****************************************************************************
+@@ -88,67 +89,6 @@ static const rpmsg_ept_cb g_rpmsghci_handler[] =
+  * Private Functions
+  ****************************************************************************/
+ 
+-/****************************************************************************
+- * Name: rpmsghci_get_tx_payload_buffer
+- ****************************************************************************/
+-
+-static FAR void *
+-rpmsghci_get_tx_payload_buffer(FAR struct rpmsghci_server_s *priv,
+-                               FAR uint32_t *len)
+-{
+-  return rpmsg_get_tx_payload_buffer(&priv->ept, len, true);
+-}
+-
+-/****************************************************************************
+- * Name: rpmsghci_send
+- *
+- * Description:
+- *   Send the rpmsg data and wait for ACK.
+- *
+- * Parameters:
+- *   priv    - rpmsg device handle
+- *   command - the command, RPMSGHCI_OPEN, RPMSGHCI_CLOSE, RPMSGHCI_SEND,
+- *                          RPMSGHCI_IOCTL
+- *   msg     - the message header
+- *   len     - length of the payload
+- *
+- * Returned Values:
+- *   OK on success; A negated errno value is returned on any failure.
+- *
+- ****************************************************************************/
+-
+-static int rpmsghci_send(FAR struct rpmsghci_server_s *priv,
+-                         uint32_t command, FAR struct rpmsghci_header_s *msg,
+-                         int len)
+-{
+-  struct rpmsghci_cookie_s cookie;
+-  int                      ret = OK;
+-
+-  memset(&cookie, 0, sizeof(struct rpmsghci_cookie_s));
+-  nxsem_init(&cookie.sem, 0, 0);
+-
+-  msg->command = command;
+-  msg->result  = -ENXIO;
+-  msg->cookie  = (uintptr_t)&cookie;
+-
+-  ret = rpmsg_send_nocopy(&priv->ept, msg, len);
+-  if (ret < 0)
+-    {
+-      rpmsg_release_tx_buffer(&priv->ept, msg);
+-      goto errout;
+-    }
+-
+-  ret = rpmsg_wait(&priv->ept, &cookie.sem);
+-  if (ret >= 0)
+-    {
+-      ret = msg->result;
+-    }
+-
+-errout:
+-  nxsem_destroy(&cookie.sem);
+-  return ret;
+-}
+-
+ /****************************************************************************
+  * Name: rpmsghci_open_handler
+  *
+@@ -265,6 +205,11 @@ static int rpmsghci_send_handler(FAR struct rpmsg_endpoint *ept,
+   DEBUGASSERT(server->btdev);
+   btdev = server->btdev;
+ 
++  if (len < sizeof(struct rpmsghci_data_s) - 1)
++    {
++      return -EINVAL;
++    }
++
+   wlinfo("rpmsghci_send_handler %d\n", msg->type);
+ 
+   ret = btdev->send(btdev, msg->type, msg->data,
+@@ -307,7 +252,14 @@ static int rpmsghci_ioctl_handler(FAR struct rpmsg_endpoint *ept,
+   DEBUGASSERT(server->btdev);
+   btdev = server->btdev;
+ 
+-  ret = btdev->ioctl(btdev, msg->request,
++  if (len < sizeof(struct rpmsghci_ioctl_s) - 1 ||
++      msg->arglen != len - (sizeof(struct rpmsghci_ioctl_s) - 1))
++    {
++      return -EINVAL;
++    }
++
++  ret = btdev->ioctl == NULL ? -ENOTTY :
++        btdev->ioctl(btdev, msg->request,
+                      msg->arglen > 0 ? (unsigned long)msg->buf :
+                      msg->arg);
+ 
+@@ -341,16 +293,9 @@ static int rpmsghci_default_handler(FAR struct rpmsg_endpoint *ept,
+                                     FAR void *data, size_t len,
+                                     uint32_t src, FAR void *priv)
+ {
+-  FAR struct rpmsghci_header_s *header = data;
+-  FAR struct rpmsghci_cookie_s *cookie = NULL;
+-
+-  if (header->cookie != 0)
+-    {
+-      cookie = (FAR struct rpmsghci_cookie_s *)(uintptr_t)header->cookie;
+-      return rpmsg_post(ept, &cookie->sem);
+-    }
++  FAR struct rpmsghci_server_s *server = priv;
+ 
+-  return 0;
++  return rpmsghci_ack(ept, &server->pending, data, len);
+ }
+ 
+ /****************************************************************************
+@@ -390,14 +335,22 @@ static int rpmsghci_ept_cb(FAR struct rpmsg_endpoint *ept, FAR void *data,
+                            size_t len, uint32_t src, FAR void *priv)
+ {
+   FAR struct rpmsghci_header_s *header  = data;
+-  uint32_t                      command = header->command;
++  uint32_t                      command;
++
++  /* The HCI result travels in the reply. OpenAMP's callback status
++   * describes RX-buffer ownership, including malformed frames.
++   */
+ 
+-  if (command < nitems(g_rpmsghci_handler))
++  if (len >= sizeof(*header))
+     {
+-      return g_rpmsghci_handler[command](ept, data, len, src, priv);
++      command = header->command;
++      if (command < nitems(g_rpmsghci_handler))
++        {
++          g_rpmsghci_handler[command](ept, data, len, src, priv);
++        }
+     }
+ 
+-  return -EINVAL;
++  return OK;
+ }
+ 
+ /****************************************************************************
+@@ -412,7 +365,20 @@ static void rpmsghci_ept_release(FAR struct rpmsg_endpoint *ept)
+ {
+   FAR struct rpmsghci_server_s *server = ept->priv;
+ 
+-  kmm_free(server);
++  /* The registered Bluetooth driver and name-service callback still own
++   * the server. Only the endpoint is released here.
++   */
++
++  rpmsghci_cancel(ept, &server->pending);
++  ept->rdev = NULL;
++}
++
++static void rpmsghci_server_unbind(FAR struct rpmsg_endpoint *ept)
++{
++  FAR struct rpmsghci_server_s *server = ept->priv;
++
++  rpmsghci_cancel(ept, &server->pending);
++  rpmsg_destroy_ept(ept);
+ }
+ 
+ /****************************************************************************
+@@ -428,12 +394,21 @@ static void rpmsghci_ns_bind(FAR struct rpmsg_device *rdev, FAR void *priv,
+ {
+   FAR struct rpmsghci_server_s *server = priv;
+ 
++  if (server->ept.rdev != NULL)
++    {
++      return;
++    }
++
+   server->ept.priv = priv;
+   server->ept.release_cb = rpmsghci_ept_release;
+ 
+-  rpmsg_create_ept(&server->ept, rdev, name,
+-                   RPMSG_ADDR_ANY, dest,
+-                   rpmsghci_ept_cb, rpmsg_destroy_ept);
++  rpmsghci_bound(&server->pending);
++  if (rpmsg_create_ept(&server->ept, rdev, name,
++                       RPMSG_ADDR_ANY, dest,
++                       rpmsghci_ept_cb, rpmsghci_server_unbind) < 0)
++    {
++      rpmsghci_cancel(&server->ept, &server->pending);
++    }
+ }
+ 
+ /****************************************************************************
+@@ -453,35 +428,15 @@ static void rpmsghci_ns_bind(FAR struct rpmsg_device *rdev, FAR void *priv,
+ int rpmsghci_bt_receive(FAR struct bt_driver_s *btdev, uint8_t type,
+                         FAR void *data, size_t len)
+ {
+-  FAR struct rpmsghci_server_s *priv  = NULL;
+-  FAR struct rpmsghci_data_s   *msg   = NULL;
+-  uint32_t                      space = 0;
+-
+-  wlinfo("rpmsghci_bt_receive %d\n", type);
++  FAR struct rpmsghci_server_s *priv = btdev->priv;
+ 
+-  /* Get RPMSG-HCI data */
+-
+-  DEBUGASSERT(btdev != NULL);
+-  priv = btdev->priv;
+-
+-  if (data == NULL)
++  if (priv == NULL || data == NULL)
+     {
+       return -EINVAL;
+     }
+ 
+-  /* Perform the rpmsg write */
+-
+-  msg = rpmsghci_get_tx_payload_buffer(priv, &space);
+-  if (msg == NULL)
+-    {
+-      return -ENOMEM;
+-    }
+-
+-  DEBUGASSERT(sizeof(struct rpmsghci_data_s) - 1 + len <= space);
+-  memcpy(msg->data, data, len);
+-  msg->type = type;
+-  return rpmsghci_send(priv, RPMSGHCI_RECV, &msg->header,
+-                       sizeof(struct rpmsghci_data_s) -1 + len);
++  return rpmsghci_request(&priv->ept, &priv->pending, RPMSGHCI_RECV,
++                          type, data, len);
+ }
+ 
+ /****************************************************************************
+@@ -539,6 +494,8 @@ int rpmshci_server_init(FAR const char *name, FAR struct bt_driver_s *btdev)
+                                 rpmsghci_ns_bind);
+   if (ret < 0)
+     {
++      btdev->receive = NULL;
++      btdev->priv = NULL;
+       kmm_free(priv);
+     }
+ 
