@@ -21,7 +21,7 @@ def main(client, controller):
         raise OSError(ctypes.get_errno(), "SIM RPTUN shared memory is already in use or unavailable")
     os.close(fd)
     processes = []
-    transcripts = {"client": bytearray(), "controller": bytearray()}
+    transcripts = {}
     try:
         with tempfile.TemporaryDirectory(prefix="nxrs-rpmsghci-") as directory, \
                 selectors.DefaultSelector() as selector:
@@ -30,10 +30,14 @@ def main(client, controller):
                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                            stderr=subprocess.STDOUT)
                 processes.append(process)
+                transcripts[role] = bytearray()
                 selector.register(process.stdout, selectors.EVENT_READ, role)
+                return process
 
             launch("client", client)
-            deadline = time.monotonic() + 50
+            peer = None
+            restarts = 0
+            deadline = time.monotonic() + 60
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -45,17 +49,29 @@ def main(client, controller):
                         raise RuntimeError(f"{role} exited during HCI SIM test")
                     transcript = transcripts[role]
                     transcript.extend(chunk.replace(b"\r", b""))
-                    if len(transcript) > 64 * 1024 or b"failed at line" in transcript:
+                    if (len(transcript) > 64 * 1024 or b"failed at line" in transcript or
+                            b"Assertion failed" in transcript):
                         raise RuntimeError(f"{role} HCI SIM test failed")
 
-                client_log, controller_log = transcripts.values()
-                if len(processes) == 1 and b"missing controller timed out" in client_log:
-                    launch("controller", controller)
-                if (b"100 close/open cycles passed" in client_log and
-                        b"recursive RX deadline passed" in controller_log):
+                client_log = transcripts["client"]
+                if peer is None and b"missing controller timed out" in client_log:
+                    peer = launch("controller-0", controller)
+                restart_credit = restarts == 0 and b"restarting with TX credit exhausted" in client_log
+                restart_ack = (restarts == 1 and
+                               b"restart with command in flight" in transcripts["controller-1"])
+                if restart_credit or restart_ack:
+                    selector.unregister(peer.stdout)
+                    peer.kill()
+                    peer.wait(timeout=5)
+                    restarts += 1
+                    peer = launch(f"controller-{restarts}", controller)
+                if (restarts == 2 and b"controller restart recovered ACK wait" in client_log and
+                        b"recursive RX deadline passed" in transcripts["controller-0"]):
                     for marker in (b"bound and nested receive verified",
                                    b"late ACK ignored, fresh request passed",
-                                   b"exhausted TX buffers recovered on return"):
+                                   b"exhausted TX buffers recovered on return",
+                                   b"100 close/open cycles passed",
+                                   b"controller restart recovered TX credit wait"):
                         assert marker in client_log, marker.decode()
                     break
     finally:

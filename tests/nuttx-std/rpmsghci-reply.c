@@ -16,10 +16,22 @@
 #define end_packed_struct __attribute__((packed))
 typedef unsigned irqstate_t;
 typedef struct { int live; int signs; } sem_t;
-struct rpmsg_endpoint { uint32_t addr, dest_addr; bool ready; };
+struct rpmsg_device { int lock; };
+struct rpmsg_endpoint { uint32_t addr, dest_addr; bool ready; struct rpmsg_device *rdev; };
+#ifndef STOCK
+struct rpmsg_s { bool closing; unsigned active; sem_t idle; };
+static struct rpmsg_device test_rdev;
+static struct rpmsg_s transport = {.idle = {1, 0}};
+static struct rpmsg_s *rpmsg_get_by_rdev(struct rpmsg_device *rdev)
+{ assert(rdev == NULL || rdev == &test_rdev); return rdev ? &transport : NULL; }
+#define atomic_read(p) (*(p))
+#define DEBUGASSERT assert
+static void metal_mutex_acquire(int *lock) { assert(*lock == 0); *lock = 1; }
+static void metal_mutex_release(int *lock) { assert(*lock == 1); *lock = 0; }
+#endif
 static unsigned critical, posts, releases;
 static int mode;
-enum { SUCCESS, TIMEOUT, SEND_ERROR, CANCEL, CANCEL_BEFORE_SEND, SMALL_BUFFER, NESTED, NO_BUFFER, CREDIT_DELAY, READY_DELAY, STALE_READY };
+enum { SUCCESS, TIMEOUT, SEND_ERROR, CANCEL, CANCEL_BEFORE_SEND, SMALL_BUFFER, NESTED, NO_BUFFER, CREDIT_DELAY, READY_DELAY, STALE_READY, RETIRE_WHILE_WAIT };
 static irqstate_t enter_critical_section(void) { return critical++; }
 static void leave_critical_section(irqstate_t flags) { assert(critical == flags + 1); critical = flags; }
 static int nxsem_init(sem_t *sem, int shared, int count)
@@ -68,8 +80,9 @@ static int reply(struct rpmsghci_header_s *msg, size_t len)
 static int request(struct rpmsghci_header_s *msg)
 { return rpmsghci_send(&client, RPMSGHCI_SEND, msg, sizeof(*msg)); }
 #else
+#include "rpmsg-retirement-functions.h"
 #include "rpmsghci-functions.h"
-static struct rpmsg_endpoint ept;
+static struct rpmsg_endpoint ept = {.rdev = &test_rdev};
 static struct rpmsghci_pending_s pending;
 #define ENDPOINT (&ept)
 static int reply(struct rpmsghci_header_s *msg, size_t len)
@@ -116,6 +129,12 @@ static int rpmsg_wait(struct rpmsg_endpoint *endpoint, sem_t *sem)
   (void)endpoint;
   if (mode == TIMEOUT) return -ETIMEDOUT;
 #ifndef STOCK
+  if (mode == RETIRE_WHILE_WAIT)
+    {
+      assert(transport.active == 1);
+      transport.closing = true;
+      return -ETIMEDOUT;
+    }
   if (mode == CANCEL)
     {
       rpmsghci_cancel(endpoint, &pending);
@@ -236,6 +255,23 @@ int main(void)
   assert(request(&msg) == -EMSGSIZE && releases == 3);
   mode = NESTED;
   assert(request(&msg) == -ERANGE);
+  mode = RETIRE_WHILE_WAIT;
+  assert(request(&msg) == -ENOTCONN && transport.active == 0);
+  assert(request(&msg) == -ENOTCONN && transport.active == 0);
+  transport.closing = false;
+  mode = SUCCESS;
+  assert(request(&msg) == -ERANGE && transport.active == 0);
+  struct rpmsg_device *lease = rpmsg_acquire(&ept);
+  assert(lease == &test_rdev && transport.active == 1);
+  transport.closing = true;
+  struct timespec deadline;
+  clock_systime_timespec(&deadline);
+  deadline.tv_sec++;
+  assert(rpmsg_device_drain(&transport, &deadline) == -ETIMEDOUT);
+  assert(transport.active == 1 && rpmsg_acquire(&ept) == NULL);
+  rpmsg_release(lease);
+  assert(rpmsg_device_drain(&transport, &deadline) == 0);
+  transport.closing = false;
   for (int i = 0; i < RPMSGHCI_MAX_PENDING; i++)
     {
       assert(pending.slots[i] == NULL);

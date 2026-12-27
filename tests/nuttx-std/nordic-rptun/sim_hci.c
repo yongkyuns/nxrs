@@ -19,6 +19,7 @@ int nsh_main(int argc, char *argv[]);
 #define CASE_LATE 2
 #define CASE_NORMAL 3
 #define CASE_NESTED_LATE 4
+#define CASE_RESTART 5
 #define CHECK(expr) do { if (!(expr)) { printf("hci-test: %s failed at line %d\n", #expr, __LINE__); return -EIO; } } while (0)
 
 static void trace_device(struct rpmsg_device *rdev, void *priv)
@@ -29,6 +30,13 @@ static void trace_device(struct rpmsg_device *rdev, void *priv)
 
 #ifdef CONFIG_SIM_RPMSG_MASTER
 static unsigned received;
+static sem_t transport_destroyed = SEM_INITIALIZER(0);
+
+static void trace_destroy(struct rpmsg_device *rdev, void *priv)
+{
+  (void)rdev; (void)priv;
+  nxsem_post(&transport_destroyed);
+}
 static struct rpmsg_endpoint credit_endpoint;
 static void *held[64];
 static unsigned held_count;
@@ -57,13 +65,14 @@ static void release_credits(void *arg)
   nxsem_post(&released);
 }
 
-static int verify_credit_wait(struct bt_driver_s *driver)
+static int hold_credits(void)
 {
-  uint8_t command[] = {CASE_NORMAL, 0xfc, 0};
   uint32_t space;
   struct timespec deadline;
   struct timespec duration = {0, 100000000L};
+  held_count = 0;
   CHECK(rpmsg_register_callback(NULL, credit_created, NULL, NULL, NULL) == 0);
+  rpmsg_unregister_callback(NULL, credit_created, NULL, NULL, NULL);
   /* Drain available credits, including any late return, until a real
    * bounded allocation wait expires. Do not assume every ring descriptor
    * is immediately available to this endpoint.
@@ -79,6 +88,16 @@ static int verify_credit_wait(struct bt_driver_s *driver)
       held_count++;
     }
   CHECK(held_count > 0 && held_count < sizeof(held) / sizeof(held[0]));
+  return 0;
+}
+
+static int verify_credit_wait(struct bt_driver_s *driver)
+{
+  uint8_t command[] = {CASE_NORMAL, 0xfc, 0};
+  uint32_t space;
+  struct timespec deadline;
+  struct timespec duration;
+  CHECK(hold_credits() == 0);
   printf("hci-test: exhausted %u TX buffers\n", held_count);
   CHECK(work_queue(LPWORK, &release_work, release_credits, NULL, MSEC2TICK(80)) == 0);
   /* Retain any late remote credits until the locally returned buffer is
@@ -103,7 +122,6 @@ static int verify_credit_wait(struct bt_driver_s *driver)
     }
   CHECK(driver->send(driver, BT_CMD, command, sizeof(command)) == sizeof(command));
   rpmsg_destroy_ept(&credit_endpoint);
-  rpmsg_unregister_callback(NULL, credit_created, NULL, NULL, NULL);
   printf("hci-test: exhausted TX buffers recovered on return\n");
   return 0;
 }
@@ -138,7 +156,7 @@ int rpmsghci_sim_init(int argc, char *argv[])
   int i;
 
   CHECK(driver != NULL);
-  CHECK(rpmsg_register_callback(NULL, trace_device, NULL, NULL, NULL) == 0);
+  CHECK(rpmsg_register_callback(NULL, trace_device, trace_destroy, NULL, NULL) == 0);
   driver->receive = receive;
   CHECK(rpmsghci_wait_ready(driver, 50) == -ETIMEDOUT);
   printf("hci-test: missing controller timed out\n");
@@ -173,6 +191,26 @@ int rpmsghci_sim_init(int argc, char *argv[])
 
   driver->close(driver);
   printf("hci-test: 100 close/open cycles passed\n");
+
+  /* The host restarts the controller twice: first during a credit wait,
+   * then while it holds an already transmitted HCI command. Old buffers
+   * belong to the destroyed transport and are never returned to a new one.
+   */
+  CHECK(hold_credits() == 0);
+  printf("hci-test: restarting with TX credit exhausted\n");
+  CHECK(driver->open(driver) == -ENOTCONN);
+  CHECK(nxsem_tickwait_uninterruptible(&transport_destroyed, SEC2TICK(5)) == 0);
+  CHECK(driver->open(driver) == 0);
+  CHECK(driver->send(driver, BT_CMD, command, sizeof(command)) == sizeof(command));
+  printf("hci-test: controller restart recovered TX credit wait\n");
+  command[0] = CASE_RESTART;
+  CHECK(driver->send(driver, BT_CMD, command, sizeof(command)) == -ENOTCONN);
+  CHECK(nxsem_tickwait_uninterruptible(&transport_destroyed, SEC2TICK(5)) == 0);
+  CHECK(driver->open(driver) == 0);
+  command[0] = CASE_NORMAL;
+  CHECK(driver->send(driver, BT_CMD, command, sizeof(command)) == sizeof(command));
+  driver->close(driver);
+  printf("hci-test: controller restart recovered ACK wait\n");
   return nsh_main(argc, argv);
 }
 #else
@@ -223,6 +261,10 @@ static int controller_send(struct bt_driver_s *driver, enum bt_buf_type_e type,
           printf("hci-test: recursive RX deadline passed\n");
           return ret;
         }
+      case CASE_RESTART:
+        printf("hci-test: restart with command in flight\n");
+        nxsig_usleep(5000000);
+        return -ERANGE;
       case CASE_NORMAL:
         return len;
       default:

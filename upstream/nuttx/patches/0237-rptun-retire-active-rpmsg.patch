@@ -1,0 +1,844 @@
+Subject: [PATCH] rptun: retire RPMsg operations before resetting the link
+
+An HCI request can still own an old transport after a peer restart removes
+its pending reply slot. A name-service destroy can also block on exhausted
+credits when the peer is no longer running. Close admission, drain HCI
+operations and join the RX worker with a deadline before removing queues.
+Preserve the retiring owner on failure and serialize RPTUN lifecycle calls.
+
+diff --git a/drivers/rpmsg/rpmsg.c b/drivers/rpmsg/rpmsg.c
+index 6e1438c..eb7cc66 100644
+--- a/drivers/rpmsg/rpmsg.c
++++ b/drivers/rpmsg/rpmsg.c
+@@ -28,6 +28,8 @@
+ 
+ #include <metal/sys.h>
+ #include <nuttx/kmalloc.h>
++#include <nuttx/irq.h>
++#include <nuttx/clock.h>
+ #include <nuttx/mutex.h>
+ #include <nuttx/rwsem.h>
+ #include <nuttx/semaphore.h>
+@@ -157,6 +159,69 @@ static int rpmsg_dev_ioctl(FAR struct file *filep, int cmd,
+  * Public Functions
+  ****************************************************************************/
+ 
++FAR struct rpmsg_device *rpmsg_acquire(FAR struct rpmsg_endpoint *ept)
++{
++  irqstate_t flags = enter_critical_section();
++  FAR struct rpmsg_device *rdev = ept->rdev;
++  FAR struct rpmsg_s *rpmsg = rpmsg_get_by_rdev(rdev);
++
++  if (rpmsg == NULL || atomic_read(&rpmsg->closing))
++    {
++      rdev = NULL;
++    }
++  else
++    {
++      rpmsg->active++;
++    }
++
++  leave_critical_section(flags);
++  return rdev;
++}
++
++bool rpmsg_closing(FAR struct rpmsg_device *rdev)
++{
++  return atomic_read(&rpmsg_get_by_rdev(rdev)->closing);
++}
++
++void rpmsg_release(FAR struct rpmsg_device *rdev)
++{
++  FAR struct rpmsg_s *rpmsg = rpmsg_get_by_rdev(rdev);
++  irqstate_t flags = enter_critical_section();
++
++  DEBUGASSERT(rpmsg->active > 0);
++  if (--rpmsg->active == 0 && atomic_read(&rpmsg->closing))
++    {
++      nxsem_post(&rpmsg->idle);
++    }
++
++  leave_critical_section(flags);
++}
++
++int rpmsg_device_drain(FAR struct rpmsg_s *rpmsg,
++                       FAR const struct timespec *deadline)
++{
++  irqstate_t flags = enter_critical_section();
++  int ret = OK;
++
++  DEBUGASSERT(atomic_read(&rpmsg->closing));
++  while (rpmsg->active != 0)
++    {
++      leave_critical_section(flags);
++      ret = nxsem_clockwait_uninterruptible(&rpmsg->idle, CLOCK_MONOTONIC,
++                                            deadline);
++      flags = enter_critical_section();
++      if (ret < 0 && rpmsg->active != 0)
++        {
++          break;
++        }
++
++      ret = OK;
++    }
++
++  leave_critical_section(flags);
++  return ret;
++}
++
+ int rpmsg_wait(FAR struct rpmsg_endpoint *ept, FAR sem_t *sem)
+ {
+   FAR struct rpmsg_s *rpmsg;
+@@ -331,7 +396,7 @@ int rpmsg_register_callback(FAR void *priv,
+         metal_container_of(node, struct rpmsg_s, node);
+       FAR struct rpmsg_device *rdev = rpmsg_get_rdev_by_rpmsg(rpmsg);
+ 
+-      if (!rpmsg->init)
++      if (!rpmsg->init || atomic_read(&rpmsg->closing))
+         {
+           continue;
+         }
+@@ -428,6 +493,12 @@ void rpmsg_ns_bind(FAR struct rpmsg_device *rdev,
+   FAR struct metal_list *node;
+ 
+   down_read(&g_rpmsg_lock);
++  if (atomic_read(&rpmsg->closing))
++    {
++      up_read(&g_rpmsg_lock);
++      return;
++    }
++
+   metal_list_for_each(&g_rpmsg_cb, node)
+     {
+       FAR struct rpmsg_cb_s *cb =
+@@ -491,6 +562,12 @@ void rpmsg_device_created(FAR struct rpmsg_s *rpmsg)
+   FAR struct metal_list *tmp;
+ 
+   down_write(&g_rpmsg_lock);
++  if (atomic_read(&rpmsg->closing))
++    {
++      up_write(&g_rpmsg_lock);
++      return;
++    }
++
+   metal_list_for_each_safe(&g_rpmsg_cb, tmp, node)
+     {
+       FAR struct rpmsg_cb_s *cb =
+@@ -600,6 +677,9 @@ int rpmsg_register(FAR const char *path, FAR struct rpmsg_s *rpmsg,
+   nxrmutex_init(&rpmsg->lock);
+   rpmsg->ops = ops;
+   atomic_set(&rpmsg->signals, RPMSG_SIGNAL_RUNNING);
++  atomic_set(&rpmsg->closing, false);
++  rpmsg->active = 0;
++  nxsem_init(&rpmsg->idle, 0, 0);
+ 
+   /* Add priv to list */
+ 
+@@ -616,6 +696,7 @@ void rpmsg_unregister(FAR const char *path, FAR struct rpmsg_s *rpmsg)
+   metal_list_del(&rpmsg->node);
+   up_write(&g_rpmsg_lock);
+ 
++  nxsem_destroy(&rpmsg->idle);
+   nxrmutex_destroy(&rpmsg->lock);
+   unregister_driver(path);
+ 
+diff --git a/drivers/rpmsg/rpmsg.h b/drivers/rpmsg/rpmsg.h
+index f2dd48f..ed9f0f0 100644
+--- a/drivers/rpmsg/rpmsg.h
++++ b/drivers/rpmsg/rpmsg.h
+@@ -54,6 +54,8 @@ void rpmsg_ns_unbind(FAR struct rpmsg_device *rdev,
+ 
+ void rpmsg_device_created(FAR struct rpmsg_s *rpmsg);
+ void rpmsg_device_destroy(FAR struct rpmsg_s *rpmsg);
++int rpmsg_device_drain(FAR struct rpmsg_s *rpmsg,
++                       FAR const struct timespec *deadline);
+ 
+ int rpmsg_register(FAR const char *path, FAR struct rpmsg_s *rpmsg,
+                    FAR const struct rpmsg_ops_s *ops);
+diff --git a/drivers/rpmsg/rpmsg_virtio.c b/drivers/rpmsg/rpmsg_virtio.c
+index d077d19..7d01c49 100644
+--- a/drivers/rpmsg/rpmsg_virtio.c
++++ b/drivers/rpmsg/rpmsg_virtio.c
+@@ -73,6 +73,9 @@ struct rpmsg_virtio_priv_s
+   sem_t                        semrx;
+   sem_t                        semtx;
+   atomic_t                     txwaiters;
++  sem_t                        stopped;
++  bool                         joined;
++  bool                         initialized;
+   pid_t                        tid;
+   vq_callback                  cbrx;
+   vq_callback                  cbtx;
+@@ -171,6 +174,11 @@ static void rpmsg_virtio_pm_callback(wdparm_t arg)
+   FAR struct rpmsg_virtio_priv_s *priv =
+     (FAR struct rpmsg_virtio_priv_s *)arg;
+ 
++  if (atomic_read(&priv->rpmsg.closing))
++    {
++      return;
++    }
++
+   if (rpmsg_virtio_buffer_nused(&priv->rvdev, false))
+     {
+       wd_start(&priv->wdog, MSEC2TICK(RPMSG_VIRTIO_TIMEOUT_MS),
+@@ -197,6 +205,12 @@ rpmsg_virtio_pm_action(FAR struct rpmsg_virtio_priv_s *priv, bool stay)
+ 
+   flags = spin_lock_irqsave(&priv->lock);
+ 
++  if (atomic_read(&priv->rpmsg.closing))
++    {
++      spin_unlock_irqrestore(&priv->lock, flags);
++      return;
++    }
++
+   count = pm_wakelock_staycount(&priv->wakelock);
+   if (stay && count == 0)
+     {
+@@ -263,7 +277,8 @@ static bool rpmsg_virtio_is_recursive(FAR struct rpmsg_virtio_priv_s *priv)
+ 
+ static void rpmsg_virtio_rx_worker(FAR struct rpmsg_virtio_priv_s *priv)
+ {
+-  if (rpmsg_virtio_available_rx(priv))
++  if (!atomic_read(&priv->rpmsg.closing) &&
++      rpmsg_virtio_available_rx(priv))
+     {
+       priv->cbrx(priv->rvdev.rvq);
+     }
+@@ -644,6 +659,7 @@ static int rpmsg_virtio_start(FAR struct rpmsg_virtio_priv_s *priv)
+       return ret;
+     }
+ 
++  priv->initialized = true;
+   priv->cbrx = priv->rvdev.rvq->callback;
+   priv->cbtx = priv->rvdev.svq->callback;
+   priv->notifytx = priv->rvdev.svq->notify;
+@@ -675,19 +691,24 @@ static int rpmsg_virtio_thread(int argc, FAR char *argv[])
+   int ret;
+ 
+   priv->tid = nxsched_gettid();
+-  ret = rpmsg_virtio_start(priv);
++  ret = atomic_read(&priv->rpmsg.closing) ? -ECANCELED :
++        rpmsg_virtio_start(priv);
+   if (ret < 0)
+     {
+       rpmsgerr("virtio rpmsg start failed, ret=%d\n", ret);
++      nxsem_post(&priv->stopped);
+       return ret;
+     }
+ 
+-  while (1)
++  while (!atomic_read(&priv->rpmsg.closing))
+     {
+       nxsem_wait_uninterruptible(&priv->semrx);
+       rpmsg_virtio_rx_worker(priv);
+     }
+ 
++  /* This is the worker's last access to the transport. */
++
++  nxsem_post(&priv->stopped);
+   return 0;
+ }
+ 
+@@ -717,8 +738,10 @@ int rpmsg_virtio_probe_cpuname(FAR struct virtio_device *vdev,
+     }
+ 
+   priv->vdev = vdev;
++  vdev->priv = &priv->rvdev;
+   nxsem_init(&priv->semrx, 0, 0);
+   nxsem_init(&priv->semtx, 0, 0);
++  nxsem_init(&priv->stopped, 0, 0);
+ 
+   if (vdev->role == VIRTIO_DEV_DRIVER)
+     {
+@@ -774,6 +797,12 @@ int rpmsg_virtio_probe_cpuname(FAR struct virtio_device *vdev,
+       goto err;
+     }
+ 
++#ifdef CONFIG_RPMSG_VIRTIO_PM
++  spin_lock_init(&priv->lock);
++  snprintf(name, sizeof(name), "rpmsg-virtio-%s", priv->rpmsg.cpuname);
++  pm_wakelock_init(&priv->wakelock, name, PM_IDLE_DOMAIN, PM_IDLE);
++#endif
++
+   snprintf(arg1, sizeof(arg1), "%p", priv);
+   argv[0] = priv->rpmsg.cpuname;
+   argv[1] = arg1;
+@@ -789,17 +818,17 @@ int rpmsg_virtio_probe_cpuname(FAR struct virtio_device *vdev,
+ 
+   priv->tid = ret;
+ 
+-#ifdef CONFIG_RPMSG_VIRTIO_PM
+-  spin_lock_init(&priv->lock);
+-  snprintf(name, sizeof(name), "rpmsg-virtio-%s", priv->rpmsg.cpuname);
+-  pm_wakelock_init(&priv->wakelock, name, PM_IDLE_DOMAIN, PM_IDLE);
+-#endif
+-
+   return ret;
+ 
+ err_kthread:
++#ifdef CONFIG_RPMSG_VIRTIO_PM
++  pm_wakelock_uninit(&priv->wakelock);
++#endif
++  snprintf(name, sizeof(name), "/dev/rpmsg/%s", priv->rpmsg.cpuname);
+   rpmsg_unregister(name, &priv->rpmsg);
+ err:
++  vdev->priv = NULL;
++  nxsem_destroy(&priv->stopped);
+   nxsem_destroy(&priv->semtx);
+   nxsem_destroy(&priv->semrx);
+   kmm_free(priv);
+@@ -819,39 +848,96 @@ int rpmsg_virtio_probe(FAR struct virtio_device *vdev)
+  * Name: rpmsg_virtio_remove
+  ****************************************************************************/
+ 
++int rpmsg_virtio_quiesce(FAR struct virtio_device *vdev,
++                         FAR const struct timespec *deadline)
++{
++  FAR struct rpmsg_virtio_priv_s *priv =
++    metal_container_of(vdev->priv, struct rpmsg_virtio_priv_s, rvdev);
++  irqstate_t flags;
++  int ret;
++
++  /* Stop admitting operations and wake the RX worker. Existing requests
++   * retain their transport until they finish their bounded waits. */
++
++  flags = enter_critical_section();
++  atomic_set(&priv->rpmsg.closing, true);
++  leave_critical_section(flags);
++  rpmsg_virtio_wakeup_rx(priv);
++  ret = rpmsg_device_drain(&priv->rpmsg, deadline);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  if (!priv->joined)
++    {
++      ret = nxsem_clockwait_uninterruptible(&priv->stopped, CLOCK_MONOTONIC,
++                                            deadline);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      priv->joined = true;
++    }
++
++  return OK;
++}
++
+ void rpmsg_virtio_remove(FAR struct virtio_device *vdev)
+ {
+   FAR struct rpmsg_virtio_priv_s *priv =
+     metal_container_of(vdev->priv, struct rpmsg_virtio_priv_s, rvdev);
+   char name[64];
+ 
+-  /* Unregister the rpmsg */
+-
+-  snprintf(name, sizeof(name), "/dev/rpmsg/%s", priv->rpmsg.cpuname);
+-  rpmsg_unregister(name, &priv->rpmsg);
++  if (priv->initialized)
++    {
++      /* A quiesced RPTUN link is being reset, possibly after the peer
++       * died. Cleanup is local because all peer addresses and credits
++       * are invalidated by reset. Bus-managed removal retains its
++       * existing name-service notification behavior. */
+ 
+-  /* Disable tx buffer return callback */
++      if (priv->joined)
++        {
++          priv->rvdev.rdev.support_ns = false;
++        }
+ 
+-  virtqueue_disable_cb(priv->rvdev.svq);
++      virtqueue_disable_cb(priv->rvdev.svq);
++      if (priv->rpmsg.init)
++        {
++          rpmsg_device_destroy(&priv->rpmsg);
++        }
+ 
+-  /* Destroy all the rpmsg services */
++      if (vdev->role == VIRTIO_DEV_DRIVER)
++        {
++          virtio_reset_device(vdev);
++        }
+ 
+-  rpmsg_device_destroy(&priv->rpmsg);
++      rpmsg_deinit_vdev(&priv->rvdev);
++    }
+ 
+-  /* Reset the rpmsg virtio device for driver */
++  /* Bus-managed callbacks still have a void remove contract. RPTUN
++   * alone uses checked quiescence before invoking removal. */
+ 
+-  if (vdev->role == VIRTIO_DEV_DRIVER)
++  if (!priv->joined)
+     {
+-      virtio_reset_device(vdev);
++      kthread_delete(priv->tid);
+     }
+ 
+-  /* Deinit the rpmsg virtio device */
+-
+-  rpmsg_deinit_vdev(&priv->rvdev);
++#ifdef CONFIG_RPMSG_VIRTIO_PM_AUTORELAX
++  wd_cancel(&priv->wdog);
++#endif
++#ifdef CONFIG_RPMSG_VIRTIO_PM
++  pm_wakelock_uninit(&priv->wakelock);
++#endif
+ 
+-  /* Delete the kthread */
++  snprintf(name, sizeof(name), "/dev/rpmsg/%s", priv->rpmsg.cpuname);
++  rpmsg_unregister(name, &priv->rpmsg);
++  vdev->priv = NULL;
+ 
+-  kthread_delete(priv->tid);
++  nxsem_destroy(&priv->stopped);
++  nxsem_destroy(&priv->semtx);
++  nxsem_destroy(&priv->semrx);
+ 
+   /* Free the private data */
+ 
+diff --git a/drivers/rptun/rptun.c b/drivers/rptun/rptun.c
+index 4d80915..a1cab98 100644
+--- a/drivers/rptun/rptun.c
++++ b/drivers/rptun/rptun.c
+@@ -32,12 +32,13 @@
+ #include <stdbool.h>
+ #include <sys/boardctl.h>
+ #include <sys/param.h>
+-#include <sys/wait.h>
+ 
+ #include <metal/utilities.h>
+ #include <nuttx/clock.h>
+ #include <nuttx/kmalloc.h>
+ #include <nuttx/kthread.h>
++#include <nuttx/mutex.h>
++#include <nuttx/semaphore.h>
+ #include <nuttx/mm/mm.h>
+ #include <nuttx/nuttx.h>
+ #include <nuttx/rpmsg/rpmsg_virtio.h>
+@@ -73,7 +74,9 @@ struct rptun_priv_s
+   struct metal_list           node;
+   struct notifier_block       nbpanic;
+   bool                        rpanic;
+-  bool                        stop;
++  atomic_t                    stop;
++  mutex_t                     lifecycle;
++  sem_t                       startup_done;
+   pid_t                       pid;
+ };
+ 
+@@ -625,12 +628,34 @@ static void rptun_unregister_device(FAR struct virtio_device *vdev)
+  * Name: rptun_remove_devices
+  ****************************************************************************/
+ 
+-static void rptun_remove_devices(FAR struct rptun_priv_s *priv)
++static int rptun_remove_devices(FAR struct rptun_priv_s *priv)
+ {
+   FAR struct remoteproc *rproc = &priv->rproc;
+   FAR struct remoteproc_virtio *rvdev;
+   FAR struct metal_list *node;
+   FAR struct metal_list *temp;
++  struct timespec duration = {CONFIG_RPTUN_CMD_TIMEOUT_MS / 1000,
++                              CONFIG_RPTUN_CMD_TIMEOUT_MS % 1000 * 1000000L};
++  struct timespec deadline;
++  int ret;
++
++  /* The lifecycle owner serializes creation and removal. Preflight every
++   * RPMsg device without holding the remoteproc lock during a wait. */
++
++  clock_systime_timespec(&deadline);
++  clock_timespec_add(&deadline, &duration, &deadline);
++  metal_list_for_each(&rproc->vdevs, node)
++    {
++      rvdev = metal_container_of(node, struct remoteproc_virtio, node);
++      if (rvdev->vdev.id.device == VIRTIO_ID_RPMSG)
++        {
++          ret = rpmsg_virtio_quiesce(&rvdev->vdev, &deadline);
++          if (ret < 0)
++            {
++              return ret;
++            }
++        }
++    }
+ 
+   metal_mutex_acquire(&rproc->lock);
+   metal_list_for_each_safe(&rproc->vdevs, temp, node)
+@@ -641,6 +666,7 @@ static void rptun_remove_devices(FAR struct rptun_priv_s *priv)
+     }
+ 
+   metal_mutex_release(&rproc->lock);
++  return OK;
+ }
+ 
+ /****************************************************************************
+@@ -686,7 +712,15 @@ static int rptun_create_devices(FAR struct rptun_priv_s *priv)
+ 
+   rptun_remove_device(priv, vdev);
+ err:
+-  rptun_remove_devices(priv);
++  /* Preserve a retiring owner when removal cannot complete. */
++
++  if ((priv->dev->ops->register_callback != NULL &&
++       RPTUN_UNREGISTER_CALLBACK(priv->dev) < 0) ||
++      rptun_remove_devices(priv) < 0)
++    {
++      rptunerr("RPTUN device retirement incomplete\n");
++    }
++
+   return ret;
+ }
+ 
+@@ -871,10 +905,10 @@ static int rptun_start_thread(int argc, FAR char *argv[])
+   ret = rptun_do_start(&priv->rproc);
+   if (ret < 0)
+     {
+-      return ret;
++      goto done;
+     }
+ 
+-  while (!priv->stop)
++  while (!atomic_read(&priv->stop))
+     {
+       ret = rptun_create_devices(priv);
+       if (ret != -EAGAIN)
+@@ -885,6 +919,8 @@ static int rptun_start_thread(int argc, FAR char *argv[])
+       nxsig_usleep(RPTUN_RETRY_PERIOD_US);
+     }
+ 
++done:
++  nxsem_post(&priv->startup_done);
+   return ret;
+ }
+ 
+@@ -896,6 +932,7 @@ static int rptun_dev_start(FAR struct rptun_priv_s *priv)
+ 
+   /* Create a thread to register the virtio and vhost devices */
+ 
++  atomic_set(&priv->stop, false);
+   snprintf(arg1, sizeof(arg1), "%p", priv);
+   argv[0] = (FAR char *)RPTUN_GET_CPUNAME(dev);
+   argv[1] = arg1;
+@@ -924,8 +961,26 @@ static int rptun_dev_start(FAR struct rptun_priv_s *priv)
+ static int rptun_dev_stop(FAR struct remoteproc *rproc)
+ {
+   FAR struct rptun_priv_s *priv = rproc->priv;
++  struct timespec duration = {CONFIG_RPTUN_CMD_TIMEOUT_MS / 1000,
++                              CONFIG_RPTUN_CMD_TIMEOUT_MS % 1000 * 1000000L};
++  struct timespec deadline;
+   int ret;
+ 
++  if (priv->pid >= 0)
++    {
++      atomic_set(&priv->stop, true);
++      clock_systime_timespec(&deadline);
++      clock_timespec_add(&deadline, &duration, &deadline);
++      ret = nxsem_clockwait_uninterruptible(&priv->startup_done,
++                                            CLOCK_MONOTONIC, &deadline);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      priv->pid = -EINVAL;
++    }
++
+   if (priv->rproc.state == RPROC_OFFLINE)
+     {
+       return OK;
+@@ -936,17 +991,6 @@ static int rptun_dev_stop(FAR struct remoteproc *rproc)
+       return -EBUSY;
+     }
+ 
+-  if (priv->pid >= 0)
+-    {
+-      priv->stop = true;
+-      nxsig_kill(priv->pid, SIGKILL);
+-#ifdef CONFIG_SCHED_WAITPID
+-      nxsched_waitpid(priv->pid, NULL, WEXITED);
+-#endif
+-      priv->stop = false;
+-      priv->pid = -EINVAL;
+-    }
+-
+   if (priv->dev->ops->register_callback != NULL)
+     {
+       ret = RPTUN_UNREGISTER_CALLBACK(priv->dev);
+@@ -956,7 +1000,12 @@ static int rptun_dev_stop(FAR struct remoteproc *rproc)
+         }
+     }
+ 
+-  rptun_remove_devices(priv);
++  ret = rptun_remove_devices(priv);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
+   remoteproc_shutdown(rproc);
+ 
+   return OK;
+@@ -999,12 +1048,30 @@ static void rptun_dev_panic(FAR struct rptun_priv_s *priv)
+ static int rptun_do_ioctl(FAR struct rptun_priv_s *priv, int cmd,
+                           unsigned long arg)
+ {
+-  int ret = OK;
++  int ret;
+ 
++  if (cmd == RPTUNIOC_PANIC)
++    {
++      rptun_dev_panic(priv);
++      return OK;
++    }
++
++  if (up_interrupt_context())
++    {
++      return -EPERM;
++    }
++
++  ret = nxmutex_trylock(&priv->lifecycle);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = OK;
+   switch (cmd)
+     {
+       case RPTUNIOC_START:
+-        if (priv->rproc.state == RPROC_OFFLINE)
++        if (priv->rproc.state == RPROC_OFFLINE && priv->pid < 0)
+           {
+             ret = rptun_dev_start(priv);
+           }
+@@ -1023,14 +1090,12 @@ static int rptun_do_ioctl(FAR struct rptun_priv_s *priv, int cmd,
+       case RPTUNIOC_RESET:
+         rptun_dev_reset(priv, arg);
+         break;
+-      case RPTUNIOC_PANIC:
+-        rptun_dev_panic(priv);
+-        break;
+       default:
+         ret = -ENOTTY;
+         break;
+     }
+ 
++  nxmutex_unlock(&priv->lifecycle);
+   return ret;
+ }
+ 
+@@ -1239,6 +1304,9 @@ int rptun_initialize(FAR struct rptun_dev_s *dev)
+ 
+   priv->dev = dev;
+   priv->pid = -EINVAL;
++  nxmutex_init(&priv->lifecycle);
++  nxsem_init(&priv->startup_done, 0, 0);
++  nxmutex_lock(&priv->lifecycle);
+   remoteproc_init(&priv->rproc, &g_rptun_ops, priv);
+ 
+   snprintf(name, sizeof(name), "/dev/rptun/%s", RPTUN_GET_CPUNAME(dev));
+@@ -1265,11 +1333,15 @@ int rptun_initialize(FAR struct rptun_dev_s *dev)
+   metal_mutex_acquire(&g_rptun_lock);
+   metal_list_add_tail(&g_rptun_priv, &priv->node);
+   metal_mutex_release(&g_rptun_lock);
++  nxmutex_unlock(&priv->lifecycle);
+   return OK;
+ 
+ err_start:
+   unregister_driver(name);
+ err_driver:
++  nxmutex_unlock(&priv->lifecycle);
++  nxmutex_destroy(&priv->lifecycle);
++  nxsem_destroy(&priv->startup_done);
+   kmm_free(priv);
+   return ret;
+ }
+diff --git a/drivers/wireless/bluetooth/bt_rpmsghci.c b/drivers/wireless/bluetooth/bt_rpmsghci.c
+index b2b1c24..414d3a5 100644
+--- a/drivers/wireless/bluetooth/bt_rpmsghci.c
++++ b/drivers/wireless/bluetooth/bt_rpmsghci.c
+@@ -393,6 +393,7 @@ static void rpmsghci_client_destroy(FAR struct rpmsg_device *rdev,
+     {
+       rpmsghci_cancel(&priv->ept, &priv->pending);
+       rpmsg_destroy_ept(&priv->ept);
++      priv->ept.rdev = NULL;
+     }
+ }
+ 
+diff --git a/drivers/wireless/bluetooth/bt_rpmsghci.h b/drivers/wireless/bluetooth/bt_rpmsghci.h
+index 4abaf94..a51305c 100644
+--- a/drivers/wireless/bluetooth/bt_rpmsghci.h
++++ b/drivers/wireless/bluetooth/bt_rpmsghci.h
+@@ -208,6 +208,7 @@ rpmsghci_request(FAR struct rpmsg_endpoint *ept,
+   struct rpmsghci_cookie_s cookie;
+   struct timespec deadline;
+   FAR struct rpmsghci_data_s *msg;
++  FAR struct rpmsg_device *rdev = NULL;
+   FAR void *buffer;
+   size_t prefix = data == NULL ? sizeof(struct rpmsghci_header_s) :
+                                 sizeof(struct rpmsghci_data_s) - 1;
+@@ -248,6 +249,13 @@ rpmsghci_request(FAR struct rpmsg_endpoint *ept,
+       goto admission_failed;
+     }
+ 
++  rdev = rpmsg_acquire(ept);
++  if (rdev == NULL)
++    {
++      ret = -ENOTCONN;
++      goto admission_failed;
++    }
++
+   cookie.token = ++pending->next_token;
+   cookie.command = command;
+   cookie.result = -ENXIO;
+@@ -264,7 +272,8 @@ rpmsghci_request(FAR struct rpmsg_endpoint *ept,
+ 
+   msg = buffer;
+   flags = enter_critical_section();
+-  ret = pending->slots[slot] == &cookie ? OK : cookie.result;
++  ret = pending->slots[slot] == &cookie && !rpmsg_closing(rdev) ?
++        OK : -ENOTCONN;
+   leave_critical_section(flags);
+   if (ret < 0)
+     {
+@@ -288,8 +297,21 @@ rpmsghci_request(FAR struct rpmsg_endpoint *ept,
+       memcpy(msg->data, data, len);
+     }
+ 
+-  ret = rpmsg_send_offchannel_nocopy(ept, ept->addr, ept->dest_addr, msg,
+-                                    prefix + len);
++  /* Name service changes dest_addr under this recursive mutex. Do not
++   * carry the lock across TX credit or ACK waits. */
++
++  metal_mutex_acquire(&rdev->lock);
++  flags = enter_critical_section();
++  ret = pending->slots[slot] == &cookie && is_rpmsg_ept_ready(ept) &&
++        !rpmsg_closing(rdev) ? OK : -ENOTCONN;
++  leave_critical_section(flags);
++  if (ret == OK)
++    {
++      ret = rpmsg_send_offchannel_nocopy(ept, ept->addr, ept->dest_addr, msg,
++                                        prefix + len);
++    }
++
++  metal_mutex_release(&rdev->lock);
+   if (ret < 0)
+     {
+       rpmsg_return_tx(ept, msg);
+@@ -306,7 +328,11 @@ completed:
+       pending->slots[slot] = NULL;
+     }
+ 
+-  if (ret >= 0 || cookie.result == -ENOTCONN)
++  if (rpmsg_closing(rdev))
++    {
++      ret = -ENOTCONN;
++    }
++  else if (ret >= 0 || cookie.result == -ENOTCONN)
+     {
+       ret = cookie.result;
+     }
+@@ -314,6 +340,11 @@ completed:
+ admission_failed:
+   leave_critical_section(flags);
+   nxsem_destroy(&cookie.sem);
++  if (rdev != NULL)
++    {
++      rpmsg_release(rdev);
++    }
++
+   return ret;
+ }
+ 
+diff --git a/drivers/wireless/bluetooth/bt_rpmsghci_server.c b/drivers/wireless/bluetooth/bt_rpmsghci_server.c
+index 3824f59..7c0a67b 100644
+--- a/drivers/wireless/bluetooth/bt_rpmsghci_server.c
++++ b/drivers/wireless/bluetooth/bt_rpmsghci_server.c
+@@ -378,7 +378,25 @@ static void rpmsghci_server_unbind(FAR struct rpmsg_endpoint *ept)
+   FAR struct rpmsghci_server_s *server = ept->priv;
+ 
+   rpmsghci_cancel(ept, &server->pending);
+-  rpmsg_destroy_ept(ept);
++}
++
++static void rpmsghci_server_bound(FAR struct rpmsg_endpoint *ept)
++{
++  FAR struct rpmsghci_server_s *server = ept->priv;
++
++  rpmsghci_bound(&server->pending);
++}
++
++static void rpmsghci_server_destroy(FAR struct rpmsg_device *rdev,
++                                    FAR void *priv)
++{
++  FAR struct rpmsghci_server_s *server = priv;
++
++  if (server->ept.rdev == rdev)
++    {
++      rpmsghci_cancel(&server->ept, &server->pending);
++      rpmsg_destroy_ept(&server->ept);
++    }
+ }
+ 
+ /****************************************************************************
+@@ -401,6 +419,7 @@ static void rpmsghci_ns_bind(FAR struct rpmsg_device *rdev, FAR void *priv,
+ 
+   server->ept.priv = priv;
+   server->ept.release_cb = rpmsghci_ept_release;
++  server->ept.ns_bound_cb = rpmsghci_server_bound;
+ 
+   rpmsghci_bound(&server->pending);
+   if (rpmsg_create_ept(&server->ept, rdev, name,
+@@ -489,7 +508,7 @@ int rpmshci_server_init(FAR const char *name, FAR struct bt_driver_s *btdev)
+   priv->name  = name;
+   priv->btdev = btdev;
+ 
+-  ret = rpmsg_register_callback(priv, NULL, NULL,
++  ret = rpmsg_register_callback(priv, NULL, rpmsghci_server_destroy,
+                                 rpmsghci_ns_match,
+                                 rpmsghci_ns_bind);
+   if (ret < 0)
+diff --git a/include/nuttx/rpmsg/rpmsg.h b/include/nuttx/rpmsg/rpmsg.h
+index c2bde82..310c327 100644
+--- a/include/nuttx/rpmsg/rpmsg.h
++++ b/include/nuttx/rpmsg/rpmsg.h
+@@ -70,6 +70,9 @@ struct rpmsg_s
+   struct rpmsg_endpoint        test;
+ #endif
+   atomic_t                     signals;
++  atomic_t                     closing;
++  unsigned int                 active;
++  sem_t                        idle;
+ };
+ 
+ struct rpmsg_timestamp_s
+@@ -125,6 +128,14 @@ extern "C"
+ #define EXTERN extern
+ #endif
+ 
++/* Hold a transport while using an endpoint across a blocking operation.
++ * The caller must own endpoint admission; release before returning.
++ */
++
++FAR struct rpmsg_device *rpmsg_acquire(FAR struct rpmsg_endpoint *ept);
++bool rpmsg_closing(FAR struct rpmsg_device *rdev);
++void rpmsg_release(FAR struct rpmsg_device *rdev);
++
+ int rpmsg_wait(FAR struct rpmsg_endpoint *ept, FAR sem_t *sem);
+ /* Wait until an absolute CLOCK_MONOTONIC deadline. */
+ int rpmsg_clockwait(FAR struct rpmsg_endpoint *ept, FAR sem_t *sem,
+diff --git a/include/nuttx/rpmsg/rpmsg_virtio.h b/include/nuttx/rpmsg/rpmsg_virtio.h
+index 9479250..3d8e87f 100644
+--- a/include/nuttx/rpmsg/rpmsg_virtio.h
++++ b/include/nuttx/rpmsg/rpmsg_virtio.h
+@@ -54,6 +54,8 @@ extern "C"
+ int rpmsg_virtio_probe_cpuname(FAR struct virtio_device *vdev,
+                                FAR const char *cpuname);
+ int rpmsg_virtio_probe(FAR struct virtio_device *vdev);
++int rpmsg_virtio_quiesce(FAR struct virtio_device *vdev,
++                         FAR const struct timespec *deadline);
+ void rpmsg_virtio_remove(FAR struct virtio_device *vdev);
+ 
+ #undef EXTERN
