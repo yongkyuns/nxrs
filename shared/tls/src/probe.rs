@@ -16,3 +16,11 @@ thread_local! {
 pub fn take() -> Writes {
     COUNTERS.with(|c| c.replace(Writes::default()))
 }
+
+// The qualification executable owns the modeled, bounded entropy descriptor.
+// Normal products use tls::open and the platform's hardware admission.
+#[cfg(platform = "nuttx")]
+#[doc(hidden)]
+pub fn identity_with_fixture_entropy(file: std::fs::File) -> Result<crate::Identity, crate::Error> {
+    crate::Identity::generate(crate::entropy::Source::fixture(file))
+}

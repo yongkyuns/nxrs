@@ -1,0 +1,14 @@
+# TLS is exercised with a test-only source. Keep production RNG admission closed.
+hal = { tls = "nuttx" }
+
+[kconfig.values]
+INIT_STACKSIZE = 8192
+# A 50 Hz encrypted audio stream needs more than 115200 baud. A 256-byte
+# IOB permits the 247-byte ATT MTU and one full live TLS record per notification.
+UART1_BAUD = 1000000
+IOB_BUFSIZE = 256
+
+[kconfig.require]
+INIT_STACKSIZE = 8192
+UART1_BAUD = 1000000
+IOB_BUFSIZE = 256
