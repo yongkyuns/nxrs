@@ -13,7 +13,7 @@ fn main() {
         170,
         [
             pixel(92, 49, BACKGROUND),
-            pixel(98, 49, WHITE),
+            pixel(98, 49, 0xef7d),
             pixel(12, 190, CARD),
         ],
     );

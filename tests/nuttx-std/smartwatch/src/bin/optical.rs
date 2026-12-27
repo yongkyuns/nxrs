@@ -22,8 +22,8 @@ fn main() {
     // The first rows of the 60 BPM value use the real font and panel pixels.
     wait_pixels_for(
         &[
-            pixel(137, 166, WHITE),
-            pixel(154, 166, WHITE),
+            pixel(137, 166, 0xe71c),
+            pixel(154, 166, 0xe71c),
         ],
         8000,
     );
