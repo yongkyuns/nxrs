@@ -63,7 +63,7 @@ if __name__ == "__main__":
     if bool(args.rtc_source) != bool(args.platforms):
         parser.error("--rtc-source and --platforms must be supplied together")
     if args.rtc_source:
-        platform, model = prepare(args.rtc_source, args.platforms, args.out / "model")
-        qualify(args.renode, args.image, args.out / "run", platform, (model,))
+        platform, models = prepare({"rtc": args.rtc_source}, args.platforms, args.out / "model")
+        qualify(args.renode, args.image, args.out / "run", platform, models)
     else:
         qualify(args.renode, args.image, args.out)

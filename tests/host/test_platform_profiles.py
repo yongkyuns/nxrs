@@ -201,6 +201,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf5340-dk-smartwatch": dict.fromkeys(
                                 ("display", "imu", "ppg", "temperature", "battery", "flash", "settings"), "nuttx"),
                             "nrf52840-dk": {},
+                            "nrf52840-dk-rtc": {},
+                            "nrf52840-dk-pdm": {"audio": "nuttx"},
                             "mps2-an521-std-overhead": {},
                             "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},

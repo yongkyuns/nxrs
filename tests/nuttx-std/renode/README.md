@@ -55,3 +55,37 @@ at the device boundary the test needs. Reuse existing native lower-half models
 and wire peers where their contracts match. See the
 [emulation guide](../../../website/guide/emulation.md) for the relationship to
 QEMU and NuttX SIM.
+
+## Ordered PDM microphone
+
+The nRF52840 DK profile selects the same NuttX PDM driver used by nRF5340.
+Build the existing audio qualification executable:
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/audio/Cargo.toml \
+  --profile nrf52840-dk-pdm --out target/nordic-pdm
+```
+
+Obtain the matching [PDM model source](https://github.com/renode/renode-infrastructure/blob/137582ff0564c25f0bf3ea24870018c87a66f88c/src/Emulator/Peripherals/Peripherals/Sound/NRF52840_PDM.cs)
+from the same pinned infrastructure revision. The stock model raises STARTED
+at the end of the DMA block and continues scheduling transfers after STOPPED.
+The local model correction latches the next buffer at STARTED and stops the
+periodic DMA event before reporting STOPPED. It delivers complete blocks and
+omits partial samples on stop, consistent with the ordered capture contract.
+
+```sh
+python3 tests/nuttx-std/renode/audio.py \
+  --image target/nordic-pdm/nuttx/nuttx \
+  --out target/nordic-pdm-test \
+  --rtc-source NRF52840_RTC.cs --pdm-source NRF52840_PDM.cs \
+  --platforms /path/to/renode/platforms
+```
+
+The runner supplies an independent signed PCM ramp and invokes the normal
+`audio_capture` command. It checks sample order after three discarded warmup
+blocks, reopen, loss reporting, continuous 250-block acquisition, starvation
+and cleanup. The same command with `--pdm-source` omitted reproduces the stock
+PDM model's failure. Both Nordic native builds use the shared capture state
+machine; family-specific header bindings supply MMIO addresses, GPIO and the
+clock configuration. Renode verifies the nRF52840 path, and physical microphone
+and nRF5340 model qualification remain separate.

@@ -119,8 +119,8 @@ static void putreg32(uintptr_t value, uintptr_t reg)
       return;
     }
   regs[(reg - NRF53_PDM0_BASE) / 4] = value;
-  if (reg == NRF53_PDM_TASKS_START) { assert(timer_running); starts++; stop_requested = false; }
-  if (reg == NRF53_PDM_TASKS_STOP) { stops++; stop_requested = true; }
+  if (reg == PDM_REG_TASKS_START) { assert(timer_running); starts++; stop_requested = false; }
+  if (reg == PDM_REG_TASKS_STOP) { stops++; stop_requested = true; }
 }
 static int irq_attach(int irq, int (*handler)(int, void *, void *), void *arg)
 { assert(irq == NRF53_IRQ_PDM); irq_handler = handler; irq_arg = arg; return 0; }
@@ -208,7 +208,7 @@ static void irq_event(unsigned ms, bool started, bool end, bool stopped)
        * before STARTED, independent of whether its IRQ was serviced.
        */
       if (stopped) { hardware_pointer = 0; hardware_running = false; }
-      else hardware_pointer = getreg32(NRF53_PDM_SAMPLE_PTR);
+      else hardware_pointer = getreg32(PDM_REG_SAMPLE_PTR);
     }
   regs[0x100 / 4] = started;
   regs[0x104 / 4] = stopped;
@@ -260,11 +260,11 @@ static void begin_session(unsigned submitted)
       if (i < 2) assert(starts == count);
     }
   if (submitted < 3) { assert(starts == count && !timer_running); return; }
-  assert(starts == count + 1 && getreg32(NRF53_PDM_SAMPLE_MAXCNT) == 320);
+  assert(starts == count + 1 && getreg32(PDM_REG_SAMPLE_MAXCNT) == 320);
   assert(regs[0x304 / 4] == 3 && timer_regs[0x508 / 4] == 3);
   assert(timer_regs[0x510 / 4] == 4 && timer_running);
   hardware_running = true;
-  hardware_pointer = getreg32(NRF53_PDM_SAMPLE_PTR);
+  hardware_pointer = getreg32(PDM_REG_SAMPLE_PTR);
   assert(hardware_pointer != (uintptr_t)buffers[0].samp);
 }
 
@@ -273,10 +273,10 @@ static void warmup(void)
   irq_event(1, true, false, false);
   irq_event(20, true, true, false);
   irq_event(40, true, true, false);
-  assert(getreg32(NRF53_PDM_SAMPLE_PTR) == (uintptr_t)buffers[0].samp);
+  assert(getreg32(PDM_REG_SAMPLE_PTR) == (uintptr_t)buffers[0].samp);
   irq_event(60, true, true, false);
   assert(hardware_pointer == (uintptr_t)buffers[0].samp);
-  assert(getreg32(NRF53_PDM_SAMPLE_PTR) == (uintptr_t)buffers[1].samp);
+  assert(getreg32(PDM_REG_SAMPLE_PTR) == (uintptr_t)buffers[1].samp);
   assert(full_count == 0 && queued_work == NULL);
 }
 
@@ -324,8 +324,8 @@ int main(void)
   irq_event(80, true, true, false); run_work();
   irq_event(100, true, true, false); run_work();
   assert(full_count == 2 && errors == 1 && stops == 2);
-  assert(getreg32(NRF53_PDM_SAMPLE_PTR) != (uintptr_t)buffers[0].samp);
-  assert(getreg32(NRF53_PDM_SAMPLE_PTR) != (uintptr_t)buffers[1].samp);
+  assert(getreg32(PDM_REG_SAMPLE_PTR) != (uintptr_t)buffers[0].samp);
+  assert(getreg32(PDM_REG_SAMPLE_PTR) != (uintptr_t)buffers[1].samp);
   finish_after_timeout(101);
   assert(cancelled == 1 && errors == 1);
 
@@ -385,6 +385,6 @@ int main(void)
   begin_session(0); /* Admission cleared only after delayed STOPPED. */
   assert(device->ops->shutdown(device) == 0 && complete == 0);
   assert(device->ops->reserve(device) == 0 && device->ops->release(device) == 0);
-  puts("nRF53 PDM direct DMA ownership and STOPPED barrier passed");
+  puts("Nordic PDM direct DMA ownership and STOPPED barrier passed");
   return 0;
 }

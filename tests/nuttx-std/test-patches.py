@@ -2123,26 +2123,35 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         result = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_nrf53_pdm_direct_dma_ownership(self):
-        # Apply this driver patch to only its pinned inputs. The existing
-        # full-series test separately checks its interaction with all patches.
+    def test_nordic_pdm_direct_dma_ownership(self):
         source = self.base / "nuttx"
-        native = source / "arch/arm/src/nrf53"
-        upstream = ROOT / "external/nuttx/arch/arm/src/nrf53"
-        for name in ("Kconfig", "Make.defs", "CMakeLists.txt", "hardware/nrf53_tim.h"):
-            destination = native / name
+        upstream = ROOT / "external/nuttx"
+        paths = [
+            "arch/arm/src/nrf53/Kconfig", "arch/arm/src/nrf53/Make.defs",
+            "arch/arm/src/nrf53/CMakeLists.txt", "arch/arm/src/nrf53/hardware/nrf53_tim.h",
+            "arch/arm/src/nrf52/Kconfig", "arch/arm/src/nrf52/Make.defs",
+            "arch/arm/src/nrf52/CMakeLists.txt",
+            "boards/arm/nrf52/nrf52840-dk/Kconfig",
+            "boards/arm/nrf52/nrf52840-dk/src/nrf52_bringup.c",
+        ]
+        for name in paths:
+            destination = source / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(upstream / name, destination)
-        patch = ROOT / "upstream/nuttx/patches/0208-nrf53-pdm-capture.patch"
-        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
-                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
-        registers = (native / "hardware/nrf53_pdm.h").read_text()
-        registers = registers[registers.index("#define NRF53_PDM_TASKS_START"):registers.rindex("#endif")]
-        implementation = (native / "nrf53_pdm.c").read_text()
+        for name in ("0208-nrf53-pdm-capture.patch", "0239-nordic-shared-pdm-capture.patch"):
+            patch = ROOT / "upstream/nuttx/patches" / name
+            subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                           env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        native = source / "arch/arm/src"
+        registers = (native / "common/nordic_pdm_regs.h").read_text()
+        registers = registers[registers.index("#define PDM_REG_TASKS_START"):registers.rindex("#endif")]
+        implementation = (native / "common/nordic_pdm.c").read_text()
         implementation = implementation[implementation.index("#define PDM_RATE"):]
-        timer = (native / "hardware/nrf53_tim.h").read_text()
+        adapter = (native / "nrf53/nordic_pdm_chip.h").read_text()
+        adapter = adapter[adapter.index("#define PDM_REG_BASE"):adapter.rindex("#endif")]
+        timer = (native / "nrf53/hardware/nrf53_tim.h").read_text()
         timer = timer[timer.index("#define TIMER_BASE_FERQUENCY"):timer.rindex("#endif")]
-        (self.base / "nrf53-pdm-registers.h").write_text(registers + timer)
+        (self.base / "nrf53-pdm-registers.h").write_text(registers + timer + adapter)
         (self.base / "nrf53-pdm-implementation.h").write_text(implementation)
         executable = self.base / "nrf53-pdm"
         subprocess.run([
