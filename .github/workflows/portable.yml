@@ -40,6 +40,7 @@ jobs:
           python -m unittest discover -s tests/host -p test_hal_isolation.py -v
           python -m unittest discover -s tests/host -p test_imu_i2c_ffi.py -v
           python -m unittest discover -s tests/host -p test_spi_ffi.py -v
+          python -m unittest discover -s tests/host -p test_cores3_native_mapping.py -v
       - name: Editor configuration regressions
         run: python -m unittest discover -s tests/host -p test_clangd_setup.py -v
       - name: Bounded GNSS assistance provider and HTTP framing

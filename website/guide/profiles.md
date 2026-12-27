@@ -553,7 +553,14 @@ required-capabilities = ["camera"]
 
 `cargo nxrs build` rejects a profile with a missing required binding before
 compilation. A mock binding in a qualification profile can satisfy this
-check. Opening a physical device verifies that acquisition can start.
+check. A successful build plan establishes that the declared capabilities are
+available. Target linking, device acquisition and physical qualification are
+separate checks. A capability requirement does not specify a device count,
+sample rate or timing guarantee; an application that needs a secondary device
+must also check that it is available.
+
+Use the [application and profile examples](examples.md#application-and-profile-support)
+to choose an existing configuration and see how a missing capability is reported.
 
 ## Portable development with Cargo
 
