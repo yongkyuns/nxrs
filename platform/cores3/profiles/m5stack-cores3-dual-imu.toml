@@ -152,7 +152,7 @@ SERIAL_CONSOLE_TXBUFSIZE = 1024
 # addressing correct when RAMLOG's uint32_t byte position wraps.
 RAMLOG_BUFSIZE = 4104
 SYSLOG_MAX_CHANNELS = 1
-SYSLOG_BUFSIZE = 64
+SYSLOG_BUFSIZE = 384
 SYSLOG_DEVPATH = '"/dev/kmsg"'
 # NuttX uses separate heaps for internal SRAM and external PSRAM.
 MM_REGIONS = 1

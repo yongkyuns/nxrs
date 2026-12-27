@@ -86,7 +86,7 @@ pub fn run_with_pairing_observer(
 ) -> std::process::ExitCode {
     // A rejected logger can point at an unknown blocking sink. Do not report
     // its own installation failure through that backend.
-    if diagnostics::install().is_err() {
+    if logging::init(log::LevelFilter::Info).is_err() {
         return std::process::ExitCode::FAILURE;
     }
     match runtime::run(args, observe_pairing) {

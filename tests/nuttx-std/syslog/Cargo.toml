@@ -1,0 +1,18 @@
+[package]
+name = "nxrs-syslog-qualification"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[package.metadata.nxrs]
+qualification-only = true
+required-capabilities = ["syslog", "execution"]
+
+[package.metadata.nxrs.firmware]
+command = "syslog_probe"
+stack-size = 16384
+
+[dependencies]
+log = "0.4"
+nxrs-log-router = { path = "../../../service/logging" }
+nxrs-os = { path = "../../../os", features = ["probe"] }

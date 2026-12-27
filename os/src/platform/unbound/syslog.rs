@@ -1,12 +1,7 @@
 use std::io::{self, Read};
 
-#[derive(Clone, Copy, Debug)]
-pub struct Sink(());
-
-impl Sink {
-    pub fn write(&self, _: &[u8]) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
+pub fn write(_: crate::syslog::Priority, _: &[u8]) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 #[derive(Debug)]
@@ -18,7 +13,7 @@ impl Read for Reader {
     }
 }
 
-pub fn sink() -> io::Result<Sink> {
+pub fn prepare() -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 

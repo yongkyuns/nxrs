@@ -9,4 +9,13 @@ pub const MAX_WRITE_LEN: usize = 256;
 /// Maximum bytes copied by one reader call.
 pub const MAX_READ_LEN: usize = 96;
 
-pub use crate::platform::syslog::{open, sink, Reader, Sink};
+/// Standard Unix message priorities used by the logging service.
+#[derive(Clone, Copy, Debug)]
+pub enum Priority {
+    Error,
+    Warning,
+    Info,
+    Debug,
+}
+
+pub use crate::platform::syslog::{open, prepare, write, Reader};

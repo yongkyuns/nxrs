@@ -496,7 +496,7 @@ The Xtensa SDK still needs that std patch. Current libc patches retain the
 complete NuttX poll descriptor, directory entry/inode/block-size layout and
 socket-storage alignment. They also supply the omitted Xtensa `wchar_t`
 selection as unsigned 16-bit, matching the pinned Espressif GCC 16.2 compiler
-and NuttX headers, and give all exported poll masks the native `pollevent_t` width. The current libc POSIX patch adds the missing NuttX `clock_settime`, `pthread_setschedprio` and `syslog_write` declarations and corrects the native `timeval` field width used by std and direct callers.
+and NuttX headers, and give all exported poll masks the native `pollevent_t` width. The current libc POSIX patch adds the missing NuttX `clock_settime` and `pthread_setschedprio` declarations and corrects the native `timeval` field width used by std and direct callers.
 The old patch files remain tied to the older SDKs; they are not reapplied to
 sources that already contain their fixes.
 

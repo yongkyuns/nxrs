@@ -5,13 +5,9 @@ mod facade;
 mod file;
 pub mod wire;
 
-/// Bounded native system log access using the selected OS adapter.
-pub mod system_log {
-    pub use os::syslog::{MAX_READ_LEN, MAX_WRITE_LEN, Reader, Sink, open, sink};
-}
-
-pub use facade::{Line, install};
-pub use file::{FileLog, start_file};
+pub use facade::{init, install, Line};
+pub use file::{start_file, FileLog};
+pub use os::syslog::{open as open_system_log, Reader as SystemLogReader};
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};

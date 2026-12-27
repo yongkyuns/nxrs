@@ -1,0 +1,178 @@
+//! Exercise the native syslog call and the production logger on NuttX.
+use log::LevelFilter;
+use os::execution::probe::snapshot;
+use os::syslog::Priority;
+use std::io::{self, Read};
+use std::sync::{Arc, Barrier};
+use std::thread;
+use std::time::Instant;
+
+const ITERATIONS: usize = 10_000;
+const STACK: usize = 16 * 1024;
+
+// The previous raw publication is a test-only comparison, using identical
+// message bytes and the same native RAMLOG channel.
+unsafe extern "C" {
+    fn syslog_write(bytes: *const u8, len: usize) -> isize;
+}
+
+fn drain(reader: &mut impl Read) -> Vec<u8> {
+    let mut result = Vec::with_capacity(4096);
+    let mut bytes = [0; 96];
+    loop {
+        match reader.read(&mut bytes) {
+            Ok(n) if n > 0 => result.extend_from_slice(&bytes[..n]),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+            other => panic!("log read: {other:?}"),
+        }
+        assert!(result.len() <= 4096);
+    }
+    result
+}
+
+fn measure(label: &'static str, size: usize, write: impl Fn(&[u8]) + Send + 'static) {
+    let result = thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(move || {
+            let mut message = [b'x'; 256];
+            message[size - 1] = b'\n';
+            let message = &message[..size];
+            write(message);
+            let before = snapshot().unwrap();
+            let start = Instant::now();
+            for _ in 0..ITERATIONS {
+                write(std::hint::black_box(message));
+            }
+            let elapsed = start.elapsed();
+            let after = snapshot().unwrap();
+            assert_eq!(
+                before.heap.used_bytes, after.heap.used_bytes,
+                "retained heap changed"
+            );
+            let stack = after.stack.expect("stack coloration");
+            assert!(stack.used_high_water_bytes * 100 <= stack.reserved_bytes * 85);
+            (elapsed, after.heap.used_bytes, stack)
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    println!("SYSLOG_BENCH mode={label} bytes={size} count={ITERATIONS} elapsed_us={} heap_used={} stack_used={} stack_reserved={}",
+        result.0.as_micros(), result.1, result.2.used_high_water_bytes, result.2.reserved_bytes);
+}
+
+fn minimum_stack() {
+    let stack = thread::Builder::new()
+        .stack_size(3584)
+        .spawn(|| {
+            // The playback acquisition worker logs one bounded startup line.
+            let payload = [b'x'; 256];
+            log::info!(target: "imu::playback", "{}", std::str::from_utf8(&payload).unwrap());
+            snapshot().unwrap().stack.expect("stack coloration")
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(
+        stack.used_high_water_bytes * 100 <= stack.reserved_bytes * 85,
+        "logging does not fit the smallest tracker worker"
+    );
+    println!(
+        "SYSLOG_MIN_STACK used={} reserved={}",
+        stack.used_high_water_bytes, stack.reserved_bytes
+    );
+}
+
+fn concurrent(reader: &mut impl Read) {
+    let _ = drain(reader);
+    for _ in 0..20 {
+        let barrier = Arc::new(Barrier::new(2));
+        let workers = [b'A', b'B'].map(|tag| {
+            let barrier = barrier.clone();
+            thread::Builder::new()
+                .stack_size(STACK)
+                .spawn(move || {
+                    let mut message = [tag; 256];
+                    for index in 0..4 {
+                        message[0] = b'0' + index;
+                        message[255] = b'\n';
+                        barrier.wait();
+                        os::syslog::write(Priority::Info, &message).unwrap();
+                    }
+                })
+                .unwrap()
+        });
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        let bytes = drain(reader);
+        for tag in [b'A', b'B'] {
+            for index in 0..4 {
+                let mut expected = [tag; 256];
+                expected[0] = b'0' + index;
+                expected[255] = b'\n';
+                assert_eq!(
+                    bytes
+                        .windows(expected.len())
+                        .filter(|part| *part == expected)
+                        .count(),
+                    1,
+                    "missing or interleaved native message"
+                );
+            }
+        }
+    }
+}
+
+fn main() {
+    let raw = std::env::args().nth(1).as_deref() == Some("raw");
+    if raw {
+        os::syslog::prepare().unwrap();
+        // The previous application used the same bounded formatter with a
+        // boxed log callback that made the raw native write.
+        logging::install(LevelFilter::Info, |_, line| {
+            let bytes = line.as_bytes();
+            assert_eq!(
+                unsafe { syslog_write(bytes.as_ptr(), bytes.len()) },
+                bytes.len() as isize
+            );
+        })
+        .unwrap();
+    } else {
+        logging::init(LevelFilter::Info).unwrap();
+    }
+    let mut reader = logging::open_system_log().unwrap();
+    assert_eq!(
+        logging::open_system_log().unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    let startup = drain(&mut reader);
+    assert!(startup
+        .windows(b"syslog: RAM log online".len())
+        .any(|w| w == b"syslog: RAM log online"));
+    log::warn!(target: "probe", "literal %n %s café");
+    let text = drain(&mut reader);
+    let expected = "[WARN probe] literal %n %s café\n".as_bytes();
+    assert!(text.windows(expected.len()).any(|w| w == expected));
+    for size in [32, 128, 256] {
+        measure("raw", size, |message| {
+            assert_eq!(
+                unsafe { syslog_write(message.as_ptr(), message.len()) },
+                message.len() as isize
+            );
+        });
+        measure("unix", size, |message| {
+            os::syslog::write(Priority::Info, message).unwrap()
+        });
+        // This path also formats the real Rust log record before native syslog.
+        measure(
+            if raw { "raw-facade" } else { "facade" },
+            size,
+            |message| log::info!(target: "probe", "{}", std::str::from_utf8(&message[..message.len()-1]).unwrap()),
+        );
+    }
+    minimum_stack();
+    concurrent(&mut reader);
+    drop(reader);
+    drop(logging::open_system_log().unwrap());
+    println!("SYSLOG_PROBE PASS concurrent_messages=160 rounds=20");
+}

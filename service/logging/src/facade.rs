@@ -1,5 +1,7 @@
 use log::{Level, LevelFilter, Log, Metadata, Record, SetLoggerError};
 use std::fmt::{self, Write};
+use std::io::{self, Write as IoWrite};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 /// One bounded UTF-8 line. Control characters that would split a line or
 /// terminate a C string become spaces.
@@ -75,6 +77,82 @@ pub fn install(
     log::set_boxed_logger(Box::new(Backend { level, emit }))?;
     log::set_max_level(level);
     Ok(())
+}
+
+const INSTALLING: u8 = 1;
+const INSTALLED: u8 = 2;
+static STATE: AtomicU8 = AtomicU8::new(0);
+struct SystemLogger {
+    native: bool,
+}
+
+impl Log for SystemLogger {
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        metadata.level() <= log::max_level()
+    }
+
+    fn log(&self, record: &Record<'_>) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
+        let line = Line::from_record(record);
+        if self.native {
+            use os::syslog::Priority;
+            let priority = match record.level() {
+                Level::Error => Priority::Error,
+                Level::Warn => Priority::Warning,
+                Level::Info => Priority::Info,
+                Level::Debug | Level::Trace => Priority::Debug,
+            };
+            let _ = os::syslog::write(priority, line.as_bytes());
+        } else {
+            let _ = io::stderr().lock().write_all(line.as_bytes());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+static NATIVE: SystemLogger = SystemLogger { native: true };
+static STDERR: SystemLogger = SystemLogger { native: false };
+
+/// Install the ordinary system logger once. Repeated calls may update its
+/// level; an overlapping installation returns immediately. The process-wide
+/// logger owns no task or descriptor and needs no retirement on app restart.
+pub fn init(level: LevelFilter) -> io::Result<()> {
+    if let Err(state) = STATE.compare_exchange(0, INSTALLING, Ordering::AcqRel, Ordering::Acquire) {
+        return if state == INSTALLED {
+            log::set_max_level(level);
+            Ok(())
+        } else {
+            Err(io::ErrorKind::WouldBlock.into())
+        };
+    }
+    let result = match os::syslog::prepare() {
+        Ok(()) => log::set_logger(&NATIVE).map_err(|_| {
+            let _ = os::syslog::write(
+                os::syslog::Priority::Error,
+                b"syslog: logger already installed\n",
+            );
+            io::ErrorKind::AlreadyExists.into()
+        }),
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+            // Preserve an embedding caller's logger when system logging is unbound.
+            if log::set_logger(&STDERR).is_err() {
+                STATE.store(0, Ordering::Release);
+                return Ok(());
+            }
+            Ok(())
+        }
+        Err(error) => Err(error),
+    };
+    if result.is_ok() {
+        log::set_max_level(level);
+        STATE.store(INSTALLED, Ordering::Release);
+    } else {
+        STATE.store(0, Ordering::Release);
+    }
+    result
 }
 
 #[cfg(test)]

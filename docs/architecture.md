@@ -17,7 +17,7 @@ a small application.
 | Where are OS and board choices made? | [Platform composition](#platform-directory) and [build policy](#build-policy) |
 
 The directories identify ownership. Apps can call a HAL or Rust `std` directly.
-HALs own managed device capabilities. The `os/` crate owns clock control, scheduling, memory placement and native RAM logging beyond Rust std. TLS and SSH are shared protocol libraries. The logging service exposes native RAM-log access. Media recording
+HALs own managed device capabilities. The `os/` crate owns clock control, scheduling, memory placement and native system logging beyond Rust std. TLS and SSH are shared protocol libraries. The logging service exposes native RAM-log access. Media recording
 uses Rust files and belongs to its own service, independent of the hardware
 profile. The existing `[hal]` bindings independently admit the OS clock, scheduling and logging operations; the selected NuttX adapter is shared.
 
@@ -350,9 +350,9 @@ TLS operations. Full-rate export and limited collector summaries remain
 product policy.
 
 Production CoreS3 tracker diagnostics use the
-[`syslog` adapter](../os/docs/syslog.md). The portable logging service
-formats a bounded line; its selected sink writes that span to NuttX's native
-RAM syslog channel. Native C diagnostics share the same ring. The application
+[`syslog` adapter](../os/docs/syslog.md). The portable logging service installs a static logger and formats a bounded
+line. The common Unix `libc::syslog()` call sends it to the operating system.
+On NuttX the admitted channel is RAMLOG. Native C diagnostics share the same ring. The application
 opens one reader during setup and moves it with the existing communications
 owner, which admits bounded byte chunks into the navigation protocol's existing
 transmit frame. It adds no worker or retained log queue. Native overwrite loss

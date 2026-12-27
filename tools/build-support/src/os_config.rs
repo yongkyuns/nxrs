@@ -8,6 +8,8 @@ const RAMLOG_REQUIRED: &[(&str, &str)] = &[
     ("CONFIG_RAMLOG_NONBLOCKING", "1"),
     ("CONFIG_RAMLOG_BUFSIZE", "4104"),
     ("CONFIG_SYSLOG_MAX_CHANNELS", "1"),
+    ("CONFIG_SYSLOG_BUFFER", "1"),
+    ("CONFIG_SYSLOG_BUFSIZE", "384"),
 ];
 const RAMLOG_FORBIDDEN: &[&str] = &[
     "CONFIG_ARCH_SYSLOG",
@@ -140,6 +142,7 @@ mod tests {
         for (name, value) in [
             ("CONFIG_RAMLOG_BUFSIZE", "4096"),
             ("CONFIG_SYSLOG_MAX_CHANNELS", "2"),
+            ("CONFIG_SYSLOG_BUFSIZE", "64"),
             ("CONFIG_SYSLOG_DEVPATH", "\"relative\""),
         ] {
             let mut invalid = symbols.clone();

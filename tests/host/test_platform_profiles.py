@@ -256,6 +256,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-ram-syslog"] = {
                     **expected["esp32s3-qemu-tracker-upload"], "syslog": "nuttx",
                 }
+                for name in ("mps2-an521-ram-syslog", "esp32s3-qemu-ram-syslog-smp"):
+                    expected[name] = {"imu": "mock", "gnss": "mock", "syslog": "nuttx", "execution": "nuttx"}
                 expected["esp32s3-qemu-tracker-coexist"] = {
                     **expected["esp32s3-qemu-tracker-upload"], "ble": "nuttx", "execution": "nuttx",
                     "boot": "nuttx", "watchdog": "nuttx",
@@ -763,6 +765,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertEqual(data["hal"]["syslog"], "nuttx")
                 self.assertEqual(data["console"]["device"], "/dev/console")
                 config = native_settings(data)
+                self.assert_native(config, "SYSLOG_BUFFER=y")
+                self.assert_native(config, "SYSLOG_BUFSIZE=384")
                 if profile == "esp32s3-qemu-tracker-ram-syslog":
                     upload = native_settings(PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-upload"))
                     self.assertEqual({k: config[k] for k in upload}, upload)

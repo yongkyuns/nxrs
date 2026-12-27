@@ -104,6 +104,7 @@ members = [
     "tests/nuttx-std/tracker-radio-replay",
     "tests/nuttx-std/tracker-sim",
     "tests/nuttx-std/tracker-sim/logging",
+    "tests/nuttx-std/syslog",
     "tests/nuttx-std/tracker-sim/cortex-m33",
     "tests/logging",
     "tests/nuttx-std/display/lvgl",
