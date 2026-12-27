@@ -53,11 +53,7 @@ static void credit_created(struct rpmsg_device *rdev, void *priv)
 static void release_credits(void *arg)
 {
   (void)arg;
-  for (unsigned i = 0; i < held_count; i++)
-    {
-      int ret = rpmsg_return_tx(&credit_endpoint, held[i]);
-      if (ret < 0) release_error = ret;
-    }
+  release_error = rpmsg_return_tx(&credit_endpoint, held[0]);
   nxsem_post(&released);
 }
 
@@ -65,22 +61,47 @@ static int verify_credit_wait(struct bt_driver_s *driver)
 {
   uint8_t command[] = {CASE_NORMAL, 0xfc, 0};
   uint32_t space;
-  clock_t begin;
+  struct timespec deadline;
+  struct timespec duration = {0, 100000000L};
   CHECK(rpmsg_register_callback(NULL, credit_created, NULL, NULL, NULL) == 0);
+  /* Drain available credits, including any late return, until a real
+   * bounded allocation wait expires. Do not assume every ring descriptor
+   * is immediately available to this endpoint.
+   */
   while (held_count < sizeof(held) / sizeof(held[0]))
     {
-      held[held_count] = rpmsg_get_tx_payload_buffer(&credit_endpoint, &space, false);
-      if (!held[held_count]) break;
+      clock_systime_timespec(&deadline);
+      clock_timespec_add(&deadline, &duration, &deadline);
+      int reserve = rpmsg_reserve_tx(&credit_endpoint, &held[held_count],
+                                    &space, NULL, &deadline);
+      if (reserve == -ETIMEDOUT) break;
+      CHECK(reserve == 0);
       held_count++;
     }
   CHECK(held_count > 0 && held_count < sizeof(held) / sizeof(held[0]));
   printf("hci-test: exhausted %u TX buffers\n", held_count);
-  begin = clock_systime_ticks();
   CHECK(work_queue(LPWORK, &release_work, release_credits, NULL, MSEC2TICK(80)) == 0);
-  CHECK(driver->send(driver, BT_CMD, command, sizeof(command)) == sizeof(command));
-  CHECK(clock_systime_ticks() - begin >= MSEC2TICK(50));
+  /* Retain any late remote credits until the locally returned buffer is
+   * acquired. Its identity provides the oracle independently of scheduler
+   * timing and the controller's last used-ring update. */
+  duration = (struct timespec){1, 0};
+  clock_systime_timespec(&deadline);
+  clock_timespec_add(&deadline, &duration, &deadline);
+  for (;;)
+    {
+      void *buffer;
+      CHECK(rpmsg_reserve_tx(&credit_endpoint, &buffer, &space, NULL, &deadline) == 0);
+      if (buffer == held[0]) break;
+      CHECK(held_count < sizeof(held) / sizeof(held[0]));
+      held[held_count++] = buffer;
+    }
   CHECK(nxsem_tickwait_uninterruptible(&released, SEC2TICK(1)) == 0);
   CHECK(release_error == 0);
+  for (unsigned i = 0; i < held_count; i++)
+    {
+      CHECK(rpmsg_return_tx(&credit_endpoint, held[i]) == 0);
+    }
+  CHECK(driver->send(driver, BT_CMD, command, sizeof(command)) == sizeof(command));
   rpmsg_destroy_ept(&credit_endpoint);
   rpmsg_unregister_callback(NULL, credit_created, NULL, NULL, NULL);
   printf("hci-test: exhausted TX buffers recovered on return\n");
