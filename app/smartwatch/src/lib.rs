@@ -5,9 +5,11 @@ mod alerts;
 mod history;
 mod peer;
 mod runtime;
-pub use alerts::{Action, Alarm, Notice, NoticeKey};
-pub use history::{HistoryPoint, HistoryState, HistoryView, Recent};
-pub use runtime::{events, run, run_with_pairing, Updates};
+pub use alerts::{Action, Alarm, Alerts, Change, ControlError, Notice, NoticeKey};
+pub use history::{
+    HistoryPoint, HistoryState, HistoryView, PAYLOAD_FORMAT, PAYLOAD_VERSION, Recent, Summary,
+};
+pub use runtime::{Updates, events, run, run_with_pairing};
 
 use display::graphics::{Area, Raster};
 use display::{Display, Error, Size};
@@ -17,8 +19,8 @@ use std::time::{Duration, Instant};
 use text::Text;
 use touch::Event;
 use ui::{
-    gesture::{Gesture, Recognizer},
     Surface, TextCanvas,
+    gesture::{Gesture, Recognizer},
 };
 
 pub const SCREEN: Size = Size {

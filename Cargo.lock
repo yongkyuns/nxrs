@@ -3018,6 +3018,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-wearable-browser"
+version = "0.1.0"
+dependencies = [
+ "nxrs-audio",
+ "nxrs-button",
+ "nxrs-connectivity-service",
+ "nxrs-display",
+ "nxrs-flash",
+ "nxrs-health-service",
+ "nxrs-imu",
+ "nxrs-recording-service",
+ "nxrs-smartwatch",
+ "nxrs-touch",
+ "nxrs-voice-wearable",
+ "serde_json",
+]
+
+[[package]]
 name = "nxrs-wifi"
 version = "0.1.0"
 dependencies = [

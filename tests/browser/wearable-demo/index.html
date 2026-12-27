@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NXRS wearable demo</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body><main>
+<h1 id="demo-title">Wearable application</h1>
+<p id="loading" role="status">Loading wearable application…</p>
+<section id="watch-demo" hidden>
+  <div class="device-column">
+    <div class="watch-case"><canvas id="panel" width="240" height="240" aria-label="Interactive smartwatch display"></canvas></div>
+    <div class="row tabs" aria-label="Watch display shortcuts"><button data-tap="70,220">Home</button><button data-tap="120,220">Activity</button><button data-tap="170,220">Alerts</button></div>
+    <p class="hint">Tap or swipe up/down on the display. The buttons send the same touch events.</p>
+    <div id="activity-shortcuts" class="row tabs" hidden><button data-tap="120,93">View history</button><button data-tap="120,51">Back</button><button data-tap="120,110">Grant / revoke sync</button></div>
+    <div id="alert-shortcuts" class="row tabs" hidden><button data-tap="120,90">Dismiss notice</button><button data-tap="120,163">Alarm</button></div>
+    <dl class="readouts"><dt>Page</dt><dd id="watch-page"></dd><dt>Steps</dt><dd id="watch-steps"></dd><dt>Pulse</dt><dd id="watch-pulse"></dd><dt>Skin temperature</dt><dd id="watch-temperature"></dd><dt>Alarm</dt><dd id="watch-alarm"></dd><dt>Recorded summaries</dt><dd id="watch-history"></dd></dl>
+  </div>
+  <div class="controls">
+    <h2>Device inputs</h2>
+    <label for="activity">Movement</label><select id="activity"><option value="0">Resting</option><option value="1">Walking</option></select>
+    <label class="check"><input type="checkbox" id="sensors" checked> Sensors connected</label>
+    <label for="watch-battery">Battery <output id="battery-value">82%</output></label><input id="watch-battery" type="range" min="0" max="100" value="82">
+    <div class="row"><button id="watch-minute">Advance 1 minute</button><button id="watch-pause">Pause clock</button></div>
+    <p class="hint">Time advances the sensor samples, summaries and alarm. Unchanged screen regions stay untouched.</p>
+    <h2>Modeled phone</h2>
+    <label class="check"><input type="checkbox" id="watch-connect"> Connected</label>
+    <div class="row"><button id="watch-notice">Send notification</button><button id="watch-clock">Set watch time</button><button id="watch-remote-alarm">Arm alarm</button><button id="watch-clear-alarm">Clear alarm</button><button id="watch-sync">Request history</button></div>
+    <dl class="readouts"><dt>Notification</dt><dd id="watch-notification"></dd><dt>History access</dt><dd id="watch-grant"></dd><dt>Received summaries</dt><dd id="watch-synced"></dd></dl>
+    <p id="watch-message" role="status"></p>
+    <details><summary>Display transfers</summary><p><span id="watch-draws"></span> strip writes · <span id="watch-bytes"></span> bytes</p></details>
+  </div>
+</section>
+<section id="voice-demo" hidden>
+  <div class="device-column">
+    <div class="pendant"><span class="lanyard" aria-hidden="true"></span><span id="indicator" class="indicator" role="img" aria-label="Recording LED off"></span><button id="physical-button" aria-label="Voice wearable physical button"><span></span></button><span class="mic" aria-hidden="true">•••</span></div>
+    <p class="hint">Press and hold the wearable button, or use the accessible controls below.</p>
+    <div class="row"><button id="voice-tap">Tap</button><button id="voice-hold">Hold button</button></div>
+    <dl class="readouts"><dt>Device state</dt><dd id="voice-feedback"></dd><dt>Owner activity</dt><dd id="voice-owner"></dd><dt>Microphone</dt><dd id="voice-microphone"></dd><dt>Captured samples</dt><dd id="voice-accepted"></dd><dt>Committed samples</dt><dd id="voice-committed"></dd><dt>Clip end</dt><dd id="voice-end"></dd></dl>
+  </div>
+  <div class="controls">
+    <h2>Single-button gestures</h2>
+    <table><thead><tr><th>Action</th><th>Gesture</th></tr></thead><tbody><tr><td>Push-to-talk</td><td>Hold</td></tr><tr><td>Memo</td><td>1 tap + hold</td></tr><tr><td>Extended recording</td><td>2 taps + hold</td></tr><tr><td>History sync</td><td>3 taps + hold</td></tr></tbody></table>
+    <p class="hint">Hold for at least 300 ms. Release to end push-to-talk. For other modes, tap again to stop. The microphone supplies a short spoken command and then silence.</p>
+    <h2>Device inputs</h2>
+    <label class="check"><input id="voice-power" type="checkbox" checked> Sufficient battery power</label>
+    <div class="row"><button id="voice-fault">Microphone timeout</button><button id="voice-cancel">Cancel</button><button id="voice-idle">Advance 1 minute</button></div>
+    <h2>Modeled phone</h2>
+    <label class="check"><input id="voice-connect" type="checkbox"> Connected</label>
+    <label class="check"><input id="voice-reply" type="checkbox" checked> Assistant sends a timer reply</label>
+    <label class="check"><input id="voice-stall" type="checkbox"> Link congested</label>
+    <dl class="readouts"><dt>Live audio blocks</dt><dd id="voice-blocks"></dd><dt>Assistant outcome</dt><dd id="voice-outcome"></dd></dl>
+    <div class="row"><button id="voice-sync">Request last clip</button><button id="voice-play" disabled>Play received audio</button></div>
+    <p id="voice-message" role="status"></p>
+  </div>
+</section>
+<p class="boundary">Rust application logic in WebAssembly · modeled hardware and authenticated peer</p>
+</main></body></html>

@@ -13,6 +13,8 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | Switch a light from Home Assistant | [Simulated Matter light](../examples/matter-led/README.md) | Yes, with the same LED mock and a Matter controller |
 | Try an ESP32-S3 touchscreen and BLE pairing | [Motion Tracker in the browser](motion-tracker.md) | Yes, with two NuttX cores and modeled peripherals |
 | Preview Home Cam and compare JPEG quality | [Home Cam in the browser](home-cam.md) | Yes, using recorded raw frames and NuttX TCP loopback |
+| Try a wearable display, health readings, alarms and notifications | [Smartwatch in the browser](smartwatch.md) | Yes, portable Rust with modeled devices |
+| Try voice commands, capture, recording and sync | [Voice wearable in the browser](voice-wearable.md) | Yes, portable Rust with a modeled microphone and phone |
 | Use Rust collections, channels, and deadlines | [Standard-library recipes](#standard-library-recipes) | Yes |
 | Test overload and repeated shutdown | [Stress example](#exercise-overload-and-shutdown) | Yes; host measurements describe the host |
 | Try replay, recording, or UDP output | [Software capability tests](#test-a-reusable-software-capability) | Yes, subject to their file/network prerequisites |

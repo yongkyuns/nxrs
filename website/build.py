@@ -31,6 +31,7 @@ from build_api import load_catalog, validate_artifact
 import tracker_demo
 import imu_demo
 import camera_demo
+import wearable_demo
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = {'.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif'}
@@ -114,7 +115,7 @@ def api_implementor_hooks(content: str, relative: str, files: dict) -> tuple[str
 
 class Site:
     def __init__(self, root: Path, prefix: str = '/nxrs/', revision: str = 'main',
-                 api_docs: Path | None = None):
+                 api_docs: Path | None = None, wearable_artifact: Path | None = None):
         self.root = root.resolve()
         self.prefix = base_path(prefix)
         if not re.fullmatch(r'[A-Za-z0-9._/-]+', revision):
@@ -122,6 +123,7 @@ class Site:
         self.revision = revision
         self.config = json.loads((self.root / 'website/site.json').read_text())
         self.api_docs = api_docs
+        self.wearable_artifact = wearable_artifact
         self.api_catalog = (load_catalog(self.root)
                             if (self.root / 'website/api.json').is_file() else None)
         self.api_manifest = None
@@ -278,6 +280,13 @@ class Site:
                 raise ValueError('the Home Cam guide must contain one demo marker')
             embed = self.env.get_template('camera-demo.html').render(demo_url=self.url(camera_demo.ROUTE))
             content = content.replace(marker, embed)
+        if page['source'] in wearable_demo.GUIDES:
+            marker = '<!-- wearable-demo -->'
+            if content.count(marker) != 1:
+                raise ValueError('the wearable guide must contain one demo marker')
+            url = self.url(wearable_demo.ROUTE) + '?app=' + wearable_demo.GUIDES[page['source']]
+            embed = self.env.get_template('wearable-demo.html').render(demo_url=url, title=page['title'])
+            content = content.replace(marker, embed)
         if page['section'] == 'Rust API reference':
             marker = '<!-- api-catalog -->'
             if content.count(marker) != 1:
@@ -339,6 +348,7 @@ class Site:
         demo = tracker_demo.install(self.root, output) if tracker_demo.GUIDE in self.pages else None
         imu = imu_demo.install(self.root, output) if imu_demo.GUIDE in self.pages else None
         camera = camera_demo.install(self.root, output) if camera_demo.GUIDE in self.pages else None
+        wearable = wearable_demo.install(self.root, output, self.wearable_artifact) if any(page in self.pages for page in wearable_demo.GUIDES) else None
         for source, dest in self.media.items():
             target = output / dest
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -408,6 +418,8 @@ class Site:
             report['imu_demo'] = imu
         if camera:
             report['home_cam_demo'] = camera
+        if wearable:
+            report['wearable_demo'] = wearable
         if self.api_manifest:
             report['rust_api'] = {key: self.api_manifest[key]
                                   for key in ('revision', 'dirty', 'toolchain', 'host', 'binding', 'features')}
@@ -424,8 +436,9 @@ def main() -> None:
     parser.add_argument('--base-path', default='/nxrs/')
     parser.add_argument('--revision', default=os.environ.get('GITHUB_SHA', 'main'))
     parser.add_argument('--api-docs', type=Path, help='validated artifact from website/build_api.py')
+    parser.add_argument('--wearable-artifact', type=Path, help='compiled wearable browser fixture (defaults to the Cargo target directory)')
     args = parser.parse_args()
-    report = Site(ROOT, args.base_path, args.revision, args.api_docs).build(args.out)
+    report = Site(ROOT, args.base_path, args.revision, args.api_docs, args.wearable_artifact).build(args.out)
     print(json.dumps(report | {'source_sha256': f"{len(report['source_sha256'])} Markdown sources"}, indent=2))
 
 
