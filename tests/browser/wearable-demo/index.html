@@ -26,12 +26,12 @@
     <label for="activity">Movement</label><select id="activity"><option value="0">Resting</option><option value="1">Walking</option></select>
     <label class="check"><input type="checkbox" id="sensors" checked> Sensors connected</label>
     <label for="watch-battery">Battery <output id="battery-value">82%</output></label><input id="watch-battery" type="range" min="0" max="100" value="82">
-    <div class="row"><button id="watch-minute">Advance 1 minute</button><button id="watch-pause">Pause clock</button></div>
+    <div class="row"><button id="watch-minute">Advance 1 minute</button><button id="watch-pause">Pause clock</button><button id="watch-reboot">Restart device</button></div>
     <p class="hint">Time advances the sensor samples, summaries and alarm. Unchanged screen regions stay untouched.</p>
     <h2>Modeled phone</h2>
     <label class="check"><input type="checkbox" id="watch-connect"> Connected</label>
     <div class="row"><button id="watch-notice">Send notification</button><button id="watch-clock">Set watch time</button><button id="watch-remote-alarm">Arm alarm</button><button id="watch-clear-alarm">Clear alarm</button><button id="watch-sync">Request history</button></div>
-    <dl class="readouts"><dt>Notification</dt><dd id="watch-notification"></dd><dt>History access</dt><dd id="watch-grant"></dd><dt>Received summaries</dt><dd id="watch-synced"></dd></dl>
+    <dl class="readouts"><dt>Notification</dt><dd id="watch-notification"></dd><dt>History access</dt><dd id="watch-grant"></dd><dt>Read summaries</dt><dd id="watch-synced"></dd></dl>
     <p id="watch-message" role="status"></p>
     <details><summary>Display transfers</summary><p><span id="watch-draws"></span> strip writes · <span id="watch-bytes"></span> bytes</p></details>
   </div>
@@ -41,7 +41,7 @@
     <div class="pendant"><span class="lanyard" aria-hidden="true"></span><span id="indicator" class="indicator" role="img" aria-label="Recording LED off"></span><button id="physical-button" aria-label="Voice wearable physical button"><span></span></button><span class="mic" aria-hidden="true">•••</span></div>
     <p class="hint">Press and hold the wearable button, or use the accessible controls below.</p>
     <div class="row"><button id="voice-tap">Tap</button><button id="voice-hold">Hold button</button></div>
-    <dl class="readouts"><dt>Device state</dt><dd id="voice-feedback"></dd><dt>Owner activity</dt><dd id="voice-owner"></dd><dt>Microphone</dt><dd id="voice-microphone"></dd><dt>Captured samples</dt><dd id="voice-accepted"></dd><dt>Committed samples</dt><dd id="voice-committed"></dd><dt>Clip end</dt><dd id="voice-end"></dd></dl>
+    <dl class="readouts"><dt>Device state</dt><dd id="voice-feedback"></dd><dt>Owner activity</dt><dd id="voice-owner"></dd><dt>Microphone</dt><dd id="voice-microphone"></dd><dt>Captured samples</dt><dd id="voice-accepted"></dd><dt>Committed samples</dt><dd id="voice-committed"></dd><dt>Retained clip samples</dt><dd id="voice-retained"></dd><dt>Clip end</dt><dd id="voice-end"></dd></dl>
   </div>
   <div class="controls">
     <h2>Single-button gestures</h2>
@@ -49,7 +49,7 @@
     <p class="hint">Hold for at least 300 ms. Release to end push-to-talk. For other modes, tap again to stop. The microphone supplies a short spoken command and then silence.</p>
     <h2>Device inputs</h2>
     <label class="check"><input id="voice-power" type="checkbox" checked> Sufficient battery power</label>
-    <div class="row"><button id="voice-fault">Microphone timeout</button><button id="voice-cancel">Cancel</button><button id="voice-idle">Advance 1 minute</button></div>
+    <div class="row"><button id="voice-fault">Microphone timeout</button><button id="voice-cancel">Cancel</button><button id="voice-idle">Advance 1 minute</button><button id="voice-reboot">Restart device</button></div>
     <h2>Modeled phone</h2>
     <label class="check"><input id="voice-connect" type="checkbox"> Connected</label>
     <label class="check"><input id="voice-reply" type="checkbox" checked> Assistant sends a timer reply</label>

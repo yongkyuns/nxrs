@@ -2,7 +2,8 @@ use crate::devices::Nor;
 use crate::panel::Panel;
 use health_service::{Health, PulseInput};
 use nxrs_smartwatch::{
-    Action, Alerts, HistoryState, PAYLOAD_FORMAT, PAYLOAD_VERSION, SCREEN, Snapshot, Summary, Watch,
+    Action, Alerts, HistoryState, PAYLOAD_FORMAT, PAYLOAD_VERSION, SCREEN, Snapshot, Summary,
+    Watch, read_summary,
 };
 use recording::{Gap, History, RecordMeta, Retention};
 use serde_json::{Value, json};
@@ -23,6 +24,7 @@ pub struct Demo {
     peer: Option<NonZeroU32>,
     generation: u32,
     history: History<Nor>,
+    stream_id: u64,
     now: u64,
     next_sample: u64,
     next_summary: u64,
@@ -38,19 +40,37 @@ pub struct Demo {
 }
 
 impl Demo {
-    pub fn new() -> Self {
+    pub fn new(flash: Nor) -> Self {
+        let mut history = History::open(flash, 1, Retention::Preserve).unwrap();
+        let range = history.range().unwrap();
+        let mut reading = Snapshot::default();
+        let mut summaries = 0;
+        for record_id in range.first.record_id..range.next.record_id {
+            let point = read_summary(
+                &mut history,
+                recording::Cursor {
+                    history_id: 1,
+                    record_id,
+                },
+            )
+            .ok()
+            .map(|summary| summary.point());
+            summaries += u32::from(point.is_some());
+            reading.recent_history.push(point);
+        }
         let mut demo = Self {
             watch: Watch::new(Panel::new(SCREEN)).unwrap(),
             alerts: Alerts::default(),
             health: Health::default(),
-            reading: Snapshot::default(),
+            reading,
             peer: None,
             generation: 0,
-            history: History::open(Nor::new(32), 1, Retention::Preserve).unwrap(),
+            history,
+            stream_id: range.next.record_id,
             now: 0,
             next_sample: PERIOD,
             next_summary: MINUTE,
-            summaries: 0,
+            summaries,
             last_summary: None,
             synced: 0,
             utc_base: EPOCH,
@@ -58,7 +78,11 @@ impl Demo {
             sensors: true,
             battery: 82,
             scratch: [0; 32],
-            message: "Ready",
+            message: if summaries > 0 {
+                "Recovered committed summaries"
+            } else {
+                "Ready"
+            },
         };
         demo.present();
         demo
@@ -137,7 +161,7 @@ impl Demo {
                 if let Some(summary) = Summary::from_snapshot(self.reading) {
                     let index = self.next_summary / MINUTE - 1;
                     let meta = RecordMeta {
-                        stream_id: 1,
+                        stream_id: self.stream_id,
                         first_sample: index,
                         sample_count: 1,
                         missing_before: match index - self.last_summary.map_or(0, |last| last + 1) {
@@ -211,21 +235,19 @@ impl Demo {
             6 => {
                 if self.reading.history.granted && self.peer.is_some() {
                     let range = self.history.range().unwrap();
-                    let mut bytes = [0; 17];
                     self.synced = (range.first.record_id..range.next.record_id)
                         .filter(|id| {
-                            self.history
-                                .read(
-                                    recording::Cursor {
-                                        history_id: 1,
-                                        record_id: *id,
-                                    },
-                                    &mut bytes,
-                                )
-                                .is_ok()
+                            read_summary(
+                                &mut self.history,
+                                recording::Cursor {
+                                    history_id: 1,
+                                    record_id: *id,
+                                },
+                            )
+                            .is_ok()
                         })
                         .count() as u32;
-                    self.message = "Committed summaries received by phone";
+                    self.message = "Modeled phone read committed summaries";
                 } else {
                     self.message = "History unavailable until granted on watch";
                 }

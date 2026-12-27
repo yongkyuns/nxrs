@@ -4,7 +4,10 @@ use connectivity::ble::transfer::HistoryDemand;
 use recording::{Cursor, History, Retention};
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
-use voice_wearable::{Directive, Gesture, Input, MAX_BATCH_BYTES, Reply, SessionId, Voice};
+use voice_wearable::{
+    ClipEnd, Directive, END_BYTES, END_FORMAT, Gesture, Input, MAX_BATCH_BYTES, Reply, SessionId,
+    VERSION, Voice,
+};
 
 const PCM: &[u8] = include_bytes!("../sample.pcm");
 const PERIOD: u64 = 20_000;
@@ -22,13 +25,45 @@ pub struct Demo {
     reply_at: Option<u64>,
     battery_ok: bool,
     playback: Vec<i16>,
-    last_clip: Option<(u64, u64)>,
+    last_clip: Option<(u64, u64, u64)>,
     message: String,
 }
 
 impl Demo {
-    pub fn new() -> Self {
-        let history = History::open(Nor::new(64), 99, Retention::Preserve).unwrap();
+    pub fn new(flash: Nor) -> Self {
+        let mut history = History::open(flash, 99, Retention::Preserve).unwrap();
+        let range = history.range().unwrap();
+        // A reboot loses the live command and staging buffer. Only a durable
+        // terminal record identifies the last finished or retained partial clip.
+        let last_clip = (range.first.record_id..range.next.record_id)
+            .rev()
+            .find_map(|last| {
+                let mut bytes = [0; END_BYTES];
+                let record = history
+                    .read(
+                        Cursor {
+                            history_id: 99,
+                            record_id: last,
+                        },
+                        &mut bytes,
+                    )
+                    .ok()?;
+                if record.meta.payload_format != END_FORMAT
+                    || record.meta.payload_version != VERSION
+                    || record.meta.sample_count != 1
+                    || record.len != bytes.len()
+                    || record.meta.stream_id % 2 != 1
+                {
+                    return None;
+                }
+                let end = ClipEnd::decode(&bytes)?;
+                let first = record.meta.stream_id / 2;
+                (range.first.record_id..=last).contains(&first).then_some((
+                    first,
+                    last,
+                    end.committed_samples,
+                ))
+            });
         let batch = Box::leak(Box::new([0; MAX_BATCH_BYTES]));
         let scratch = Box::leak(Box::new([0; 32]));
         let mut demo = Self {
@@ -44,8 +79,12 @@ impl Demo {
             reply_at: None,
             battery_ok: true,
             playback: Vec::new(),
-            last_clip: None,
-            message: "Ready".into(),
+            last_clip,
+            message: if last_clip.is_some() {
+                "Recovered committed clip".into()
+            } else {
+                "Ready".into()
+            },
         };
         demo.input(Input::PowerAllowed(true));
         demo.button(false);
@@ -73,7 +112,11 @@ impl Demo {
     fn after_join(&mut self) {
         if let Some(done) = self.voice.completion() {
             if let Some(terminal) = done.terminal {
-                self.last_clip = Some((done.clip_id / 2, terminal.record_id));
+                self.last_clip = Some((
+                    done.clip_id / 2,
+                    terminal.record_id,
+                    done.end.committed_samples,
+                ));
             }
         }
         self.reply_at = self.voice.peer_mut().finished.map(|_| self.now + 500_000);
@@ -209,7 +252,7 @@ impl Demo {
             self.message = "Connect phone first".into();
             return;
         };
-        let Some((first, last)) = self.last_clip else {
+        let Some((first, last, _)) = self.last_clip else {
             self.message = "Record a clip first".into();
             return;
         };
@@ -261,6 +304,6 @@ impl Demo {
         let progress = self.voice.progress();
         let completion = self.voice.completion().copied();
         let peer = self.voice.peer_mut();
-        json!({"feedback":format!("{feedback:?}"),"led":self.active.is_some(),"pressed":self.pressed,"time":self.now/1000,"battery_ok":self.battery_ok,"connected":peer.generation.is_some(),"live_blocks":peer.live_blocks,"accepted":completion.map_or(progress.accepted_samples,|c|c.accepted_samples),"committed":completion.map_or(progress.committed_samples,|c|c.end.committed_samples),"end":completion.map(|c|format!("{:?}",c.end.reason)),"outcome":completion.map(|c|format!("{:?}",c.live)),"playback":self.playback.len(),"message":self.message})
+        json!({"feedback":format!("{feedback:?}"),"led":self.active.is_some(),"pressed":self.pressed,"time":self.now/1000,"battery_ok":self.battery_ok,"connected":peer.generation.is_some(),"live_blocks":peer.live_blocks,"accepted":completion.map_or(progress.accepted_samples,|c|c.accepted_samples),"committed":completion.map_or(progress.committed_samples,|c|c.end.committed_samples),"end":completion.map(|c|format!("{:?}",c.end.reason)),"outcome":completion.map(|c|format!("{:?}",c.live)),"playback":self.playback.len(),"retained":self.last_clip.map(|(_, _, samples)| samples).unwrap_or_default(),"message":self.message})
     }
 }
