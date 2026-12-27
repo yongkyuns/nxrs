@@ -1,0 +1,47 @@
+Subject: [PATCH] nrf52: keep UART reception running while masking RX IRQ
+
+The generic serial read path briefly disables RX interrupts before
+rechecking its ring. STOPRX during this interval discards arriving bytes,
+including H4 packets. Start reception at successful interrupt attachment,
+stop at detachment and let rxint only control the interrupt mask.
+
+diff --git a/arch/arm/src/nrf52/nrf52_serial.c b/arch/arm/src/nrf52/nrf52_serial.c
+--- a/arch/arm/src/nrf52/nrf52_serial.c
++++ b/arch/arm/src/nrf52/nrf52_serial.c
+@@ -342,6 +342,9 @@
+   ret = irq_attach(priv->irq, nrf52_interrupt, dev);
+   if (ret == OK)
+     {
++#ifndef CONFIG_SUPPRESS_SERIAL_INTS
++      putreg32(1, priv->uartbase + NRF52_UART_TASKS_STARTRX_OFFSET);
++#endif
+       up_enable_irq(priv->irq);
+     }
+ 
+@@ -365,6 +368,7 @@
+   /* Disable interrupts */
+ 
+   putreg32(UART_INT_RXDRDY, priv->uartbase + NRF52_UART_INTENCLR_OFFSET);
++  putreg32(1, priv->uartbase + NRF52_UART_TASKS_STOPRX_OFFSET);
+   up_disable_irq(priv->irq);
+ 
+   /* Detach from the interrupt(s) */
+@@ -602,14 +606,16 @@
+        */
+ 
+       putreg32(UART_INT_RXDRDY, priv->uartbase + NRF52_UART_INTENSET_OFFSET);
+-      putreg32(1, priv->uartbase + NRF52_UART_TASKS_STARTRX_OFFSET);
+ 
+ #endif
+     }
+   else
+     {
++      /* Serial reads temporarily mask this interrupt. Keep reception
++       * running so that incoming bytes are not discarded.
++       */
++
+       putreg32(UART_INT_RXDRDY, priv->uartbase + NRF52_UART_INTENCLR_OFFSET);
+-      putreg32(1, priv->uartbase + NRF52_UART_TASKS_STOPRX_OFFSET);
+     }
+ }
+ 

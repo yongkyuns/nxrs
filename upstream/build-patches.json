@@ -201,7 +201,8 @@
       "0238-nrf52-rtc-tickless-deadlines.patch",
       "0239-nordic-shared-pdm-capture.patch",
       "0240-nrf52840-dk-i2c-registration.patch",
-      "0241-nordic-shared-twim-completion.patch"
+      "0241-nordic-shared-twim-completion.patch",
+      "0242-nrf52-uart-rx-interrupt-lifetime.patch"
     ]
   },
   "mcuboot": {
