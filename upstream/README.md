@@ -9,6 +9,7 @@ not vendored source trees.
 | --- | --- |
 | `nuttx/patches` | Ordered NuttX kernel and driver patchset |
 | `nuttx-apps/patches` | Ordered NuttX-apps patchset |
+| [renode/patches](../tests/nuttx-std/renode/README.md) | Nordic RTC overflow model correction for instruction-level tests |
 | [qemu/patches](../tests/nuttx-std/tracker-sim/README.md) | ESP32-S3 core 1 RUNSTALL and UART receive-timeout simulation fixes |
 | [ppproto](ppproto/README.md) | PPP source provenance and the patched heapless dependency pin |
 | `mediamtx/` | Pinned recording-only queue drain; built by `tools/build-recording-media.py` |

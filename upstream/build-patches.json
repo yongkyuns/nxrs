@@ -197,7 +197,8 @@
       "0234-rpmsghci-bounded-startup.patch",
       "0235-sim-shared-memory-size.patch",
       "0236-nrf53-rptun-start-order.patch",
-      "0237-rptun-retire-active-rpmsg.patch"
+      "0237-rptun-retire-active-rpmsg.patch",
+      "0238-nrf52-rtc-tickless-deadlines.patch"
     ]
   },
   "mcuboot": {

@@ -1,0 +1,173 @@
+--- a/NRF52840_RTC.cs
++++ b/NRF52840_RTC.cs
+@@ -11,14 +11,15 @@
+ using Antmicro.Renode.Core.Structure.Registers;
+ using Antmicro.Renode.Exceptions;
+ using Antmicro.Renode.Logging;
++using Antmicro.Renode.Time;
+ using Antmicro.Renode.Peripherals.Bus;
+ using Antmicro.Renode.Peripherals.Miscellaneous;
+ 
+ namespace Antmicro.Renode.Peripherals.Timers
+ {
+-    public class NRF52840_RTC : IDoubleWordPeripheral, IKnownSize, INRFEventProvider
++    public class NRF52840_RTC_Overflow : IDoubleWordPeripheral, IKnownSize, INRFEventProvider
+     {
+-        public NRF52840_RTC(IMachine machine, int numberOfEvents)
++        public NRF52840_RTC_Overflow(IMachine machine, int numberOfEvents)
+         {
+             IRQ = new GPIO();
+ 
+@@ -36,7 +37,7 @@
+             {
+                 var j = i;
+                 // counters are 24-bits
+-                innerTimers[i] = new ComparingTimer(machine.ClockSource, InitialFrequency, this, $"compare{i}", eventEnabled: true, limit: 0xFFFFFF, compare: 0xFFFFFF);
++                innerTimers[i] = new ComparingTimer(machine.ClockSource, InitialFrequency, this, $"compare{i}", eventEnabled: true, limit: CounterPeriod, compare: CounterPeriod - 1);
+                 innerTimers[i].CompareReached += () =>
+                 {
+                     this.Log(LogLevel.Noisy, "IRQ #{0} triggered", j);
+@@ -49,6 +50,18 @@
+                 };
+             }
+ 
++            overflowTimer = new LimitTimer(machine.ClockSource, InitialFrequency, this, "overflow",
++                eventEnabled: true, direction: Direction.Ascending, limit: CounterPeriod);
++            overflowTimer.LimitReached += () =>
++            {
++                overflowEvent.Value = true;
++                if(overflowEventEnabled.Value)
++                {
++                    EventTriggered?.Invoke((uint)Register.Overflow);
++                }
++                UpdateInterrupts();
++            };
++
+             tickTimer = new LimitTimer(machine.ClockSource, InitialFrequency, this, "tick", eventEnabled: true, limit: 0x1);
+             tickTimer.LimitReached += () =>
+             {
+@@ -76,6 +89,7 @@
+             {
+                 timer.Reset();
+             }
++            overflowTimer.Reset();
+             tickTimer.Reset();
+             IRQ.Unset();
+         }
+@@ -94,15 +108,16 @@
+                 {
+                     timer.Enabled = global.Value;
+                 }
++                overflowTimer.Enabled = global.Value;
+             }
+ 
+             // due to optimization reasons we try to keep
+             // the tick timer disabled as long as possible
+             // - we enable it only when the global timer is
+             // enabled and the tick event is unmasked
+-            if(tick.HasValue || (global.HasValue && !global.Value))
+-            {
+-                tickTimer.Enabled = innerTimers[0].Enabled && tick.Value;
++            if(tick.HasValue || global.HasValue)
++            {
++                tickTimer.Enabled = innerTimers[0].Enabled && (tick ?? tickInterruptEnabled.Value);
+             }
+         }
+ 
+@@ -139,6 +154,7 @@
+                             {
+                                 timer.Value = 0;
+                             }
++                            overflowTimer.Value = 0;
+                             tickTimer.Value = 0;
+                         }
+                     })
+@@ -146,7 +162,7 @@
+                 },
+                 {(long)Register.InterruptEnableSet, new DoubleWordRegister(this)
+                     .WithFlag(0, out tickInterruptEnabled, FieldMode.Set | FieldMode.Read, name: "TICK")
+-                    .WithTaggedFlag("OVRFLW", 1)
++                    .WithFlag(1, out overflowInterruptEnabled, FieldMode.Set | FieldMode.Read, name: "OVRFLW")
+                     .WithReservedBits(2, 14)
+                     .WithFlags(16, numberOfEvents, out compareInterruptEnabled, FieldMode.Set | FieldMode.Read, name: "COMPARE")
+                     .WithChangeCallback((_, __) =>
+@@ -159,7 +175,9 @@
+                     .WithFlag(0, name: "TICK",
+                           writeCallback: (_, value) => tickInterruptEnabled.Value &= !value,
+                           valueProviderCallback: _ => tickInterruptEnabled.Value)
+-                    .WithTaggedFlag("OVRFLW", 1)
++                    .WithFlag(1, name: "OVRFLW",
++                          writeCallback: (_, value) => overflowInterruptEnabled.Value &= !value,
++                          valueProviderCallback: _ => overflowInterruptEnabled.Value)
+                     .WithReservedBits(2, 14)
+                     .WithFlags(16, numberOfEvents, name: "COMPARE",
+                           writeCallback: (j, _, value) => compareInterruptEnabled[j].Value &= !value,
+@@ -186,25 +204,37 @@
+                         {
+                             timer.Divider = value + 1;
+                         }
++                        overflowTimer.Divider = value + 1;
+                         tickTimer.Divider = value + 1;
+                     })
+                     .WithReservedBits(12, 20)
+                 },
+                 {(long)Register.EventEnable, new DoubleWordRegister(this)
++                   .WithFlag(1, out overflowEventEnabled, name: "OVRFLW")
+                    .WithFlags(16, numberOfEvents, out compareEventEnabled, name: "COMPARE")
+                 },
+                 {(long)Register.EventSet, new DoubleWordRegister(this)
+                    .WithTaggedFlag("TICK", 0)
+-                   .WithTaggedFlag("OVRFLW", 1)
++                   .WithFlag(1, name: "OVRFLW",
++                         writeCallback: (_, value) => overflowEventEnabled.Value |= value,
++                         valueProviderCallback: _ => overflowEventEnabled.Value)
+                    .WithReservedBits(2, 14)
+                    .WithFlags(16, numberOfEvents,
+                          writeCallback: (i, _, val) => compareEventEnabled[i].Value |= val,
+                          valueProviderCallback: (i, _) => compareEventEnabled[i].Value)
+                 },
+                 {(long)Register.EventClear, new DoubleWordRegister(this)
++                   .WithFlag(1, name: "OVRFLW",
++                         writeCallback: (_, value) => overflowEventEnabled.Value &= !value,
++                         valueProviderCallback: _ => overflowEventEnabled.Value)
+                    .WithFlags(16, numberOfEvents,
+                          writeCallback: (i, _, val) => compareEventEnabled[i].Value &= !val,
+                          valueProviderCallback: (i, _) => compareEventEnabled[i].Value)
++                },
++                {(long)Register.Overflow, new DoubleWordRegister(this)
++                   .WithFlag(0, out overflowEvent, name: "EVENTS_OVRFLW")
++                   .WithReservedBits(1, 31)
++                   .WithWriteCallback((_, __) => UpdateInterrupts())
+                 },
+                 {(long)Register.Tick, new DoubleWordRegister(this)
+                    .WithFlag(0, out tickEvent, name: "EVENTS_TICK")
+@@ -257,6 +287,7 @@
+                 flag |= thisEventSet;
+             }
+ 
++            flag |= overflowEvent.Value && overflowInterruptEnabled.Value;
+             flag |= tickEvent.Value && tickInterruptEnabled.Value;
+             IRQ.Set(flag);
+         }
+@@ -265,16 +296,21 @@
+         private IValueRegisterField prescaler;
+         private IFlagRegisterField tickInterruptEnabled;
+         private IFlagRegisterField tickEvent;
++        private IFlagRegisterField overflowEvent;
++        private IFlagRegisterField overflowInterruptEnabled;
++        private IFlagRegisterField overflowEventEnabled;
+ 
+         private DoubleWordRegisterCollection registers;
+         private IFlagRegisterField[] compareEventEnabled;
+         private readonly IFlagRegisterField[] compareReached;
+ 
++        private readonly LimitTimer overflowTimer;
+         private readonly LimitTimer tickTimer;
+         private readonly ComparingTimer[] innerTimers;
+ 
+         private readonly int numberOfEvents;
+         private const ulong InitialFrequency = 32768;
++        private const ulong CounterPeriod = 1UL << 24;
+         private const int MaxNumberOfEvents = 4;
+ 
+         private enum Register : long

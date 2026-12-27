@@ -141,10 +141,14 @@ virtual clocks and host transport adapters specific to their execution
 environment. A profile or fixture connects them without changing the
 application's HAL contracts.
 
-Use QEMU instruction-level software-in-the-loop (SIL) for MCU-specific register,
-interrupt and DMA behavior when the target SoC and relevant peripheral models
+Use instruction-level software-in-the-loop (SIL), with Renode or QEMU, for
+MCU-specific register, interrupt and DMA behavior when the target SoC and relevant peripheral models
 are available. Otherwise record the missing model and qualify the driver on
 hardware. CPU proxies and NuttX SIM qualify only the paths they actually execute.
+Build both instruction-level and NuttX SIM images with `cargo nxrs build` and
+an explicit test profile or overlay. The simulator runner consumes that build's
+artifacts and connects the modeled devices. Keep machine definitions, runner
+transport and model corrections in test tooling.
 
 The [device emulation guide](../website/guide/emulation.md) illustrates these
 choices and their test coverage. The browser Motion Tracker demonstrates the

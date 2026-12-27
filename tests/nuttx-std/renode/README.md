@@ -1,0 +1,57 @@
+# Nordic instruction-level tests with Renode
+
+Use Renode when a test needs actual Nordic MCU instructions, registers or
+interrupts. The normal NXRS build selects the NuttX board and test profile.
+The runner loads its ELF into the modeled board, supplies device inputs and
+checks the resulting console and peripheral events. The app and service code
+use the same capability interfaces as on hardware.
+
+## RTC sleep and wake
+
+Install Renode 1.17.1 and the [NuttX build tools](../../../docs/build-system.md).
+Build the firmware with the RTC test profile (the board's default remains
+SysTick):
+
+```sh
+cargo nxrs build --app std-demo --profile nrf52840-dk-rtc --out target/nordic-rtc
+```
+
+Stock Renode 1.17.1 does not implement the RTC overflow event. Obtain the
+matching [RTC model source](https://github.com/renode/renode-infrastructure/blob/137582ff0564c25f0bf3ea24870018c87a66f88c/src/Emulator/Peripherals/Peripherals/Timers/NRF52840_RTC.cs)
+from the pinned infrastructure revision (save the raw source as
+`NRF52840_RTC.cs`). Run:
+
+```sh
+python3 tests/nuttx-std/renode/rtc.py \
+  --image target/nordic-rtc/nuttx/nuttx \
+  --out target/nordic-rtc-test \
+  --rtc-source NRF52840_RTC.cs \
+  --platforms /path/to/renode/platforms
+```
+
+Pass `--renode /path/to/renode` if the executable is outside `PATH`. On macOS,
+`platforms` is inside `Renode.app/Contents/MacOS`. The preparation step verifies
+and patches only a local model source copy, derives the board from the installed
+platform definitions and leaves the installation intact. The standard runner
+loads that model and the unchanged ELF. Without the two model options, the
+same test reproduces the stock emulator failure. Choose a new output directory
+for each run so logs cannot be confused with earlier tests.
+
+The test exercises the nine Rust std recipes, a 10-second scheduler sleep and
+a 1032-second sleep across two wraps of the RTC's 24-bit counter. The real CPU WFI and
+native RTC interrupt hooks verify the wake path. Renode 1.17.1 with the model
+correction passed on Apple Silicon. The native nRF52 and nRF53 RTC register
+models also run in `tests/nuttx-std/test-patches.py`.
+
+This checks native tickless behavior on a modeled nRF52840. It does not measure
+sleep current, physical oscillator drift or Nordic radio and DMA behavior.
+
+## Adding a test
+
+Use `run.py` to load an ELF and run a monitor sequence, keeping board models in
+`.repl` files and assertions in the test. The DK overlay selects legacy UART
+mode to match the native NuttX serial driver. Supply other modeled peripherals
+at the device boundary the test needs. Reuse existing native lower-half models
+and wire peers where their contracts match. See the
+[emulation guide](../../../website/guide/emulation.md) for the relationship to
+QEMU and NuttX SIM.
