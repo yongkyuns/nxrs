@@ -102,6 +102,65 @@ Production layout, external storage and application/network-core update
 compatibility require further qualification. The test boot image and keys are
 isolated from application builds.
 
+## Connected product link cost
+
+To compare wearables with the connected Motion Tracker, both ordinary product
+entries were linked at `0ea3347d` with the native Nordic BLE host/RPMsg and
+Mbed TLS 4.3.0. The shared [BLE qualification overlay](../profiles/nrf5340-dk-ble.overlay.toml)
+selects the 480 KiB private app-core RAM region and 32 KiB RPMsg window. The
+[link-only TLS overlay](../profiles/nrf5340-wearable-connected-link.overlay.toml)
+adds the existing TLS provider. The SDK and toolchain pins match the Nordic
+links above. All 142 ABI witnesses and target math checks passed on both links.
+
+| Product | Offline app core (B, earlier measured revision) | Radio + TLS app-core link (B) | Private static SRAM (B) | Both core images (B) |
+| --- | ---: | ---: | ---: | ---: |
+| Smartwatch | 232,840 | 420,920 | 29,380 | 644,312 |
+| Voice wearable | 204,960 | 389,080 | 29,012 | 612,472 |
+
+The totals use the previous separately linked 223,392 B network-core controller
+(18,152 B private static SRAM), with identical Nordic source/toolchain pins.
+The network image does not occupy application-core flash. The app-core static
+figures include linker alignment and exclude the shared 32 KiB region, runtime
+heap, BLE/TLS buffers and worker stacks. The two 4 KiB BLE TX stack reservations
+and the 4 KiB LPWORK reservation are configuration costs, not stack high-water
+measurements.
+
+The real credential store cannot yet admit a protected key on Nordic. A normal
+watch link using both overlays was 412,560 B flash / 29,052 B private static
+SRAM. The final ELF retained the TLS handshake and transfer paths, but omitted
+the identity initialization path. To measure the full prospective connected
+product code, apply the small [link-retention patch](wearable-connectivity-link.patch)
+in a disposable checkout. It uses `std::hint::black_box` on the actual credential
+result and protection value so the optimizer cannot remove the protected-key
+admission branch at build time. The values, admission checks and failure behavior
+are the same. No synthetic key or entropy provider is installed. Both measured
+ELFs retain `tls_rng_admitted`, `psa_crypto_init`, `mbedtls_ssl_handshake`,
+`mbedtls_ssl_read`, `mbedtls_ssl_write`, `bt_gatt_register`, `rpmsghci_register`
+and `nrf53_rptun_init`. The Nordic entropy gate still rejects startup. These are
+link-only estimates for target sizing, not running connected products.
+
+Reproduce in a separate checkout at the measured revision, with the two overlays
+and patch from this report available and the ordinary Nordic native build tools:
+
+```sh
+git apply --unidiff-zero tests/rtos-characterization/wearable-connectivity-link.patch
+cargo nxrs build smartwatch-nrf5340 \
+  --overlay tests/profiles/nrf5340-dk-ble.overlay.toml \
+  --overlay tests/profiles/nrf5340-wearable-connected-link.overlay.toml \
+  --out target/nrf5340-watch-connected-link
+cargo nxrs build voice_wearable-nrf5340 \
+  --overlay tests/profiles/nrf5340-dk-ble.overlay.toml \
+  --overlay tests/profiles/nrf5340-wearable-connected-link.overlay.toml \
+  --out target/nrf5340-voice-connected-link
+# Discard the link-retention edits before ordinary product builds.
+git apply --reverse --unidiff-zero tests/rtos-characterization/wearable-connectivity-link.patch
+```
+
+Both measured app-core binaries fit the raw 456 KiB slot size from the earlier
+MCUboot fixture. Signed production layout, network-core image compatibility,
+real credential/entropy providers, native wireless behavior and combined-load
+runtime budgets remain in [#718](https://github.com/yongkyuns/nxrs/issues/718).
+
 ## Runtime evidence and cost
 
 - Voice captures 16 kHz mono, 320 samples per 20 ms block, 32 kB/s PCM or
