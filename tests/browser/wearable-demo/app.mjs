@@ -6,11 +6,89 @@ let module;
 let running = true;
 let lastTick = performance.now();
 let lastDraws = -1;
-const put = (id, value) => { $(id).textContent = value ?? 'Unavailable'; };
+// Phone data remains available when the device disconnects or restarts.
+const healthArchive = new Map();
+let savedAudio = null;
+let savedClip = null;
+let savedEnd = null;
+let renderedRecords = '';
+
+const put = (id, value) => { const element = $(id); const text = String(value ?? 'Unavailable'); if (element.textContent !== text) element.textContent = text; };
 const status = () => {
   const pointer = firmware.status(app);
   return JSON.parse(new TextDecoder().decode(new Uint8Array(firmware.memory.buffer, pointer, firmware.status_len())));
 };
+function connection(prefix, connected) {
+  const label = $(`${prefix}-connection`);
+  label.dataset.connected = String(connected);
+  label.textContent = connected ? 'Paired' : 'Disconnected';
+  $(`${prefix}-connect`).checked = connected;
+}
+function download(prefix, state) {
+  put(`${prefix}-download`, state.state);
+  const bar = $(`${prefix}-progress`);
+  bar.max = Math.max(1, state.total_records);
+  bar.value = state.records + (state.record_bytes ? state.offset/state.record_bytes : 0);
+  put(`${prefix}-transfer-detail`, state.total_records ? `${state.records} / ${state.total_records} records · ${state.received_bytes.toLocaleString()} bytes${state.offset ? ` · record offset ${state.offset}` : ""}` : 'No transfer yet');
+  $(`${prefix}-sync`).disabled = state.active;
+}
+function plot(id, samples, low, high, bars = false) {
+  const canvas = $(id);
+  if (!canvas || canvas.getClientRects().length === 0) return;
+  const ctx = canvas.getContext('2d');
+  const color = getComputedStyle(canvas).getPropertyValue('--blue');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle = ctx.fillStyle = color;
+  const y = value => canvas.height * (1 - Math.min(1, Math.max(0,(value-low)/(high-low))));
+  if (bars) {
+    const step = canvas.width / 60;
+    samples.forEach((sample, i) => {
+      const height = Math.max(1, (1-y(sample)/canvas.height)*(canvas.height-4));
+      ctx.fillRect((60-samples.length+i)*step, (canvas.height-height)/2, Math.max(1,step-1),height);
+    });
+  } else {
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    let previous = false;
+    samples.forEach((sample,i) => {
+      if (sample === null) { previous = false; return; }
+      const x = (75-samples.length+i)*canvas.width/74;
+      if (previous) ctx.lineTo(x,y(sample)); else ctx.moveTo(x,y(sample));
+      previous = true;
+    });
+    ctx.stroke();
+  }
+}
+function renderHealth(records) {
+  for (const record of records) healthArchive.set(record.id, record);
+  put('watch-synced', healthArchive.size);
+  $('watch-empty').hidden = healthArchive.size > 0;
+  $('watch-history-list').hidden = healthArchive.size === 0;
+  const recent = [...healthArchive.values()].sort((a,b) => b.id-a.id).slice(0,8);
+  const signature = JSON.stringify(recent);
+  if (signature === renderedRecords) return;
+  renderedRecords = signature;
+  const rows = recent.map(record => {
+    const row = document.createElement('tr');
+    if (record.gap !== 'None') row.title = `Missing samples before record: ${record.gap}`;
+    const time = record.minute === null ? '—' : new Date(record.minute*60000).toISOString().slice(11,16);
+    for (const value of [time, record.steps, record.pulse, record.temperature === null ? null : (record.temperature/100).toFixed(2)]) {
+      const cell = document.createElement('td'); cell.textContent = value ?? '—'; row.append(cell);
+    }
+    return row;
+  });
+  $('watch-records').replaceChildren(...rows);
+}
+function renderRecording(state) {
+  if (state.archive_id !== null && state.archive_id !== savedClip) {
+    savedClip = state.archive_id;
+    savedEnd = state.archive_end;
+    savedAudio = new Int16Array(firmware.memory.buffer, firmware.audio_ptr(), firmware.audio_len()).slice();
+  }
+  put('voice-clip-title', savedAudio ? 'Saved voice clip' : 'No clip received');
+  put('voice-clip-duration', savedAudio ? `${(savedAudio.length/16000).toFixed(2)} s · ${savedAudio.length.toLocaleString()} samples · ${savedEnd}` : '');
+  $('voice-play').hidden = $('voice-play').disabled = !savedAudio?.length;
+}
 function render() {
   const s = status();
   if (!isVoice) {
@@ -29,12 +107,21 @@ function render() {
       context.putImageData(image, 0, 0);
       lastDraws = s.draws;
     }
-    for (const key of ['page', 'steps', 'history', 'draws', 'bytes', 'message', 'synced']) put(`watch-${key}`, s[key]);
+    for (const key of ['page', 'steps', 'history', 'draws', 'bytes', 'message']) put(`watch-${key}`, s[key]);
     put('watch-pulse', s.pulse === null ? null : `${s.pulse} bpm`);
     put('watch-temperature', s.temperature === null ? null : `${(s.temperature / 100).toFixed(2)} °C`);
     put('watch-alarm', s.alarm.startsWith('Armed') ? 'Armed' : s.alarm);
-    put('watch-notification', s.notice ?? 'None');
+    connection('watch', s.connected);
+    put('watch-notification', s.phone_notice ?? 'None');
+    put('watch-notice-status', s.notice_status);
+    $('watch-ack').hidden = $('watch-ack').disabled = !s.dismiss_requested;
+    $('watch-notice').disabled = !s.connected;
     put('watch-grant', s.granted ? 'Granted' : 'Denied');
+    $('watch-grant').dataset.granted = String(s.granted);
+    download('watch', s.download);
+    renderHealth(s.phone_records);
+    plot('raw-accel', s.raw_accel, 6, 14);
+    plot('raw-optical', s.raw_optical, 8500, 11500);
     $('activity-shortcuts').hidden = s.page !== 'Activity';
     $('alert-shortcuts').hidden = s.page !== 'Alerts';
     put('battery-value', `${s.battery}%`);
@@ -44,12 +131,16 @@ function render() {
     put('voice-end', s.end ?? '—');
     put('voice-outcome', s.outcome ?? '—');
     put('voice-microphone', s.led ? 'Capturing' : 'Idle (closed)');
-    put('voice-owner', s.led ? 'Processing audio' : s.feedback === 'AwaitingReply' ? 'Waiting for peer / deadline' : 'Waiting for an event');
     $('indicator').classList.toggle('on', s.led);
     $('indicator').setAttribute('aria-label', `Recording LED ${s.led ? 'on' : 'off'}`);
     $('physical-button').setAttribute('aria-pressed', String(s.pressed));
     put('voice-hold', s.pressed ? 'Release button' : 'Hold button');
-    $('voice-play').disabled = !s.playback;
+    connection('voice', s.connected);
+    put('voice-phone-activity', s.phone_activity);
+    put('voice-received', `${(s.received_samples / 16000).toFixed(2)} s received`);
+    plot('voice-waveform', s.waveform, 0, 32768, true);
+    download('voice', s.download);
+    renderRecording(s);
   }
 }
 function tick() {
@@ -78,7 +169,7 @@ function reboot() {
   running = true;
   lastTick = performance.now();
   lastDraws = -1;
-  put('watch-pause', 'Pause clock');
+  put('watch-pause', 'Pause simulation');
   render();
 }
 function bindWatch() {
@@ -98,10 +189,10 @@ function bindWatch() {
     firmware.touch(0, x, y); firmware.touch(2, x, y);
   }));
   $('activity').addEventListener('change', e => action(() => firmware.control(app, 0, Number(e.target.value))));
-  check('sensors', 1); check('watch-connect', 2); control('watch-notice', 3); control('watch-clock', 5); control('watch-sync', 6); control('watch-remote-alarm', 7); control('watch-clear-alarm', 8);
+  check('sensors', 1); check('skin-contact', 10); check('watch-connect', 2); $('watch-notice').addEventListener('click', () => action(() => firmware.control(app, 3, Number($('watch-notice-title').value)))); control('watch-ack', 9); $('pulse-source').addEventListener('change', e => action(() => firmware.control(app, 11, Number(e.target.value)))); control('watch-clock', 5); control('watch-sync', 6); control('watch-remote-alarm', 7); control('watch-clear-alarm', 8);
   $('watch-battery').addEventListener('input', e => action(() => firmware.control(app, 4, Number(e.target.value))));
   $('watch-minute').addEventListener('click', () => action(() => firmware.advance(app, 60000)));
-  $('watch-pause').addEventListener('click', () => { tick(); running = !running; put('watch-pause', running ? 'Pause clock' : 'Resume clock'); render(); });
+  $('watch-pause').addEventListener('click', () => { tick(); running = !running; put('watch-pause', running ? 'Pause simulation' : 'Resume simulation'); render(); });
 }
 function bindVoice() {
   const physical = $('physical-button');
@@ -118,10 +209,9 @@ function bindVoice() {
   control('voice-cancel',4); control('voice-sync',5); control('voice-fault',6);
   $('voice-idle').addEventListener('click', () => action(() => firmware.advance(app, 60000)));
   $('voice-play').addEventListener('click', async () => {
-    const count = firmware.audio_len();
-    if (!count) return;
-    const pointer = firmware.audio_ptr();
-    const data = new Int16Array(firmware.memory.buffer, pointer, count).slice();
+    if (!savedAudio?.length) return;
+    const data = savedAudio;
+    const count = data.length;
     const context = new AudioContext();
     try {
       await context.resume();

@@ -3,6 +3,8 @@
 mod devices;
 #[path = "../../../support/panel.rs"]
 mod panel;
+mod phone;
+mod sensors;
 mod voice;
 mod watch;
 

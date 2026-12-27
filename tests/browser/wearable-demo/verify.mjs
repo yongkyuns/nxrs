@@ -30,7 +30,7 @@ test('watch pixels, gestures, health freshness, alert and history consent', asyn
   const first = pixels();
   assert.equal(state(0).page,'Home');
   e.advance(0,6000);
-  assert.equal(state(0).pulse,60);
+  assert.ok(Math.abs(state(0).pulse - 60) <= 1 && state(0).pulse !== null);
   assert.equal(state(0).temperature,3625);
   e.advance(0,100);
   const stable = state(0).draws;
@@ -46,7 +46,16 @@ test('watch pixels, gestures, health freshness, alert and history consent', asyn
   assert.equal(state(0).steps,null);
   assert.equal(state(0).temperature,null);
   e.control(0,0,0); e.control(0,1,1); e.advance(0,6000);
-  assert.equal(state(0).pulse,60);
+  assert.ok(Math.abs(state(0).pulse - 60) <= 1 && state(0).pulse !== null);
+  e.control(0,11,90); e.advance(0,9000);
+  assert.ok(state(0).pulse !== null && Math.abs(state(0).pulse - 90) <= 2);
+  assert.ok(state(0).raw_optical.some(value => value > 10400));
+  e.control(0,10,0); e.advance(0,1000);
+  assert.equal(state(0).pulse,null); assert.equal(state(0).temperature,null);
+  assert.ok(state(0).raw_optical.slice(-20).every(value => value === null));
+  assert.notEqual(state(0).steps,null);
+  e.control(0,10,1); e.control(0,11,60); e.advance(0,9000);
+  assert.ok(state(0).pulse !== null && Math.abs(state(0).pulse - 60) <= 1);
   tap(170,220); tap(120,163);
   assert.match(state(0).alarm,/^Armed/);
   e.advance(0,60000);
@@ -55,12 +64,19 @@ test('watch pixels, gestures, health freshness, alert and history consent', asyn
   tap(120,163); assert.equal(state(0).alarm,'Off');
   e.control(0,2,1); e.control(0,3,0);
   assert.equal(state(0).notice,'MEETING AT 10');
-  tap(120,80); assert.equal(state(0).notice,null);
+  tap(120,80); assert.equal(state(0).notice,'MEETING AT 10');
+  assert.equal(state(0).notice_status,'Dismissal requested');
+  e.control(0,9,0); assert.equal(state(0).notice,null);
+  assert.equal(state(0).notice_status,'Dismissed');
   tap(120,220); e.control(0,6,0); assert.equal(state(0).synced,0);
   tap(120,110); assert.equal(state(0).granted,true);
-  e.control(0,6,0); assert.equal(state(0).synced,1);
+  e.control(0,6,0); e.advance(0,100); assert.equal(state(0).synced,1);
+  const summary = state(0).phone_records[0];
+  assert.equal(summary.temperature,3625); assert.ok(Math.abs(summary.pulse-60)<=1);
+  assert.equal(summary.steps,state(0).steps);
   e.control(0,2,0); e.control(0,2,1); e.control(0,6,0);
-  assert.equal(state(0).granted,false); assert.equal(state(0).synced,0);
+  assert.equal(state(0).granted,false); assert.equal(state(0).synced,1);
+  assert.equal(state(0).download.state,"History: Unavailable");
 });
 
 test('voice capture and peer behavior from observed button gestures', async () => {
@@ -72,21 +88,35 @@ test('voice capture and peer behavior from observed button gestures', async () =
   assert.equal(state(1).feedback,'AwaitingReply');
   assert.equal(state(1).accepted,state(1).committed);
   assert.ok(state(1).committed > 30000);
+  assert.equal(state(1).received_samples,state(1).committed);
+  const livePeaks = state(1).waveform;
+  assert.ok(livePeaks.some(peak => peak > 1000));
   e.advance(1,600); assert.equal(state(1).outcome,'Replied(Timer(300))');
+  assert.equal(state(1).phone_activity,'Timer set · 5 min');
   assert.equal(state(1).led,false);
-  e.control(1,5,0); assert.equal(e.audio_len(),0);
+  e.control(1,5,0); e.advance(1,100); assert.equal(e.audio_len(),0);
+  assert.equal(state(1).download.state,'History: Unavailable');
   voiceTap(); voiceTap(); voiceTap(); hold();
-  e.control(1,3,1); e.control(1,5,0); assert.equal(e.audio_len(),0);
-  e.control(1,3,0); e.control(1,5,0);
-  assert.equal(e.audio_len(),state(1).committed);
-  const pcm = new Int16Array(e.memory.buffer,e.audio_ptr(),e.audio_len());
-  assert.ok(pcm.some(value => Math.abs(value) > 1000));
-  // Replaced peers cannot use the local grant.
-  e.control(1,0,0); e.control(1,0,1); assert.equal(e.audio_len(),0); e.control(1,5,0);
+  e.control(1,3,1); e.control(1,5,0); e.advance(1,100); assert.equal(e.audio_len(),0);
+  e.control(1,3,0); e.control(1,5,0); e.advance(1,80);
+  const partial = state(1).download;
+  assert.equal(partial.active,true); assert.ok(partial.offset > 0);
   assert.equal(e.audio_len(),0);
-  // The disconnected grant is retired; a fresh three-tap selection can sync again.
+  e.control(1,0,0); e.advance(1,1000);
+  assert.equal(state(1).download.received_bytes,partial.received_bytes);
+  assert.match(state(1).download.state,/Interrupted/);
+  // Replaced peers cannot use the local grant; partial bytes remain on the phone.
+  e.control(1,0,1); e.control(1,5,0); e.advance(1,100);
+  assert.equal(state(1).download.state,'History: Unavailable');
+  assert.equal(state(1).download.received_bytes,partial.received_bytes);
   voiceTap(); voiceTap(); voiceTap(); hold();
-  e.control(1,5,0); assert.equal(e.audio_len(),state(1).committed);
+  e.control(1,5,0); e.advance(1,6000);
+  assert.equal(state(1).download.state,'Complete');
+  assert.equal(e.audio_len(),state(1).committed);
+  const pcm = new Int16Array(e.memory.buffer,e.audio_ptr(),e.audio_len()).slice();
+  assert.ok(pcm.some(value => Math.abs(value) > 1000));
+  const tail = pcm.slice(-livePeaks.length*320);
+  assert.deepEqual(livePeaks,livePeaks.map((_,i) => Math.max(...Array.from(tail.slice(i*320,(i+1)*320),Math.abs))));
   voiceTap(); // stop the new active grant
   voiceTap(); hold(); e.advance(1,1200); voiceTap();
   assert.equal(state(1).outcome,'LocalOnly');
@@ -118,8 +148,17 @@ test('watch reboot recovers flash history, revokes peer and commits a new summar
   assert.equal(after.state(0).synced,0);
   after.e.advance(0,60000);
   assert.equal(after.state(0).history,2);
-  after.tap(120,220); after.tap(120,110); after.e.control(0,6,0);
-  assert.equal(after.state(0).synced,2);
+  after.tap(120,220); after.tap(120,110); after.e.control(0,6,0); after.e.advance(0,60);
+  assert.equal(after.state(0).synced,1);
+  after.e.control(0,2,0);
+  for (let i=0; i<10; i++) after.e.advance(0,60000);
+  after.e.control(0,2,1); after.e.control(0,6,0);
+  assert.equal(after.state(0).synced,1);
+  after.tap(120,110); after.e.control(0,6,0); after.e.advance(0,1000);
+  assert.equal(after.state(0).synced,12);
+  assert.equal(after.state(0).phone_records.length,12);
+  assert.equal(after.state(0).download.received_bytes,12*17);
+  assert.equal(after.state(0).download.state,'Complete');
 });
 
 test('voice reboot preserves committed clip bytes and discards interrupted capture state', async () => {
@@ -130,7 +169,7 @@ test('voice reboot preserves committed clip bytes and discards interrupted captu
   const committed = before.state(1).committed;
   assert.ok(committed > 0);
   before.voiceTap(); before.voiceTap(); before.voiceTap(); before.hold();
-  before.e.control(1,5,0);
+  before.e.control(1,5,0); before.e.advance(1,6000);
   const expected = new Int16Array(before.e.memory.buffer,before.e.audio_ptr(),before.e.audio_len()).slice();
   assert.equal(expected.length,committed);
   before.voiceTap(); // revoke the grant and stop the sync gesture
@@ -142,10 +181,10 @@ test('voice reboot preserves committed clip bytes and discards interrupted captu
   assert.equal(after.state(1).led,false);
   assert.equal(after.state(1).connected,false);
   assert.equal(after.state(1).retained,committed);
-  after.e.control(1,0,1); after.e.control(1,5,0);
+  after.e.control(1,0,1); after.e.control(1,5,0); after.e.advance(1,100);
   assert.equal(after.e.audio_len(),0);
   after.voiceTap(); after.voiceTap(); after.voiceTap(); after.hold();
-  after.e.control(1,5,0);
+  after.e.control(1,5,0); after.e.advance(1,6000);
   assert.deepEqual(new Int16Array(after.e.memory.buffer,after.e.audio_ptr(),after.e.audio_len()),expected);
   after.voiceTap(); after.e.button(1); after.e.advance(1,1400); after.e.button(0);
   after.e.advance(1,600);
