@@ -89,3 +89,30 @@ PDM model's failure. Both Nordic native builds use the shared capture state
 machine; family-specific header bindings supply MMIO addresses, GPIO and the
 clock configuration. Renode verifies the nRF52840 path, and physical microphone
 and nRF5340 model qualification remain separate.
+
+## BLE H4 and GATT
+
+This test connects the native Nordic UART1 driver and NuttX H4 shim to the
+same Bumble controller and modeled BLE link used by the tracker fixtures. It
+selects legacy advertising, matching the NuttX host's supported HCI reporting
+mode. Install the pinned host peer dependencies from the [tracker test setup](../tracker-sim/README.md).
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/ble/Cargo.toml \
+  --bin gatt-client --profile nrf52840-dk-ble-renode \
+  --target-c-source tests/nuttx-std/tracker-sim/h4_init.c \
+  --out target/nordic-ble
+
+python3 tests/nuttx-std/renode/ble.py \
+  --image target/nordic-ble/nuttx/nuttx \
+  --out target/nordic-ble-test --rtc-source NRF52840_RTC.cs \
+  --platforms /path/to/renode/platforms
+```
+
+The existing GATT fixture scans, connects, discovers, writes and reads back
+100 independent 20-byte values, disconnects and joins its workers. Renode
+runs it twice on one firmware boot; the host checks all 200 values and the
+command exit codes. This tests the real Nordic UART, H4, NuttX BLE host and
+Rust GATT HAL. The controller and peer exchange are modeled. Product TLS
+pairing, protected credential provisioning and physical radio behavior require
+separate qualification.
