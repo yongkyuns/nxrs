@@ -1,0 +1,96 @@
+Subject: [PATCH] sim: size shared memory once across native peers
+
+Darwin rejects a second ftruncate and reports a page-rounded shared-memory
+extent. Reuse a matching existing region, including a racing same-size
+creator. On Linux serialize size checks and initialization with the shm fd
+lock, so concurrent requests cannot resize a live mapping.
+
+diff --git a/arch/sim/src/sim/posix/sim_hostmemory.c b/arch/sim/src/sim/posix/sim_hostmemory.c
+index 85cd7b90..4610213e 100644
+--- a/arch/sim/src/sim/posix/sim_hostmemory.c
++++ b/arch/sim/src/sim/posix/sim_hostmemory.c
+@@ -29,10 +29,14 @@
+ #include <unistd.h>
+ #include <string.h>
+ #include <stdlib.h>
++#include <stdint.h>
+ 
+ #include <sys/mman.h>
+ #include <sys/stat.h>
+ #include <sys/queue.h>
++#ifndef __APPLE__
++#include <sys/file.h>
++#endif
+ 
+ #ifdef __APPLE__
+ #include <malloc/malloc.h>
+@@ -96,10 +100,24 @@ void host_freeheap(void *mem)
+ 
+ void *host_allocshmem(const char *name, size_t size)
+ {
++  struct stat statbuf;
++  size_t length = size;
+   void *mem;
+   int oflag;
+   int ret;
+   int fd;
++#ifdef __APPLE__
++  long pagesize = sysconf(_SC_PAGESIZE);
++
++  /* Darwin reports shared-memory sizes rounded to a host page. */
++
++  if (pagesize <= 0 || size > SIZE_MAX - (size_t)pagesize + 1)
++    {
++      return NULL;
++    }
++
++  length = (size + pagesize - 1) / pagesize * pagesize;
++#endif
+ 
+   oflag = O_RDWR | O_CREAT;
+   fd = host_uninterruptible(shm_open, name, oflag, S_IRUSR | S_IWUSR);
+@@ -108,12 +126,43 @@ void *host_allocshmem(const char *name, size_t size)
+       return NULL;
+     }
+ 
+-  ret = host_uninterruptible(ftruncate, fd, size);
++#ifndef __APPLE__
++  /* POSIX shm on Linux is resizable. Serialize the first sizing operation
++   * between openers; closing fd releases the lock.
++   */
++
++  ret = host_uninterruptible(flock, fd, LOCK_EX);
+   if (ret < 0)
+     {
+       host_uninterruptible(close, fd);
+       return NULL;
+     }
++#endif
++
++  /* Darwin permits sizing a POSIX shared-memory object only once. Reuse
++   * an existing object of the requested extent (page-rounded on Darwin),
++   * and accept a concurrent creator that set the same extent.
++   */
++
++  ret = host_uninterruptible(fstat, fd, &statbuf);
++  if (ret == 0 && statbuf.st_size == 0)
++    {
++      ret = host_uninterruptible(ftruncate, fd, length);
++      if (ret < 0)
++        {
++          ret = host_uninterruptible(fstat, fd, &statbuf);
++        }
++      else
++        {
++          statbuf.st_size = length;
++        }
++    }
++
++  if (ret < 0 || statbuf.st_size < 0 || (size_t)statbuf.st_size != length)
++    {
++      host_uninterruptible(close, fd);
++      return NULL;
++    }
+ 
+   mem = host_uninterruptible(mmap, NULL, size,
+                              PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);

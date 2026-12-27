@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <limits.h>
 #include <string.h>
+#include <time.h>
 
 #define FAR
 #define OK 0
@@ -15,10 +16,10 @@
 #define end_packed_struct __attribute__((packed))
 typedef unsigned irqstate_t;
 typedef struct { int live; int signs; } sem_t;
-struct rpmsg_endpoint { int unused; };
+struct rpmsg_endpoint { uint32_t addr, dest_addr; bool ready; };
 static unsigned critical, posts, releases;
 static int mode;
-enum { SUCCESS, TIMEOUT, SEND_ERROR, CANCEL, CANCEL_BEFORE_SEND, SMALL_BUFFER, NESTED };
+enum { SUCCESS, TIMEOUT, SEND_ERROR, CANCEL, CANCEL_BEFORE_SEND, SMALL_BUFFER, NESTED, NO_BUFFER, CREDIT_DELAY, READY_DELAY, STALE_READY };
 static irqstate_t enter_critical_section(void) { return critical++; }
 static void leave_critical_section(irqstate_t flags) { assert(critical == flags + 1); critical = flags; }
 static int nxsem_init(sem_t *sem, int shared, int count)
@@ -28,10 +29,34 @@ static int rpmsg_post(struct rpmsg_endpoint *ept, sem_t *sem)
 { (void)ept; assert(sem->live); posts++; sem->signs++; return 0; }
 static int rpmsg_send_nocopy(struct rpmsg_endpoint *, void *, int);
 static void *rpmsg_get_tx_payload_buffer(struct rpmsg_endpoint *, uint32_t *, bool);
-static bool is_rpmsg_ept_ready(struct rpmsg_endpoint *ept) { return ept != NULL; }
+static bool is_rpmsg_ept_ready(struct rpmsg_endpoint *ept) { return ept && ept->ready; }
+static uint32_t now_ms;
+static void clock_systime_timespec(struct timespec *ts)
+{ *ts = (struct timespec){ now_ms / 1000, (now_ms % 1000) * 1000000L }; }
+#ifndef CLOCK_MONOTONIC
+#define CLOCK_MONOTONIC 1
+#endif
+static void clock_timespec_add(const struct timespec *a, const struct timespec *b, struct timespec *out)
+{
+  long ns = a->tv_nsec + b->tv_nsec;
+  *out = (struct timespec){a->tv_sec + b->tv_sec + ns / 1000000000L, ns % 1000000000L};
+}
+static int clock_timespec_compare(const struct timespec *a, const struct timespec *b)
+{ return a->tv_sec == b->tv_sec ? (int)(a->tv_nsec - b->tv_nsec) : (a->tv_sec > b->tv_sec ? 1 : -1); }
+static int nxsem_get_value(sem_t *sem, int *count) { *count = sem->signs; return 0; }
+static int nxsem_post(sem_t *sem) { assert(sem->live); sem->signs++; return 0; }
+static int nxsem_clockwait_uninterruptible(sem_t *, int, const struct timespec *);
+static int rpmsg_clockwait(struct rpmsg_endpoint *, sem_t *, const struct timespec *);
+static int rpmsg_reserve_tx(struct rpmsg_endpoint *, void **, uint32_t *, sem_t *, const struct timespec *);
+static int rpmsg_return_tx(struct rpmsg_endpoint *ept, void *msg);
+static int rpmsg_send_offchannel_nocopy(struct rpmsg_endpoint *ept, uint32_t src,
+                                     uint32_t dst, void *msg, int len)
+{ (void)src; (void)dst; return rpmsg_send_nocopy(ept, msg, len); }
 static int rpmsg_wait(struct rpmsg_endpoint *, sem_t *);
 static void rpmsg_release_tx_buffer(struct rpmsg_endpoint *ept, void *msg)
 { (void)ept; (void)msg; releases++; }
+static int rpmsg_return_tx(struct rpmsg_endpoint *ept, void *msg)
+{ rpmsg_release_tx_buffer(ept, msg); return 0; }
 #include "rpmsghci-types.h"
 #ifdef STOCK
 struct rpmsghci_s { struct rpmsg_endpoint ept; };
@@ -59,7 +84,8 @@ static uint8_t tx[64];
 static void *rpmsg_get_tx_payload_buffer(struct rpmsg_endpoint *endpoint,
                                          uint32_t *space, bool wait)
 {
-  (void)wait;
+  assert(!wait);
+  if (mode == NO_BUFFER) return NULL;
   if (mode == CANCEL_BEFORE_SEND)
     {
       rpmsghci_cancel(endpoint, &pending);
@@ -119,6 +145,62 @@ static int rpmsg_wait(struct rpmsg_endpoint *endpoint, sem_t *sem)
   return 0;
 }
 
+static int rpmsg_reserve_tx(struct rpmsg_endpoint *endpoint, void **buffer,
+                            uint32_t *space, sem_t *cancel,
+                            const struct timespec *deadline)
+{
+  (void)cancel;
+  if (mode == NO_BUFFER)
+    {
+      now_ms = deadline->tv_sec * 1000 + deadline->tv_nsec / 1000000;
+      *buffer = NULL;
+      return -ETIMEDOUT;
+    }
+  if (mode == CREDIT_DELAY) now_ms += 100;
+  *buffer = rpmsg_get_tx_payload_buffer(endpoint, space, false);
+  return *buffer ? 0 : -EAGAIN;
+}
+
+static int rpmsg_clockwait(struct rpmsg_endpoint *endpoint, sem_t *sem,
+                           const struct timespec *deadline)
+{
+  struct timespec now;
+  clock_systime_timespec(&now);
+#ifndef STOCK
+  uint32_t end = deadline->tv_sec * 1000 + deadline->tv_nsec / 1000000;
+  assert(end - now_ms == (mode == CREDIT_DELAY ? 1900u : 2000u));
+#endif
+  return rpmsg_wait(endpoint, sem);
+}
+
+static int nxsem_clockwait_uninterruptible(sem_t *sem, int clockid,
+                                           const struct timespec *deadline)
+{
+  assert(clockid == CLOCK_MONOTONIC);
+  uint32_t end = deadline->tv_sec * 1000 + deadline->tv_nsec / 1000000;
+#ifndef STOCK
+  if (mode == READY_DELAY)
+    {
+      now_ms += 20;
+      ept.ready = true;
+      rpmsghci_bound(&pending);
+      rpmsghci_ready_changed(&pending);
+    }
+  else if (mode == STALE_READY && now_ms + 10 < end)
+    {
+      now_ms += 10;
+      rpmsghci_ready_changed(&pending);
+    }
+#endif
+  if (sem->signs)
+    {
+      sem->signs--;
+      return 0;
+    }
+  now_ms = end;
+  return -ETIMEDOUT;
+}
+
 int main(void)
 {
   struct rpmsghci_header_s msg = {0};
@@ -126,7 +208,17 @@ int main(void)
   assert(request(&msg) == 0); /* Wrong: the peer returned -ERANGE. */
 #else
   assert(request(&msg) == -ENOTCONN);
-  rpmsghci_bound(&pending);
+  mode = STALE_READY;
+  assert(rpmsghci_wait_bound(&ept, &pending, 50) == -ETIMEDOUT);
+  assert(now_ms == 50 && pending.ready_waiter == NULL);
+  mode = READY_DELAY;
+  assert(rpmsghci_wait_bound(&ept, &pending, 50) == 0);
+  assert(now_ms == 70 && pending.ready_waiter == NULL);
+  mode = NO_BUFFER;
+  assert(request(&msg) == -ETIMEDOUT && now_ms == 2070);
+  mode = CREDIT_DELAY;
+  assert(request(&msg) == -ERANGE && now_ms == 2170);
+  mode = SUCCESS;
   assert(request(&msg) == -ERANGE);
   mode = TIMEOUT;
   assert(request(&msg) == -ETIMEDOUT);

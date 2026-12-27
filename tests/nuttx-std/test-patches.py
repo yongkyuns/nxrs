@@ -1821,6 +1821,19 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                                         text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_sim_shared_memory_reopen(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        native = (source / "arch/sim/src/sim/posix/sim_hostmemory.c").read_text()
+        (self.base / "sim-shmem-allocator.h").write_text(
+            function_definition(native, "void *host_allocshmem("))
+        binary = self.base / "sim-shmem"
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-I", str(self.base), str(ROOT / "tests/nuttx-std/sim-shmem.c"),
+                        "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_rpmsghci_reply_ownership(self):
         source, _, _, _ = self.fixture("nuttx")
         driver = source / "drivers/wireless/bluetooth"
