@@ -4,22 +4,23 @@
 
 pub mod ble;
 mod gesture;
+pub use gesture::Gesture;
 mod peer;
 mod record;
 pub mod runtime;
 
-use audio::{codec::ima_adpcm, OrderedBlock, OrderedError, OrderedFault, SAMPLES_PER_BLOCK};
+use audio::{OrderedBlock, OrderedError, OrderedFault, SAMPLES_PER_BLOCK, codec::ima_adpcm};
 use connectivity::ble::transfer::{HistoryDemand, HistoryStatus};
 use flash::Partition;
 use peer::Live;
 pub use peer::{
-    AssistantPeer, Command, LiveOutcome, PeerError, PendingReason, Reply, LIVE_DEADLINE_US,
+    AssistantPeer, Command, LIVE_DEADLINE_US, LiveOutcome, PeerError, PendingReason, Reply,
 };
 use recording::{Cursor, History, Record, RecordMeta};
 use std::num::NonZeroU32;
 
 pub use record::{
-    ClipEnd, EndReason, AUDIO_FORMAT, END_BYTES, END_FORMAT, MAX_BATCH_BYTES, VERSION,
+    AUDIO_FORMAT, ClipEnd, END_BYTES, END_FORMAT, EndReason, MAX_BATCH_BYTES, VERSION,
 };
 
 pub const REPLY_TIMEOUT_US: u64 = 5_000_000;
@@ -333,7 +334,8 @@ impl<'a, P: Partition, T: AssistantPeer> Voice<'a, P, T> {
         Ok(Directive::None)
     }
 
-    fn power_sensitive(&self) -> bool {
+    /// Whether work is active or the current peer has a history grant.
+    pub fn power_sensitive(&self) -> bool {
         !matches!(self.state, State::Idle) || self.history_peer.is_some()
     }
 

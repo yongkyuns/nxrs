@@ -1,5 +1,5 @@
 //! Ordered health processing on the selected IMU's acquisition task.
-use health_service::{ActivityTracker, MotionWindow, ACTIVITY_MAX_AGE_US};
+use crate::{ACTIVITY_MAX_AGE_US, ActivityTracker, MotionWindow};
 use imu::stream::{self, Handle};
 use imu::{Device, DeviceError, Event, ImuSample};
 use messaging::latest;
@@ -21,6 +21,13 @@ pub(super) enum View {
 }
 
 impl View {
+    pub(super) fn fault(self) -> Option<DeviceError> {
+        match self {
+            Self::Fault(error) => Some(error),
+            _ => None,
+        }
+    }
+
     pub(super) fn steps(self, now: Instant) -> Option<u32> {
         match self {
             Self::Current { steps, expires, .. } if now < expires => Some(steps),
@@ -93,7 +100,7 @@ impl Processor {
             Event::Temperature(_) => return false,
         };
         // Publish freshness on each admitted sample. Optical processing reads
-        // the motion evidence directly; the display wakes only for a visible
+        // the motion evidence directly; the consumer wakes only for a meaningful
         // value or motion validity change (which may hide pulse immediately).
         if let Some((publisher, motion)) = &mut self.motion {
             if let Some(observation) = observation {
@@ -159,6 +166,13 @@ impl Activity {
         }) {
             Ok(handle) => Self::Running { handle, reader },
             Err(error) => Self::Inactive(View::Fault(error)),
+        }
+    }
+
+    pub(super) fn initial_fault(&self) -> Option<DeviceError> {
+        match self {
+            Self::Inactive(view) => view.fault(),
+            Self::Running { .. } => None,
         }
     }
 
@@ -286,22 +300,5 @@ mod tests {
             )))
         );
         assert_eq!(reader.read(), View::Fault(DeviceError::Io));
-    }
-
-    #[test]
-    fn unavailable_or_unsupported_selected_imu_stays_inactive() {
-        let device = device::imu();
-        // The normal host has no selected device. The explicit mock profile
-        // offers only 100Hz, which cannot meet the activity cadence.
-        let expected = if device.default_config().is_ok() {
-            View::Fault(DeviceError::Unsupported)
-        } else {
-            View::Missing
-        };
-        let mut activity = Activity::start(device, None, || {
-            panic!("an unsupported source woke the owner")
-        });
-        assert_eq!(activity.reading(Instant::now()), (expected, None));
-        assert!(activity.is_quiescent());
     }
 }

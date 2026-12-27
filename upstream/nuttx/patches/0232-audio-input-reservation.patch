@@ -1,0 +1,28 @@
+Subject: [PATCH] audio: honor lower-half capture reservation
+
+A second capture descriptor was admitted without calling the lower-half
+reserve operation, bypassing its exclusive ownership check. Delegate
+capture admission to the lower half and preserve shared playback and
+multi-session behavior.
+
+diff --git a/audio/audio.c b/audio/audio.c
+--- a/audio/audio.c
++++ b/audio/audio.c
+@@ -1099,7 +1099,16 @@
+           audinfo("AUDIOIOC_RESERVE\n");
+           DEBUGASSERT(lower->ops->reserve != NULL);
+ 
+-          if (upper->head->flink)
++          /* A capture open must honor the lower-half reservation even
++           * when another descriptor is present. Shared playback and
++           * multi-session behavior retain their existing admission.
++           */
++
++          if (upper->head->flink
++#ifndef CONFIG_AUDIO_MULTI_SESSION
++              && upper->info.type == AUDIO_TYPE_OUTPUT
++#endif
++             )
+             {
+               break;
+             }

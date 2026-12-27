@@ -28,6 +28,8 @@
     ["examples", "NXRS examples", "Learning programs and optional application examples"],
     ["motion-tracker", "Motion Tracker in the browser", "Drive a NuttX dashboard, pair over BLE, and accelerate recorded sensor playback"],
     ["home-cam", "Home Cam in the browser", "Run the camera capture, JPEG encoding and stream pipeline in NuttX"],
+    ["smartwatch", "Smartwatch in the browser", "Try the watch display, gestures, activity and paired controls"],
+    ["voice-wearable", "Voice wearable in the browser", "Try button gestures, recording, offline behavior and paired voice transfer"],
     ["status", "Current status", "Implementation, validation and ongoing work"]
   ],
   "sections": [
@@ -36,7 +38,7 @@
     {"title": "Develop firmware", "pages": ["standard-library", "hardware", "services", "designing-applications", "controller", "pulse-controller", "io"]},
     {"title": "Configure and build", "pages": ["build-system", "profiles", "sensor-bus"]},
     {"title": "Test and debug", "pages": ["testing", "emulation", "performance", "troubleshooting"]},
-    {"title": "Examples and status", "pages": ["examples", "motion-tracker", "home-cam", "status"]}
+    {"title": "Examples and status", "pages": ["examples", "motion-tracker", "home-cam", "smartwatch", "voice-wearable", "status"]}
   ],
   "reference": [
     ["architecture.md", "Architecture"],

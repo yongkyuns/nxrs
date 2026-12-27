@@ -6,8 +6,14 @@ edition.workspace = true
 [lib]
 name = "health_service"
 
+[features]
+sources = ["dep:nxrs-messaging", "dep:nxrs-ppg", "dep:nxrs-temperature"]
+
 [dependencies]
 nxrs-imu = { path = "../../hal/imu" }
+nxrs-messaging = { path = "../../shared/messaging", default-features = false, features = ["latest"], optional = true }
+nxrs-ppg = { path = "../../hal/ppg", optional = true }
+nxrs-temperature = { path = "../../hal/temperature", optional = true }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }

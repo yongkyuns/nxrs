@@ -257,10 +257,10 @@ a stable nonzero `voice.history-id` in settings and prepare the dedicated raw
 recording storage explicitly; the application does not invent an identity or
 erase existing recordings. Changing the partition layout requires migration.
 
-The ordinary command cross-linked with this profile, all 134 native ABI and
-math checks passing. The image was 204,920 bytes and linked static SRAM was
-9,936 bytes (including alignment), compared with the initial 204,896/9,936 B
-configuration. These figures exclude allocated stacks,
+The ordinary command cross-linked at `4ccff75c` with this profile, passing
+all 142 native ABI and math checks after the OS capability and libc update.
+The image was 204,960 bytes and linked static SRAM was 9,936 bytes
+(including alignment). These figures exclude allocated stacks,
 heap and runtime high-water; the entry stack reservation is 24 KiB. A native
 model checks the actual board registration, independent partition geometry,
 one-shot allocation and failure rollback. No physical DK run was performed.

@@ -3,6 +3,8 @@
 
 mod activity;
 mod pulse;
+#[cfg(feature = "sources")]
+pub mod sources;
 pub use activity::ActivityTracker;
 pub use pulse::Pulse;
 

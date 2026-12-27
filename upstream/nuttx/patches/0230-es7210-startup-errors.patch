@@ -1,0 +1,261 @@
+Subject: [PATCH] audio: correct ES7210 power sequencing and propagate startup errors
+
+The existing reset routine activated the analog power-down bit and the
+ADC power-down/reset bits while trying to enable the microphones. Correct
+the stereo sequence for the 3.3 V analog supply and external 256fs clock;
+gate the unused ADC pair and leave the DLL running. The register choices
+follow the ES7210 datasheet and M5Stack CoreS3 microphone configuration.
+
+Retain the first failed I2C write or I2S setup operation and attempt to
+stop a partial I2S setup. No DMA buffers are submitted on these paths.
+
+diff --git a/drivers/audio/es7210.c b/drivers/audio/es7210.c
+--- a/drivers/audio/es7210.c
++++ b/drivers/audio/es7210.c
+@@ -192,115 +192,72 @@
+ }
+ 
+ /****************************************************************************
+- * Name: es7210_setmicgain
+- ****************************************************************************/
+-
+-static int es7210_setmicgain(FAR struct es7210_dev_s *priv, uint8_t gain)
+-{
+-  /* ES7210_ADC_PGA_POWER_ON (bit 4) must be set or the analog
+-   * front-end amplifier stays off and the ADC reads near-zero.
+-   * Reference: ESP-IDF driver writes (gain | 0x10) for all channels.
+-   */
+-
+-  es7210_writereg(priv, ES7210_ADC1_GAIN_REG43,
+-                  gain | ES7210_ADC_PGA_POWER_ON);
+-  es7210_writereg(priv, ES7210_ADC2_GAIN_REG44,
+-                  gain | ES7210_ADC_PGA_POWER_ON);
+-  es7210_writereg(priv, ES7210_ADC3_GAIN_REG45,
+-                  gain | ES7210_ADC_PGA_POWER_ON);
+-  es7210_writereg(priv, ES7210_ADC4_GAIN_REG46,
+-                  gain | ES7210_ADC_PGA_POWER_ON);
+-  return OK;
+-}
+-
+-/****************************************************************************
+  * Name: es7210_reset
++ *
++ * Description:
++ *   Configure standard I2S capture with external 256fs MCLK and a 3.3 V
++ *   analog supply. Register power-down bits are active high. Stereo uses
++ *   ADC1/2 and leaves the unused ADC3/4 powered down.
++ *
+  ****************************************************************************/
+ 
+ static int es7210_reset(FAR struct es7210_dev_s *priv)
+ {
+-  uint16_t lrck_div = ES7210_MCLK_MULTIPLE;
+-
+-  audinfo("ES7210 reset\n");
+-
+-  /* Software reset */
+-
+-  es7210_writereg(priv, ES7210_RESET_REG00, ES7210_RESET_CMD);
+-  up_mdelay(10);  /* 10ms for ES7210 to complete reset */
+-  es7210_writereg(priv, ES7210_RESET_REG00, ES7210_RESET_NORMAL);
+-
+-  /* Set the initialization time when device powers up */
+-
+-  es7210_writereg(priv, ES7210_TCT0_CHPINI_REG09, 0x30);
+-  es7210_writereg(priv, ES7210_TCT1_CHPINI_REG0A, 0x30);
+-
+-  /* Configure HPF for ADC1-4 */
+-
+-  es7210_writereg(priv, ES7210_ADC4_HPF_REG23, 0x2a);
+-  es7210_writereg(priv, ES7210_ADC3_HPF_REG22, 0x0a);
+-  es7210_writereg(priv, ES7210_ADC2_HPF_REG21, 0x2a);
+-  es7210_writereg(priv, ES7210_ADC1_HPF_REG20, 0x0a);
+-
+-  /* Set SDP: I2S format, 16-bit, normal I2S (no TDM).
+-   * REG11=0x60: I2S format, 16-bit word length
+-   * REG12=0x00: Normal I2S mode (NOT TDM).
+-   * NuttX I2S driver uses standard Philips mode, so ES7210 must
+-   * also be in normal I2S mode. The ESP-IDF reference example uses
+-   * TDM mode with i2s_channel_init_tdm_mode(), but NuttX doesn't
+-   * support TDM — so we must use normal I2S here.
+-   */
+-
+-  es7210_writereg(priv, ES7210_SDP_CFG1_REG11, ES7210_SDP_I2S_16BIT);
+-  es7210_writereg(priv, ES7210_SDP_CFG2_REG12, ES7210_SDP_NORMAL);
+-
+-  /* Configure analog power: VMID voltage selection */
+-
+-  es7210_writereg(priv, ES7210_ANALOG_SYS_REG40, ES7210_VMID_SELECT);
+-
+-  /* Set MIC bias to 2.87V */
+-
+-  es7210_writereg(priv, ES7210_MICBIAS12_REG41, ES7210_MICBIAS_2V87);
+-  es7210_writereg(priv, ES7210_MICBIAS34_REG42, ES7210_MICBIAS_2V87);
+-
+-  /* Set MIC gain (30dB) */
+-
+-  es7210_setmicgain(priv, ES7210_MIC_GAIN_30DB);
+-
+-  /* Power on individual MIC1-4 */
+-
+-  es7210_writereg(priv, ES7210_ADC12_MUTE_REG47, ES7210_MIC_POWER_ON);
+-  es7210_writereg(priv, ES7210_ADC34_MUTE_REG48, ES7210_MIC_POWER_ON);
+-  es7210_writereg(priv, ES7210_MIC3_CTL_REG49, ES7210_MIC_POWER_ON);
+-  es7210_writereg(priv, ES7210_MIC4_CTL_REG4A, ES7210_MIC_POWER_ON);
+-
+-  /* Set sample rate: LRCK divider = MCLK / FS = MCLK_MULTIPLE.
+-   * With MCLK = ES7210_MCLK_MULTIPLE * FS, the divider is constant
+-   * regardless of the actual sample rate, so compute it from the
+-   * defined multiple rather than hard-coding 48 kHz values.
+-   */
+-
+-  es7210_writereg(priv, ES7210_ADC_OSR_REG07, 0x20);
+-  es7210_writereg(priv, ES7210_MCLK_CTL_REG02, ES7210_MCLK_ADC_DIV1_DLL);
+-  es7210_writereg(priv, ES7210_MST_LRCDIVH_REG04,
+-                 (uint8_t)((lrck_div >> 8) & 0xff));
+-  es7210_writereg(priv, ES7210_MST_LRCDIVL_REG05,
+-                 (uint8_t)(lrck_div & 0xff));
+-
+-  /* Power down DLL */
+-
+-  es7210_writereg(priv, ES7210_DIGITAL_PDN_REG06, ES7210_DLL_POWER_DOWN);
+-
+-  /* Power on MIC1-4 bias & ADC1-4 & PGA1-4 */
+-
+-  es7210_writereg(priv, ES7210_MIC12_POWER_REG4B, ES7210_MIC_ADC_PGA_ON);
+-  es7210_writereg(priv, ES7210_MIC34_POWER_REG4C, ES7210_MIC_ADC_PGA_ON);
+-
+-  /* Enable device */
+-
+-  es7210_writereg(priv, ES7210_RESET_REG00, ES7210_CLK_OFF);
+-  es7210_writereg(priv, ES7210_RESET_REG00, ES7210_DEVICE_ON);
+-
+-  audinfo("ES7210 reset done\n");
++  const bool adc34 = priv->nchannels > 2;
++  const uint8_t gain = ES7210_MIC_GAIN_30DB | ES7210_ADC_PGA_POWER_ON;
++  const uint8_t setup[][2] =
++    {
++      { ES7210_RESET_REG00,          ES7210_DEVICE_ON },
++      { ES7210_CLK_ON_REG01,         0x1f }, /* Gate ADC clocks during setup */
++      { ES7210_DIGITAL_PDN_REG06,    0x00 }, /* DLL enabled */
++      { ES7210_ADC_OSR_REG07,        0x20 },
++      { ES7210_MODE_CFG_REG08,       0x10 }, /* Normal speed, slave */
++      { ES7210_TCT0_CHPINI_REG09,    0x30 },
++      { ES7210_TCT1_CHPINI_REG0A,    0x30 },
++      { ES7210_ADC1_HPF_REG20,       0x0a },
++      { ES7210_ADC2_HPF_REG21,       0x2a },
++      { ES7210_ADC3_HPF_REG22,       0x0a },
++      { ES7210_ADC4_HPF_REG23,       0x2a },
++      { ES7210_MCLK_CTL_REG02,       0xc1 }, /* 2x ADC clock, divide by 1 */
++      { ES7210_MST_LRCDIVH_REG04,    ES7210_MCLK_MULTIPLE >> 8 },
++      { ES7210_MST_LRCDIVL_REG05,    ES7210_MCLK_MULTIPLE & 0xff },
++      { ES7210_SDP_CFG1_REG11,       ES7210_SDP_I2S_16BIT },
++      { ES7210_SDP_CFG2_REG12,       ES7210_SDP_NORMAL },
++      { ES7210_ANALOG_SYS_REG40,     0x42 }, /* Analog on, 3.3 V, VMID */
++      { ES7210_MICBIAS12_REG41,      ES7210_MICBIAS_2V87 },
++      { ES7210_MICBIAS34_REG42,      ES7210_MICBIAS_2V87 },
++      { ES7210_ADC1_GAIN_REG43,      gain },
++      { ES7210_ADC2_GAIN_REG44,      gain },
++      { ES7210_ADC3_GAIN_REG45,      adc34 ? gain : 0 },
++      { ES7210_ADC4_GAIN_REG46,      adc34 ? gain : 0 },
++      { ES7210_ADC12_MUTE_REG47,     0x00 },
++      { ES7210_ADC34_MUTE_REG48,     0x00 },
++      { ES7210_MIC3_CTL_REG49,       0x00 },
++      { ES7210_MIC4_CTL_REG4A,       0x00 },
++      { ES7210_MIC12_POWER_REG4B,    0x00 }, /* ADC1/2 and PGA on */
++      { ES7210_MIC34_POWER_REG4C,    adc34 ? 0x00 : 0xff },
++      { ES7210_CLK_ON_REG01,         adc34 ? 0x00 : 0x14 },
++    };
++  unsigned int i;
++  int ret;
++
++  ret = es7210_writereg(priv, ES7210_RESET_REG00, ES7210_RESET_CMD);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  up_mdelay(10);
++
++  for (i = 0; i < sizeof(setup) / sizeof(setup[0]); i++)
++    {
++      ret = es7210_writereg(priv, setup[i][0], setup[i][1]);
++      if (ret < 0)
++        {
++          return ret;
++        }
++    }
++
+   return OK;
+ }
+ 
+@@ -553,15 +510,25 @@
+ #endif
+ {
+   FAR struct es7210_dev_s *priv = (FAR struct es7210_dev_s *)dev;
++  int ret;
+ 
+   audinfo("ES7210 start\n");
+ 
+   priv->running = true;
+   priv->result  = OK;
+ 
+-  /* Reset the ES7210 hardware */
+-
+-  es7210_reset(priv);
++  /* Reset the ES7210 hardware. A boot-time probe does not establish that
++   * the codec is still reachable when a recording is started. Do not start
++   * I2S or submit DMA buffers after an incomplete reset.
++   */
++
++  ret = es7210_reset(priv);
++  if (ret < 0)
++    {
++      priv->running = false;
++      priv->result  = ret;
++      return ret;
++    }
+ 
+   /* Configure the I2S lower-half with the stream parameters.
+    * Note: I2S_RXSAMPLERATE starts the RX channel, so we must
+@@ -574,10 +541,36 @@
+           priv->nchannels, priv->bpsamp, (unsigned long)priv->samprate,
+           dq_empty(&priv->pendq));
+ 
+-  I2S_IOCTL(priv->i2s, AUDIOIOC_START, 0);
+-  I2S_RXCHANNELS(priv->i2s, priv->nchannels);
+-  I2S_RXDATAWIDTH(priv->i2s, priv->bpsamp);
+-  I2S_RXSAMPLERATE(priv->i2s, priv->samprate);
++  ret = I2S_IOCTL(priv->i2s, AUDIOIOC_START, 0);
++  if (ret < 0)
++    {
++      priv->running = false;
++      priv->result = ret;
++      return ret;
++    }
++
++  ret = I2S_RXCHANNELS(priv->i2s, priv->nchannels);
++  if (ret >= 0)
++    {
++      ret = I2S_RXDATAWIDTH(priv->i2s, priv->bpsamp);
++    }
++
++  if (ret >= 0)
++    {
++      ret = I2S_RXSAMPLERATE(priv->i2s, priv->samprate);
++    }
++
++  if (ret < 0)
++    {
++      /* No capture buffers have been submitted. Retire the partial setup
++       * and preserve the first failure for the caller.
++       */
++
++      priv->running = false;
++      priv->result = ret;
++      I2S_IOCTL(priv->i2s, AUDIOIOC_STOP, 0);
++      return ret;
++    }
+ 
+   /* Wait for the ES7210 codec to start outputting valid I2S data.
+    * After reset + I2S channel start, the codec needs time to stabilize

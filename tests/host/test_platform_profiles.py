@@ -165,6 +165,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "m5stack-cores3-microduck": {"execution": "nuttx", "ble": "nuttx"},
                             "m5stack-cores3-microduck-dynamixel": {"execution": "nuttx", "ble": "nuttx"},
                             "m5stack-cores3-display": {"display": "nuttx"},
+                            "cores3-microphone": {},
                             "m5stack-cores3-dual-imu": dict.fromkeys(
                                 ("imu", "gnss", "console", "syslog", "display", "touch", "settings",
                                  "ble", "tls", "battery", "execution", "boot", "watchdog", "time", "wifi"), "nuttx",

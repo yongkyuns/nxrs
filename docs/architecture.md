@@ -312,6 +312,14 @@ and creates no workers. Capability-owned protocols select their encoding,
 framing, delivery policy and buffer bounds. Ordered high-rate capture uses the
 shared bounded messaging pool; BLE authentication uses connectivity.
 
+The [health service](../service/health/README.md) owns reusable wearable
+activity, pulse and skin-temperature processing, freshness and coordinated
+source retirement. Applications supply typed IMU, PPG and temperature HAL
+references and one bounded wake callback. Processing runs on the existing
+HAL owners and the caller’s cooperative temperature deadline. The watch maps
+those observations to its display and product history format, using the UI,
+recording and connectivity services for their respective contracts.
+
 The [navigation service](../service/navigation/README.md) owns independent
 IMU/GNSS observation grouping, ordered fusion and optional navigation telemetry.
 Its telemetry module owns the navigation wire schema, capture policy, BLE export

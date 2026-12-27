@@ -102,6 +102,9 @@ checks receipt by the M9 during simultaneous IMU recording. Use the
 [cold-start comparison fixture](../tests/gnss-aiding-integration/ttff/README.md)
 to measure time to first fix in your own conditions.
 
+For the built-in microphones, use the separate
+[CoreS3 microphone qualification profile](cores3-microphone.md).
+
 ## Built-in display
 
 The `m5stack-cores3-display` profile targets the original CoreS3 with the

@@ -10,3 +10,7 @@ endif
 ifeq ($(CONFIG_ESP32S3_M5_CORES3_CAMERA),y)
   CSRCS += esp32s3_camera.c
 endif
+
+ifeq ($(CONFIG_ESP32S3_M5_CORES3_MIC),y)
+  CSRCS += esp32s3_microphone.c
+endif

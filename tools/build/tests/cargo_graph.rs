@@ -779,10 +779,11 @@ with-imu = ["dep:catalogue", "catalogue/imu"]
                 assert_eq!(selected.contains("probe"), diagnostics, "{identity}");
             }
             if identity.starts_with("nxrs-messaging v") {
-                for feature in ["channels", "latest"] {
-                    assert!(selected.contains(feature), "{identity}: {selected:?}");
-                }
-                assert!(!selected.contains("pooled"), "{identity}: {selected:?}");
+                assert_eq!(
+                    selected.iter().map(String::as_str).collect::<Vec<_>>(),
+                    ["channels", "latest"],
+                    "{identity}: {selected:?}"
+                );
             }
         }
         succeeded(&mut build);

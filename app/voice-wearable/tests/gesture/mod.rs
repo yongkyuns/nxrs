@@ -109,3 +109,16 @@ fn rejected_confirmation_requires_release_before_reselecting() {
         Some(Input::Button(true))
     );
 }
+
+#[test]
+fn rejected_push_to_talk_still_reports_release() {
+    let mut gesture = Gesture::default();
+    edge(&mut gesture, false, 0);
+    edge(&mut gesture, true, 10);
+    assert_eq!(gesture.confirm(HOLD_US + 10, false), Some(Input::Button(true)));
+    gesture.reject_confirmation();
+    assert_eq!(gesture.confirm(HOLD_US + 11, false), None);
+    assert_eq!(edge(&mut gesture, false, HOLD_US + 20), Some(Input::Button(false)));
+    edge(&mut gesture, true, HOLD_US + 30);
+    assert_eq!(gesture.confirm(2 * HOLD_US + 30, false), Some(Input::Button(true)));
+}

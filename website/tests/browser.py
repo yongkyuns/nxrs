@@ -57,6 +57,67 @@ def tap_tracker_tab(page, frame, x):
     page.mouse.click(*point(x, 20))
 
 
+def check_wearable_demos(page, url, output):
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    page.goto(url + 'guide/smartwatch/', wait_until='networkidle')
+    expect(page.locator('.wearable-demo iframe')).not_to_have_attribute('src', re.compile('.+'))
+    page.locator('.wearable-demo summary').click()
+    watch = page.frame_locator('.wearable-demo iframe')
+    expect(watch.locator('#watch-page')).to_have_text('Home')
+    check_demo_theme(page, watch)
+    watch.locator('#watch-pause').click()
+    watch.locator('#watch-minute').click()
+    expect(watch.locator('#watch-pulse')).to_have_text('60 bpm')
+    watch.get_by_role('button', name='Alerts', exact=True).click()
+    watch.locator('#alert-shortcuts').get_by_role('button', name='Alarm', exact=True).click()
+    expect(watch.locator('#watch-alarm')).to_have_text('Armed')
+    watch.locator('#watch-minute').click()
+    expect(watch.locator('#watch-alarm')).to_have_text('Fired')
+    watch.locator('#watch-connect').check()
+    watch.locator('#watch-notice').click()
+    expect(watch.locator('#watch-notification')).to_have_text('MEETING AT 10')
+    watch.get_by_role('button', name='Dismiss notice').click()
+    expect(watch.locator('#watch-notification')).to_have_text('None')
+    watch.get_by_role('button', name='Activity', exact=True).click()
+    watch.get_by_role('button', name='Grant / revoke sync').click()
+    watch.locator('#watch-sync').click()
+    expect(watch.locator('#watch-synced')).to_have_text('2')
+    watch.locator('#watch-connect').uncheck()
+    expect(watch.locator('#watch-grant')).to_have_text('Denied')
+    page.locator('.wearable-demo').scroll_into_view_if_needed()
+    page.screenshot(path=output / 'smartwatch-demo.png')
+    page.locator('.wearable-demo summary').click()
+    expect(page.locator('.wearable-demo iframe')).not_to_have_attribute('src', re.compile('.+'))
+
+    page.goto(url + 'guide/voice-wearable/', wait_until='networkidle')
+    page.locator('.wearable-demo summary').click()
+    voice = page.frame_locator('.wearable-demo iframe')
+    expect(voice.locator('#voice-feedback')).to_have_text('Idle')
+    check_demo_theme(page, voice)
+    voice.locator('#voice-connect').check()
+    voice.locator('#voice-hold').click()
+    expect(voice.locator('#indicator')).to_have_attribute('aria-label', 'Recording LED on')
+    expect(voice.locator('#voice-accepted')).to_have_text(re.compile('[1-9][0-9]+'))
+    voice.locator('#voice-hold').click()
+    expect(voice.locator('#voice-outcome')).to_have_text('Replied(Timer(300))')
+    voice.locator('#voice-sync').click()
+    expect(voice.locator('#voice-message')).to_have_text('History: Unavailable')
+    for _ in range(3):
+        voice.locator('#voice-tap').click()
+    voice.locator('#voice-hold').click()
+    page.wait_for_timeout(450)
+    voice.locator('#voice-hold').click()
+    voice.locator('#voice-sync').click()
+    expect(voice.locator('#voice-play')).to_be_enabled()
+    expect(voice.locator('#voice-microphone')).to_have_text('Idle (closed)')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    expect(voice.locator('#voice-demo')).to_be_visible()
+    assert voice.locator('html').evaluate('e => e.scrollWidth <= e.clientWidth')
+    page.locator('.wearable-demo').scroll_into_view_if_needed()
+    page.screenshot(path=output / 'voice-wearable-mobile.png')
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+
+
 def check_imu_demo(page, url, site, output):
     manifest = json.loads((site / 'demos/imu/manifest.json').read_text())
     requested = []
@@ -679,6 +740,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('h1')).to_have_text('Rust API reference')
             report['checks'].append('native rustdoc symbol search finds and opens an item in another crate')
 
+            check_wearable_demos(page, url, output)
+            report['checks'].append('wearable demos: actual rendered watch, alarm, notification, history consent, voice gesture, clip transfer and responsive theme')
             check_imu_demo(page, url, site, output)
             check_camera_demo(page, url, output)
             check_tracker_roundtrip(page, url, output)
@@ -714,6 +777,12 @@ def run(site: Path, prefix: str, output: Path) -> dict:
                     assert page.locator('iframe').count() == 1
                     assert frame.get_attribute('src') == prefix + 'demos/home-cam/'
                     assert frame.get_attribute('loading') == 'lazy'
+                elif route in ('guide/smartwatch/', 'guide/voice-wearable/'):
+                    frame = page.locator('.wearable-demo iframe')
+                    app = 'watch' if route == 'guide/smartwatch/' else 'voice'
+                    assert page.locator('iframe').count() == 1
+                    assert frame.get_attribute('src') is None
+                    assert frame.get_attribute('data-src') == prefix + 'demos/wearable/?app=' + app
                 else:
                     assert page.locator('iframe').count() == 0
                 for label in ('Getting started', 'User guide', 'Examples', 'Reference', 'Rust API', 'GitHub ↗'):
