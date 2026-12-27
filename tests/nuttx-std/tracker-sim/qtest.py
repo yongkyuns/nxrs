@@ -11,6 +11,14 @@ class QTestMemory:
         self.addresses = addresses
         self.command_lock = asyncio.Lock()
 
+    @classmethod
+    async def connect(cls, path, addresses, max_read_bytes):
+        # QTest replies contain one Base64 payload, the OK prefix and newline.
+        # Bound the stream to a complete reply for the largest requested read.
+        reply_limit = 4 * ((max_read_bytes + 2) // 3) + len(b'OK \n')
+        reader, writer = await asyncio.open_unix_connection(path, limit=reply_limit)
+        return cls(reader, writer, addresses)
+
     async def query(self, command):
         async with self.command_lock:
             self.writer.write((command + '\n').encode())
