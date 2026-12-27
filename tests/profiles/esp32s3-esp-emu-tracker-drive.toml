@@ -1,8 +1,2 @@
-# Recorded navigation places the full display framebuffer in emulated PSRAM.
+# The recorded navigation fixture shares the live ESP-EMU display and radios.
 extends = "esp32s3-esp-emu-tracker"
-
-[kconfig.values]
-XTENSA_EXTMEM_BSS = true
-
-[kconfig.require]
-XTENSA_EXTMEM_BSS = true

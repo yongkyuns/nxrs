@@ -109,9 +109,7 @@ locally through the emulated H4 link.
 For an OpenStreetMap capture, add `--osm-tiles` and install the tile
 relay's Python dependencies from the
 [tracker map setup](../../../app/motion-tracker/README.md#gnss-street-map).
-Rebuild this qualification image with
-`NXRS_TARGET_C_FLAGS=-DTRACKER_MAP_PANEL` so the simulated LCD captures
-the map square with its RGB565 colors. The host downloads the two requested
+The PSRAM-backed simulated LCD captures the whole display in RGB565, preserving map colors and antialiased text. The host downloads the two requested
 tiles over HTTPS using the relay's HTTP cache and raster conversion.
 The browser receives both tiles through the same TLS and H4 path as the
 synthetic check. The test uses a public London route at the tracker default

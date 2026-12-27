@@ -17,16 +17,16 @@ fn main() {
     let watch = WatchFixture::start();
     // The first row of digit 0 lights columns 1–3; a valid settled reading
     // must appear before changing the acceleration.
-    wait_pixels(&[pixel(21, 165, WHITE), pixel(23, 165, WHITE)]);
+    wait_pixels(&[pixel(20, 166, WHITE), pixel(23, 161, WHITE)]);
     unsafe { tracker_sim_imu_acceleration(0, 0, 10_000) };
     // Digit 1 has just the middle column lit on its first row.
-    wait_pixels(&[pixel(21, 165, CARD), pixel(23, 165, WHITE)]);
+    wait_pixels(&[pixel(20, 166, CARD), pixel(23, 161, WHITE)]);
     unsafe { tracker_sim_imu_fault(true) };
     // Both pixels return to card background when the optional IMU fails.
-    wait_pixels(&[pixel(21, 165, CARD), pixel(23, 165, CARD)]);
+    wait_pixels(&[pixel(20, 166, CARD), pixel(23, 161, CARD)]);
     watch.tap(120);
     check_page(120, activity_content());
-    wait_pixels(&[pixel(21, 165, CARD), pixel(23, 165, CARD)]);
+    wait_pixels(&[pixel(20, 166, CARD), pixel(23, 161, CARD)]);
     assert!(matches!(touch::open(|_| true), Err(touch::Error::Busy)));
     watch.finish();
     println!("SMARTWATCH ACTIVITY PASS native BMI270 steps, fault and touch retirement");

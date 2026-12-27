@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use text::Text;
 use touch::Event;
 use ui::{
-    Surface, TextCanvas,
+    Font, Surface, TextCanvas,
     gesture::{Gesture, Recognizer},
 };
 
@@ -43,10 +43,10 @@ const BODY: Area = Area {
     h: 96,
 };
 const TEMPERATURE: Area = Area {
-    x: 0,
-    y: 70,
-    w: 240,
-    h: 8,
+    x: 55,
+    y: 68,
+    w: 130,
+    h: Font::CAPTION.height(),
 };
 const DETAILS: Area = Area {
     x: 0,
@@ -272,7 +272,7 @@ impl<D: Display> Watch<D> {
         }
         let (x, y) = (i32::from(point.x), i32::from(point.y));
         if let Body::Activity(history) = scene.body {
-            if (100..132).contains(&y) && BODY.contains(x, y) {
+            if (104..132).contains(&y) && BODY.contains(x, y) {
                 return history.peer.map(|peer| Action::History {
                     peer,
                     granted: history.granted,
@@ -328,7 +328,7 @@ impl<D: Display> Watch<D> {
                     && self.presented.is_some_and(|scene| {
                         BODY.contains(i32::from(point.x), i32::from(point.y))
                             && match scene.body {
-                                Body::Activity(_) => (88..100).contains(&point.y),
+                                Body::Activity(_) => (88..104).contains(&point.y),
                                 Body::ActivityHistory(_) => point.y < 62 || point.y >= 116,
                                 _ => false,
                             }
@@ -413,9 +413,19 @@ fn date(day: u64) -> Option<(u64, u64, u64)> {
     (year <= 9999).then_some((year, m, d))
 }
 
-fn centered(canvas: &mut Raster<'_>, y: i32, label: &[u8], scale: i32, color: u16) {
-    let x = (i32::from(SCREEN.width) - label.len() as i32 * 6 * scale) / 2;
-    canvas.text(x, y, label, scale, color);
+fn centered(canvas: &mut Raster<'_>, y: i32, label: &[u8], font: &Font, color: u16) {
+    let max_width = i32::from(SCREEN.width) - 24;
+    let width = font.width(label);
+    if width <= max_width {
+        canvas.text((i32::from(SCREEN.width) - width) / 2, y, label, font, color);
+    } else {
+        let suffix = b"...";
+        let prefix = font.fit(label, max_width - font.width(suffix));
+        let prefix_width = font.width(prefix);
+        let x = (i32::from(SCREEN.width) - prefix_width - font.width(suffix)) / 2;
+        canvas.text(x, y, prefix, font, color);
+        canvas.text(x + prefix_width, y, suffix, font, color);
+    }
 }
 
 fn header(canvas: &mut Raster<'_>, header: Header) {
@@ -425,7 +435,7 @@ fn header(canvas: &mut Raster<'_>, header: Header) {
     } else {
         date_text.write_str("---- -- -- UTC").expect("date fits");
     }
-    centered(canvas, 12, date_text.bytes(), 1, MUTED);
+    centered(canvas, 8, date_text.bytes(), Font::CAPTION, MUTED);
     let mut status = Text::<24>::new();
     if let Some(percent) = header.battery_percent {
         write!(status, "{percent}%").expect("battery fits");
@@ -439,7 +449,7 @@ fn header(canvas: &mut Raster<'_>, header: Header) {
             "  OFFLINE"
         })
         .expect("status fits");
-    centered(canvas, 24, status.bytes(), 1, ACCENT);
+    centered(canvas, 21, status.bytes(), Font::CAPTION, ACCENT);
 }
 
 fn metric(canvas: &mut Raster<'_>, x: i32, y: i32, caption: &[u8], value: Option<u32>) {
@@ -452,7 +462,7 @@ fn metric(canvas: &mut Raster<'_>, x: i32, y: i32, caption: &[u8], value: Option
         },
         CARD,
     );
-    canvas.text(x + 9, y + 8, caption, 1, MUTED);
+    canvas.text(x + 9, y + 5, caption, Font::CAPTION, MUTED);
     let mut text = Text::<12>::new();
     if let Some(value) = value {
         write!(text, "{value}").expect("metric fits");
@@ -460,8 +470,14 @@ fn metric(canvas: &mut Raster<'_>, x: i32, y: i32, caption: &[u8], value: Option
         text.write_str("--").expect("metric fits");
     }
     // A ten-digit step count still fits without clipping or allocating.
-    let scale = if text.bytes().len() <= 7 { 2 } else { 1 };
-    canvas.text(x + 9, y + 27, text.bytes(), scale, WHITE);
+    let font = if Font::VALUE.width(text.bytes()) <= 86 {
+        Font::VALUE
+    } else if Font::LABEL.width(text.bytes()) <= 86 {
+        Font::LABEL
+    } else {
+        Font::CAPTION
+    };
+    canvas.text(x + 9, y + 20, text.bytes(), font, WHITE);
 }
 
 fn body(canvas: &mut Raster<'_>, body: Body) {
@@ -473,10 +489,10 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
             } else {
                 time.write_str("--:--").expect("time fits");
             }
-            canvas.text(30, 55, time.bytes(), 6, WHITE);
+            centered(canvas, 53, time.bytes(), Font::DIGITS, WHITE);
         }
         Body::Activity(history) => {
-            centered(canvas, 48, b"ACTIVITY", 3, WHITE);
+            centered(canvas, 39, b"Activity", Font::LABEL, WHITE);
             let status = match history.state {
                 HistoryState::Unavailable => b"LATEST WELLNESS READINGS".as_slice(),
                 HistoryState::Starting => b"HISTORY STARTING".as_slice(),
@@ -484,8 +500,8 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
                 HistoryState::Full => b"HISTORY FULL".as_slice(),
                 HistoryState::Failed => b"HISTORY ERROR".as_slice(),
             };
-            centered(canvas, 80, status, 1, MUTED);
-            centered(canvas, 91, b"VIEW HISTORY", 1, ACCENT);
+            centered(canvas, 80, status, Font::CAPTION, MUTED);
+            centered(canvas, 91, b"VIEW HISTORY", Font::CAPTION, ACCENT);
             let (hint, color) = if history.peer.is_some() {
                 (
                     if history.granted {
@@ -498,7 +514,7 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
             } else {
                 (b"-- MEANS UNAVAILABLE".as_slice(), MUTED)
             };
-            centered(canvas, 105, hint, 1, color);
+            centered(canvas, 105, hint, Font::CAPTION, color);
         }
         Body::ActivityHistory(recent) => history_rows(canvas, recent),
         Body::Alerts {
@@ -506,7 +522,7 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
             connected,
             notice,
         } => {
-            centered(canvas, 48, b"ALERTS", 3, WHITE);
+            centered(canvas, 39, b"Alerts", Font::LABEL, WHITE);
             if connected {
                 let mut unread = Text::<20>::new();
                 if let Some(count) = count {
@@ -515,8 +531,13 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
                     unread.write_str("-- UNREAD").expect("count fits");
                 }
                 if let Some(notice) = notice {
-                    centered(canvas, 77, unread.bytes(), 1, MUTED);
-                    centered(canvas, 94, notice.title(), 1, WHITE);
+                    centered(canvas, 77, unread.bytes(), Font::CAPTION, MUTED);
+                    let font = if Font::LABEL.width(notice.title()) <= 216 {
+                        Font::LABEL
+                    } else {
+                        Font::CAPTION
+                    };
+                    centered(canvas, 91, notice.title(), font, WHITE);
                     centered(
                         canvas,
                         116,
@@ -525,28 +546,28 @@ fn body(canvas: &mut Raster<'_>, body: Body) {
                         } else {
                             b"TAP TO DISMISS"
                         },
-                        1,
+                        Font::CAPTION,
                         ACCENT,
                     );
                 } else {
-                    centered(canvas, 92, unread.bytes(), 2, WHITE);
+                    centered(canvas, 92, unread.bytes(), Font::LABEL, WHITE);
                 }
             } else {
-                centered(canvas, 92, b"NO PEER CONNECTED", 2, MUTED);
+                centered(canvas, 92, b"NO PEER CONNECTED", Font::LABEL, MUTED);
             }
         }
     }
 }
 
 fn history_rows(canvas: &mut Raster<'_>, recent: Recent) {
-    centered(canvas, 41, b"RECENT HISTORY", 2, WHITE);
-    centered(canvas, 121, b"TAP TO RETURN", 1, ACCENT);
+    centered(canvas, 35, b"Recent history", Font::LABEL, WHITE);
+    centered(canvas, 118, b"TAP TO RETURN", Font::CAPTION, ACCENT);
     if recent.points.iter().all(Option::is_none) {
-        centered(canvas, 84, b"NO AVAILABLE HISTORY", 1, MUTED);
+        centered(canvas, 84, b"NO AVAILABLE HISTORY", Font::CAPTION, MUTED);
         return;
     }
-    canvas.text(28, 59, b"STEPS", 1, MUTED);
-    canvas.text(132, 59, b"PULSE BPM", 1, MUTED);
+    canvas.text(28, 59, b"STEPS", Font::CAPTION, MUTED);
+    canvas.text(132, 59, b"PULSE BPM", Font::CAPTION, MUTED);
     for (index, point) in recent.points.into_iter().enumerate() {
         let y = 72 + index as i32 * 11;
         let mut steps = Text::<12>::new();
@@ -561,8 +582,8 @@ fn history_rows(canvas: &mut Raster<'_>, recent: Recent) {
         } else {
             pulse.write_str("--").expect("pulse fits");
         }
-        canvas.text(28, y, steps.bytes(), 1, WHITE);
-        canvas.text(132, y, pulse.bytes(), 1, WHITE);
+        canvas.text(28, y, steps.bytes(), Font::CAPTION, WHITE);
+        canvas.text(132, y, pulse.bytes(), Font::CAPTION, WHITE);
     }
 }
 
@@ -576,7 +597,7 @@ fn temperature(canvas: &mut Raster<'_>, tenths: Option<i16>) {
     } else {
         label.write_str("TEMP -- C").expect("temperature fits");
     }
-    centered(canvas, 71, label.bytes(), 1, WHITE);
+    centered(canvas, 68, label.bytes(), Font::CAPTION, WHITE);
 }
 
 fn alarm_card(canvas: &mut Raster<'_>, alarm: Alarm) {
@@ -589,7 +610,7 @@ fn alarm_card(canvas: &mut Raster<'_>, alarm: Alarm) {
         },
         CARD,
     );
-    canvas.text(19, 146, b"ALARM", 1, MUTED);
+    canvas.text(19, 143, b"ALARM", Font::CAPTION, MUTED);
     let mut label = Text::<16>::new();
     let hint = match alarm {
         Alarm::Off => {
@@ -614,12 +635,12 @@ fn alarm_card(canvas: &mut Raster<'_>, alarm: Alarm) {
     };
     canvas.text(
         19,
-        159,
+        154,
         label.bytes(),
-        2,
+        Font::LABEL,
         if alarm == Alarm::Fired { ACCENT } else { WHITE },
     );
-    canvas.text(19, 182, hint, 1, MUTED);
+    canvas.text(19, 178, hint, Font::CAPTION, MUTED);
 }
 
 fn tabs(canvas: &mut Raster<'_>, page: Page) {
@@ -627,7 +648,7 @@ fn tabs(canvas: &mut Raster<'_>, page: Page) {
     // retaining three generous touch targets on the reference viewport.
     for (index, (center, label)) in TAB_CENTERS
         .into_iter()
-        .zip([b"HOME".as_slice(), b"ACT", b"MSG"])
+        .zip([b"Home".as_slice(), b"Act", b"Alerts"])
         .enumerate()
     {
         let selected = page.index() == index;
@@ -643,10 +664,10 @@ fn tabs(canvas: &mut Raster<'_>, page: Page) {
             );
         }
         canvas.text(
-            center - label.len() as i32 * 6,
-            205,
+            center - Font::CAPTION.width(label) / 2,
+            204,
             label,
-            2,
+            Font::CAPTION,
             if selected { WHITE } else { MUTED },
         );
     }

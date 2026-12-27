@@ -88,12 +88,9 @@ for patch in 0002-nuttx-parker 0014-current-nuttx-parker-selection 0007-nuttx-bo
 done
 library="$sdk/lib/rustlib/src/rust/library"
 (cd "$library" && patch -p1 < "$root/upstream/rust-std/patches/0001-native-pollfd-initialization.patch")
-for patch in 0003-nuttx-sockaddr-alignment 0005-current-nuttx-pollfd-abi 0006-current-nuttx-directory-inode-abi 0005-nuttx-pi-holder-capacity; do
+for patch in 0003-nuttx-sockaddr-alignment 0005-current-nuttx-pollfd-abi 0006-current-nuttx-directory-inode-abi 0008-nuttx-posix-clock-scheduler-syslog 0005-nuttx-pi-holder-capacity; do
     (cd "$library/libc-nuttx" && patch -p1 < "$root/upstream/libc/patches/$patch.patch")
 done
-# libc 0.2.189 added fcntl declarations immediately above the old flags;
-# reuse the existing open-flags patch with its three context lines relaxed.
-(cd "$library/libc-nuttx" && patch -F 3 -p1 < "$root/upstream/libc/patches/0004-nuttx-open-flags.patch")
 cp "$library/std/src/sys/sync/mpmc/nuttx/ffi/lock.c" "$port/sim_wasm_std_lock.c"
 
 # This fixture reuses the SDK's real profile/catalogue and native resource preparation.

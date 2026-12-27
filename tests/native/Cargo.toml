@@ -14,6 +14,7 @@ nxrs-imu = { path = "../../hal/imu", features = ["playback"] }
 nxrs-gnss = { path = "../../hal/gnss", features = ["playback"] }
 nxrs-messaging = { path = "../../shared/messaging" }
 nxrs-navigation-services = { path = "../../service/navigation" }
+nxrs-ui-service = { path = "../../service/ui" }
 nxrs-smartwatch = { path = "../../app/smartwatch" }
 nxrs-display = { path = "../../hal/display" }
 nxrs-touch = { path = "../../hal/touch" }

@@ -68,7 +68,8 @@ test('watch pixels, gestures, health freshness, alert and history consent', asyn
   assert.equal(state(0).notice_status,'Dismissal requested');
   e.control(0,9,0); assert.equal(state(0).notice,null);
   assert.equal(state(0).notice_status,'Dismissed');
-  tap(120,220); e.control(0,6,0); assert.equal(state(0).synced,0);
+  tap(120,220); tap(120,100); assert.equal(state(0).granted,false);
+  tap(120,121); e.control(0,6,0); assert.equal(state(0).synced,0);
   tap(120,110); assert.equal(state(0).granted,true);
   e.control(0,6,0); e.advance(0,100); assert.equal(state(0).synced,1);
   const summary = state(0).phone_records[0];

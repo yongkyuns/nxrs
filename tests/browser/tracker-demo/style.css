@@ -36,7 +36,7 @@ section { background: var(--surface); border: 1px solid var(--line); border-radi
 .section-head { margin-bottom: 1rem; }
 .numeric, dd { font-family: ui-monospace, monospace; }
 .numeric { color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
-canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; background: #0b131b; border: 1px solid var(--line); border-radius: 6px; touch-action: none; }
+canvas { display: block; width: 100%; height: auto; image-rendering: auto; background: #0b131b; border: 1px solid var(--line); border-radius: 6px; touch-action: none; }
 canvas[data-interactive="true"] { cursor: crosshair; }
 #companion-map { margin-bottom: 0.95rem; }
 #route { image-rendering: auto; touch-action: auto; }

@@ -2497,6 +2497,7 @@ dependencies = [
  "nxrs-navigation-services",
  "nxrs-smartwatch",
  "nxrs-touch",
+ "nxrs-ui-service",
  "serde",
  "serde_json",
 ]

@@ -213,34 +213,23 @@ static int replay_length(unsigned int index, uint8_t *data)
 #define HEIGHT 240
 
 /* An odd sequence means that a full-panel redraw is in progress. */
-#if defined(TRACKER_DEMO_RECORDED)
-/* The recorded browser image has PSRAM. Preserve the complete SPI pixel
- * stream in a fixed framebuffer so the host can decode RGB565 directly.
- */
+#if (defined(CONFIG_XTENSA_EXTMEM_BSS) || defined(TRACKER_DEMO_RECORDED)) && !defined(TRACKER_PAIRING_PANEL)
+#define TRACKER_RGB565_PANEL
+/* Preserve the exact SPI pixel stream in emulated external RAM. */
 uint8_t tracker_panel_rgb565[WIDTH * HEIGHT * 2]
-  __attribute__((section(".ext_ram.bss")));
+#ifdef CONFIG_XTENSA_EXTMEM_BSS
+  __attribute__((section(".ext_ram.bss")))
+#endif
+  ;
 #elif defined(TRACKER_PAIRING_PANEL)
-/* The aiding fixture decodes QR codes. Keep a single bit per pixel so the
- * virtual LCD's storage does not consume the heap used by GNSS downloads.
- */
+/* The aiding fixture decodes QR codes, using one bit per pixel. */
 uint8_t tracker_pairing_pixels[WIDTH * HEIGHT / 8];
 #else
-/* QTest reads an RGB565 palette and four-bit indices from guest memory. */
-#ifdef TRACKER_MAP_PANEL
-/* The CoreS3 map square fits inside this region with the menu open or closed.
- * Retain the map and UI colors in separate RGB565 palettes.
+/* A byte per pixel with lossless RGB565 palette entries supports the
+ * additional coverage colors without reserving a full RGB565 SRAM panel.
  */
-#define MAP_X 75
-#define MAP_Y 38
-#define MAP_SIDE 170
-uint8_t tracker_panel_center[MAP_SIDE * MAP_SIDE];
-uint16_t tracker_center_colors[64];
-static unsigned int g_center_count;
-uint8_t tracker_pixels[(WIDTH * HEIGHT - sizeof(tracker_panel_center)) / 2];
-#else
-uint8_t tracker_pixels[WIDTH * HEIGHT / 2];
-#endif
-uint16_t tracker_colors[16];
+uint8_t tracker_panel_indices[WIDTH * HEIGHT];
+uint16_t tracker_colors[256];
 static unsigned int g_color_count;
 #endif
 volatile uint32_t tracker_frame_sequence;
@@ -257,7 +246,7 @@ static unsigned int read_be16(const uint8_t *bytes)
   return ((unsigned int)bytes[0] << 8) | bytes[1];
 }
 
-#if !defined(TRACKER_PAIRING_PANEL) && !defined(TRACKER_DEMO_RECORDED)
+#if !defined(TRACKER_PAIRING_PANEL) && !defined(TRACKER_RGB565_PANEL)
 static unsigned int make_index(uint16_t rgb, uint16_t *palette,
                                unsigned int *count, unsigned int capacity,
                                unsigned int *last_color)
@@ -282,7 +271,7 @@ static unsigned int make_index(uint16_t rgb, uint16_t *palette,
 }
 #endif
 
-#ifndef TRACKER_DEMO_RECORDED
+#ifndef TRACKER_RGB565_PANEL
 static bool store_pixel(uint16_t rgb, unsigned int index,
                         unsigned int *last_colors)
 {
@@ -292,41 +281,13 @@ static bool store_pixel(uint16_t rgb, unsigned int index,
   const uint8_t mask = 1u << (7 - index % 8);
   *byte = (*byte & ~mask) | (rgb == UINT16_MAX ? mask : 0);
 #else
-#ifdef TRACKER_MAP_PANEL
-  if (g_y >= MAP_Y && g_y < MAP_Y + MAP_SIDE)
-    {
-      if (g_x >= MAP_X && g_x < MAP_X + MAP_SIDE)
-        {
-          unsigned int color = make_index(rgb, tracker_center_colors,
-                                          &g_center_count, 64, &last_colors[1]);
-          if (color >= 64)
-            {
-              return false;
-            }
-          tracker_panel_center[(g_y - MAP_Y) * MAP_SIDE + g_x - MAP_X] = color;
-          return true;
-        }
-      index -= (g_y - MAP_Y) * MAP_SIDE;
-      if (g_x >= MAP_X + MAP_SIDE)
-        {
-          index -= MAP_SIDE;
-        }
-    }
-  else if (g_y >= MAP_Y + MAP_SIDE)
-    {
-      index -= sizeof(tracker_panel_center);
-    }
-#endif
-
-  unsigned int color = make_index(rgb, tracker_colors, &g_color_count, 16,
+  unsigned int color = make_index(rgb, tracker_colors, &g_color_count, 256,
                                   &last_colors[0]);
-  if (color >= 16)
+  if (color >= 256)
     {
       return false;
     }
-  unsigned int shift = (index & 1) * 4;
-  tracker_pixels[index / 2] =
-    (tracker_pixels[index / 2] & ~(15 << shift)) | (color << shift);
+  tracker_panel_indices[index] = color;
 #endif
   return true;
 }
@@ -344,19 +305,16 @@ static void draw_pixels(const uint8_t *bytes, size_t size)
       tracker_frame_sequence++;
       full_repaint = g_x == 0 && g_last_column == WIDTH - 1 &&
                      (g_y == 0 || g_y == 8 || g_y == 40);
-#if !defined(TRACKER_PAIRING_PANEL) && !defined(TRACKER_DEMO_RECORDED)
+#if !defined(TRACKER_PAIRING_PANEL) && !defined(TRACKER_RGB565_PANEL)
       if (full_repaint && g_y == 0)
         {
-          /* A complete frame replaces all indices in both palettes. */
+          /* A complete frame replaces all palette indices. */
           g_color_count = 0;
-#ifdef TRACKER_MAP_PANEL
-          g_center_count = 0;
-#endif
         }
 #endif
     }
 
-#ifdef TRACKER_DEMO_RECORDED
+#ifdef TRACKER_RGB565_PANEL
   /* SPI supplies big-endian RGB565. Copy contiguous address-window rows
    * verbatim; the browser decodes the completed framebuffer.
    */

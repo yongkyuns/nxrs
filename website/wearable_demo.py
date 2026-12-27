@@ -1,5 +1,6 @@
 """Install one compiled wearable browser fixture for both guides."""
 import hashlib
+import shutil
 from pathlib import Path
 
 if __package__:
@@ -27,4 +28,5 @@ def install(root: Path, output: Path, artifact: Path | None = None) -> dict:
     destination.mkdir(parents=True, exist_ok=True)
     install_runtime(root, destination, SOURCE, ('index.html', 'style.css', 'app.mjs'))
     (destination / 'wearable.wasm').write_bytes(data)
+    shutil.copyfile(root / 'service/ui/fonts/OFL.txt', destination / 'Inter-LICENSE.txt')
     return {'wasm_sha256': hashlib.sha256(data).hexdigest(), 'wasm_bytes': len(data)}

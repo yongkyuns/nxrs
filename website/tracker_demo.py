@@ -21,14 +21,14 @@ SOURCE = 'tests/browser/tracker-demo'
 ARCHIVE = 'website/examples/motion-tracker/assets.tar.gz'
 DRIVE_ARCHIVE = 'website/examples/motion-tracker/recorded-drive.tar.gz'
 SIM_ARCHIVE = 'website/examples/motion-tracker/sim-drive.tar.gz'
-SIM_FILES = {'nuttx.mjs', 'nuttx.wasm', 'manifest.json'}
+SIM_FILES = {'nuttx.mjs', 'nuttx.wasm', 'manifest.json', 'Inter-LICENSE.txt'}
 DRIVE_FILES = {'firmware.bin', 'symbols.mjs', 'tiles.bin', 'manifest.json',
                'osm-data.json.gz', 'map-query.txt', 'imu_gnss_fusion-LICENSE.txt'}
 FILES = {
     'esp_emu.js', 'esp_emu_bg.wasm', 'esp_cosim_pb.js', 'jsQR.js',
     'nuttx.merged.bin', 'symbols.mjs', 'tls-client.mjs', 'tls-client.wasm',
     'licenses/ESP-EMU.txt', 'licenses/Mbed-TLS.txt', 'licenses/TF-PSA-Crypto.txt',
-    'licenses/jsQR.txt', 'licenses/NXRS.txt', 'licenses/NuttX-LICENSE.txt',
+    'licenses/jsQR.txt', 'licenses/NXRS.txt', 'licenses/Inter.txt', 'licenses/NuttX-LICENSE.txt',
     'licenses/NuttX-NOTICE.txt', 'licenses/NuttX-Apps-LICENSE.txt', 'licenses/NuttX-Apps-NOTICE.txt',
 }
 RUNTIME = (

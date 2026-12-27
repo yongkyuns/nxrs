@@ -26,7 +26,7 @@ actions and redraw deadlines.
 | [Connectivity](../../service/connectivity/README.md) | Selected IP session, link recovery and authenticated BLE pairing | Existing HAL workers and communications worker |
 | [Telemetry](../../service/telemetry/README.md) | Bounded publication, report cadence and collector delivery | Synchronous calls on the application's communications worker |
 | [Maps](../../shared/map/README.md) | Tile protocol, Mercator projection, viewport selection and bounded cache | Synchronous calls by the communications and presentation owners |
-| [UI](../../service/ui/README.md) | Reusable strip buffer, bitmap text, gesture recognition, bounded history and chart damage | Synchronous calls on the application's event loop |
+| [UI](../../service/ui/README.md) | Reusable strip buffer, native-pixel text, gesture recognition, bounded history and chart damage | Synchronous calls on the application's event loop |
 | [Fixed text](../../shared/text/src/lib.rs) | Inline formatting for wire frames and display labels | No allocation or worker |
 
 These components have no dependency on Motion Tracker. Navigation's `telemetry`

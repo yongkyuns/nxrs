@@ -61,16 +61,16 @@ pub fn wait_pixels_for(expected: &[Pixel], timeout_ms: u32) {
 
 pub fn home_content() -> [Pixel; 3] {
     [
-        pixel(109, 62, WHITE),
-        pixel(52, 49, BACKGROUND),
+        pixel(119, 68, WHITE),
+        pixel(92, 49, BACKGROUND),
         pixel(12, 190, CARD),
     ]
 }
 
 pub fn activity_content() -> [Pixel; 3] {
     [
-        pixel(52, 49, WHITE),
-        pixel(70, 49, WHITE),
+        pixel(92, 49, WHITE),
+        pixel(98, 49, BACKGROUND),
         pixel(12, 190, CARD),
     ]
 }
