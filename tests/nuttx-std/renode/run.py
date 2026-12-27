@@ -15,10 +15,9 @@ def shell(command):
         yield 'emulation RunFor "0.02"'
 
 
-def run(renode, image, platform, out, commands, timeout=60, models=()):
+def invocation(renode, image, platform, out, commands, models=(), advance=True):
     out.mkdir(parents=True)
     uart = out / "uart.log"
-    log = out / "renode.log"
     script = out / "run.resc"
     lines = [
         *[f"include {monitor_path(model)}" for model in models],
@@ -26,21 +25,27 @@ def run(renode, image, platform, out, commands, timeout=60, models=()):
         f"machine LoadPlatformDescription {monitor_path(platform)}",
         f"sysbus LoadELF {monitor_path(image)}",
         f"sysbus.uart0 CreateFileBackend {monitor_path(uart)}",
-        "emulation SetAdvanceImmediately true",
+        f"emulation SetAdvanceImmediately {str(advance).lower()}",
         *commands,
-        "quit",
     ]
     script.write_text("\n".join(lines) + "\n")
     executable = shutil.which(str(renode))
     if executable is None:
         raise FileNotFoundError(f"Renode executable not found: {renode}")
+    return [
+        str(Path(executable).resolve()), "--console", "--disable-gui",
+        "--plain", "--hide-analyzers", "--config", str(out / "config"),
+        "--execute", f"include {monitor_path(script)}",
+    ]
+
+
+def run(renode, image, platform, out, commands, timeout=60, models=()):
+    args = invocation(renode, image, platform, out, [*commands, "quit"], models)
+    uart = out / "uart.log"
+    log = out / "renode.log"
     with log.open("wb") as output:
-        subprocess.run([
-            str(Path(executable).resolve()), "--console", "--disable-gui",
-            "--plain", "--hide-analyzers", "--config", str(out / "config"),
-            "--execute", f"include {monitor_path(script)}",
-        ], stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-        check=True, timeout=timeout)
+        subprocess.run(args, stdin=subprocess.DEVNULL, stdout=output,
+                       stderr=subprocess.STDOUT, check=True, timeout=timeout)
     monitor = log.read_text(errors="replace")
     if ("There was an error executing command" in monitor
             or "Could not tokenize here" in monitor or not uart.is_file()):
