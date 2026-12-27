@@ -90,6 +90,7 @@ members = [
     "tests/camera-support",
     "tests/nuttx",
     "tests/browser-threads",
+    "tests/browser/wearable-demo",
     "tests/nuttx-std/resources",
     "tests/nuttx-std/device-composition/imu",
     "tests/nuttx-std/device-composition/gnss",

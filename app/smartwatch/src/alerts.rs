@@ -68,20 +68,21 @@ pub enum Action {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ControlError {
+pub enum ControlError {
     StalePeer,
     Invalid,
     Clock(os::clock::Error),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Change {
+pub enum Change {
     Display,
     Clock,
 }
 
+/// Product-owned alarm and notification state over an authenticated peer.
 #[derive(Default)]
-pub(crate) struct Alerts {
+pub struct Alerts {
     peer: Option<NonZeroU32>,
     unread: Option<u16>,
     notice: Option<Notice>,
@@ -104,7 +105,7 @@ fn utc(bytes: &[u8]) -> Result<SystemTime, ControlError> {
 }
 
 impl Alerts {
-    pub(crate) fn observe_peer(&mut self, peer: Option<NonZeroU32>) {
+    pub fn observe_peer(&mut self, peer: Option<NonZeroU32>) {
         if self.peer != peer {
             self.peer = peer;
             self.unread = None;
@@ -112,13 +113,13 @@ impl Alerts {
         }
     }
 
-    pub(crate) fn view(&self) -> (bool, Option<u16>, Option<Notice>, Alarm) {
+    pub fn view(&self) -> (bool, Option<u16>, Option<Notice>, Alarm) {
         (self.peer.is_some(), self.unread, self.notice, self.alarm)
     }
 
     /// Version 1: notice = count u16 LE, ID u32 LE, printable ASCII title;
     /// UTC/alarm = whole Unix seconds u64 LE; clear alarm has no body.
-    pub(crate) fn control(
+    pub fn control(
         &mut self,
         peer: NonZeroU32,
         payload: &[u8],
@@ -170,11 +171,7 @@ impl Alerts {
 
     /// Local alarm control is available offline. A tap on the confirmed alarm
     /// card sets a one-minute UTC alarm, cancels an armed alarm or clears fired.
-    pub(crate) fn alarm_action(
-        &mut self,
-        displayed: Alarm,
-        now: SystemTime,
-    ) -> Result<(), ControlError> {
+    pub fn alarm_action(&mut self, displayed: Alarm, now: SystemTime) -> Result<(), ControlError> {
         if displayed != self.alarm {
             return Err(ControlError::Invalid);
         }
@@ -192,7 +189,7 @@ impl Alerts {
 
     /// Update on every owner deadline/clock step. A backward correction
     /// changes the next wait; a fired alarm cannot fire again after a step.
-    pub(crate) fn advance_alarm(&mut self, now: SystemTime) -> Option<Duration> {
+    pub fn advance_alarm(&mut self, now: SystemTime) -> Option<Duration> {
         let Alarm::Armed(when) = self.alarm else {
             return None;
         };
@@ -208,7 +205,7 @@ impl Alerts {
 
     /// A local dismiss can only target the notification shown on the current
     /// authenticated generation. Keep unread state authoritative at the peer.
-    pub(crate) fn dismiss(&self, key: NoticeKey) -> Option<[u8; 6]> {
+    pub fn dismiss(&self, key: NoticeKey) -> Option<[u8; 6]> {
         let notice = self.notice?;
         if self.peer != Some(key.peer) || notice.key != key || notice.dismiss_pending {
             return None;
@@ -219,7 +216,7 @@ impl Alerts {
     }
 
     /// Mark only after the caller admits the control to the current Transfer.
-    pub(crate) fn dismiss_admitted(&mut self, key: NoticeKey) {
+    pub fn dismiss_admitted(&mut self, key: NoticeKey) {
         if self.dismiss(key).is_some() {
             self.notice
                 .as_mut()

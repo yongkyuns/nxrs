@@ -42,8 +42,9 @@ enum Phase {
     IgnoreHeld,
 }
 
+/// Decode observed button states into deliberate product actions.
 #[derive(Default)]
-pub(crate) struct Gesture {
+pub struct Gesture {
     phase: Phase,
     previous: Option<button::State>,
 }
@@ -58,7 +59,7 @@ impl Gesture {
 
     /// The button contract reports observed levels, not an edge count.
     /// Never infer a tap from missing or duplicate notifications.
-    pub(crate) fn observe(
+    pub fn observe(
         &mut self,
         state: button::State,
         now: u64,
@@ -138,13 +139,15 @@ impl Gesture {
         Ok(input)
     }
 
-    pub(crate) fn reject_confirmation(&mut self) {
-        if matches!(self.phase, Phase::Held(_)) {
+    pub fn reject_confirmation(&mut self) {
+        // Push-to-talk has already delivered Button(true), even if admission
+        // failed. Preserve the observed release so the owner can rearm.
+        if matches!(self.phase, Phase::Held(choice) if choice != Choice::Talk) {
             self.phase = Phase::IgnoreHeld;
         }
     }
 
-    pub(crate) fn deadline(&self) -> Option<u64> {
+    pub fn deadline(&self) -> Option<u64> {
         match self.phase {
             Phase::Pressed { hold_at, .. } => Some(hold_at),
             _ => None,
@@ -153,7 +156,7 @@ impl Gesture {
 
     /// Confirm only on an owner deadline turn with no admitted input waiting.
     /// A release already waiting in the inbox takes precedence.
-    pub(crate) fn confirm(&mut self, now: u64, busy: bool) -> Option<Input> {
+    pub fn confirm(&mut self, now: u64, busy: bool) -> Option<Input> {
         let Phase::Pressed {
             choice, hold_at, ..
         } = self.phase

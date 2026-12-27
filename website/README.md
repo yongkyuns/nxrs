@@ -27,6 +27,8 @@ python3 -m venv target/website-venv
 source target/website-venv/bin/activate
 python -m pip install -r website/requirements.txt
 python website/build_api.py --out target/rust-api
+rustup target add wasm32-unknown-unknown
+cargo build --locked -p nxrs-wearable-browser --target wasm32-unknown-unknown --release
 python website/build.py --api-docs target/rust-api --base-path / --out target/website-root
 python website/check.py target/website-root --base-path /
 python -m http.server 8000 --directory target/website-root
@@ -36,7 +38,7 @@ Open `http://localhost:8000/`. Use the equivalent activation command for your sh
 
 The Rust API builder runs locked Cargo documentation generation for the curated libraries and selected software features. It uses the pinned host toolchain with capability bindings unselected. Its receipt records source inputs, configuration, and generated files; it retains a separate Cargo compilation cache while refreshing the documentation output.
 
-The site renderer consumes that validated artifact. It does not run Rust builds, fetch remote assets, mutate source files, or deploy. Both builders only clean output directories marked as their own builds. In-repository output stays under `target/`.
+The site renderer consumes the validated Rust API artifact and the separately compiled wearable browser fixture. The fixture is built from the current smartwatch and voice wearable sources. It does not run Rust builds, fetch remote assets, mutate source files, or deploy. Both builders only clean output directories marked as their own builds. In-repository output stays under `target/`.
 
 The renderer adds return navigation to rustdoc pages. It omits an optional asynchronous trait-implementation request only when that trait's script is absent from the complete artifact, and records each omission in `build-report.json`. Existing implementation lists and all other resource requests remain intact and are checked.
 
@@ -49,6 +51,7 @@ python website/build_api.py --out target/rust-api
 python -m unittest discover -s website/tests -p 'test_*.py' -v
 node --check website/static/site.js
 node --check website/static/theme.js
+cargo build --locked -p nxrs-wearable-browser --target wasm32-unknown-unknown --release
 python website/build.py --api-docs target/rust-api --base-path /nxrs/ --out target/website
 python website/check.py target/website --base-path /nxrs/
 ```

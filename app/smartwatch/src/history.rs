@@ -46,22 +46,23 @@ pub struct HistoryPoint {
 }
 
 impl Recent {
-    pub(crate) fn push(&mut self, point: Option<HistoryPoint>) {
+    pub fn push(&mut self, point: Option<HistoryPoint>) {
         self.points.rotate_left(1);
         self.points[3] = point;
     }
 }
 
 const SUMMARY_INTERVAL: Duration = Duration::from_secs(60);
-const PAYLOAD_FORMAT: u16 = 3;
-const PAYLOAD_VERSION: u16 = 1;
+pub const PAYLOAD_FORMAT: u16 = 3;
+pub const PAYLOAD_VERSION: u16 = 1;
 const PAYLOAD_BYTES: usize = 17;
 // Initial reservation for the synchronous History/descriptor owner. The
 // payload and scratch allocations are kept outside its steady-state stack.
 const STACK_BYTES: usize = 4096;
 
+/// One health history observation in the watch-owned record format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Summary {
+pub struct Summary {
     utc_minute: Option<u64>,
     steps: Option<u32>,
     pulse: Option<u16>,
@@ -69,7 +70,7 @@ struct Summary {
 }
 
 impl Summary {
-    fn from_snapshot(snapshot: Snapshot) -> Option<Self> {
+    pub fn from_snapshot(snapshot: Snapshot) -> Option<Self> {
         if snapshot.steps.is_none()
             && snapshot.heart_rate_bpm.is_none()
             && snapshot.temperature_centi_c.is_none()
@@ -84,7 +85,7 @@ impl Summary {
         })
     }
 
-    fn point(self) -> HistoryPoint {
+    pub fn point(self) -> HistoryPoint {
         HistoryPoint {
             steps: self.steps,
             pulse: self.pulse,
@@ -93,7 +94,7 @@ impl Summary {
 
     // Independent field validity; UTC is optional and never the source clock.
     // Flags, UTC minute u64 LE, step count u32 LE, pulse bpm u16 LE, temperature centi-C i16 LE.
-    fn encode(self) -> [u8; PAYLOAD_BYTES] {
+    pub fn encode(self) -> [u8; PAYLOAD_BYTES] {
         let mut bytes = [0; PAYLOAD_BYTES];
         bytes[0] = u8::from(self.utc_minute.is_some())
             | (u8::from(self.steps.is_some()) << 1)
@@ -529,13 +530,15 @@ pub(crate) mod tests {
         );
         schedule.committed(first.sequence);
         // A missing sensor and a skipped cadence are explicit gaps, not zero steps.
-        assert!(schedule
-            .due(
-                start + Duration::from_secs(120),
-                120_000_000,
-                Snapshot::default()
-            )
-            .is_none());
+        assert!(
+            schedule
+                .due(
+                    start + Duration::from_secs(120),
+                    120_000_000,
+                    Snapshot::default()
+                )
+                .is_none()
+        );
         let partial = schedule
             .due(
                 start + Duration::from_secs(240),
