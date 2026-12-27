@@ -15,6 +15,8 @@ ESP32S3_SPIRAM_TYPE_ESPPSRAM64 = true
 ESP32S3_SPIRAM_SPEED_40M = true
 ESP32S3_SPIRAM_USER_HEAP = true
 ESP32S3_SPIRAM_COMMON_HEAP = false
+# Retain the emulated LCD framebuffer in external RAM.
+XTENSA_EXTMEM_BSS = true
 # Use the qualified BLE worker stacks from the tracker coexistence fixture.
 BLUETOOTH_TXCMD_STACKSIZE = 2560
 BLUETOOTH_TXCONN_STACKSIZE = 3072
@@ -26,5 +28,6 @@ SMP = "default"
 ESP32S3_FLASH_8M = true
 ESP32S3_SPIRAM = true
 ESP32S3_SPIRAM_USER_HEAP = true
+XTENSA_EXTMEM_BSS = true
 # Clear inherited settings that do not apply to this product.
 SMP = "default"

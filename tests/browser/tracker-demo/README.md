@@ -50,8 +50,7 @@ published map uses the configured public token to load geographic tiles.
 Use the two-core build and ESP-EMU patch from the
 [ESP-EMU pairing qualification](../esp32s3-preemption/README.md#motion-tracker-ble-pairing).
 Build the demo image with `NXRS_TARGET_C_FLAGS=-DTRACKER_DEMO_AUTOSTART` and
-`dashboard_init.c` so the tracker starts alongside NSH. The mock tiles use a
-small palette compatible with the compact display model.
+`dashboard_init.c` so the tracker starts alongside NSH. The PSRAM-backed display model retains the native RGB565 pixels, including map tiles and antialiased text.
 Use Emscripten, CMake and the Xtensa `nm` in `PATH`. The build verifies the
 existing Mbed TLS 4.3.0 archive pin and the jsQR 1.4.0 npm archive pin. All
 runtime dependencies are copied into the generated directory. [Mbed TLS 4.3.0](https://github.com/Mbed-TLS/mbedtls/tree/mbedtls-4.3.0) · [jsQR](https://github.com/cozmo/jsQR)

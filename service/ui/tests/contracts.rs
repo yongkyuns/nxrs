@@ -7,7 +7,7 @@ use touch::{Event, Point};
 use ui::{
     chart,
     gesture::{Gesture, Recognizer},
-    History, Surface, TextCanvas,
+    Font, History, Surface, TextCanvas,
 };
 
 struct Panel {
@@ -313,33 +313,48 @@ fn infinite_auto_scale_preserves_the_existing_projection_instead_of_failing_the_
 }
 
 #[test]
-fn text_glyphs_are_identical_when_drawn_as_independent_clipped_rows() {
+fn native_font_coverage_and_clipped_strips_match_full_paint() {
     let rect = Rect {
         x: 0,
         y: 0,
         size: Size {
-            width: 18,
-            height: 9,
+            width: 80,
+            height: 48,
         },
     };
-    let mut full = [0; 162];
-    Raster::new(rect, &mut full)
-        .unwrap()
-        .text(-2, 1, b"a9", 1, 7);
-    let mut clipped = [0; 162];
-    for (row, pixels) in clipped.chunks_exact_mut(18).enumerate() {
-        let strip = Rect {
-            y: row as u16,
-            size: Size {
-                height: 1,
-                ..rect.size
-            },
-            ..rect
-        };
-        Raster::new(strip, pixels).unwrap().text(-2, 1, b"a9", 1, 7);
+    for (font, text) in [
+        (Font::CAPTION, b"a9 W".as_slice()),
+        (Font::LABEL, b"a9 W".as_slice()),
+        (Font::VALUE, b"09:".as_slice()),
+        (Font::DIGITS, b"09:".as_slice()),
+    ] {
+        let mut full = [0x0841; 80 * 48];
+        Raster::new(rect, &mut full)
+            .unwrap()
+            .text(-2, 1, text, font, 0xffff);
+        let mut clipped = [0x0841; 80 * 48];
+        for (row, pixels) in clipped.chunks_exact_mut(80).enumerate() {
+            let strip = Rect {
+                y: row as u16,
+                size: Size {
+                    height: 1,
+                    ..rect.size
+                },
+                ..rect
+            };
+            Raster::new(strip, pixels)
+                .unwrap()
+                .text(-2, 1, text, font, 0xffff);
+        }
+        assert_eq!(full, clipped);
+        assert!(full.contains(&0xffff));
+        assert!(full.iter().any(|&pixel| pixel != 0x0841 && pixel != 0xffff));
+        Raster::new(rect, &mut clipped)
+            .unwrap()
+            .text(i32::MAX, i32::MAX, b"A", font, 9);
+        assert_eq!(full, clipped);
     }
-    assert_eq!(full, clipped);
-    let mut raster = Raster::new(rect, &mut clipped).unwrap();
-    raster.text(i32::MAX, i32::MAX, b"A", i32::MAX, 9);
-    assert_eq!(full, clipped);
+    assert_ne!(Font::CAPTION.width(b"WWW"), Font::CAPTION.width(b"iii"));
+    assert_eq!(Font::DIGITS.width(b"0123"), Font::DIGITS.width(b"9876"));
+    assert_eq!(Font::CAPTION.fit(b"ABC", Font::CAPTION.width(b"AB")), b"AB");
 }

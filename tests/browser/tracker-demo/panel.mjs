@@ -33,6 +33,14 @@ export function readPanel(machine, symbols) {
         }
         return rgba;
     }
+    if (symbols.tracker_panel_indices !== undefined) {
+        const pixels = readBytes(machine, symbols.tracker_panel_indices, width * height);
+        const words = readBytes(machine, symbols.tracker_colors, 512);
+        const palette = Array.from({length: 256}, (_, i) => rgb565(words[2*i] | (words[2*i+1] << 8)));
+        const rgba = new Uint8ClampedArray(width * height * 4);
+        pixels.forEach((index, i) => rgba.set(palette[index], i * 4));
+        return rgba;
+    }
     const side = 170;
     const mapX = 75;
     const mapY = 38;

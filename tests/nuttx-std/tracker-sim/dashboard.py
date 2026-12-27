@@ -220,12 +220,19 @@ class Panel:
 
     async def capture(self):
         pairing_only = 'tracker_pairing_pixels' in self.memory.addresses
+        rgb565 = 'tracker_panel_rgb565' in self.memory.addresses
+        indexed = 'tracker_panel_indices' in self.memory.addresses
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             sequence = await self.memory.word('tracker_frame_sequence')
             if sequence and sequence % 2 == 0:
                 if pairing_only:
                     packed = await self.memory.read('tracker_pairing_pixels', WIDTH * HEIGHT // 8)
+                elif rgb565:
+                    packed = await self.memory.read('tracker_panel_rgb565', WIDTH * HEIGHT * 2)
+                elif indexed:
+                    packed = await self.memory.read('tracker_panel_indices', WIDTH * HEIGHT)
+                    colors = await self.memory.read('tracker_colors', 512)
                 else:
                     packed = await self.memory.read('tracker_pixels', WIDTH * HEIGHT // 2)
                     colors = await self.memory.read('tracker_colors', 32)
@@ -233,8 +240,12 @@ class Panel:
                     assert await self.memory.word('tracker_model_error') == 0
                     if pairing_only:
                         return Image.frombytes('1', (WIDTH, HEIGHT), packed).convert('L')
+                    if rgb565:
+                        pixels = bytes(luminance(color) for color, in struct.iter_unpack('>H', packed))
+                        return Image.frombytes('L', (WIDTH, HEIGHT), pixels)
                     grayscale = [luminance(color) for color, in struct.iter_unpack('<H', colors)]
-                    pixels = bytes(grayscale[index] for byte in packed for index in (byte & 15, byte >> 4))
+                    indices = packed if indexed else (index for byte in packed for index in (byte & 15, byte >> 4))
+                    pixels = bytes(grayscale[index] for index in indices)
                     return Image.frombytes('L', (WIDTH, HEIGHT), pixels)
             await asyncio.sleep(0.002)
         raise TimeoutError('complete panel frame')

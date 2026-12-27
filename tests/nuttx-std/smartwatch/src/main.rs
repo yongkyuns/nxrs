@@ -5,15 +5,15 @@ use support::*;
 fn main() {
     let watch = WatchFixture::start();
     // Missing optional IMU: the first row of the "--" step value is blank.
-    wait_pixels(&[pixel(21, 165, CARD), pixel(23, 165, CARD)]);
+    wait_pixels(&[pixel(20, 166, CARD), pixel(23, 161, CARD)]);
     watch.tap(120);
     check_page(120, activity_content());
     watch.tap(170);
     check_page(
         170,
         [
-            pixel(52, 49, BACKGROUND),
-            pixel(70, 49, WHITE),
+            pixel(92, 49, BACKGROUND),
+            pixel(98, 49, WHITE),
             pixel(12, 190, CARD),
         ],
     );

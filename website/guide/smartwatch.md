@@ -2,7 +2,7 @@
 
 How can a wearable keep its display responsive while sensors and a phone supply new data? Try the actual NXRS smartwatch display and a paired phone that receives committed health summaries, sends notifications and acknowledges their dismissal.
 
-The browser runs the portable Rust display, gesture, health and recording code in WebAssembly. Deterministic sensor models supply 25 Hz wrist acceleration, angular rate and optical pulse counts, with a one-second skin temperature observation. The phone consumes the actual encoded health records. This tests application behavior at the device and authenticated peer boundaries. Nordic peripheral timing, Bluetooth and TLS execution, and health accuracy require their respective native tests.
+The browser runs the portable Rust display, gesture, health and recording code in WebAssembly. The 240 × 240 display uses the same shared UI renderer and antialiased fonts as the firmware. Deterministic sensor models supply 25 Hz wrist acceleration, angular rate and optical pulse counts, with a one-second skin temperature observation. The phone consumes the actual encoded health records. This tests application behavior at the device and authenticated peer boundaries. Nordic peripheral timing, Bluetooth and TLS execution, and health accuracy require their respective native tests.
 
 ## Try the watch
 

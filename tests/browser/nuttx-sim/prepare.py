@@ -6,6 +6,7 @@ import shlex
 import shutil
 import sys
 import tarfile
+import tomllib
 import urllib.request
 
 root, out, fixture, port_source, rustc = map(Path, sys.argv[1:])
@@ -29,23 +30,42 @@ replace(
     'cfg_attr(all(target_family = "wasm"), feature(wasm_numeric_instr))',
     'cfg_attr(any(target_family = "wasm", target_arch = "wasm32"), feature(wasm_numeric_instr))',
 )
-archive = out / "libc-0.2.189.crate"
-cached = list((Path.home() / ".cargo/registry/cache").glob("*/libc-0.2.189.crate"))
+# Use the workspace's locked libc archive, including its published checksum.
+# Otherwise an updated product dependency bypasses the patched local crate.
+[libc] = [package for package in tomllib.loads((root / "Cargo.lock").read_text())["package"]
+          if package["name"] == "libc" and "checksum" in package]
+version = libc["version"]
+archive = out / f"libc-{version}.crate"
+cached = list((Path.home() / ".cargo/registry/cache").glob(f"*/libc-{version}.crate"))
 if cached:
     shutil.copyfile(cached[0], archive)
 else:
-    urllib.request.urlretrieve("https://static.crates.io/crates/libc/libc-0.2.189.crate", archive)
-if hashlib.sha256(archive.read_bytes()).hexdigest() != "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2":
+    urllib.request.urlretrieve(f"https://static.crates.io/crates/libc/libc-{version}.crate", archive)
+if hashlib.sha256(archive.read_bytes()).hexdigest() != libc["checksum"]:
     raise ValueError("unexpected libc archive digest")
-# The exact immutable crate archive is checked above.
 with tarfile.open(archive) as source:
     source.extractall(library, filter="data")
-(library / "libc-0.2.189").rename(library / "libc-nuttx")
+(library / f"libc-{version}").rename(library / "libc-nuttx")
 replace(library / "libc-nuttx/src/unix/nuttx/mod.rs",
         'target_arch = "riscv32", target_arch = "riscv64"',
         'target_arch = "riscv32", target_arch = "riscv64", target_arch = "wasm32"')
 replace(library / "Cargo.toml", "rustc-std-workspace-std = { path = 'rustc-std-workspace-std' }",
         "rustc-std-workspace-std = { path = 'rustc-std-workspace-std' }\nlibc = { path = 'libc-nuttx' }")
+# Localize the private standard-library lock too: rust-src can pin an older
+# registry release than the product workspace, resolving a second unpatched libc.
+def localize_libc_lock(lock):
+    blocks = lock.read_text().split("[[package]]")
+    selected = [i for i, block in enumerate(blocks) if '\nname = "libc"\n' in block]
+    if len(selected) != 1:
+        raise ValueError("expected one locked libc")
+    i = selected[0]
+    blocks[i] = "".join(f'version = "{version}"\n' if line.startswith("version = ") else line
+                        for line in blocks[i].splitlines(keepends=True)
+                        if not line.startswith(("source = ", "checksum = ")))
+    lock.write_text("[[package]]".join(blocks))
+
+
+localize_libc_lock(library / "Cargo.lock")
 wrapper = out / "rustc-probe"
 wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(rustc))} --sysroot {shlex.quote(str(out / "rust-sdk"))} "$@"\n')
 wrapper.chmod(0o755)
@@ -53,8 +73,13 @@ for name in ("prepare", "app"):
     dest = out / name
     shutil.copytree(fixture / name / "src", dest / "src")
     manifest = (fixture / name / "Cargo.toml.in").read_text().replace("@ROOT@", str(root))
+    if name == "app":
+        # Both Cargo workspaces must select the same patched libc.
+        manifest += "\n[patch.crates-io]\nlibc = { path = " + json.dumps(str(library / "libc-nuttx")) + " }\n"
     (dest / "Cargo.toml").write_text(manifest)
     shutil.copyfile(root / "Cargo.lock", dest / "Cargo.lock")
+    if name == "app":
+        localize_libc_lock(dest / "Cargo.lock")
 shutil.copyfile(port_source / "wasm32-nuttx-sim.json", out / "wasm32-nuttx-sim.json")
 include = out / "nuttx/include"
 context = out / "context"

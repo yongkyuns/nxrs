@@ -22,11 +22,8 @@ fn main() {
     // The first rows of the 60 BPM value use the real font and panel pixels.
     wait_pixels_for(
         &[
-            pixel(139, 165, WHITE),
-            pixel(137, 165, CARD),
-            pixel(137, 167, WHITE),
-            pixel(149, 165, WHITE),
-            pixel(147, 167, WHITE),
+            pixel(137, 166, WHITE),
+            pixel(154, 166, WHITE),
         ],
         8000,
     );
@@ -34,11 +31,10 @@ fn main() {
     // optical acquisition continues and the Step value advances.
     unsafe { tracker_sim_imu_acceleration(0, 0, 10_000) };
     wait_pixels(&[
-        pixel(139, 165, CARD),
-        pixel(137, 167, CARD),
-        pixel(149, 165, CARD),
-        pixel(23, 165, WHITE),
-        pixel(21, 165, CARD),
+        pixel(137, 166, CARD),
+        pixel(154, 166, CARD),
+        pixel(23, 161, WHITE),
+        pixel(20, 166, CARD),
     ]);
     watch.tap(120);
     check_page(120, activity_content());

@@ -54,8 +54,8 @@ def boot(args, platform, models, backing, out):
     assert pixel(activity_pixels, 120, 201) == 0x4f5a
     assert pixel(activity_pixels, 70, 201) != 0x4f5a
     # Independent temperature label glyph pixels from the native watch test.
-    for x, expected in ((117, 0xffff), (121, 0x0841), (125, 0xffff), (135, 0xffff)):
-        assert pixel(activity_pixels, x, 71) == expected
+    for x, y, expected in ((121, 77, 0xffff), (126, 73, 0xffff), (137, 73, 0xffff), (139, 77, 0x0841)):
+        assert pixel(activity_pixels, x, y) == expected
     transitions = [(state == "True", float(ms)) for state, ms in re.findall(r"WATCH_WFI (True|False) ([0-9.]+)", monitor)]
     idle = [end - start for (entered, start), (exited, end) in zip(transitions, transitions[1:]) if entered and not exited]
     assert max(idle) >= 100, idle[-10:]

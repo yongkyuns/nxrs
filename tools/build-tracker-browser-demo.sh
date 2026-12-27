@@ -40,11 +40,11 @@ fi
 "${NXRS_TRACKER_NM:-xtensa-esp32s3-elf-nm}" "$elf" > "$build/symbols"
 awk '
   BEGIN { print "export default {" }
-  $3 ~ /^tracker_(pixels|colors|frame_sequence|model_error|touch_input|touch_reads)$/ {
+  $3 ~ /^tracker_(panel_rgb565|frame_sequence|model_error|touch_input|touch_reads)$/ {
     printf "  %s: 0x%s,\n", $3, $1
     count++
   }
-  END { print "};"; if (count != 6) exit 1 }
+  END { print "};"; if (count != 5) exit 1 }
 ' "$build/symbols" > "$out/symbols.mjs"
 
 tar -xjf "$tls_archive" -C "$build"
@@ -82,6 +82,7 @@ cp "$sdk/LICENSE" "$out/licenses/Mbed-TLS.txt"
 cp "$sdk/tf-psa-crypto/LICENSE" "$out/licenses/TF-PSA-Crypto.txt"
 cp "$build/package/LICENSE" "$out/licenses/jsQR.txt"
 cp "$root/LICENSE" "$out/licenses/NXRS.txt"
+cp "$root/service/ui/fonts/OFL.txt" "$out/licenses/Inter.txt"
 cp "$root/external/nuttx/LICENSE" "$out/licenses/NuttX-LICENSE.txt"
 cp "$root/external/nuttx/NOTICE" "$out/licenses/NuttX-NOTICE.txt"
 cp "$root/external/nuttx-apps/LICENSE" "$out/licenses/NuttX-Apps-LICENSE.txt"
@@ -91,7 +92,7 @@ if [[ $# == 7 ]]; then
   COPYFILE_DISABLE=1 tar -czf "$7" -C "$out" \
     esp_emu.js esp_emu_bg.wasm esp_cosim_pb.js jsQR.js nuttx.merged.bin symbols.mjs \
     tls-client.mjs tls-client.wasm licenses/ESP-EMU.txt licenses/Mbed-TLS.txt \
-    licenses/TF-PSA-Crypto.txt licenses/jsQR.txt licenses/NXRS.txt licenses/NuttX-LICENSE.txt \
+    licenses/TF-PSA-Crypto.txt licenses/jsQR.txt licenses/NXRS.txt licenses/Inter.txt licenses/NuttX-LICENSE.txt \
     licenses/NuttX-NOTICE.txt licenses/NuttX-Apps-LICENSE.txt licenses/NuttX-Apps-NOTICE.txt
 fi
 printf 'Standalone browser demo: %s\n' "$out"

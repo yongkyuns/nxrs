@@ -64,20 +64,21 @@ fn main() {
         watch.tap(120);
         check_page(120, activity_content());
         wait_pixels(&[
-            pixel(84, 80, MUTED),
-            pixel(85, 80, BACKGROUND),
-            pixel(88, 80, MUTED),
+            pixel(84, 85, MUTED),
+            pixel(131, 87, BACKGROUND),
+            pixel(102, 83, MUTED),
         ]);
         let start = Instant::now();
         watch.tap_at(120, 91);
         wait_pixels(&[
-            pixel(28, 94, BACKGROUND),
-            pixel(29, 94, WHITE),  // step 0
-            pixel(134, 94, WHITE), // pulse 60
-            pixel(29, 105, BACKGROUND),
-            pixel(30, 105, WHITE), // step 1
-            pixel(132, 105, BACKGROUND),
-            pixel(132, 108, WHITE), // pulse --
+            pixel(29, 98, WHITE), // step 0
+            pixel(31, 100, BACKGROUND),
+            pixel(133, 98, WHITE), // pulse 60
+            pixel(142, 96, WHITE),
+            pixel(31, 108, WHITE), // step 1
+            pixel(29, 111, BACKGROUND),
+            pixel(133, 109, BACKGROUND),
+            pixel(135, 111, WHITE), // pulse --
         ]);
         let enter_us = start.elapsed().as_micros();
         let start = Instant::now();
@@ -94,51 +95,48 @@ fn main() {
     }
     assert!(matches!(mode.as_str(), "first" | "second"));
     let watch = WatchFixture::start();
-    wait_pixels(&[pixel(21, 165, WHITE), pixel(23, 165, WHITE)]);
+    wait_pixels(&[pixel(20, 166, WHITE), pixel(23, 161, WHITE)]);
     watch.tap(120);
     check_page(120, activity_content());
     wait_pixels(&[
-        pixel(81, 80, MUTED),
-        pixel(82, 80, BACKGROUND),
-        pixel(85, 80, MUTED),
+        pixel(131, 87, MUTED),
+        pixel(84, 85, BACKGROUND),
+        pixel(135, 89, MUTED),
     ]);
     let summary_deadline = Instant::now() + Duration::from_secs(61);
     // Real temperature model and stationary 60 BPM pulse display.
     wait_pixels(&[
-        pixel(117, 71, WHITE),
-        pixel(121, 71, BACKGROUND),
-        pixel(125, 71, WHITE),
-        pixel(135, 71, WHITE),
+        pixel(121, 77, WHITE),
+        pixel(126, 73, WHITE),
+        pixel(137, 73, WHITE),
+        pixel(139, 77, BACKGROUND),
     ]);
     wait_pixels_for(
         &[
-            pixel(139, 165, WHITE),
-            pixel(137, 165, CARD),
-            pixel(137, 167, WHITE),
-            pixel(149, 165, WHITE),
-            pixel(147, 167, WHITE),
+            pixel(137, 166, WHITE),
+            pixel(154, 166, WHITE),
         ],
         8000,
     );
     if mode == "second" {
         unsafe { tracker_sim_imu_acceleration(0, 0, 10_000) };
         wait_pixels(&[
-            pixel(21, 165, CARD),
-            pixel(23, 165, WHITE),
-            pixel(139, 165, CARD),
-            pixel(149, 165, CARD),
+            pixel(20, 166, CARD),
+            pixel(23, 161, WHITE),
+            pixel(137, 166, CARD),
+            pixel(154, 166, CARD),
         ]);
     }
     watch.tap(170);
-    wait_pixels(&[pixel(19, 159, CARD), pixel(21, 159, WHITE)]);
+    wait_pixels(&[pixel(29, 164, WHITE), pixel(44, 159, WHITE)]);
     watch.tap_at(120, 165);
-    wait_pixels(&[pixel(64, 182, MUTED), pixel(65, 182, CARD)]);
-    wait_pixels_for(&[pixel(19, 159, ACCENT), pixel(21, 159, ACCENT)], 65_000);
+    wait_pixels(&[pixel(73, 183, MUTED), pixel(78, 182, CARD)]);
+    wait_pixels_for(&[pixel(29, 164, ACCENT), pixel(44, 159, ACCENT)], 65_000);
     // A rounded whole-second alarm can fire before the monotonic summary.
     // The fixture waits through the actual scheduled minute independently.
     thread::sleep(summary_deadline.saturating_duration_since(Instant::now()));
     watch.tap_at(120, 165);
-    wait_pixels(&[pixel(19, 159, CARD), pixel(21, 159, WHITE)]);
+    wait_pixels(&[pixel(29, 164, WHITE), pixel(44, 159, WHITE)]);
     report_history_stack();
     watch.finish();
     assert!(unsafe { ppg_fixture_idle() && temperature_fixture_idle() });
