@@ -68,6 +68,7 @@ def check_wearable_demos(page, url, output):
     page.locator('.wearable-demo summary').click()
     watch = page.frame_locator('.wearable-demo iframe')
     expect(watch.locator('#watch-page')).to_have_text('Home')
+    assert watch.locator('#panel').evaluate('e => e.width === 240 && e.clientWidth === 240')
     check_demo_theme(page, watch)
     watch.locator('#watch-inputs summary').click()
     watch.locator('#watch-pause').click()

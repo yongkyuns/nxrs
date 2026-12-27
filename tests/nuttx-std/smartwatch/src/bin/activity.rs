@@ -17,7 +17,7 @@ fn main() {
     let watch = WatchFixture::start();
     // The first row of digit 0 lights columns 1–3; a valid settled reading
     // must appear before changing the acceleration.
-    wait_pixels(&[pixel(20, 166, WHITE), pixel(23, 161, WHITE)]);
+    wait_pixels(&[pixel(20, 166, 0xe71c), pixel(23, 161, WHITE)]);
     unsafe { tracker_sim_imu_acceleration(0, 0, 10_000) };
     // Digit 1 has just the middle column lit on its first row.
     wait_pixels(&[pixel(20, 166, CARD), pixel(23, 161, WHITE)]);

@@ -30,12 +30,12 @@ next event. Gesture-to-action mapping remains with the application.
 
 `Font::CAPTION` and `Font::LABEL` contain proportional ASCII glyphs.
 `Font::VALUE` and `Font::DIGITS` contain tabular numerals for metrics and
-clocks. The renderer blends two-bit glyph coverage directly into the clipped
+clocks. The renderer blends 16 opacity levels directly into the clipped
 RGB565 strip. Font widths and ink extents also let callers calculate alignment
 and damage without allocating.
 
-The packed Inter font assets occupy 5,484 bytes for caption and label together
-and 9,937 bytes including the two numeral sizes. Unused sizes can be omitted
+The packed Inter font assets occupy 9,238 bytes for caption and label together
+and 17,807 bytes including the two numeral sizes. Unused sizes can be omitted
 by the linker. The assets are generated offline from
 [Inter at Google Fonts](https://github.com/google/fonts/tree/e1d648010/ofl/inter)
 under the [SIL Open Font License](fonts/OFL.txt). To regenerate them with
@@ -80,12 +80,10 @@ display failure and recovery, dropped touch events, bounded history eviction,
 projection capacity and damage gaps. Motion Tracker retains pixel-level tests
 for partial/full redraw equivalence, chart deadlines, GNSS bars and pairing.
 The native watch timeline confirms zero rendering allocations after setup.
-On the Mac, matched 20,000 clipped-draw iterations took about 14.5 to 7.5 ms
-for a caption and 64.7 to 29.8 ms for a label with the new fonts.
-The larger clock took 41.5 to 50.2 ms; its damage is updated only when the
-displayed time changes. The full browser tracker replay took 34.9 seconds before
-and after the change, with the same complete sensor input and valid fused
-output. These are host measurements.
+Four-bit masks reduce edge coverage quantization while retaining shift-based
+blending. On the Mac, 20,000 matched clipped draws took 7.5 to 8.8 ms for
+a caption, 30.5 to 31.2 ms for a label and 50.8 to 48.9 ms for the clock
+when moving from two-bit to four-bit masks.
 
 Target footprint and timing remain the responsibility of the existing firmware
 qualification profile; host rendering tests do not establish device timing.

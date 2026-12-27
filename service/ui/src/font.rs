@@ -103,7 +103,7 @@ impl Font {
         let advance = data[entry + 2];
         let top = data[entry + 3];
         let rows = data[entry + 4];
-        let stride = usize::from(advance).div_ceil(4);
+        let stride = usize::from(advance).div_ceil(2);
         let start = 2 + count * ENTRY + offset;
         Glyph {
             advance,

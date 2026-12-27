@@ -16,10 +16,10 @@ these inputs.
 
 | Input | Revision or SHA-256 |
 | --- | --- |
-| NXRS application source | `074c26d1d3ff7eddf048590d702a23038a27a070` plus the shared UI changes in this update |
+| NXRS application source | `6d61ee21d862676000aa17246b73413bda075d50` plus the four-bit UI coverage change |
 | NuttX | `4268617f28ad0ed7e900a081ea1b33c9347458b3` |
 | NuttX Apps | `3c772ea35b9245972e18999828f7b533e6fc57cc` |
-| Merged flash image | `95d89896e6a68e87922e25db89f9b91526adb18cce985435d03a56b6a6824a8f` |
+| Merged flash image | `d991d5ae57061b0c8b15ade532b14f65071a1637efd4a7fd16e895d34cd06290` |
 | Patched ESP-EMU 1.2.0 Wasm | `e135483ec20bee5794b6aaa6f242642dd17dedf6a9a7cd2f8532959c3c9ac39d` |
 | Mbed TLS peer Wasm (Emscripten 4.0.22) | `37f54af2ade0678aa9d0f98e0ef759a76ded70cdd1f1da8a8e92e1d90ff752d5` |
 

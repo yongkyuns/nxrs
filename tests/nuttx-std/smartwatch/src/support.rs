@@ -69,7 +69,7 @@ pub fn home_content() -> [Pixel; 3] {
 
 pub fn activity_content() -> [Pixel; 3] {
     [
-        pixel(92, 49, WHITE),
+        pixel(92, 49, 0xef7d),
         pixel(98, 49, BACKGROUND),
         pixel(12, 190, CARD),
     ]
