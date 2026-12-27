@@ -154,3 +154,95 @@ private local test inputs.
 ## IMU die temperature
 
 When supported by the connected firmware, Motion Tracker recordings include separate `temperature` rows for each IMU at approximately 1 Hz. The rows carry the sensor name, independent sequence, monotonic `timestamp_us` and `received_ms`, available `utc_ms`, and `temperature_c` in Celsius. A failed read is recorded with `temperature_status:unavailable`; sequence gaps or failed reads make the recording incomplete. Existing archives still open.
+
+## Voice wearable companion
+
+A model-enabled build adds a **Voice** tab. Connect with the commissioned
+64-hex-digit `voice.assistant-key`, then hold the wearable's record button
+and release it to submit a command. The phone uses the same authenticated BLE
+transport as Motion Tracker, with the
+[voice control and audio protocol](../../app/voice-wearable/README.md#voice-control-payload-version-1).
+English commands can save a note, save an unscheduled local reminder or start
+a timer (first enable timer notifications). The transcript and saved entries
+are visible in the app. Incomplete clips, unsupported requests and inference
+failures leave the wearable's local recording available.
+
+The phone validates ordered 16 kHz IMA ADPCM blocks and retains at most 30
+seconds of decoded audio per clip (1.83 MiB of samples, at most two clips
+during overlap). Stalled captures expire after two seconds without data. It prepares Whistle and Needle
+3 when connecting, runs inference on one serial worker with two native
+compute threads, and validates the structured action before execution.
+The response uses the original command identity and must be admitted within
+four seconds of Finish. Disconnect and Abort invalidate outstanding results.
+The worker keeps the models loaded for subsequent recordings. The firmware
+and its acquisition path are unchanged.
+
+### Build with local models
+
+The pinned Cactus 4.2.2 ARM64 archives declare a minimum of iOS 27.2. Use an
+Xcode SDK and device that support that version. The ordinary iOS 16+ app build
+and CI can run without downloading the model package.
+
+```sh
+python3 clients/ios/ci/prepare_voice.py target/phone-voice
+xcodebuild -project clients/ios/NxrsMotion.xcodeproj -scheme NxrsMotion \
+  -xcconfig "$PWD/target/phone-voice/Voice.xcconfig" \
+  -destination 'generic/platform=iOS' build
+```
+
+Select your signing team as for the standard app. The setup verifies the
+runtime and weights against pinned SHA-256 hashes and bundles them for offline
+use. Whistle and Needle 3 together occupy 52.3 MB, plus the 2.3 MB static
+runtime archive before linking. The runtime has a native C ABI for other
+mobile platforms. The current companion and action execution are Swift for
+iOS. The Android monitoring app has no wearable companion yet.
+
+### Model comparison
+
+The matched Apple M6 Mac run used two threads for Whistle and for the
+Sherpa-ONNX Parakeet TDT 0.6B v3 INT8 recognizer, followed by the same Needle
+3 model and production action validator. Thirty synthetic commands (ten
+commands each in Samantha, Alex and Daniel voices) and ten English US
+[MINDS-14](https://huggingface.co/datasets/PolyAI/minds14) recorded utterances
+outside the supported action set were tested. Times include recognition and
+tool inference after the complete audio is available, excluding transport and
+phone action execution. Process peak memory
+includes the model/runtime overhead and the benchmark process.
+
+| Metric | Whistle + Needle | Parakeet + Needle |
+| --- | ---: | ---: |
+| Correct supported actions or refusals | 27/30 | 30/30 |
+| Correct refusals on recorded utterances | 10/10 | 10/10 |
+| Command median | 40 ms | 110 ms |
+| Command p95 | 68 ms | 138 ms |
+| Recorded speech word error rate | 10.6% | 8.8% |
+| Peak process memory | 190 MiB | 1,084 MiB |
+
+Whistle is the compact candidate for the first companion build. Parakeet
+recognized all the synthetic commands correctly; three failed Whistle
+commands came from the Daniel voice. More real wearable speech is needed
+to establish recognition quality. The simulator also ran the actual linked
+Whistle/Needle provider on a timer recording twice and on silence (0.23–2.84 s
+cold, 0.04–0.72 s warm for the spoken command, using the local iOS 27.0 simulator
+with a qualification-only deployment override). The supported build retains
+the vendor's 27.2 minimum. Physical Nordic BLE, locked-phone and
+release-to-reply latency qualification remain open. The companion currently
+pauses when backgrounded.
+
+Repeat the Mac comparison using
+[voice_benchmark.py](ci/voice_benchmark.py) and
+[Sherpa-ONNX's pinned model variant](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-transducer/nemo-transducer-models.html).
+Install NumPy and Sherpa-ONNX 2.0.4 in a local Python environment, extract the
+Parakeet v3 INT8 archive, and run both modes in the same scratch directory.
+
+```sh
+python clients/ios/ci/voice_benchmark.py whistle target/voice-benchmark
+python clients/ios/ci/voice_benchmark.py parakeet target/voice-benchmark \
+  --parakeet /path/to/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+```
+
+For recorded speech, pass the same `--recorded` JSON array of
+`[16 kHz mono WAV path, transcript]` pairs to each command. The comparison
+used MINDS-14 en-US train rows 0, 4, 8, 12, 16, 20, 24, 28, 32 and 36
+resampled to 16 kHz. These recordings are outside the supported action set;
+the benchmark expects no action from them.

@@ -76,6 +76,10 @@ import NxrsTrackerCore
                         .tabItem { Label("Recordings", systemImage: "waveform.path") }.tag(1)
                     NavigationStack { devices }
                         .tabItem { Label("Device", systemImage: "sensor.tag.radiowaves.forward") }.tag(2)
+                    if VoiceEngine.available {
+                        NavigationStack { VoiceCompanion() }
+                            .tabItem { Label("Voice", systemImage: "waveform") }.tag(3)
+                    }
                 }
             }
         }

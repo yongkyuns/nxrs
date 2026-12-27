@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import NxrsTrackerCore
 import UIKit
@@ -8,6 +9,30 @@ import XCTest
     private let dashboard = Data(("""
         {"v":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"live","lat_deg":45,"lon_deg":-76,"speed_mps":2}}
         """ + "\n").utf8)
+
+    func testPreparedVoiceModel() throws {
+        guard VoiceEngine.available else { throw XCTSkip("Voice model package is not prepared") }
+        guard let path = ProcessInfo.processInfo.environment["NXRS_VOICE_TEST_AUDIO"] else {
+            throw XCTSkip("Provide a 16 kHz mono recording of 'Set a timer for five minutes'")
+        }
+        let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
+        XCTAssertEqual(file.processingFormat.sampleRate, 16_000)
+        XCTAssertEqual(file.processingFormat.channelCount, 1)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                                   frameCapacity: AVAudioFrameCount(file.length)))
+        try file.read(into: buffer)
+        let samples = Array(UnsafeBufferPointer(start: try XCTUnwrap(buffer.floatChannelData?[0]),
+                                                count: Int(buffer.frameLength)))
+        let engine = VoiceEngine()
+        let started = ContinuousClock.now
+        let result = try engine.process(samples)
+        XCTAssertEqual(result.action, .timer(300), result.text)
+        print("VOICE_COLD \(started.duration(to: .now))")
+        let warm = ContinuousClock.now
+        XCTAssertEqual(try engine.process(samples).action, .timer(300))
+        print("VOICE_WARM \(warm.duration(to: .now))")
+        XCTAssertNil(try engine.process([Float](repeating: 0, count: 16_000)).action)
+    }
 
     func testRememberedPeerIsPreferredAndRejectedAlternateDoesNotBlockChangedAddress() {
         let old = UUID(), new = UUID(), unrelated = UUID()
