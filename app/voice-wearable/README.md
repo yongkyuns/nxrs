@@ -101,6 +101,10 @@ when its body is completed. The receiver can establish its own read/flush
 order; the authenticated peer is responsible for sending replies after
 processing Finish, including bytes that could remain entirely in transport
 buffers before the receiver starts reading them.
+The [iPhone companion](../../clients/ios/MOTION.md#voice-wearable-companion)
+consumes this protocol using the existing phone BLE/TLS transport, runs local
+Whistle/Needle inference, and validates the action before sending its reply.
+
 ### Committed history sync
 
 A trusted local `Input::BeginSync` grants the currently authenticated peer

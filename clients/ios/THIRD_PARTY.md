@@ -27,3 +27,13 @@ Motion Tracker uses [SwiftProtobuf 1.29.0](https://github.com/apple/swift-protob
 (BSD-3-Clause) in `NxrsTrackerCore` for its shared telemetry schema. The
 generated Swift binding and the package revision are checked in. The camera
 core does not link SwiftProtobuf.
+
+The optional voice-enabled Motion build uses
+[Cactus 4.2.2](https://huggingface.co/Cactus-Compute/cactus),
+[Whistle](https://huggingface.co/Cactus-Compute/whistle), and
+[Needle 3](https://huggingface.co/Cactus-Compute/needle3) (Apache-2.0).
+`ci/prepare_voice.py` pins the exact upstream revisions and file hashes,
+including the runtime license copied into the application bundle. The
+prebuilt runtime is an external binary with an iOS 27.2 minimum. It is
+not linked into standard Motion builds. Parakeet v3 and Sherpa-ONNX are
+comparison-only dependencies.

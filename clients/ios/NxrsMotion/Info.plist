@@ -23,7 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Connect securely to your motion tracker and receive sensor data.</string>
+	<string>Connect to your motion tracker and voice wearable.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing code displayed on your CoreS3.</string>
 	<key>NSLocalNetworkUsageDescription</key>

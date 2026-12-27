@@ -149,6 +149,8 @@ struct TrackerPresentation: Sendable {
     var collectorStatus = "Off"
     var fusedRoute: [TrackerTelemetry.Position] = []
     var rawFixFresh = false
+    var voiceStatus = "Ready"
+    var voiceText = ""
     #if DEBUG
     var transport = TrackerTransportProbe()
     #endif
@@ -158,9 +160,23 @@ struct TrackerPresentation: Sendable {
     @Published private var presentation = TrackerPresentation()
     @Published private(set) var savedPairing: TrackerPairing?
     @Published private(set) var pairingError: String?
-    private let store = TrackerPairingStore()
+    private let store: TrackerPairingStore
+    private let voice: Bool
+
+    init(voice: Bool = false) {
+        self.voice = voice
+        store = TrackerPairingStore(service: voice ? "org.nxrs.voice.pairing" : "org.nxrs.motion.pairing")
+    }
+
+    var voiceStatus: String { presentation.voiceStatus }
+    var voiceText: String { presentation.voiceText }
+
+    func removeVoiceEntry(_ id: UInt64) {
+        connection.dispatch { $0.removeVoiceEntry(id) }
+    }
+
     private var attempt = UUID()
-    private lazy var connection = TrackerConnection(present: { [weak self] snapshot in
+    private lazy var connection = TrackerConnection(voice: voice, present: { [weak self] snapshot in
         self?.presentation = snapshot
     }, authenticated: { [weak self] pairing, attempt in
         guard let self, self.attempt == attempt else { return }
@@ -338,6 +354,9 @@ private final class TrackerUpdates: @unchecked Sendable {
 final class TrackerConnection: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.nxrs.tracker.bluetooth", qos: .userInitiated)
     private let updates: TrackerUpdates
+    private let voiceSession: VoiceSession?
+    private var deviceName: String { voiceSession == nil ? "tracker" : "wearable" }
+    private var deviceTitle: String { deviceName.capitalized }
     private let authenticated: @MainActor @Sendable (TrackerPairing, UUID) -> Void
     private var attempt = UUID()
     private var collectorConfiguration: TrackerCollector.Configuration?
@@ -358,9 +377,10 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         }
     }
 
-    init(present: @escaping @MainActor @Sendable (TrackerPresentation) -> Void,
+    init(voice: Bool = false, present: @escaping @MainActor @Sendable (TrackerPresentation) -> Void,
          authenticated: @escaping @MainActor @Sendable (TrackerPairing, UUID) -> Void = { _, _ in }) {
         updates = TrackerUpdates(present: present)
+        voiceSession = voice ? VoiceSession() : nil
         self.authenticated = authenticated
     }
 
@@ -374,17 +394,24 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         let egress: CBUUID
         let notifications: Bool
 
-        init(_ version: String, notifications: Bool) {
-            let prefix = "3CB1DE6E-A955-49B7-BE4F-C4572D3F34" + version
-            uuid = CBUUID(string: prefix + "0")
-            ingress = CBUUID(string: prefix + "1")
-            egress = CBUUID(string: prefix + "2")
+        init(_ prefix: String, first: Int, notifications: Bool) {
+            uuid = CBUUID(string: prefix + String(first))
+            ingress = CBUUID(string: prefix + String(first + 1))
+            egress = CBUUID(string: prefix + String(first + 2))
             self.notifications = notifications
         }
     }
-    private static let dashboardService = Service("0", notifications: false)
-    private static let exportService = Service("2", notifications: true)
-    private static let services = [exportService.uuid, dashboardService.uuid]
+    private var dashboardService: Service {
+        voiceSession == nil
+            ? Service("3CB1DE6E-A955-49B7-BE4F-C4572D3F340", first: 0, notifications: false)
+            : Service("0433CDAD-E2B8-4223-A779-8DFBA852810", first: 1, notifications: false)
+    }
+    private var exportService: Service {
+        voiceSession == nil
+            ? Service("3CB1DE6E-A955-49B7-BE4F-C4572D3F342", first: 0, notifications: true)
+            : Service("0433CDAD-E2B8-4223-A779-8DFBA852810", first: 4, notifications: true)
+    }
+    private var services: [CBUUID] { [exportService.uuid, dashboardService.uuid] }
     private static let loopback = NWEndpoint.Host.ipv4(.loopback)
     private static let windowPackets = 4
     private enum Operation: Equatable { case read, write, probe(limit: Int, windowed: Bool) }
@@ -496,19 +523,24 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             return
         }
         guard let bytes = Self.parseKey(key) else {
-            presentation.status = "Enter the 64 hex digits from the tracker"
+            presentation.status = "Enter the 64 hex digits from the \(deviceName)"
             return
         }
         pairingKey = bytes
         pairedTracker = peer
+        voiceSession?.prepare()
         presentation.interruptions = 0
         presentation.active = true
         connect()
     }
 
+    func removeVoiceEntry(_ id: UInt64) {
+        if voiceSession?.removeEntry(id) == true { presentation.voiceStatus = "Entry removed" }
+    }
+
     private func connect() {
         guard foreground, presentation.active, pairingKey != nil else { return }
-        presentation.status = pairedTracker == nil ? "Looking for tracker" : "Reconnecting to tracker"
+        presentation.status = pairedTracker == nil ? "Looking for \(deviceName)" : "Reconnecting to \(deviceName)"
         if let manager {
             beginDiscovery(manager)
         } else {
@@ -528,12 +560,12 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             return
         }
         discovery.beginScan(preferred: pairedTracker)
-        central.scanForPeripherals(withServices: Self.services)
+        central.scanForPeripherals(withServices: services)
     }
 
     private func connect(_ central: CBCentralManager, to peer: CBPeripheral) {
         peripheral = peer
-        presentation.status = "Connecting to tracker"
+        presentation.status = "Connecting to \(deviceName)"
         central.stopScan()
         peer.delegate = self
         central.connect(peer)
@@ -635,7 +667,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         presentation.interruptions += 1
         interruptRecording(.reconnecting)
         retireConnection()
-        presentation.status = "Reconnecting to tracker"
+        presentation.status = "Reconnecting to \(deviceName)"
         let delay = min(30, 1 << min(retries, 5))
         retries = min(retries + 1, 5)
         let token = generation
@@ -646,6 +678,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     }
 
     private func retireConnection() {
+        voiceSession?.retire()
+        presentation.voiceStatus = "Ready"
         generation = UUID()
         presentation.reading = nil
         presentation.position = nil
@@ -784,7 +818,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 if self.requestedExport {
                     self.stop("Sensor export incomplete. Sensor samples stopped.", keepExport: true)
                 } else {
-                    self.recover("Tracker data stopped")
+                    self.recover("\(self.deviceTitle) data stopped")
                 }
                 return
             }
@@ -796,6 +830,9 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
 
     /// Returns false after the authenticated stream stops delivering data.
     func refreshTelemetry(at now: ContinuousClock.Instant) -> Bool {
+        if let voiceSession {
+            return !voiceSession.recording || lastStreamData.map { $0.duration(to: now) < .seconds(2) } == true
+        }
         if let last = lastExportData ?? lastStreamData, last.duration(to: now) > .seconds(12) {
             return false
         }
@@ -813,7 +850,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     }
 
     private func connectTLS(port: NWEndpoint.Port, options: NWProtocolTLS.Options, token: UUID) {
-        presentation.status = "Authenticating tracker"
+        presentation.status = "Authenticating \(deviceName)"
         let client = NWConnection(host: Self.loopback, port: port, using: NWParameters(tls: options))
         tlsClient = client
         client.stateUpdateHandler = { [weak self, weak client] state in
@@ -823,7 +860,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 guard let metadata = client.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata,
                       tracker_tls_authenticated(metadata.securityProtocolMetadata)
                 else {
-                    self.stop("Tracker authentication failed")
+                    self.stop("\(self.deviceTitle) authentication failed")
                     return
                 }
                 self.pairedTracker = self.peripheral?.identifier
@@ -834,7 +871,11 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                     let id = self.attempt
                     DispatchQueue.main.async { notify(pairing, id) }
                 }
-                self.presentation.status = self.notifying ? "Secure connection" : "Dashboard only"
+                self.presentation.status = self.notifying || self.voiceSession != nil ? "Secure connection" : "Dashboard only"
+                if self.voiceSession != nil {
+                    self.lastStreamData = .now
+                    self.retries = 0
+                }
                 if self.notifying {
                     self.presentation.exporting = true
                 }
@@ -843,7 +884,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 if case .tls = error,
                    let candidate = self.peripheral?.identifier {
                     if candidate == self.pairedTracker, self.retries >= 3 {
-                        self.stop("Tracker authentication failed. Scan a new pairing code.")
+                        self.stop(self.voiceSession == nil ? "Tracker authentication failed. Scan a new pairing code." : "Wearable authentication failed. Check the pairing key.")
                         return
                     }
                     // A wrong-address peer cannot block discovery of a
@@ -853,7 +894,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                         self.requiresExport = false
                     }
                 }
-                self.recover("Tracker authentication or connection failed")
+                self.recover("\(self.deviceTitle) authentication or connection failed")
             default: break
             }
         }
@@ -863,7 +904,27 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private func receiveTelemetry(_ client: NWConnection, token: UUID) {
         client.receive(minimumIncompleteLength: 1, maximumLength: 1024) { [weak self, weak client] data, _, done, error in
             guard let self, let client, self.generation == token else { return }
-            if let data, !self.receiveAuthenticatedData(data, at: .now) { return }
+            if let data {
+                if let voice = self.voiceSession {
+                    self.lastStreamData = .now
+                    do {
+                        try voice.receive(data, owner: self.queue, status: { [weak self] status, text in
+                            guard let self, self.generation == token else { return }
+                            self.presentation.voiceStatus = status
+                            if let text { self.presentation.voiceText = text }
+                        }, send: { [weak self, weak client] bytes in
+                            guard let self, let client, self.generation == token else { return }
+                            client.send(content: bytes, completion: .contentProcessed { [weak self] error in
+                                guard let self, self.generation == token else { return }
+                                if error != nil { self.recover("Voice reply failed") }
+                            })
+                        })
+                    } catch {
+                        self.recover("Incomplete voice recording")
+                        return
+                    }
+                } else if !self.receiveAuthenticatedData(data, at: .now) { return }
+            }
             if done || error != nil { self.recover("Secure connection closed"); return }
             self.receiveTelemetry(client, token: token)
         }
@@ -1121,7 +1182,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
 
     private func pump() {
         guard let peripheral, let ingress, let egress, relay != nil else { return }
-        let retryAcknowledgement = requestedExport &&
+        let voiceRecentlyActive = voiceSession != nil && lastStreamData.map { $0.duration(to: .now) < .seconds(5) } == true
+        let retryAcknowledgement = (requestedExport || voiceRecentlyActive) &&
             acknowledgementRetryAt.map { ContinuousClock.now >= $0 } == true
         if notifying, acknowledgementPending || retryAcknowledgement {
             if peripheral.canSendWriteWithoutResponse {
@@ -1195,7 +1257,7 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard central === manager, foreground, presentation.active, self.peripheral == nil, disconnectingPeer == nil else { return }
         let exportOffered = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?
-            .contains(Self.exportService.uuid) == true
+            .contains(exportService.uuid) == true
         switch discovery.offer(peripheral.identifier) {
         case .connect:
             if exportOffered { requiresExport = true }
@@ -1218,16 +1280,16 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard central === manager, peripheral === self.peripheral else { return }
-        presentation.status = "Reading tracker services"
-        peripheral.discoverServices(Self.services)
+        presentation.status = "Reading \(deviceName) services"
+        peripheral.discoverServices(services)
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        connectionEnded(central, peripheral, message: "Tracker disconnected")
+        connectionEnded(central, peripheral, message: "\(deviceTitle) disconnected")
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        connectionEnded(central, peripheral, message: "Could not reach tracker")
+        connectionEnded(central, peripheral, message: "Could not reach \(deviceName)")
     }
 
     private func connectionEnded(_ central: CBCentralManager, _ peer: CBPeripheral, message: String) {
@@ -1246,22 +1308,22 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
     func peripheral(_ peer: CBPeripheral, didDiscoverServices error: Error?) {
         guard peer === peripheral else { return }
         guard error == nil, let offered = peer.services else {
-            stop("Tracker service unavailable")
+            stop("\(deviceTitle) service unavailable")
             return
         }
-        if let service = offered.first(where: { $0.uuid == Self.exportService.uuid }) {
+        if let service = offered.first(where: { $0.uuid == exportService.uuid }) {
             requiresExport = true
-            peer.discoverCharacteristics([Self.exportService.ingress, Self.exportService.egress], for: service)
-        } else if !requiresExport, let service = offered.first(where: { $0.uuid == Self.dashboardService.uuid }) {
-            peer.discoverCharacteristics([Self.dashboardService.ingress, Self.dashboardService.egress], for: service)
+            peer.discoverCharacteristics([exportService.ingress, exportService.egress], for: service)
+        } else if !requiresExport, let service = offered.first(where: { $0.uuid == dashboardService.uuid }) {
+            peer.discoverCharacteristics([dashboardService.ingress, dashboardService.egress], for: service)
         } else {
-            stop("Tracker service unavailable")
+            stop("\(deviceTitle) service unavailable")
         }
     }
 
     func peripheral(_ peer: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard peer === peripheral, listener == nil else { return }
-        let profile = service.uuid == Self.exportService.uuid ? Self.exportService : Self.dashboardService
+        let profile = service.uuid == exportService.uuid ? exportService : dashboardService
         ingress = service.characteristics?.first {
             $0.uuid == profile.ingress && $0.properties.contains(.write)
                 && (!profile.notifications || $0.properties.contains(.writeWithoutResponse))
@@ -1271,7 +1333,7 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         guard error == nil, ingress != nil, egress != nil,
               peer.maximumWriteValueLength(for: .withResponse) >= 20 else {
-            stop("Tracker transport unavailable")
+            stop("\(deviceTitle) transport unavailable")
             return
         }
         if let egress, profile.notifications {
@@ -1300,7 +1362,7 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
                 establishRelay()
             }
         } else if notifying && (error != nil || !characteristic.isNotifying) {
-            recover("Tracker notifications stopped")
+            recover("\(deviceTitle) notifications stopped")
         }
     }
 
