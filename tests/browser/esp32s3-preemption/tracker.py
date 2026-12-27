@@ -32,23 +32,27 @@ class GnssWire:
 
 def addresses(nm, elf):
     exports = {
-        "tracker_pixels", "tracker_colors", "tracker_frame_sequence",
+        "tracker_frame_sequence",
         "tracker_touch_reads", "tracker_touch_input", "tracker_model_error",
     }
     symbols = {}
     for line in subprocess.check_output([nm, str(elf)], text=True).splitlines():
         columns = line.split()
-        if len(columns) == 3 and columns[2] in exports | {"tracker_panel_center", "tracker_center_colors"}:
+        if len(columns) == 3 and columns[2] in exports | {"tracker_panel_rgb565", "tracker_panel_indices", "tracker_pixels", "tracker_colors", "tracker_panel_center", "tracker_center_colors"}:
             symbols[columns[2]] = int(columns[0], 16)
     if exports - symbols.keys():
         raise ValueError(f"missing dashboard fixture symbols: {exports - symbols.keys()}")
+    if not ("tracker_panel_rgb565" in symbols or
+            "tracker_colors" in symbols and ("tracker_panel_indices" in symbols or "tracker_pixels" in symbols)):
+        raise ValueError("missing dashboard panel storage")
     return symbols
 
 
 async def run(args, osm=None):
     symbols = addresses(args.nm, args.elf)
-    if osm and not {"tracker_panel_center", "tracker_center_colors"} <= symbols.keys():
-        raise ValueError("real tiles require the TRACKER_MAP_PANEL capture build")
+    if osm and not ("tracker_panel_rgb565" in symbols or "tracker_panel_indices" in symbols or
+                    {"tracker_panel_center", "tracker_center_colors"} <= symbols.keys()):
+        raise ValueError("real tiles require a panel with sufficient color capacity")
     commands = args.command or [
         "motion_tracker --battery",
         "motion_tracker --interval-ms 250 --frames 8 --stream-usb",

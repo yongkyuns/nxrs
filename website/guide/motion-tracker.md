@@ -1,6 +1,6 @@
 # Motion Tracker in the browser
 
-How can a portable Rust application read two sensors, draw a dashboard and export measurements over a wireless connection? Try Motion Tracker without a CoreS3. The recorded drive runs the application on single-core NuttX SIM compiled to WebAssembly, so you can replay a long drive in seconds. The live sensor scenario boots two-core NuttX firmware for an ESP32-S3 module with modeled PSRAM. Both draw the actual firmware dashboard and exchange sensor summaries and map tiles through an authenticated, simulated Bluetooth LE link.
+How can a portable Rust application read two sensors, draw a dashboard and export measurements over a wireless connection? Try Motion Tracker without a CoreS3. The recorded drive runs the application on single-core NuttX SIM compiled to WebAssembly, so you can replay a long drive in seconds. The live sensor scenario boots two-core NuttX firmware for an ESP32-S3 module with modeled PSRAM. Both draw the actual 320 × 240 firmware dashboard with the shared UI renderer and antialiased fonts, and exchange sensor summaries and map tiles through an authenticated, simulated Bluetooth LE link.
 
 Use the demo to follow the sensor, display and telemetry paths together, then see how the profile selects their underlying NuttX resources. The [device emulation guide](emulation.md) explains the differences between these execution environments. Physical sensors and radio behavior need separate board tests.
 

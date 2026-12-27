@@ -11,7 +11,7 @@ use maps::{Key, Position, Tile, View as MapView, Viewport, Zoom};
 use text::{FixedDecimal, Text};
 use ui::chart::{Columns, Point};
 use ui::gesture::{Gesture, Recognizer};
-use ui::{Surface, TextCanvas};
+use ui::{Font, Surface, TextCanvas};
 type PlotPoint = Point<3>;
 use qrcodegen_no_heap::{QrCode, QrCodeEcc, QrSegment, Version};
 use std::{
@@ -441,9 +441,23 @@ impl<D: Display> Screen<D> {
             &mut route,
         );
         let chart = link != BleStatus::Pairing && matches!(&body, Body::Motion { .. });
-        if chart {
-            body.project_motion(plot, ui.metric, &mut self.projected)?;
-            ui::chart::damage(plot, STRIP, TRACE_MARKER, &self.projected, &mut self.damage)?;
+        if let Body::Motion { bound, .. } = &body {
+            if chart {
+                body.project_motion(plot, ui.metric, &mut self.projected)?;
+                ui::chart::damage(plot, STRIP, TRACE_MARKER, &self.projected, &mut self.damage)?;
+                // Include the measured glyph ink in the current damage. The
+                // previous damage already retains the previous label width.
+                let ink = Font::CAPTION.ink_rows(bound.bytes());
+                let width = Font::CAPTION.width(bound.bytes()).min(plot.w - 5);
+                let start = (5 + ink.start) as usize / usize::from(STRIP);
+                let end = ((5 + ink.end) as usize).div_ceil(usize::from(STRIP));
+                for band in &mut self.damage[start..end] {
+                    band.include(Columns {
+                        left: (plot.x + 5) as u16,
+                        right: (plot.x + 5 + width) as u16,
+                    });
+                }
+            }
         }
         let paint = |canvas: &mut Canvas<'_>| {
             if link == BleStatus::Pairing {
@@ -471,17 +485,10 @@ impl<D: Display> Screen<D> {
                 };
                 self.surface.draw(controls, BG, whole, paint)?;
             }
-            let label = (plot.y + 5, plot.y + 12);
             let changed = |strip: Area| {
                 let band = (strip.y - plot.y) as usize / usize::from(STRIP);
                 let mut range = self.damage[band];
                 range.include(self.presented_damage[band]);
-                if label.0 < strip.y + strip.h && label.1 > strip.y {
-                    range.include(Columns {
-                        left: (plot.x + 5) as u16,
-                        right: (plot.x + 5 + PLOT_LABEL_CAPACITY as i32 * 6) as u16,
-                    });
-                }
                 (range.left < range.right).then(|| Area {
                     x: range.left.into(),
                     w: (range.right - range.left).into(),
@@ -494,7 +501,7 @@ impl<D: Display> Screen<D> {
                     x: 0,
                     y: layout.height - 24,
                     w: layout.width,
-                    h: 7,
+                    h: 12,
                 },
                 BG,
                 whole,
@@ -575,16 +582,17 @@ fn chip(canvas: &mut Canvas<'_>, area: Area, text: &[u8], color: u16, highlighte
             color,
         );
     }
-    let scale = if text.len() * 12 <= area.w as usize - 8 {
-        2
+    let font = if Font::LABEL.width(text) <= area.w - 8 {
+        Font::LABEL
     } else {
-        1
+        Font::CAPTION
     };
+    let ink = font.ink_rows(text);
     canvas.text(
-        area.x + (area.w - text.len() as i32 * 6 * scale) / 2,
-        area.y + (area.h - 7 * scale) / 2,
+        area.x + (area.w - font.width(text)) / 2,
+        area.y + (area.h - (ink.end - ink.start)) / 2 - ink.start,
         text,
-        scale,
+        font,
         color,
     );
 }
@@ -594,10 +602,10 @@ fn pairing(canvas: &mut Canvas<'_>, layout: &Layout, code: &PairingCode) {
         chip(canvas, layout.tab(LINK_TAB), b"CANCEL", TEXT, true);
     }
     canvas.text(
-        (layout.width - 17 * 12) / 2,
+        (layout.width - Font::LABEL.width(b"SCAN IN NXRS HOME")) / 2,
         56,
         b"SCAN IN NXRS HOME",
-        2,
+        Font::LABEL,
         TEXT,
     );
     let modules = QR_MODULES + 8;
@@ -641,6 +649,7 @@ enum Body<'a> {
         now: Instant,
         index: usize,
         limit: f32,
+        bound: Text<PLOT_LABEL_CAPACITY>,
     },
     Map {
         viewport: Viewport,
@@ -667,6 +676,7 @@ impl<'a> Body<'a> {
             now,
             index,
             limit,
+            ..
         } = self
         else {
             points.clear();
@@ -749,11 +759,19 @@ impl<'a> Body<'a> {
                 }
             }
             let step = ui.metric.step();
+            let limit = (limit / step).ceil() * step;
+            let unit = match ui.metric {
+                Metric::Acceleration => "M/S2",
+                Metric::Rotation => "RAD/S",
+            };
+            let mut bound = Text::<PLOT_LABEL_CAPACITY>::new();
+            let _ = write!(bound, "+{:.0} {unit}", FixedDecimal(f64::from(limit)));
             Self::Motion {
                 samples,
                 now,
                 index,
-                limit: (limit / step).ceil() * step,
+                limit,
+                bound,
             }
         }
     }
@@ -786,7 +804,7 @@ impl<'a> Body<'a> {
                 } else {
                     b"GNSS MAP"
                 },
-                2,
+                Font::LABEL,
                 TEXT,
             );
             let side = plot.w.min(plot.h);
@@ -848,7 +866,13 @@ impl<'a> Body<'a> {
                 GOLD,
             );
             map_footer(canvas, layout.width, footer, position, snapshot.gnss);
-            canvas.text(12, footer + 12, b"\xa9 OpenStreetMap contributors", 1, TEXT);
+            canvas.text(
+                12,
+                footer + 12,
+                b"\xa9 OpenStreetMap contributors",
+                Font::CAPTION,
+                TEXT,
+            );
             return;
         }
         canvas.fill(plot, PANEL);
@@ -860,13 +884,9 @@ impl<'a> Body<'a> {
         }
         match self {
             Self::Map { .. } => unreachable!(),
-            Self::Motion { index, limit, .. } => {
+            Self::Motion { index, bound, .. } => {
                 let sensor = if *index == 0 { b"IMU 1" } else { b"IMU 2" };
-                let unit = match ui.metric {
-                    Metric::Acceleration => "M/S2",
-                    Metric::Rotation => "RAD/S",
-                };
-                canvas.text(12, top + 7, sensor, 2, TEXT);
+                canvas.text(12, top + 7, sensor, Font::LABEL, TEXT);
                 chip(
                     canvas,
                     layout.metric(0, top),
@@ -882,11 +902,7 @@ impl<'a> Body<'a> {
                     ui.metric == Metric::Rotation,
                 );
                 canvas.line((plot.x, center), (right, center), AXIS);
-                if canvas.intersects_rows(plot.y + 5, 7) {
-                    let mut bound = Text::<PLOT_LABEL_CAPACITY>::new();
-                    let _ = write!(bound, "+{:.0} {unit}", FixedDecimal(f64::from(*limit)));
-                    canvas.text(plot.x + 5, plot.y + 5, bound.bytes(), 1, MUTED);
-                }
+                canvas.text(plot.x + 5, plot.y + 5, bound.bytes(), Font::CAPTION, MUTED);
                 if canvas.intersects_rows(plot.y, plot.h) {
                     let mut previous: Option<PlotPoint> = None;
                     for point in projected {
@@ -917,7 +933,9 @@ impl<'a> Body<'a> {
                     }
                 }
                 match snapshot.imu[*index] {
-                    Reading::Live(sample) if canvas.intersects_rows(footer, 7) => {
+                    Reading::Live(sample)
+                        if canvas.intersects_rows(footer, Font::CAPTION.height()) =>
+                    {
                         for (axis, value) in ui.metric.read(sample).into_iter().enumerate() {
                             let mut label = Text::<20>::new();
                             let _ = write!(
@@ -930,7 +948,7 @@ impl<'a> Body<'a> {
                                 12 + axis as i32 * (layout.width - 20) / 3,
                                 footer,
                                 label.bytes(),
-                                1,
+                                Font::CAPTION,
                                 SIGNALS[axis],
                             );
                         }
@@ -938,8 +956,14 @@ impl<'a> Body<'a> {
                     Reading::Live(_) => {}
                     reading => status(canvas, footer, reading, b"WAITING FOR IMU"),
                 }
-                canvas.text(12, footer + 12, b"-12S", 1, MUTED);
-                canvas.text(layout.width - 30, footer + 12, b"NOW", 1, MUTED);
+                canvas.text(12, footer + 12, b"-12S", Font::CAPTION, MUTED);
+                canvas.text(
+                    layout.width - 12 - Font::CAPTION.width(b"NOW"),
+                    footer + 12,
+                    b"NOW",
+                    Font::CAPTION,
+                    MUTED,
+                );
             }
             Self::Route {
                 points,
@@ -955,14 +979,20 @@ impl<'a> Body<'a> {
                     } else {
                         b"GNSS ROUTE"
                     },
-                    2,
+                    Font::LABEL,
                     TEXT,
                 );
                 let n = right - 14;
-                canvas.text(n - 2, plot.y + 5, b"N", 1, MUTED);
-                canvas.line((n, plot.y + 14), (n, plot.y + 28), MUTED);
-                canvas.line((n, plot.y + 14), (n - 4, plot.y + 19), MUTED);
-                canvas.line((n, plot.y + 14), (n + 4, plot.y + 19), MUTED);
+                canvas.text(
+                    n - Font::CAPTION.width(b"N") / 2,
+                    plot.y + 5,
+                    b"N",
+                    Font::CAPTION,
+                    MUTED,
+                );
+                canvas.line((n, plot.y + 18), (n, plot.y + 32), MUTED);
+                canvas.line((n, plot.y + 18), (n - 4, plot.y + 23), MUTED);
+                canvas.line((n, plot.y + 18), (n + 4, plot.y + 23), MUTED);
                 let mut last = None;
                 for pt in *points {
                     let to = (
@@ -1006,11 +1036,11 @@ impl<'a> Body<'a> {
                         } else {
                             let _ = write!(scale, "{:.0} M", FixedDecimal(f64::from(meters)));
                         }
-                        canvas.text(scale_x, scale_y - 12, scale.bytes(), 1, MUTED);
+                        canvas.text(scale_x, scale_y - 12, scale.bytes(), Font::CAPTION, MUTED);
                     }
                 }
                 map_footer(canvas, layout.width, footer, position, snapshot.gnss);
-                canvas.text(12, footer + 12, b"RECENT FIXES", 1, MUTED);
+                canvas.text(12, footer + 12, b"RECENT FIXES", Font::CAPTION, MUTED);
             }
         }
     }
@@ -1024,7 +1054,7 @@ fn map_footer(
     reading: Reading<gnss::GnssFix>,
 ) {
     match position {
-        Some(fix) if canvas.intersects_rows(y, 7) => {
+        Some(fix) if canvas.intersects_rows(y, Font::CAPTION.height()) => {
             let mut coordinates = Text::<40>::new();
             let _ = write!(
                 coordinates,
@@ -1032,7 +1062,7 @@ fn map_footer(
                 FixedDecimal(fix.latitude),
                 FixedDecimal(fix.longitude)
             );
-            canvas.text(12, y, coordinates.bytes(), 1, TEXT);
+            canvas.text(12, y, coordinates.bytes(), Font::CAPTION, TEXT);
             let mut speed = Text::<24>::new();
             let _ = write!(
                 speed,
@@ -1040,10 +1070,10 @@ fn map_footer(
                 FixedDecimal(f64::from(fix.speed * 3.6))
             );
             canvas.text(
-                width - 12 - speed.bytes().len() as i32 * 6,
+                width - 12 - Font::CAPTION.width(speed.bytes()),
                 y,
                 speed.bytes(),
-                1,
+                Font::CAPTION,
                 MINT,
             );
         }
@@ -1059,7 +1089,7 @@ fn status<T>(canvas: &mut Canvas<'_>, y: i32, reading: Reading<T>, waiting: &[u8
         Reading::Fault => (b"SENSOR FAULT".as_slice(), RED),
         Reading::Live(_) => unreachable!(),
     };
-    canvas.text(12, y, text, 1, color);
+    canvas.text(12, y, text, Font::CAPTION, color);
 }
 
 #[cfg(test)]
@@ -1221,9 +1251,10 @@ mod tests {
             .unwrap();
         assert_eq!(screen.deadline(), now + CHART_INTERVAL * 2);
         let writes = &screen.surface.display_mut().1;
-        assert_eq!(writes.last().unwrap().y, 216);
-        assert_eq!((writes[0].x, writes[0].size.width), (17, 120));
-        assert_eq!((writes[1].x, writes[1].size.width), (17, 120));
+        assert_eq!(writes.last().unwrap().y, 224);
+        let label_width = Font::CAPTION.width(b"+10 M/S2") as u16;
+        assert_eq!((writes[0].x, writes[0].size.width), (17, label_width));
+        assert_eq!((writes[1].x, writes[1].size.width), (17, label_width));
         assert_eq!(
             (writes[2].x, writes[2].y, writes[2].size.width),
             (24, 94, 2)
@@ -1233,7 +1264,7 @@ mod tests {
                 .iter()
                 .map(|r| u32::from(r.size.width) * u32::from(r.size.height))
                 .sum::<u32>(),
-            (120 * 2 + 2) * 8 + 320 * 7
+            (u32::from(label_width) * 2 + 2) * 8 + 320 * 12
         );
         assert_ne!(screen.surface.display_mut().0[98 * 320 + 24], MINT);
 
@@ -1431,7 +1462,10 @@ mod tests {
             let (controls, body) = screen.surface.display_mut().1.split_at(3);
             assert!(controls.iter().all(|r| (r.x, r.size.width) == (214, 96)));
             assert_eq!(controls[0].y, 9);
-            assert!(body.iter().all(|r| (38..208).contains(&r.y) || r.y == 216));
+            assert!(
+                body.iter()
+                    .all(|r| (38..208).contains(&r.y) || (216..228).contains(&r.y))
+            );
             let partial = screen.surface.display_mut().0.clone();
             assert_ne!(partial, before);
             screen.present = None;

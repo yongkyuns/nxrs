@@ -4,7 +4,7 @@ use display::graphics::{Area, Raster};
 use gnss::{Constellation, FixQuality, GnssFix, SatelliteReport, SatelliteSignal};
 use std::fmt::Write;
 use text::{FixedDecimal, Text};
-use ui::TextCanvas;
+use ui::{Font, TextCanvas};
 
 #[derive(PartialEq)]
 pub(super) struct View {
@@ -27,8 +27,8 @@ impl View {
     }
 
     pub(super) fn paint(&self, canvas: &mut Raster<'_>, width: i32, height: i32, top: i32) {
-        canvas.text(12, top + 6, b"GNSS SIGNAL", 2, TEXT);
-        if canvas.intersects_rows(top + 26, 29) {
+        canvas.text(12, top + 6, b"GNSS SIGNAL", Font::LABEL, TEXT);
+        if canvas.intersects_rows(top + 26, 22 + Font::CAPTION.height()) {
             self.fix_metrics(canvas, top + 26);
         }
         let Reading::Live(report) = &self.satellites else {
@@ -38,39 +38,39 @@ impl View {
                 Reading::Fault => (b"GNSS SENSOR FAULT", RED),
                 Reading::Live(_) => unreachable!(),
             };
-            canvas.text(12, top + 64, label, 1, color);
+            canvas.text(12, top + 64, label, Font::CAPTION, color);
             return;
         };
         let signals = report.signals();
-        if canvas.intersects_rows(top + 62, 7) {
+        if canvas.intersects_rows(top + 62, Font::CAPTION.height()) {
             let mut line = Text::<36>::new();
             let _ = write!(line, "VIS {}  TRACK {}", report.visible, report.tracked);
             if let Some(mean) = report.mean_cn0_db_hz {
                 let _ = write!(line, "   AVG {mean} DB-HZ");
             }
-            canvas.text(12, top + 62, line.bytes(), 1, TEXT);
+            canvas.text(12, top + 62, line.bytes(), Font::CAPTION, TEXT);
         }
         if signals.is_empty() {
-            canvas.text(12, top + 78, b"NO SIGNAL MEASUREMENTS", 1, GOLD);
+            canvas.text(12, top + 78, b"NO SIGNAL MEASUREMENTS", Font::CAPTION, GOLD);
             return;
         }
-        if canvas.intersects_rows(top + 76, 7) {
-            canvas.text(12, top + 76, b"C/N0 DB-HZ", 1, MUTED);
+        if canvas.intersects_rows(top + 76, Font::CAPTION.height()) {
+            canvas.text(12, top + 76, b"C/N0 DB-HZ", Font::CAPTION, MUTED);
             if usize::from(report.measured) > signals.len() {
                 let mut count = Text::<19>::new();
                 let _ = write!(count, "TOP {} OF {}", signals.len(), report.measured);
                 canvas.text(
-                    width - 12 - count.bytes().len() as i32 * 6,
+                    width - 12 - Font::CAPTION.width(count.bytes()),
                     top + 76,
                     count.bytes(),
-                    1,
+                    Font::CAPTION,
                     MUTED,
                 );
             }
         }
         let chart_y = top + 87;
         let chart_height = height - 34 - chart_y;
-        if canvas.intersects_rows(chart_y, chart_height + 18) {
+        if canvas.intersects_rows(chart_y, chart_height + 3 + 8 + Font::CAPTION.height()) {
             bars(canvas, width, chart_y, chart_height, signals);
         }
         legend(canvas, height - 12);
@@ -85,7 +85,7 @@ impl View {
                 Reading::Live(None) => (b"FIX QUALITY UNAVAILABLE", MUTED),
                 Reading::Live(Some(_)) => unreachable!(),
             };
-            canvas.text(12, y, text, 1, color);
+            canvas.text(12, y, text, Font::CAPTION, color);
             return;
         };
         let mut position = Text::<41>::new();
@@ -95,7 +95,7 @@ impl View {
             FixedDecimal(f64::from(fix.horizontal_accuracy_m)),
             FixedDecimal(f64::from(fix.vertical_accuracy_m))
         );
-        canvas.text(12, y, position.bytes(), 1, TEXT);
+        canvas.text(12, y, position.bytes(), Font::CAPTION, TEXT);
         let mut speed = Text::<36>::new();
         let _ = write!(
             speed,
@@ -107,10 +107,10 @@ impl View {
         } else {
             let _ = write!(speed, "--");
         }
-        canvas.text(12, y + 11, speed.bytes(), 1, TEXT);
+        canvas.text(12, y + 11, speed.bytes(), Font::CAPTION, TEXT);
         let mut used = Text::<9>::new();
         let _ = write!(used, "USED {}", fix.satellites_used);
-        canvas.text(12, y + 22, used.bytes(), 1, TEXT);
+        canvas.text(12, y + 22, used.bytes(), Font::CAPTION, TEXT);
     }
 }
 
@@ -144,7 +144,7 @@ fn bars(canvas: &mut Raster<'_>, width: i32, y: i32, height: i32, signals: &[Sat
             7,
             if value == max { line } else { line - 3 },
             label.bytes(),
-            1,
+            Font::CAPTION,
             MUTED,
         );
     }
@@ -161,16 +161,22 @@ fn bars(canvas: &mut Raster<'_>, width: i32, y: i32, height: i32, signals: &[Sat
             },
             color,
         );
-        // Three-digit IDs need up to 18 pixels. Stagger labels in narrow slots.
-        let label_y = bottom + 3 + if slot < 18 { (index % 2) as i32 * 8 } else { 0 };
-        if canvas.intersects_rows(label_y, 7) {
+        // Stagger three-digit IDs in slots narrower than their native text width.
+        let label_y = bottom
+            + 3
+            + if slot < Font::CAPTION.width(b"999") {
+                (index % 2) as i32 * 8
+            } else {
+                0
+            };
+        if canvas.intersects_rows(label_y, Font::CAPTION.height()) {
             let mut label = Text::<3>::new();
             let _ = write!(label, "{}", signal.id);
             canvas.text(
-                x + (slot - label.bytes().len() as i32 * 6) / 2,
+                x + (slot - Font::CAPTION.width(label.bytes())) / 2,
                 label_y,
                 label.bytes(),
-                1,
+                Font::CAPTION,
                 color,
             );
         }
@@ -202,12 +208,12 @@ fn series(system: Constellation) -> (&'static [u8], u16) {
 }
 
 fn legend(canvas: &mut Raster<'_>, y: i32) {
-    if canvas.intersects_rows(y, 7) {
+    if canvas.intersects_rows(y, Font::CAPTION.height()) {
         let mut x = 12;
         for system in SYSTEMS {
             let (label, color) = series(system);
-            canvas.text(x, y, label, 1, color);
-            x += label.len() as i32 * 6 + 8;
+            canvas.text(x, y, label, Font::CAPTION, color);
+            x += Font::CAPTION.width(label) + 8;
         }
     }
 }

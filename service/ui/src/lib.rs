@@ -12,6 +12,7 @@ mod history;
 mod surface;
 mod text;
 
+pub use font::Font;
 pub use history::History;
 pub use surface::Surface;
 pub use text::TextCanvas;

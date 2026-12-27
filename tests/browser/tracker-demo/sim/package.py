@@ -32,6 +32,7 @@ def package(firmware, output):
         drive = json.load(archive.extractfile("manifest.json"))
     digest = recording_digest(firmware, drive["recording"]["sha256"])
     files = {name: (firmware / name).read_bytes() for name in ("nuttx.mjs", "nuttx.wasm")}
+    files["Inter-LICENSE.txt"] = (root / "service/ui/fonts/OFL.txt").read_bytes()
     manifest = {
         "schema": 1,
         "recording_sha256": digest,

@@ -14,6 +14,8 @@ ESP32S3_SPIRAM_SPEED_40M = true
 ESP32S3_SPIRAM_USER_HEAP = true
 ESP32S3_PSRAM_8M = true
 ESP32S3_SPIRAM_COMMON_HEAP = false
+# Reserve the emulated LCD framebuffer in the external RAM section.
+XTENSA_EXTMEM_BSS = true
 # The full-rate export test measures these task stacks and the ESP32-S3 heap.
 INIT_STACKSIZE = 6144
 # The three-TLS time-aiding launch uses 328 bytes and 19 argv entries.
@@ -63,6 +65,7 @@ RAM_UART_POLLING_INTERVAL = 1000
 
 [kconfig.require]
 ESP32S3_SPIRAM = true
+XTENSA_EXTMEM_BSS = true
 ESP32S3_SPIRAM_USER_HEAP = true
 DEBUG_FEATURES = true
 DEBUG_ASSERTIONS = true
