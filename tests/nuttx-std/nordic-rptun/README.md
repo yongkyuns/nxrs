@@ -217,8 +217,9 @@ python3 tests/nuttx-std/test-patches.py PatchSeriesTests.test_nrf53_rptun_start_
 ```
 
 The connected voice build linked both cores with 391,068 B of application
-flash, 29,040 B of private static SRAM and a 225,336 B controller image. Both
-cores passed their native ABI and math checks. Three successive two-process
+flash, 29,040 B of private static SRAM and a 225,336 B controller image. The
+Rust application core passed 142 ABI checks and its math check; the C
+controller passed its native link. Three successive two-process
 SIM runs passed the HCI tests, including 300 total close/open cycles.
 
 ## Controller restart
