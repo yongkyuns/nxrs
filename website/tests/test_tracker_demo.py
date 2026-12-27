@@ -13,6 +13,10 @@ SPEC = importlib.util.spec_from_file_location(
     "tracker_sim_package", ROOT / "tests/browser/tracker-demo/sim/package.py")
 PACKAGE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PACKAGE)
+CADENCE_SPEC = importlib.util.spec_from_file_location(
+    "position_cadence", ROOT / "tests/browser/tracker-demo/sim/position_cadence.py")
+CADENCE = importlib.util.module_from_spec(CADENCE_SPEC)
+CADENCE_SPEC.loader.exec_module(CADENCE)
 
 
 class TrackerSimPackageTests(unittest.TestCase):
@@ -48,3 +52,19 @@ class TrackerMapboxTests(unittest.TestCase):
             self.assertEqual(json.loads((destination / 'mapbox-config.json').read_text()), {'token': 'pk.example.public'})
             with self.assertRaisesRegex(ValueError, 'public token'):
                 write_mapbox_config(destination, 'sk.example.private')
+
+
+class PositionCadenceTests(unittest.TestCase):
+    def test_latest_sampling_can_coalesce_epochs(self):
+        epochs = [(50 + i * 100, (i - (i % 4 == 2)) * 100_500) for i in range(150)]
+        rate, distinct_rate = CADENCE.check_position_cadence(epochs, 0, 15_000)
+        self.assertEqual(rate, 10)
+        self.assertGreaterEqual(distinct_rate, 7)
+        self.assertLess(distinct_rate, 8)
+
+    def test_rejects_slow_source_and_freeze_at_window_end(self):
+        slow = [(50 + i * 100, (i // 2) * 200_000) for i in range(150)]
+        frozen = [(50 + i * 100, min(i, 143) * 100_000) for i in range(150)]
+        for epochs, reason in ((slow, "distinct position rate"), (frozen, "largest distinct wall interval")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(AssertionError, reason):
+                CADENCE.check_position_cadence(epochs, 0, 15_000)
