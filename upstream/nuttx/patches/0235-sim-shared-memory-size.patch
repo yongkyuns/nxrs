@@ -3,7 +3,8 @@ Subject: [PATCH] sim: size shared memory once across native peers
 Darwin rejects a second ftruncate and reports a page-rounded shared-memory
 extent. Reuse a matching existing region, including a racing same-size
 creator. On Linux serialize size checks and initialization with the shm fd
-lock, so concurrent requests cannot resize a live mapping.
+lock, so concurrent requests cannot resize a live mapping. Release the lock
+before mmap, since a Linux mapping retains a reference to the open file.
 
 diff --git a/arch/sim/src/sim/posix/sim_hostmemory.c b/arch/sim/src/sim/posix/sim_hostmemory.c
 index 85cd7b90..4610213e 100644
@@ -49,14 +50,14 @@ index 85cd7b90..4610213e 100644
  
    oflag = O_RDWR | O_CREAT;
    fd = host_uninterruptible(shm_open, name, oflag, S_IRUSR | S_IWUSR);
-@@ -108,12 +126,43 @@ void *host_allocshmem(const char *name, size_t size)
+@@ -108,12 +126,56 @@ void *host_allocshmem(const char *name, size_t size)
        return NULL;
      }
  
 -  ret = host_uninterruptible(ftruncate, fd, size);
 +#ifndef __APPLE__
 +  /* POSIX shm on Linux is resizable. Serialize the first sizing operation
-+   * between openers; closing fd releases the lock.
++   * between openers until the extent is verified.
 +   */
 +
 +  ret = host_uninterruptible(flock, fd, LOCK_EX);
@@ -92,5 +93,18 @@ index 85cd7b90..4610213e 100644
 +      return NULL;
 +    }
  
++#ifndef __APPLE__
++  /* A Linux mapping keeps the file alive after close. Release the
++   * sizing lock explicitly before creating the mapping.
++   */
++
++  ret = host_uninterruptible(flock, fd, LOCK_UN);
++  if (ret < 0)
++    {
++      host_uninterruptible(close, fd);
++      return NULL;
++    }
++#endif
++
    mem = host_uninterruptible(mmap, NULL, size,
                               PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
