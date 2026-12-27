@@ -348,7 +348,8 @@ fn native_font_coverage_and_clipped_strips_match_full_paint() {
         }
         assert_eq!(full, clipped);
         assert!(full.contains(&0xffff));
-        assert!(full.iter().any(|&pixel| pixel != 0x0841 && pixel != 0xffff));
+        let shades: std::collections::BTreeSet<_> = full.iter().copied().collect();
+        assert!(shades.len() >= 8, "font edges use fewer coverage levels");
         Raster::new(rect, &mut clipped)
             .unwrap()
             .text(i32::MAX, i32::MAX, b"A", font, 9);

@@ -15,8 +15,8 @@ DIGITS = '0123456789:- '
 
 
 def coverage(value):
-    # Nearest of 0%, 25%, 75%, 100%. The fractional levels allow shift-based blending.
-    return 0 if value < 32 else 1 if value < 128 else 2 if value < 224 else 3
+    # Match the renderer's 16 shift-based opacity levels, including both endpoints.
+    return min(range(16), key=lambda level: abs((level + (level >> 3)) * 255 - value * 16))
 
 
 def build(source, characters, size, weight, optical):
@@ -34,7 +34,7 @@ def build(source, characters, size, weight, optical):
     index, masks = bytearray(), bytearray()
     for ch in characters:
         width = widths[ch]
-        stride = (width + 3) // 4
+        stride = (width + 1) // 2
         left = min(0, boxes[ch][0])
         advance = max(math.ceil(font.getlength(ch)), boxes[ch][2]) - left
         image = Image.new('L', (width, height))
@@ -44,7 +44,7 @@ def build(source, characters, size, weight, optical):
         for y in range(height):
             row = bytearray(stride)
             for x in range(width):
-                row[x // 4] |= coverage(image.getpixel((x, y))) << (2 * (x % 4))
+                row[x // 2] |= coverage(image.getpixel((x, y))) << (4 * (x % 2))
             rows.append(row)
         first = next((y for y, row in enumerate(rows) if any(row)), height)
         end = next((y + 1 for y in range(height - 1, -1, -1) if any(rows[y])), first)

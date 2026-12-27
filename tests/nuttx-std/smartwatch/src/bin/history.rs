@@ -66,16 +66,16 @@ fn main() {
         wait_pixels(&[
             pixel(84, 85, MUTED),
             pixel(131, 87, BACKGROUND),
-            pixel(102, 83, MUTED),
+            pixel(102, 83, 0x94b2),
         ]);
         let start = Instant::now();
         watch.tap_at(120, 91);
         wait_pixels(&[
-            pixel(29, 98, WHITE), // step 0
+            pixel(29, 98, 0xef7d), // step 0
             pixel(31, 100, BACKGROUND),
-            pixel(133, 98, WHITE), // pulse 60
-            pixel(142, 96, WHITE),
-            pixel(31, 108, WHITE), // step 1
+            pixel(133, 98, 0xef7d), // pulse 60
+            pixel(142, 96, 0xef7d),
+            pixel(31, 108, 0xef7d), // step 1
             pixel(29, 111, BACKGROUND),
             pixel(133, 109, BACKGROUND),
             pixel(135, 111, WHITE), // pulse --
@@ -95,11 +95,11 @@ fn main() {
     }
     assert!(matches!(mode.as_str(), "first" | "second"));
     let watch = WatchFixture::start();
-    wait_pixels(&[pixel(20, 166, WHITE), pixel(23, 161, WHITE)]);
+    wait_pixels(&[pixel(20, 166, 0xe71c), pixel(23, 161, WHITE)]);
     watch.tap(120);
     check_page(120, activity_content());
     wait_pixels(&[
-        pixel(131, 87, MUTED),
+        pixel(131, 87, 0x94b2),
         pixel(84, 85, BACKGROUND),
         pixel(135, 89, MUTED),
     ]);
@@ -109,12 +109,12 @@ fn main() {
         pixel(121, 77, WHITE),
         pixel(126, 73, WHITE),
         pixel(137, 73, WHITE),
-        pixel(139, 77, BACKGROUND),
+        pixel(139, 77, 0x2945),
     ]);
     wait_pixels_for(
         &[
-            pixel(137, 166, WHITE),
-            pixel(154, 166, WHITE),
+            pixel(137, 166, 0xe71c),
+            pixel(154, 166, 0xe71c),
         ],
         8000,
     );
@@ -128,15 +128,15 @@ fn main() {
         ]);
     }
     watch.tap(170);
-    wait_pixels(&[pixel(29, 164, WHITE), pixel(44, 159, WHITE)]);
+    wait_pixels(&[pixel(29, 164, 0xef9d), pixel(44, 159, WHITE)]);
     watch.tap_at(120, 165);
-    wait_pixels(&[pixel(73, 183, MUTED), pixel(78, 182, CARD)]);
-    wait_pixels_for(&[pixel(29, 164, ACCENT), pixel(44, 159, ACCENT)], 65_000);
+    wait_pixels(&[pixel(73, 183, 0x8c71), pixel(78, 182, CARD)]);
+    wait_pixels_for(&[pixel(29, 164, 0x4ef9), pixel(44, 159, ACCENT)], 65_000);
     // A rounded whole-second alarm can fire before the monotonic summary.
     // The fixture waits through the actual scheduled minute independently.
     thread::sleep(summary_deadline.saturating_duration_since(Instant::now()));
     watch.tap_at(120, 165);
-    wait_pixels(&[pixel(29, 164, WHITE), pixel(44, 159, WHITE)]);
+    wait_pixels(&[pixel(29, 164, 0xef9d), pixel(44, 159, WHITE)]);
     report_history_stack();
     watch.finish();
     assert!(unsafe { ppg_fixture_idle() && temperature_fixture_idle() });
