@@ -777,6 +777,12 @@ def run(site: Path, prefix: str, output: Path) -> dict:
                     assert page.locator('iframe').count() == 1
                     assert frame.get_attribute('src') == prefix + 'demos/home-cam/'
                     assert frame.get_attribute('loading') == 'lazy'
+                elif route in ('guide/smartwatch/', 'guide/voice-wearable/'):
+                    frame = page.locator('.wearable-demo iframe')
+                    app = 'watch' if route == 'guide/smartwatch/' else 'voice'
+                    assert page.locator('iframe').count() == 1
+                    assert frame.get_attribute('src') is None
+                    assert frame.get_attribute('data-src') == prefix + 'demos/wearable/?app=' + app
                 else:
                     assert page.locator('iframe').count() == 0
                 for label in ('Getting started', 'User guide', 'Examples', 'Reference', 'Rust API', 'GitHub ↗'):
