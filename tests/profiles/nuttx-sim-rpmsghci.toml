@@ -1,0 +1,51 @@
+# Native two-process NuttX SIM RPMsg HCI qualification (no physical controller).
+board = "sim:nsh"
+target = "aarch64-nuttx-sim-darwin"
+crossdev = ""
+machine = "ARM64"
+image = "nuttx"
+requires-qemu = false
+hal = {}
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "hardware"
+
+[build]
+size-optimized = true
+
+[kconfig.values]
+HOST_ARM64 = true
+SIM_M32 = false
+SIM_WALLTIME_SLEEP = true
+SMP = false
+USEC_PER_TICK = 1000
+NSH_PIPELINE = false
+INIT_ENTRYPOINT = '"rpmsghci_sim_init"'
+INIT_ENTRYNAME = '"rpmsghci_sim_init"'
+INIT_STACKSIZE = 32768
+PTHREAD_STACK_DEFAULT = 32768
+BOARD_LATE_INITIALIZE = true
+EXPERIMENTAL = true
+ALLOW_BSD_COMPONENTS = true
+RPTUN = true
+DEV_SIMPLE_ADDRENV = true
+RPTUN_STACKSIZE = 16384
+RPMSG_VIRTIO_STACKSIZE = 16384
+DRIVERS_WIRELESS = true
+DRIVERS_BLUETOOTH = true
+BLUETOOTH_RPMSG = true
+BLUETOOTH_RPMSG_SERVER = true
+SCHED_HPWORK = true
+SCHED_HPWORKSTACKSIZE = 16384
+SCHED_LPWORK = true
+SCHED_LPWORKSTACKSIZE = 16384
+
+[kconfig.require]
+HOST_MACOS = true
+RPTUN = true
+DEV_SIMPLE_ADDRENV = true
+BLUETOOTH_RPMSG = true
+BLUETOOTH_RPMSG_SERVER = true
+SMP = false

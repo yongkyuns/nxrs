@@ -193,7 +193,9 @@
       "0230-es7210-startup-errors.patch",
       "0231-esp32s3-i2s-rx-eof-length.patch",
       "0232-audio-input-reservation.patch",
-      "0233-rpmsghci-reply-ownership.patch"
+      "0233-rpmsghci-reply-ownership.patch",
+      "0234-rpmsghci-bounded-startup.patch",
+      "0235-sim-shared-memory-size.patch"
     ]
   },
   "mcuboot": {

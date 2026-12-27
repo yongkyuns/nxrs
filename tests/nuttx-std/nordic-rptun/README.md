@@ -152,16 +152,59 @@ python3 tests/nuttx-std/test-patches.py PatchSeriesTests.test_rpmsghci_reply_own
 ```
 
 The stock path returns the overwritten status; the patched path returns the
-peer's result. Native links qualify its ABI. The transport still needs bounded
-readiness and reply waits, a lifetime barrier for a send concurrent with remote
-core destruction, and physical HCI packet and reconnect tests.
+peer's result. The HCI proxy now waits for the actual name-service binding
+(up to 3 s at startup). An absolute 2 s request deadline covers TX credit and
+reply delivery. Under TX pressure it uses the native credit notification,
+including local buffer return. Recursive HCI requests wait on RX events, so a
+TX credit returned before the ACK cannot strand the RX worker.
+
+## Native RPTUN startup and reconnect test
+
+Two NuttX SIM processes run the production RPMsg HCI client and server through
+the native VirtIO transport. A test-only controller implements `bt_driver_s`.
+The client checks missing and delayed bind, nested receive and timeout, stale
+ACK rejection, TX-buffer exhaustion and return, and 100 close/open
+cycles. The normal BLE host and physical radio are outside this fixture.
+
+On arm64 macOS, use the existing NuttX SIM dependencies (`kconfiglib==14.1.0`,
+`lief==0.17.6`) and build the two roles with one qualification profile:
+
+```sh
+cargo nxrs nuttx-build --manifest-path app/std-demo/Cargo.toml \
+  --app-package nxrs-std-demo --bin std-demo --command std_demo \
+  --priority 100 --stack-size 65536 --target nuttx_sim_rpmsghci \
+  --target-c-source tests/nuttx-std/nordic-rptun/sim_hci.c \
+  --kconfig-enable SIM_RPMSG_MASTER --kconfig-enable DRIVERS_VIRTIO_RNG \
+  --kconfig-enable DRIVERS_VIRTIO_RPMSG --out target/rpmsghci/client
+cargo nxrs nuttx-build --manifest-path app/std-demo/Cargo.toml \
+  --app-package nxrs-std-demo --bin std-demo --command std_demo \
+  --priority 100 --stack-size 65536 --target nuttx_sim_rpmsghci \
+  --target-c-source tests/nuttx-std/nordic-rptun/sim_hci.c \
+  --kconfig-disable SIM_RPMSG_MASTER --kconfig-enable DRIVERS_VHOST_RNG \
+  --kconfig-enable DRIVERS_VHOST_RPMSG --out target/rpmsghci/controller
+python3 tests/nuttx-std/nordic-rptun/sim_hci.py \
+  target/rpmsghci/client/nuttx/nuttx target/rpmsghci/controller/nuttx/nuttx
+```
+
+On Apple Silicon, both native SIM images passed 142 ABI checks and the target
+math check. The run passed delayed binding, recursive timeout, late ACK
+rejection, all seven available TX buffers held and returned, and 100 close/open
+cycles. The VirtIO-lite provider also compiled with the native SIM headers.
+
+A lifetime barrier for remote-core destruction, host command retirement after
+a real transport failure, and physical HCI packet and reconnect tests remain
+required. The SIM board has its own shared-memory startup. Its POSIX allocator now
+sizes a region once and reuses a matching extent (page-rounded on macOS).
+`PatchSeriesTests.test_sim_shared_memory_reopen` checks separate and
+concurrent openers. The SIM board does not model the nRF5340 IPC registers
+or reset timing.
 
 ## Hardware qualification still needed
 
 - Boot both images with unique device identity and proper GPIO ownership.
 - Verify IPC readiness, bounded network-core startup, restart and shutdown.
-  The pinned BSP uses a fixed app-core startup delay and repeated timed waits
-  for shared memory on the network core.
+  The HCI endpoint readiness wait is bounded. The Nordic resource table
+  is still published separately from network-core release.
 - Verify BLE discovery, connections, GATT data, pairing, resource pressure
   and power on the actual hardware. Integrate the existing portable BLE HAL
   only after its native Bluetooth contract has passed this qualification.

@@ -1,0 +1,973 @@
+Subject: [PATCH] bluetooth: bound RPMsg HCI readiness, credit and reply waits
+
+Replace the DK startup delay with actual peer-endpoint readiness. Reserve TX
+buffers without OpenAMP's asserting blocking allocation, waiting for native
+VirtIO credit notifications under an absolute monotonic deadline. Share the
+credit-interest implementation between VirtIO transports and wake local
+credit waiters when an unsent reservation is returned. Recursive HCI requests
+wait on RX notifications, so an early TX-credit return cannot hide a later
+ACK. Preserve the original untimed RPMsg API and native backend callbacks.
+
+diff --git a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
+index 95273f30..be548ab0 100644
+--- a/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
++++ b/boards/arm/nrf53/nrf5340-dk/src/nrf53_bringup.c
+@@ -104,9 +104,13 @@ static int nrf53_appcore_bleinit(void)
+     }
+ 
+ #  ifdef CONFIG_DRIVERS_BLUETOOTH
+-  /* Wait a moment to make sure the netcore initializes BLE */
++  /* The host starts only after the remote HCI endpoint binds. */
+ 
+-  nxsched_usleep(1000);
++  ret = rpmsghci_wait_ready(bt_dev, 3000);
++  if (ret < 0)
++    {
++      return ret;
++    }
+ 
+   ret = bt_driver_register(bt_dev);
+   if (ret < 0)
+diff --git a/drivers/rpmsg/rpmsg.c b/drivers/rpmsg/rpmsg.c
+index 636c0b0e..6e1438c6 100644
+--- a/drivers/rpmsg/rpmsg.c
++++ b/drivers/rpmsg/rpmsg.c
+@@ -175,6 +175,74 @@ int rpmsg_wait(FAR struct rpmsg_endpoint *ept, FAR sem_t *sem)
+   return rpmsg->ops->wait(rpmsg, sem);
+ }
+ 
++int rpmsg_clockwait(FAR struct rpmsg_endpoint *ept, FAR sem_t *sem,
++                    FAR const struct timespec *deadline)
++{
++  FAR struct rpmsg_s *rpmsg;
++
++  if (!ept || !sem || !deadline)
++    {
++      return -EINVAL;
++    }
++
++  rpmsg = rpmsg_get_by_rdev(ept->rdev);
++  if (!rpmsg || !rpmsg->ops->wait)
++    {
++      return nxsem_clockwait_uninterruptible(sem, CLOCK_MONOTONIC, deadline);
++    }
++
++  if (!rpmsg->ops->clockwait)
++    {
++      return -ENOSYS;
++    }
++
++  return rpmsg->ops->clockwait(rpmsg, sem, deadline);
++}
++
++int rpmsg_reserve_tx(FAR struct rpmsg_endpoint *ept, FAR void **buffer,
++                     FAR uint32_t *len, FAR sem_t *cancel,
++                     FAR const struct timespec *deadline)
++{
++  FAR struct rpmsg_s *rpmsg;
++
++  if (!ept || !buffer || !len || !deadline)
++    {
++      return -EINVAL;
++    }
++
++  *buffer = rpmsg_get_tx_payload_buffer(ept, len, false);
++  if (*buffer != NULL)
++    {
++      return OK;
++    }
++
++  rpmsg = rpmsg_get_by_rdev(ept->rdev);
++  if (!rpmsg || !rpmsg->ops->reserve_tx)
++    {
++      return -EAGAIN;
++    }
++
++  return rpmsg->ops->reserve_tx(rpmsg, ept, buffer, len, cancel, deadline);
++}
++
++int rpmsg_return_tx(FAR struct rpmsg_endpoint *ept, FAR void *buffer)
++{
++  FAR struct rpmsg_s *rpmsg;
++  int ret;
++
++  ret = rpmsg_release_tx_buffer(ept, buffer);
++  if (ret >= 0)
++    {
++      rpmsg = rpmsg_get_by_rdev(ept->rdev);
++      if (rpmsg != NULL && rpmsg->ops->txready != NULL)
++        {
++          rpmsg->ops->txready(rpmsg);
++        }
++    }
++
++  return ret;
++}
++
+ int rpmsg_post(FAR struct rpmsg_endpoint *ept, FAR sem_t *sem)
+ {
+   FAR struct rpmsg_s *rpmsg;
+diff --git a/drivers/rpmsg/rpmsg_virtio.c b/drivers/rpmsg/rpmsg_virtio.c
+index a1f542e9..d077d194 100644
+--- a/drivers/rpmsg/rpmsg_virtio.c
++++ b/drivers/rpmsg/rpmsg_virtio.c
+@@ -30,6 +30,7 @@
+ 
+ #include <nuttx/kmalloc.h>
+ #include <nuttx/kthread.h>
++#include <nuttx/clock.h>
+ #include <nuttx/power/pm.h>
+ #include <nuttx/rpmsg/rpmsg_virtio.h>
+ #include <nuttx/semaphore.h>
+@@ -40,6 +41,7 @@
+ #include <openamp/rpmsg_virtio.h>
+ 
+ #include "rpmsg.h"
++#include "rpmsg_virtio_wait.h"
+ 
+ /****************************************************************************
+  * Pre-processor Definitions
+@@ -70,6 +72,7 @@ struct rpmsg_virtio_priv_s
+   struct virtio_device         *vdev;
+   sem_t                        semrx;
+   sem_t                        semtx;
++  atomic_t                     txwaiters;
+   pid_t                        tid;
+   vq_callback                  cbrx;
+   vq_callback                  cbtx;
+@@ -90,7 +93,16 @@ static void rpmsg_virtio_wakeup_rx(FAR struct rpmsg_virtio_priv_s *priv);
+ static void rpmsg_virtio_wakeup_tx(FAR struct rpmsg_virtio_priv_s *priv);
+ 
+ static int rpmsg_virtio_wait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem);
++static int rpmsg_virtio_clockwait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem,
++                             FAR const struct timespec *deadline);
++static int rpmsg_virtio_reserve_tx(FAR struct rpmsg_s *rpmsg,
++                              FAR struct rpmsg_endpoint *ept,
++                              FAR void **buffer, FAR uint32_t *len,
++                              FAR sem_t *cancel,
++                              FAR const struct timespec *deadline);
+ static int rpmsg_virtio_post(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem);
++static void rpmsg_virtio_txready(FAR struct rpmsg_s *rpmsg);
++static void rpmsg_virtio_pump(FAR void *arg);
+ static void rpmsg_virtio_dump(FAR struct rpmsg_s *rpmsg);
+ 
+ static void rpmsg_virtio_rx_callback(FAR struct virtqueue *vq);
+@@ -108,6 +120,10 @@ static const struct rpmsg_ops_s g_rpmsg_virtio_ops =
+   NULL,
+   NULL,
+   rpmsg_virtio_dump,
++  NULL,
++  rpmsg_virtio_clockwait,
++  rpmsg_virtio_reserve_tx,
++  rpmsg_virtio_txready,
+ };
+ 
+ /****************************************************************************
+@@ -266,6 +282,8 @@ static void rpmsg_virtio_wakeup_rx(FAR struct rpmsg_virtio_priv_s *priv)
+     {
+       nxsem_post(&priv->semrx);
+     }
++
++  rpmsg_virtio_txready(&priv->rpmsg);
+ }
+ 
+ /****************************************************************************
+@@ -294,36 +312,62 @@ static void rpmsg_virtio_wakeup_tx(FAR struct rpmsg_virtio_priv_s *priv)
+  * Name: rpmsg_virtio_wait
+  ****************************************************************************/
+ 
+-static int rpmsg_virtio_wait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem)
++static int rpmsg_virtio_clockwait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem,
++                             FAR const struct timespec *deadline)
+ {
+   FAR struct rpmsg_virtio_priv_s *priv =
+     (FAR struct rpmsg_virtio_priv_s *)rpmsg;
+-  int ret;
+ 
+   if (!rpmsg_virtio_is_recursive(priv))
+     {
+-      return nxsem_wait_uninterruptible(sem);
++      return deadline == NULL ? nxsem_wait_uninterruptible(sem) :
++             nxsem_clockwait_uninterruptible(sem, CLOCK_MONOTONIC, deadline);
+     }
+ 
+-  while (1)
+-    {
+-      ret = nxsem_trywait(sem);
+-      if (ret >= 0)
+-        {
+-          break;
+-        }
+-
+-      nxsem_wait(&priv->semtx);
+-      rpmsg_virtio_rx_worker(priv);
+-    }
++  return rpmsg_recursive_wait(sem, &priv->semrx, deadline,
++                              rpmsg_virtio_pump, priv);
++}
+ 
+-  return ret;
++static int rpmsg_virtio_wait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem)
++{
++  return rpmsg_virtio_clockwait(rpmsg, sem, NULL);
+ }
+ 
+ /****************************************************************************
+  * Name: rpmsg_virtio_post
+  ****************************************************************************/
+ 
++static void rpmsg_virtio_pump(FAR void *arg)
++{
++  FAR struct rpmsg_virtio_priv_s *priv = arg;
++  rpmsg_virtio_rx_worker(priv);
++}
++
++static int rpmsg_virtio_reserve_tx(FAR struct rpmsg_s *rpmsg,
++                              FAR struct rpmsg_endpoint *ept,
++                              FAR void **buffer, FAR uint32_t *len,
++                              FAR sem_t *cancel,
++                              FAR const struct timespec *deadline)
++{
++  FAR struct rpmsg_virtio_priv_s *priv =
++    (FAR struct rpmsg_virtio_priv_s *)rpmsg;
++
++  return rpmsg_virtio_reserve(&priv->rvdev, ept, buffer, len, cancel,
++                              deadline, &priv->semtx, &priv->txwaiters,
++                              rpmsg_virtio_is_recursive(priv) ?
++                              rpmsg_virtio_pump : NULL, priv);
++}
++
++static void rpmsg_virtio_txready(FAR struct rpmsg_s *rpmsg)
++{
++  FAR struct rpmsg_virtio_priv_s *priv = (FAR struct rpmsg_virtio_priv_s *)rpmsg;
++
++  if (atomic_read(&priv->txwaiters) > 0)
++    {
++      rpmsg_signal_waiters(&priv->semtx);
++    }
++}
++
+ static int rpmsg_virtio_post(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem)
+ {
+   FAR struct rpmsg_virtio_priv_s *priv =
+@@ -337,6 +381,7 @@ static int rpmsg_virtio_post(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem)
+   if (priv && semcount >= 0)
+     {
+       rpmsg_virtio_wakeup_tx(priv);
++      rpmsg_virtio_wakeup_rx(priv);
+     }
+ 
+   return ret;
+@@ -527,9 +572,9 @@ static int rpmsg_virtio_notify_wait(FAR struct rpmsg_device *rdev,
+ 
+   /* Wait to wakeup */
+ 
+-  virtqueue_enable_cb(priv->rvdev.svq);
++  rpmsg_tx_interest(&priv->rvdev, &priv->txwaiters, true);
+   nxsem_tickwait(&priv->semtx, MSEC2TICK(RPMSG_VIRTIO_TIMEOUT_MS));
+-  virtqueue_disable_cb(priv->rvdev.svq);
++  rpmsg_tx_interest(&priv->rvdev, &priv->txwaiters, false);
+   rpmsg_virtio_rx_worker(priv);
+ 
+   return 0;
+diff --git a/drivers/rpmsg/rpmsg_virtio_lite.c b/drivers/rpmsg/rpmsg_virtio_lite.c
+index e9316dd1..323cd17b 100644
+--- a/drivers/rpmsg/rpmsg_virtio_lite.c
++++ b/drivers/rpmsg/rpmsg_virtio_lite.c
+@@ -33,12 +33,14 @@
+ #include <metal/cache.h>
+ #include <nuttx/kmalloc.h>
+ #include <nuttx/kthread.h>
++#include <nuttx/clock.h>
+ #include <nuttx/nuttx.h>
+ #include <nuttx/power/pm.h>
+ #include <nuttx/semaphore.h>
+ #include <nuttx/rpmsg/rpmsg_virtio_lite.h>
+ 
+ #include "rpmsg.h"
++#include "rpmsg_virtio_wait.h"
+ 
+ /****************************************************************************
+  * Pre-processor Definitions
+@@ -67,6 +69,7 @@ struct rpmsg_virtio_lite_priv_s
+   struct rpmsg_virtio_shm_pool       pool[2];
+   struct virtio_vring_info           rvrings[2];
+   sem_t                              semtx;
++  atomic_t                     txwaiters;
+   sem_t                              semrx;
+   pid_t                              tid;
+   uint16_t                           headrx;
+@@ -81,7 +84,17 @@ struct rpmsg_virtio_lite_priv_s
+  ****************************************************************************/
+ 
+ static int rpmsg_virtio_lite_wait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem);
++static int rpmsg_virtio_lite_clockwait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem,
++                             FAR const struct timespec *deadline);
++static int rpmsg_virtio_lite_reserve_tx(FAR struct rpmsg_s *rpmsg,
++                              FAR struct rpmsg_endpoint *ept,
++                              FAR void **buffer, FAR uint32_t *len,
++                              FAR sem_t *cancel,
++                              FAR const struct timespec *deadline);
+ static int rpmsg_virtio_lite_post(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem);
++static void rpmsg_virtio_lite_txready(FAR struct rpmsg_s *rpmsg);
++static void rpmsg_virtio_lite_pump(FAR void *arg);
++static void rpmsg_virtio_lite_wakeup_rx(FAR struct rpmsg_virtio_lite_priv_s *priv);
+ static void rpmsg_virtio_lite_panic(FAR struct rpmsg_s *rpmsg);
+ static void rpmsg_virtio_lite_dump(FAR struct rpmsg_s *rpmsg);
+ 
+@@ -111,6 +124,9 @@ static const struct rpmsg_ops_s g_rpmsg_virtio_lite_ops =
+   .post               = rpmsg_virtio_lite_post,
+   .panic              = rpmsg_virtio_lite_panic,
+   .dump               = rpmsg_virtio_lite_dump,
++  .clockwait          = rpmsg_virtio_lite_clockwait,
++  .reserve_tx         = rpmsg_virtio_lite_reserve_tx,
++  .txready            = rpmsg_virtio_lite_txready,
+ };
+ 
+ static const struct virtio_dispatch g_rpmsg_virtio_lite_dispatch =
+@@ -360,30 +376,56 @@ rpmsg_virtio_lite_is_recursive(FAR struct rpmsg_virtio_lite_priv_s *priv)
+   return nxsched_gettid() == priv->tid;
+ }
+ 
+-static int rpmsg_virtio_lite_wait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem)
++static int rpmsg_virtio_lite_clockwait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem,
++                             FAR const struct timespec *deadline)
+ {
+   FAR struct rpmsg_virtio_lite_priv_s *priv =
+     (FAR struct rpmsg_virtio_lite_priv_s *)rpmsg;
+-  int ret;
+ 
+   if (!rpmsg_virtio_lite_is_recursive(priv))
+     {
+-      return nxsem_wait_uninterruptible(sem);
++      return deadline == NULL ? nxsem_wait_uninterruptible(sem) :
++             nxsem_clockwait_uninterruptible(sem, CLOCK_MONOTONIC, deadline);
+     }
+ 
+-  while (1)
+-    {
+-      ret = nxsem_trywait(sem);
+-      if (ret >= 0)
+-        {
+-          break;
+-        }
++  return rpmsg_recursive_wait(sem, &priv->semrx, deadline,
++                              rpmsg_virtio_lite_pump, priv);
++}
+ 
+-      nxsem_wait(&priv->semtx);
+-      virtqueue_notification(priv->rvdev.rvq);
+-    }
++static int rpmsg_virtio_lite_wait(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem)
++{
++  return rpmsg_virtio_lite_clockwait(rpmsg, sem, NULL);
++}
+ 
+-  return ret;
++static void rpmsg_virtio_lite_pump(FAR void *arg)
++{
++  FAR struct rpmsg_virtio_lite_priv_s *priv = arg;
++  virtqueue_notification(priv->rvdev.rvq);
++}
++
++static int rpmsg_virtio_lite_reserve_tx(FAR struct rpmsg_s *rpmsg,
++                              FAR struct rpmsg_endpoint *ept,
++                              FAR void **buffer, FAR uint32_t *len,
++                              FAR sem_t *cancel,
++                              FAR const struct timespec *deadline)
++{
++  FAR struct rpmsg_virtio_lite_priv_s *priv =
++    (FAR struct rpmsg_virtio_lite_priv_s *)rpmsg;
++
++  return rpmsg_virtio_reserve(&priv->rvdev, ept, buffer, len, cancel,
++                              deadline, &priv->semtx, &priv->txwaiters,
++                              rpmsg_virtio_lite_is_recursive(priv) ?
++                              rpmsg_virtio_lite_pump : NULL, priv);
++}
++
++static void rpmsg_virtio_lite_txready(FAR struct rpmsg_s *rpmsg)
++{
++  FAR struct rpmsg_virtio_lite_priv_s *priv = (FAR struct rpmsg_virtio_lite_priv_s *)rpmsg;
++
++  if (atomic_read(&priv->txwaiters) > 0)
++    {
++      rpmsg_signal_waiters(&priv->semtx);
++    }
+ }
+ 
+ static int rpmsg_virtio_lite_post(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem)
+@@ -399,6 +441,7 @@ static int rpmsg_virtio_lite_post(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem)
+   if (priv && semcount >= 0)
+     {
+       rpmsg_virtio_lite_wakeup_tx(priv);
++      rpmsg_virtio_lite_wakeup_rx(priv);
+     }
+ 
+   return ret;
+@@ -546,6 +589,8 @@ rpmsg_virtio_lite_wakeup_rx(FAR struct rpmsg_virtio_lite_priv_s *priv)
+     {
+       nxsem_post(&priv->semrx);
+     }
++
++  rpmsg_virtio_lite_txready(&priv->rpmsg);
+ }
+ 
+ static void rpmsg_virtio_lite_command(struct rpmsg_virtio_lite_priv_s *priv)
+diff --git a/drivers/rpmsg/rpmsg_virtio_wait.h b/drivers/rpmsg/rpmsg_virtio_wait.h
+new file mode 100644
+index 00000000..70241de7
+--- /dev/null
++++ b/drivers/rpmsg/rpmsg_virtio_wait.h
+@@ -0,0 +1,134 @@
++/****************************************************************************
++ * drivers/rpmsg/rpmsg_virtio_wait.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ ****************************************************************************/
++
++#ifndef __DRIVERS_RPMSG_RPMSG_VIRTIO_WAIT_H
++#define __DRIVERS_RPMSG_RPMSG_VIRTIO_WAIT_H
++
++#include <nuttx/clock.h>
++#include <nuttx/atomic.h>
++#include <nuttx/semaphore.h>
++#include <openamp/rpmsg_virtio.h>
++
++static inline void rpmsg_signal_waiters(FAR sem_t *sem)
++{
++  int count;
++  nxsem_get_value(sem, &count);
++  while (count++ < 1)
++    {
++      nxsem_post(sem);
++    }
++}
++
++static inline bool rpmsg_deadline_expired(FAR const struct timespec *deadline)
++{
++  struct timespec now;
++  clock_systime_timespec(&now);
++  return clock_timespec_compare(&now, deadline) >= 0;
++}
++
++/* The RX worker must wait on RX notifications when a callback issues a
++ * nested request. A TX credit can arrive before its ACK reaches RX.
++ */
++
++static inline int
++rpmsg_recursive_wait(FAR sem_t *sem, FAR sem_t *semrx,
++                     FAR const struct timespec *deadline,
++                     CODE void (*pump)(FAR void *arg), FAR void *arg)
++{
++  int ret;
++
++  while ((ret = nxsem_trywait(sem)) == -EAGAIN)
++    {
++      if (deadline != NULL && rpmsg_deadline_expired(deadline))
++        {
++          return -ETIMEDOUT;
++        }
++
++      ret = deadline == NULL ? nxsem_wait_uninterruptible(semrx) :
++            nxsem_clockwait_uninterruptible(semrx, CLOCK_MONOTONIC, deadline);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      pump(arg);
++    }
++
++  return ret;
++}
++
++/* Reference-count interest in credit notifications. OpenAMP's own reserve
++ * takes the same native recursive mutex, so enable before rechecking space.
++ */
++
++static inline void
++rpmsg_tx_interest(FAR struct rpmsg_virtio_device *rvdev,
++                  FAR atomic_t *waiters, bool enable)
++{
++  metal_mutex_acquire(&rvdev->rdev.lock);
++  if (enable)
++    {
++      if (atomic_add(waiters, 1) == 0)
++        {
++          virtqueue_enable_cb(rvdev->svq);
++        }
++    }
++  else if (atomic_add(waiters, -1) == 1)
++    {
++      virtqueue_disable_cb(rvdev->svq);
++    }
++
++  metal_mutex_release(&rvdev->rdev.lock);
++}
++
++static inline int
++rpmsg_virtio_reserve(FAR struct rpmsg_virtio_device *rvdev,
++                    FAR struct rpmsg_endpoint *ept, FAR void **buffer,
++                    FAR uint32_t *len, FAR sem_t *cancel,
++                    FAR const struct timespec *deadline,
++                    FAR sem_t *semtx, FAR atomic_t *waiters,
++                    CODE void (*pump)(FAR void *arg), FAR void *arg)
++{
++  int ret = OK;
++
++  rpmsg_tx_interest(rvdev, waiters, true);
++  for (; ; )
++    {
++      if (cancel != NULL && nxsem_trywait(cancel) == OK)
++        {
++          ret = -ECANCELED;
++          break;
++        }
++
++      if (rpmsg_deadline_expired(deadline))
++        {
++          ret = -ETIMEDOUT;
++          break;
++        }
++
++      *buffer = rpmsg_get_tx_payload_buffer(ept, len, false);
++      if (*buffer != NULL)
++        {
++          break;
++        }
++
++      ret = nxsem_clockwait_uninterruptible(semtx, CLOCK_MONOTONIC, deadline);
++      if (ret < 0)
++        {
++          break;
++        }
++
++      if (pump != NULL)
++        {
++          pump(arg);
++        }
++    }
++
++  rpmsg_tx_interest(rvdev, waiters, false);
++  return ret;
++}
++
++#endif /* __DRIVERS_RPMSG_RPMSG_VIRTIO_WAIT_H */
+diff --git a/drivers/wireless/bluetooth/bt_rpmsghci.c b/drivers/wireless/bluetooth/bt_rpmsghci.c
+index b02b26b8..b2b1c24d 100644
+--- a/drivers/wireless/bluetooth/bt_rpmsghci.c
++++ b/drivers/wireless/bluetooth/bt_rpmsghci.c
+@@ -106,6 +106,14 @@ static int rpmsghci_bt_open(struct bt_driver_s *btdev)
+ {
+   FAR struct rpmsghci_s *priv = (FAR struct rpmsghci_s *)btdev;
+ 
++  int ret = rpmsghci_wait_bound(&priv->ept, &priv->pending,
++                                RPMSGHCI_READY_MS);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
++
+   return rpmsghci_request(&priv->ept, &priv->pending, RPMSGHCI_OPEN,
+                           0, NULL, 0);
+ }
+@@ -148,7 +156,7 @@ static void rpmsghci_bt_close(struct bt_driver_s *btdev)
+  *
+  ****************************************************************************/
+ 
+-static int rpmsghci_bt_send(struct bt_driver_s *btdev, uint8_t type,
++static int rpmsghci_bt_send(struct bt_driver_s *btdev, enum bt_buf_type_e type,
+                             void *data, size_t len)
+ {
+   FAR struct rpmsghci_s *priv = (FAR struct rpmsghci_s *)btdev;
+@@ -255,7 +263,7 @@ static int rpmsghci_recv_handler(FAR struct rpmsg_endpoint *ept,
+                           len - sizeof(struct rpmsghci_data_s) + 1);
+   msg->header.result = ret;
+ 
+-  return rpmsg_send(ept, msg, sizeof(struct rpmsghci_header_s));
++  return rpmsghci_reply(ept, src, msg, sizeof(struct rpmsghci_header_s));
+ }
+ 
+ /****************************************************************************
+@@ -283,6 +291,9 @@ static int rpmsghci_client_ept_cb(FAR struct rpmsg_endpoint *ept,
+ {
+   FAR struct rpmsghci_header_s *header  = data;
+   uint32_t                      command;
++  FAR struct rpmsghci_s *client = priv;
++
++  rpmsghci_ready_changed(&client->pending);
+ 
+   /* The HCI result travels in the reply. OpenAMP's callback status
+    * describes RX-buffer ownership, including malformed frames.
+@@ -305,6 +316,7 @@ static void rpmsghci_client_bound(FAR struct rpmsg_endpoint *ept)
+   FAR struct rpmsghci_s *priv = ept->priv;
+ 
+   rpmsghci_bound(&priv->pending);
++  rpmsghci_ready_changed(&priv->pending);
+ }
+ 
+ static void rpmsghci_client_unbind(FAR struct rpmsg_endpoint *ept)
+@@ -349,6 +361,10 @@ static void rpmsghci_client_created(FAR struct rpmsg_device *rdev,
+         {
+           rpmsghci_cancel(&priv->ept, &priv->pending);
+         }
++      else
++        {
++          rpmsghci_ready_changed(&priv->pending);
++        }
+     }
+ }
+ 
+@@ -401,6 +417,18 @@ static void rpmsghci_client_destroy(FAR struct rpmsg_device *rdev,
+  *
+  ****************************************************************************/
+ 
++int rpmsghci_wait_ready(FAR struct bt_driver_s *btdev, uint32_t timeout)
++{
++  FAR struct rpmsghci_s *priv = (FAR struct rpmsghci_s *)btdev;
++
++  if (priv == NULL)
++    {
++      return -EINVAL;
++    }
++
++  return rpmsghci_wait_bound(&priv->ept, &priv->pending, timeout);
++}
++
+ FAR struct bt_driver_s *rpmsghci_register(FAR const char *cpuname,
+                                           FAR const char *name)
+ {
+diff --git a/drivers/wireless/bluetooth/bt_rpmsghci.h b/drivers/wireless/bluetooth/bt_rpmsghci.h
+index 12cd7532..4abaf94b 100644
+--- a/drivers/wireless/bluetooth/bt_rpmsghci.h
++++ b/drivers/wireless/bluetooth/bt_rpmsghci.h
+@@ -34,6 +34,7 @@
+ #include <string.h>
+ 
+ #include <nuttx/irq.h>
++#include <nuttx/clock.h>
+ #include <nuttx/rpmsg/rpmsg.h>
+ 
+ #include <nuttx/compiler.h>
+@@ -52,6 +53,8 @@
+ #define RPMSGHCI_IOCTL           3 /* Device ioctl */
+ #define RPMSGHCI_RECV            4 /* Data from a HCI controller */
+ #define RPMSGHCI_MAX_PENDING     4
++#define RPMSGHCI_REPLY_MS        2000
++#define RPMSGHCI_READY_MS        3000
+ 
+ /****************************************************************************
+  * Public Types
+@@ -71,6 +74,7 @@ struct rpmsghci_pending_s
+ {
+   uint64_t next_token;
+   bool bound;
++  FAR sem_t *ready_waiter;
+   FAR struct rpmsghci_cookie_s *slots[RPMSGHCI_MAX_PENDING];
+ };
+ 
+@@ -121,13 +125,90 @@ rpmsghci_bound(FAR struct rpmsghci_pending_s *pending)
+   leave_critical_section(flags);
+ }
+ 
++static inline void
++rpmsghci_deadline(uint32_t ms, FAR struct timespec *deadline)
++{
++  struct timespec duration = {ms / 1000, (ms % 1000) * 1000000L};
++  clock_systime_timespec(deadline);
++  clock_timespec_add(deadline, &duration, deadline);
++}
++
++/* The local endpoint alone is not readiness: a destination is required.
++ * A single waiter owns its stack semaphore.
++ */
++
++static inline void
++rpmsghci_ready_changed(FAR struct rpmsghci_pending_s *pending)
++{
++  irqstate_t flags = enter_critical_section();
++  int count;
++
++  if (pending->ready_waiter != NULL)
++    {
++      nxsem_get_value(pending->ready_waiter, &count);
++      if (count < 1)
++        {
++          nxsem_post(pending->ready_waiter);
++        }
++    }
++
++  leave_critical_section(flags);
++}
++
++static inline int
++rpmsghci_wait_bound(FAR struct rpmsg_endpoint *ept,
++                    FAR struct rpmsghci_pending_s *pending, uint32_t ms)
++{
++  struct timespec deadline;
++  struct timespec now;
++  sem_t sem;
++  irqstate_t flags;
++  int ret;
++
++  ret = nxsem_init(&sem, 0, 0);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  rpmsghci_deadline(ms, &deadline);
++  flags = enter_critical_section();
++  if (pending->ready_waiter != NULL)
++    {
++      leave_critical_section(flags);
++      nxsem_destroy(&sem);
++      return -EBUSY;
++    }
++
++  pending->ready_waiter = &sem;
++  while (!pending->bound || !is_rpmsg_ept_ready(ept))
++    {
++      leave_critical_section(flags);
++      clock_systime_timespec(&now);
++      ret = clock_timespec_compare(&now, &deadline) >= 0 ? -ETIMEDOUT :
++            nxsem_clockwait_uninterruptible(&sem, CLOCK_MONOTONIC, &deadline);
++      flags = enter_critical_section();
++      if (ret < 0)
++        {
++          break;
++        }
++    }
++
++  pending->ready_waiter = NULL;
++  leave_critical_section(flags);
++  nxsem_destroy(&sem);
++  return ret;
++}
++
+ static inline int
+ rpmsghci_request(FAR struct rpmsg_endpoint *ept,
+                  FAR struct rpmsghci_pending_s *pending, uint32_t command,
+                  uint8_t type, FAR const void *data, size_t len)
+ {
+   struct rpmsghci_cookie_s cookie;
++  struct timespec deadline;
+   FAR struct rpmsghci_data_s *msg;
++  FAR void *buffer;
+   size_t prefix = data == NULL ? sizeof(struct rpmsghci_header_s) :
+                                 sizeof(struct rpmsghci_data_s) - 1;
+   uint32_t space;
+@@ -173,25 +254,27 @@ rpmsghci_request(FAR struct rpmsg_endpoint *ept,
+   pending->slots[slot] = &cookie;
+   leave_critical_section(flags);
+ 
+-  msg = rpmsg_get_tx_payload_buffer(ept, &space, true);
+-  if (msg == NULL)
++  rpmsghci_deadline(RPMSGHCI_REPLY_MS, &deadline);
++  ret = rpmsg_reserve_tx(ept, &buffer, &space, &cookie.sem,
++                         &deadline);
++  if (ret < 0)
+     {
+-      ret = -ENOMEM;
+       goto completed;
+     }
+ 
++  msg = buffer;
+   flags = enter_critical_section();
+   ret = pending->slots[slot] == &cookie ? OK : cookie.result;
+   leave_critical_section(flags);
+   if (ret < 0)
+     {
+-      rpmsg_release_tx_buffer(ept, msg);
++      rpmsg_return_tx(ept, msg);
+       goto completed;
+     }
+ 
+   if (prefix + len > space)
+     {
+-      rpmsg_release_tx_buffer(ept, msg);
++      rpmsg_return_tx(ept, msg);
+       ret = -EMSGSIZE;
+       goto completed;
+     }
+@@ -205,14 +288,15 @@ rpmsghci_request(FAR struct rpmsg_endpoint *ept,
+       memcpy(msg->data, data, len);
+     }
+ 
+-  ret = rpmsg_send_nocopy(ept, msg, prefix + len);
++  ret = rpmsg_send_offchannel_nocopy(ept, ept->addr, ept->dest_addr, msg,
++                                    prefix + len);
+   if (ret < 0)
+     {
+-      rpmsg_release_tx_buffer(ept, msg);
++      rpmsg_return_tx(ept, msg);
+     }
+   else
+     {
+-      ret = rpmsg_wait(ept, &cookie.sem);
++      ret = rpmsg_clockwait(ept, &cookie.sem, &deadline);
+     }
+ 
+ completed:
+@@ -233,6 +317,42 @@ admission_failed:
+   return ret;
+ }
+ 
++/* A reply also needs a bounded TX reservation; the RX buffer belongs to
++ * OpenAMP and remains valid during this callback, including recursive RX.
++ */
++
++static inline int
++rpmsghci_reply(FAR struct rpmsg_endpoint *ept, uint32_t src,
++               FAR const void *data, size_t len)
++{
++  FAR void *msg;
++  struct timespec deadline;
++  uint32_t space;
++  int ret;
++
++  rpmsghci_deadline(RPMSGHCI_REPLY_MS, &deadline);
++  ret = rpmsg_reserve_tx(ept, &msg, &space, NULL, &deadline);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  if (len > space || len > INT_MAX)
++    {
++      rpmsg_return_tx(ept, msg);
++      return -EMSGSIZE;
++    }
++
++  memcpy(msg, data, len);
++  ret = rpmsg_send_offchannel_nocopy(ept, ept->addr, src, msg, len);
++  if (ret < 0)
++    {
++      rpmsg_return_tx(ept, msg);
++    }
++
++  return ret;
++}
++
+ static inline int
+ rpmsghci_ack(FAR struct rpmsg_endpoint *ept,
+              FAR struct rpmsghci_pending_s *pending,
+@@ -288,6 +408,7 @@ rpmsghci_cancel(FAR struct rpmsg_endpoint *ept,
+     }
+ 
+   leave_critical_section(flags);
++  rpmsghci_ready_changed(pending);
+ }
+ 
+ /****************************************************************************
+diff --git a/drivers/wireless/bluetooth/bt_rpmsghci_server.c b/drivers/wireless/bluetooth/bt_rpmsghci_server.c
+index 25bc1c65..3824f595 100644
+--- a/drivers/wireless/bluetooth/bt_rpmsghci_server.c
++++ b/drivers/wireless/bluetooth/bt_rpmsghci_server.c
+@@ -128,7 +128,7 @@ static int rpmsghci_open_handler(FAR struct rpmsg_endpoint *ept,
+ 
+   msg->header.result = ret;
+ 
+-  return rpmsg_send(ept, msg, sizeof(struct rpmsghci_header_s));
++  return rpmsghci_reply(ept, src, msg, sizeof(struct rpmsghci_header_s));
+ }
+ 
+ /****************************************************************************
+@@ -170,7 +170,7 @@ static int rpmsghci_close_handler(FAR struct rpmsg_endpoint *ept,
+ 
+   msg->header.result = ret;
+ 
+-  return rpmsg_send(ept, msg, sizeof(struct rpmsghci_header_s));
++  return rpmsghci_reply(ept, src, msg, sizeof(struct rpmsghci_header_s));
+ }
+ 
+ /****************************************************************************
+@@ -217,7 +217,7 @@ static int rpmsghci_send_handler(FAR struct rpmsg_endpoint *ept,
+ 
+   msg->header.result = ret;
+ 
+-  return rpmsg_send(ept, msg, sizeof(struct rpmsghci_header_s));
++  return rpmsghci_reply(ept, src, msg, sizeof(struct rpmsghci_header_s));
+ }
+ 
+ /****************************************************************************
+@@ -267,7 +267,7 @@ static int rpmsghci_ioctl_handler(FAR struct rpmsg_endpoint *ept,
+ 
+   /* Send the entire frame so as not to lose ioctl returned data */
+ 
+-  return rpmsg_send(ept, msg, len);
++  return rpmsghci_reply(ept, src, msg, len);
+ }
+ 
+ /****************************************************************************
+@@ -425,7 +425,7 @@ static void rpmsghci_ns_bind(FAR struct rpmsg_device *rdev, FAR void *priv,
+  *
+  ****************************************************************************/
+ 
+-int rpmsghci_bt_receive(FAR struct bt_driver_s *btdev, uint8_t type,
++int rpmsghci_bt_receive(FAR struct bt_driver_s *btdev, enum bt_buf_type_e type,
+                         FAR void *data, size_t len)
+ {
+   FAR struct rpmsghci_server_s *priv = btdev->priv;
+diff --git a/include/nuttx/rpmsg/rpmsg.h b/include/nuttx/rpmsg/rpmsg.h
+index 36b6daeb..c2bde82f 100644
+--- a/include/nuttx/rpmsg/rpmsg.h
++++ b/include/nuttx/rpmsg/rpmsg.h
+@@ -32,6 +32,8 @@
+ 
+ #ifdef CONFIG_RPMSG
+ 
++#include <time.h>
++
+ #include <nuttx/fs/ioctl.h>
+ #include <nuttx/rpmsg/rpmsg_ping.h>
+ #include <openamp/rpmsg.h>
+@@ -92,6 +94,14 @@ struct rpmsg_ops_s
+   CODE void (*dump)(FAR struct rpmsg_s *rpmsg);
+   CODE int (*get_timestamp)(FAR struct rpmsg_s *rpmsg, FAR const void *data,
+                             FAR struct rpmsg_timestamp_s *ts);
++  CODE int (*clockwait)(FAR struct rpmsg_s *rpmsg, FAR sem_t *sem,
++                       FAR const struct timespec *deadline);
++  CODE int (*reserve_tx)(FAR struct rpmsg_s *rpmsg,
++                         FAR struct rpmsg_endpoint *ept,
++                         FAR void **buffer, FAR uint32_t *len,
++                         FAR sem_t *cancel,
++                         FAR const struct timespec *deadline);
++  CODE void (*txready)(FAR struct rpmsg_s *rpmsg);
+ };
+ 
+ CODE typedef void (*rpmsg_dev_cb_t)(FAR struct rpmsg_device *rdev,
+@@ -116,6 +126,17 @@ extern "C"
+ #endif
+ 
+ int rpmsg_wait(FAR struct rpmsg_endpoint *ept, FAR sem_t *sem);
++/* Wait until an absolute CLOCK_MONOTONIC deadline. */
++int rpmsg_clockwait(FAR struct rpmsg_endpoint *ept, FAR sem_t *sem,
++                    FAR const struct timespec *deadline);
++/* Reserve TX storage until the same absolute deadline, or cancel. */
++int rpmsg_reserve_tx(FAR struct rpmsg_endpoint *ept, FAR void **buffer,
++                     FAR uint32_t *len, FAR sem_t *cancel,
++                     FAR const struct timespec *deadline);
++
++/* Return an unsent reserved buffer and notify local credit waiters. */
++int rpmsg_return_tx(FAR struct rpmsg_endpoint *ept, FAR void *buffer);
++
+ int rpmsg_post(FAR struct rpmsg_endpoint *ept, FAR sem_t *sem);
+ 
+ FAR const char *rpmsg_get_local_cpuname(FAR struct rpmsg_device *rdev);
+diff --git a/include/nuttx/wireless/bluetooth/bt_rpmsghci.h b/include/nuttx/wireless/bluetooth/bt_rpmsghci.h
+index 051ba8b3..8de676ac 100644
+--- a/include/nuttx/wireless/bluetooth/bt_rpmsghci.h
++++ b/include/nuttx/wireless/bluetooth/bt_rpmsghci.h
+@@ -85,6 +85,10 @@ int rpmshci_server_init(FAR const char *name, FAR struct bt_driver_s *dev);
+ 
+ FAR struct bt_driver_s *rpmsghci_register(FAR const char *remotecpu,
+                                           FAR const char *name);
++
++/* Wait up to timeout milliseconds for the peer endpoint to bind. */
++
++int rpmsghci_wait_ready(FAR struct bt_driver_s *btdev, uint32_t timeout);
+ #endif
+ 
+ #endif /* __INCLUDE_NUTTX_WIRELESS_BLUETOOTH_BT_RPMSGHCI_H */

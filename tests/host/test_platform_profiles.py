@@ -272,6 +272,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                     "flash": "nuttx", "settings": "nuttx",
                 }
                 expected["nuttx-sim-audio"] = {"audio": "nuttx"}
+                expected["nuttx-sim-rpmsghci"] = {}
                 expected["nuttx-sim-ppg"] = {"ppg": "nuttx"}
                 expected["nrf5340-codec-comparison"] = {}
                 expected["nuttx-sim-voice"] = {
