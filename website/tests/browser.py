@@ -9,10 +9,14 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import threading
 from urllib.parse import urljoin, urlsplit
 from urllib.request import urlopen
 from playwright.sync_api import sync_playwright, expect
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests/browser/tracker-demo/sim"))
+from position_cadence import check_position_cadence
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -384,7 +388,6 @@ def check_tracker_mapbox(browser, url, site, output):
         expect(frame.locator('#speed-value')).to_have_text('1×')
         expect(frame.locator('#status')).to_have_attribute('data-phase', 'paired')
         frame.wait_for_timeout(1000)
-        frame.evaluate('positionEpochs = []')
         marker = frame.locator('.map-position.fused')
         expect(marker).to_be_visible()
         frame.evaluate("() => { window.originalMarker = document.querySelector('.map-position.fused'); window.markerMissing = false; }")
@@ -392,24 +395,10 @@ def check_tracker_mapbox(browser, url, site, output):
             if (document.querySelector('#route').dataset.fusedMarker === 'true' &&
                 (originalMarker.hidden || !originalMarker.isConnected)) window.markerMissing = true;
         })""")
-        # The 100.5 ms IMU publication and 100 ms transport slots drift in
-        # and out of phase. Measure sustained cadence, real-time source
-        # progress and the delay between distinct epochs.
+        start_ms = frame.evaluate('() => { positionEpochs = []; return performance.now(); }')
         frame.wait_for_timeout(15_000)
-        epochs = frame.evaluate('positionEpochs')
-        assert len(epochs) >= 120, epochs
-        elapsed_ms = epochs[-1][0] - epochs[0][0]
-        rate = (len(epochs) - 1) / (elapsed_ms / 1000)
-        assert 8 <= rate <= 11, rate
-        assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
-        source_rate = (epochs[-1][1] - epochs[0][1]) / (elapsed_ms * 1000)
-        assert 0.8 <= source_rate <= 1.2, epochs
-        distinct = [point for index, point in enumerate(epochs)
-                    if index == 0 or point[1] != epochs[index - 1][1]]
-        assert len(distinct) >= 120, epochs
-        gaps_ms = [b[0] - a[0] for a,b in zip(distinct, distinct[1:])]
-        gaps_ms.append(epochs[-1][0] - distinct[-1][0])
-        assert max(gaps_ms) <= 400, epochs
+        epochs, end_ms = frame.evaluate('() => [positionEpochs, performance.now()]')
+        check_position_cadence(epochs, start_ms, end_ms)
         assert not frame.evaluate('markerMissing')
         expect(marker).to_have_attribute('data-heading', 'true')
         before = int(frame.locator('#route').get_attribute('data-fused-points'))

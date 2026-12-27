@@ -10,6 +10,7 @@ import threading
 import time
 
 from playwright.sync_api import sync_playwright
+from position_cadence import check_position_cadence
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("site", type=Path)
@@ -157,26 +158,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
                     page.wait_for_function("() => positionCounts.fused > 20", timeout=30000)
                     speed.fill("0")
                     page.wait_for_timeout(1000)
-                    page.evaluate("positionCounts.epochs = []")
-                    # The 100.5 ms IMU publication and 100 ms transport slots can
-                    # drift in and out of phase. Measure sustained cadence and bound
-                    # the delay between distinct epochs rather than relying on 3 seconds.
+                    start_ms = page.evaluate("() => { positionCounts.epochs = []; return performance.now(); }")
                     page.wait_for_timeout(15_000)
-                    epochs = page.evaluate("positionCounts.epochs")
-                    assert len(epochs) >= 120, epochs
-                    elapsed_ms = epochs[-1][0] - epochs[0][0]
-                    rate = (len(epochs) - 1) / (elapsed_ms / 1000)
-                    assert 8 <= rate <= 11, rate
-                    assert all(b[1] >= a[1] for a,b in zip(epochs, epochs[1:])), epochs
-                    source_rate = (epochs[-1][1] - epochs[0][1]) / (elapsed_ms * 1000)
-                    assert 0.8 <= source_rate <= 1.2, epochs
-                    distinct = [point for index, point in enumerate(epochs)
-                                if index == 0 or point[1] != epochs[index - 1][1]]
-                    assert len(distinct) >= 120, epochs
-                    gaps_ms = [b[0] - a[0] for a,b in zip(distinct, distinct[1:])]
-                    gaps_ms.append(epochs[-1][0] - distinct[-1][0])
-                    assert max(gaps_ms) <= 400, epochs
-                    print(f"position stream {rate:.2f} Hz at 1×", flush=True)
+                    epochs, end_ms = page.evaluate("() => [positionCounts.epochs, performance.now()]")
+                    rate, distinct_rate = check_position_cadence(epochs, start_ms, end_ms)
+                    print(f"position stream {rate:.2f} Hz, {distinct_rate:.2f} distinct Hz at 1×", flush=True)
                     speed.fill("7")  # Max
                     assert page.locator("#speed-value").inner_text() == "Max"
                     page.wait_for_function("() => messages.some(m => ['firmware-exit','abort','error'].includes(m.type))", timeout=180_000)
