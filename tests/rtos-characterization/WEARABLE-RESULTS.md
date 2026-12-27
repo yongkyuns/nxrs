@@ -38,8 +38,10 @@ The [watch](../../app/smartwatch/README.md) and [voice](../../app/voice-wearable
 readmes specify provisioning, the named profiles `nrf5340-dk-smartwatch` and
 `nrf5340-dk-voice-offline`, and matching host and NuttX SIM tests. The DK
 profiles use real selected providers. The voice profile is local recording;
-watch touch and authenticated wireless remain unbound on the DK until their
-native prerequisites are qualified. The native tests use explicit fixture
+watch touch and authenticated wireless remain unbound in the ordinary DK
+profiles until their native prerequisites are qualified. The named connected
+profiles below select the native BLE and TLS providers for link and transport
+qualification. The native tests use explicit fixture
 profiles with emulated devices. Voice launches the ordinary `voice_wearable`
 command; the watch fixture calls the same `nxrs_smartwatch::run()` on a test
 owner thread. NuttX SIM exercises the OS/device path; the independent
@@ -160,6 +162,42 @@ Both measured app-core binaries fit the raw 456 KiB slot size from the earlier
 MCUboot fixture. Signed production layout, network-core image compatibility,
 real credential/entropy providers, native wireless behavior and combined-load
 runtime budgets remain in [#718](https://github.com/yongkyuns/nxrs/issues/718).
+
+### Named connected profile builds
+
+At `aba1d7b5` ([#738](https://github.com/yongkyuns/nxrs/pull/738)), both
+connected profiles link through the ordinary builder without the earlier
+link-retention patch. The build also produces the native network-core BLE
+controller. From the repository root with the pinned SDK and native tools:
+
+```sh
+cargo nxrs build --app smartwatch --profile nrf5340-dk-smartwatch-connected
+cargo nxrs build --app voice-wearable --profile nrf5340-dk-voice-connected
+```
+
+| Product | App flash (B) | App private static SRAM (B) | Controller flash (B) | Controller private static SRAM (B) |
+| --- | ---: | ---: | ---: | ---: |
+| Smartwatch | 415,680 | 29,084 | 226,124 | 18,168 |
+| Voice wearable | 392,068 | 29,044 | 226,124 | 18,168 |
+
+These are linked flash and private SRAM region sizes, including alignment
+and the controller RAM vectors. Dynamic stacks and heap are excluded. The 32 KiB shared RPTUN
+window remains reserved separately (272 linked bytes). Both Rust app cores
+passed 142 ABI checks and their target math check. The C-only controller images
+passed their native links. The builder records both image hashes in
+`binaries.sha256` and the controller load address and digest in
+`network-core.json`. Both app binaries fit the raw 456 KiB slot size.
+
+The [native RPTUN startup and reconnect fixture](../nuttx-std/nordic-rptun/README.md#native-rptun-startup-and-reconnect-test)
+passed three final two-process SIM runs with 300 HCI close/open cycles and six
+controller restarts during outstanding credit and acknowledgment waits. The
+interrupted requests return `-ENOTCONN` and a command succeeds after rebinding.
+The native-source models check resource publication and callback retirement,
+including timeout and retry. This uses the actual HCI proxies and VirtIO with
+an emulated controller. Physical IPC and RF timing, full Bluetooth host and
+GATT recovery, protected credentials, entropy and production signed-image
+layout remain in [#718](https://github.com/yongkyuns/nxrs/issues/718). The
+ordinary wearable profiles remain offline while these providers are qualified.
 
 ## Runtime evidence and cost
 
