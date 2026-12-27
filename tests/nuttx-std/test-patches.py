@@ -128,6 +128,27 @@ class PatchSeriesTests(unittest.TestCase):
                 ], check=True, timeout=30)
                 subprocess.run([str(executable)], check=True, timeout=10)
 
+    def test_nrf52_uart_receive_lifetime(self):
+        relative = Path("arch/arm/src/nrf52/nrf52_serial.c")
+        source = self.base / "nuttx"
+        native = source / relative
+        native.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "external/nuttx" / relative, native)
+        patch = ROOT / "upstream/nuttx/patches/0242-nrf52-uart-rx-interrupt-lifetime.patch"
+        subprocess.run(["git", "apply", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        implementation = native.read_text()
+        (self.base / "nrf52-uart-rx-functions.h").write_text("\n".join(
+            function_definition(implementation, signature) for signature in (
+                "static int nrf52_attach(", "static void nrf52_detach(", "static void nrf52_rxint(",
+            )))
+        executable = self.base / "nrf52-uart"
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-Wno-unused-parameter", "-I", str(self.base),
+                        str(ROOT / "tests/nuttx-std/nrf52-uart-rx.c"),
+                        "-o", str(executable)], check=True, timeout=30)
+        subprocess.run([str(executable)], check=True, timeout=10)
+
     def test_nrf53_twim_dma_completion(self):
         source = self.base / "nuttx"
         arch = Path("arch/arm/src")
