@@ -133,6 +133,29 @@ Keep TLS unbound until a bounded, verified hardware entropy source is
 available. The temporary SDK test configuration is intentionally excluded
 from the supported profile inventory.
 
+## RPMsg HCI reply ownership
+
+The stock HCI proxies read a transmit buffer after transferring its ownership
+to OpenAMP. The native patch keeps the result in a caller-owned record and
+matches the echoed command and token. Four pending slots per endpoint bound
+admission (`-EBUSY` when full); unbind closes admission and wakes pending
+waiters. The shared helper validates the buffer capacity before copying and the
+receive callbacks consume malformed envelopes without violating OpenAMP's RX
+buffer contract.
+
+The host test runs the stock and patched request paths with immediate transmit
+buffer reuse, nested requests, delayed or duplicate acknowledgments, send
+failure, cancellation and small buffers:
+
+```sh
+python3 tests/nuttx-std/test-patches.py PatchSeriesTests.test_rpmsghci_reply_ownership
+```
+
+The stock path returns the overwritten status; the patched path returns the
+peer's result. Native links qualify its ABI. The transport still needs bounded
+readiness and reply waits, a lifetime barrier for a send concurrent with remote
+core destruction, and physical HCI packet and reconnect tests.
+
 ## Hardware qualification still needed
 
 - Boot both images with unique device identity and proper GPIO ownership.
