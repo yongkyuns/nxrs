@@ -45,6 +45,22 @@ pub extern "C" fn pixels() -> *const u16 {
     WATCH.with_borrow(|demo| demo.pixels())
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn microphone_ptr() -> *mut i16 {
+    VOICE.with_borrow_mut(voice::Demo::microphone_ptr)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn microphone_started(session: u32) -> bool {
+    VOICE.with_borrow_mut(|demo| demo.microphone_started(u64::from(session)))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn microphone_block(session: u32, first_sample: u32) -> bool {
+    VOICE.with_borrow_mut(|demo| demo.microphone_block(u64::from(session), u64::from(first_sample)))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn microphone_fault(session: u32) {
+    VOICE.with_borrow_mut(|demo| demo.microphone_fault(u64::from(session)));
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn audio_ptr() -> *const i16 {
     VOICE.with_borrow(|demo| demo.audio().as_ptr())
 }

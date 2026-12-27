@@ -26,7 +26,7 @@ def install(root: Path, output: Path, artifact: Path | None = None) -> dict:
         raise ValueError('Invalid wearable WebAssembly artifact')
     destination = output / ROUTE
     destination.mkdir(parents=True, exist_ok=True)
-    install_runtime(root, destination, SOURCE, ('index.html', 'style.css', 'app.mjs'))
+    install_runtime(root, destination, SOURCE, ('index.html', 'style.css', 'app.mjs', 'microphone.mjs', 'microphone-worklet.mjs'))
     (destination / 'wearable.wasm').write_bytes(data)
     shutil.copyfile(root / 'service/ui/fonts/OFL.txt', destination / 'Inter-LICENSE.txt')
     return {'wasm_sha256': hashlib.sha256(data).hexdigest(), 'wasm_bytes': len(data)}
