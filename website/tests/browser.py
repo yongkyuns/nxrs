@@ -354,6 +354,25 @@ def check_tracker_roundtrip(page, url, output):
         };
     })()""")
     page.goto(url + 'guide/motion-tracker/')
+    figure = page.locator('#tracker-telemetry-flow')
+    initial_theme = page.locator('html').get_attribute('data-theme')
+    for width, height in [(1440, 1000), (390, 844), (320, 800)]:
+        page.set_viewport_size({'width': width, 'height': height})
+        for theme in ('light', 'dark'):
+            if page.locator('html').get_attribute('data-theme') != theme:
+                page.locator('#theme-toggle').click()
+            image = figure.locator('img')
+            expected = 'nxrs-motion-tracker-telemetry' + ('-mobile' if width <= 600 else '') + ('-dark' if theme == 'dark' else '') + '.svg'
+            figure.scroll_into_view_if_needed()
+            expect(image).to_be_visible()
+            page.wait_for_function('(name) => document.querySelector("#tracker-telemetry-flow img").currentSrc.endsWith(name)', arg=expected)
+            expect(image).to_have_js_property('complete', True)
+            assert image.evaluate('(img) => img.naturalWidth > 0 && img.clientWidth <= img.closest(".prose").clientWidth')
+            figure.screenshot(path=output / f'tracker-telemetry-{width}-{theme}.png')
+        assert page.locator('html').evaluate('(e) => e.scrollWidth <= e.clientWidth + 1')
+    if page.locator('html').get_attribute('data-theme') != initial_theme:
+        page.locator('#theme-toggle').click()
+    page.set_viewport_size({'width': 1440, 'height': 1000})
     embed = page.locator('.tracker-demo')
     embed.locator('summary').click()
     frame = embed.locator('iframe').element_handle().content_frame()
@@ -883,6 +902,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
                 check_tracker_mapbox(mapbox_browser, url, site, output)
             finally:
                 mapbox_browser.close()
+            report['checks'].append('Motion Tracker telemetry diagram adapts to desktop and phone widths in both themes')
             report['checks'].append('Motion Tracker quick and recorded drive pairing, live sensor data and map replies rendered on the firmware display')
             report['checks'].append('shared light/dark theme across all demos; real Mapbox renderer, position follow, live style switch and offline recovery')
             report['checks'].append('Home Cam firmware, JPEG decode and quality comparison, deferred loading and mobile stop')

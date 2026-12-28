@@ -99,6 +99,45 @@ With suitable physical profiles, the same communications owner can also manage
 Wi-Fi or Cat-M connectivity and GNSS aiding. The app coordinates the lifecycle
 of these owners and joins their workers at shutdown.
 
+### Sensor and diagnostic streams
+
+On the physical CoreS3, Motion Tracker sends ordered sensor measurements and
+system logs through its communications worker. Sensor acquisition tasks deliver
+typed observations with sequence numbers and timestamps. The BLE capture pool
+reserves up to 44 KiB of requested heap, including pool control storage. With
+two 100 Hz IMUs, 2 Hz GNSS and temperature logging, CoreS3 reserves 992 capture
+slots. Latest observations provide the low-rate summaries. The navigation
+module encodes full-rate BLE export as Protobuf sensor batches and dashboard
+and collector summaries as JSON.
+
+Tasks format diagnostic text locally through `log` and `libc::syslog()`.
+NuttX stores it in a 4,096-byte RAMLOG ring. The communications worker reads
+admitted log chunks and encodes them using the logging service's separate
+Protobuf schema.
+
+<figure class="architecture-art architecture-art--compact" id="tracker-telemetry-flow">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="../../docs/assets/nxrs-motion-tracker-telemetry-mobile-dark.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-motion-tracker-telemetry-dark.svg">
+    <source media="(max-width: 600px)" srcset="../../docs/assets/nxrs-motion-tracker-telemetry-mobile.svg">
+    <img src="../../docs/assets/nxrs-motion-tracker-telemetry.svg" alt="Typed sensor samples and native diagnostic bytes have independent storage paths. The same communications worker encodes both and admits logs after sensor work to an authenticated BLE peer or TLS collector." loading="lazy">
+  </picture>
+  <figcaption>Protobuf log streaming on CoreS3 shares the existing communications worker and transport. <a href="../../docs/assets/nxrs-motion-tracker-telemetry.svg">Open the telemetry diagram</a>.</figcaption>
+</figure>
+
+The worker services sensor batches and due summaries before offering logs. It
+reads up to 96 bytes only after admission succeeds, at most ten times per second.
+The framed Protobuf record occupies at most 113 bytes, and the current allowance
+carries up to 960 raw log bytes per second. BLE peers negotiate this format and
+compatible TLS collectors opt in. Each chunk goes to one eligible peer. An
+in-flight log frame can delay a newly ready sensor batch until the frame finishes
+or its stream is retired. Congestion can overwrite older logs in RAMLOG. Physical
+radio latency while both streams are active remains unmeasured.
+
+See [Motion Tracker system logs](../../app/motion-tracker/README.md#system-logs-through-telemetry),
+[the sensor export and log wire contracts](../../service/navigation/README.md#diagnostic-byte-stream),
+and [system logging](../../os/docs/syslog.md) for detailed limits and peer behavior.
+
 ### Follow the profile
 
 The quick [browser qualification profile](../../tests/profiles/esp32s3-esp-emu-tracker.toml)
