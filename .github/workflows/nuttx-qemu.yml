@@ -347,6 +347,15 @@ jobs:
               --target-c-source tests/nuttx-std/tracker-sim/devices.c \
               --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
               --out target/tracker-aiding-sim 2>&1 | tee target/tracker-aiding-build.log
+      - name: Build the Motion Tracker persistent archive fixture
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_persistent \
+            --overlay tests/profiles/motion-tracker-probe.overlay.toml \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --out target/tracker-persistent 2>&1 | tee target/tracker-persistent-build.log
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         id: tracker-python
         with:
@@ -368,11 +377,6 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --wall-clock --archive target/tracker-ram-syslog/gateway.nxl --log target/tracker-ram-syslog/gateway.log
-          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_persistent \
-            --overlay tests/profiles/motion-tracker-probe.overlay.toml \
-            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
-            --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
-            --out target/tracker-persistent 2>&1 | tee target/tracker-persistent-build.log
           PYTHONPATH=target/tracker-proto target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/persistent_logs.py \
             target/tracker-persistent/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
