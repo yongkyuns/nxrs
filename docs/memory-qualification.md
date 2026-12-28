@@ -147,7 +147,7 @@ Ownership sources: [worker](../shared/acquisition/src/lib.rs),
 [IMU slot and retained guard](../hal/imu/src/platform/nuttx/instance.rs),
 [GNSS slot and UART cleanup](../hal/gnss/src/platform/nuttx/mod.rs), and
 [tracing selection](../shared/acquisition/src/probe/mod.rs).
-The [CoreS3 profile](../platform/cores3/profile.toml) requests 16,384 bytes for
+The [CoreS3 profile](../platform/nuttx/esp32s3/cores3/profile.toml) requests 16,384 bytes for
 each sensor worker. Those requests are separate from both linked static object
 sizes and observed Rust allocations. The host witness requests 65,536 bytes per
 worker so its debug and release test paths use the same declared stack budget;

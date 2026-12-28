@@ -48,7 +48,7 @@ Read `hal/imu/src/{api,bmi270,cadence}.rs`,
 `hal/imu/src/platform/nuttx/{mod,irq,signal}.rs`, `hal/imu/src/test_support.rs`,
 `shared/acquisition/src/`, `tools/build-support/src/profile.rs`,
 `tools/build/src/{deployment,cargo_graph}.rs` and
-`platform/cores3/profile.toml`.
+`platform/nuttx/esp32s3/cores3/profile.toml`.
 
 1. Trace profile values through `configure_capability` to resource acquisition. Record
    that driver selection currently accepts only BMI270 and construction is
@@ -491,7 +491,7 @@ Exit with a working handoff; do not delete HAL scripts while any of their
 responsibilities lacks a replacement.
 
 The configuration cleanup uses version 2 binding declarations, fixed I²C/UART
-resource contracts and direct checked-in implementation selection. The IMU platform catalogue imports
+resource contracts and direct checked-in implementation selection. The IMU device catalogue imports
 its driver-owned declarations; GNSS does likewise through its catalogue. This
 removes field-projection schemas and both model-enum tables. The reusable NuttX
 I²C adapter is owned by `driver/i2c`. Profile/overlay semantics are preserved;
@@ -508,7 +508,7 @@ witnesses cover either IMU driver alone and both. Catalogue-owned
 Graph and native archive witnesses cover I2C-only, SPI-only, mixed and unconsumed
 IMU configurations. Feature names remain catalogue-owned ordinary Cargo features.
 
-Change `platform/Cargo.toml`, catalogue module admission, binding metadata
+Change `platform/device/Cargo.toml`, catalogue module admission, binding metadata
 and concrete construction; keep chip dependencies out of `hal/imu`. Use ordinary optional dependencies and one feature gate per named
 implementation module. Keep direct implementation selection when extending generation to multiple
 instances; the global `MODEL` match has already been removed. No redundant `source` metadata,
@@ -568,7 +568,7 @@ behavior remains a separate gate.
 
 ### D4 — Prove reuse and detached package closure
 
-GNSS now uses the same declarative preparation path and a platform catalogue. Preserve
+GNSS now uses the same declarative preparation path and a device catalogue. Preserve
 UART configuration/restore ordering, receiver initialization rollback, terminal
 faults and joined cleanup. Use it to demonstrate that the schema and instance
 machinery do not encode IMU knowledge; do not expand into an unrelated HAL rewrite.

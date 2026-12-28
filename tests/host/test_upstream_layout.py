@@ -135,8 +135,8 @@ class UpstreamLayoutTests(unittest.TestCase):
                     for name in ("qualification", "std-app"):
                         self.assertTrue((ROOT / "tools/build/nuttx" / name).is_dir())
                         self.assertFalse((old / name).exists())
-                    self.assertTrue((old / "resources").is_dir())
-                    self.assertTrue((ROOT / "platform/cores3/profile.toml").is_file())
+                    self.assertTrue((old / "esp32s3/cores3/resources").is_dir())
+                    self.assertTrue((ROOT / "platform/nuttx/esp32s3/cores3/profile.toml").is_file())
                     self.assertTrue((ROOT / "tests/profiles").is_dir())
                 else:
                     self.assertFalse(old.exists())

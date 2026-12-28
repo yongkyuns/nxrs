@@ -74,7 +74,7 @@
       "id": "devices",
       "title": "Device selection",
       "packages": [
-        {"package": "nxrs-device", "crate": "device", "path": "platform", "summary": "Named IMU, GNSS, battery, LED, display, touch, button, audio and camera accessors selected by product configuration."}
+        {"package": "nxrs-device", "crate": "device", "path": "platform/device", "summary": "Named IMU, GNSS, battery, LED, display, touch, button, audio and camera accessors selected by product configuration."}
       ]
     },
     {

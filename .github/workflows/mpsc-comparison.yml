@@ -30,7 +30,7 @@ on:
       - 'tests/profiles/esp32s3-ram-native-baseline.toml'
       - 'tests/profiles/pico2w-std-qualification.toml'
       - 'tests/profiles/mps2-an521-mock.toml'
-      - 'platform/nuttx/linker/esp32s3-mpsc.ld'
+      - 'platform/nuttx/esp32s3/linker/esp32s3-mpsc.ld'
       - 'tools/build/**'
       - 'tools/build-support/**'
       - 'upstream/rust-std/**'

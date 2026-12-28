@@ -1,9 +1,9 @@
 //! Lifecycle witnesses explicitly include both production resource adapters.
 use super::{DeviceError, Observed, Trace};
 
-#[path = "../../../../platform/src/nuttx/imu_resources/i2c.rs"]
+#[path = "../../../../platform/device/src/nuttx/imu_resources/i2c.rs"]
 mod i2c;
-#[path = "../../../../platform/src/nuttx/imu_resources/spi.rs"]
+#[path = "../../../../platform/device/src/nuttx/imu_resources/spi.rs"]
 mod spi;
 
 // The register model completes hardware transitions immediately. Native timing

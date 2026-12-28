@@ -119,7 +119,7 @@ fn main() {
             Profile::resolve_with_overlays(&sdk, profile_name, &[overlay.clone()]).unwrap();
         for capability in ["imu", "gnss"] {
             preparation::prepare_package(
-                &sdk.join("platform"),
+                &sdk.join("platform/device"),
                 capability,
                 &profile,
                 "nuttx",
@@ -194,8 +194,8 @@ fn main() {{
     println!("playback catalogue: imu_count={count}");
 }}
 "#,
-            sdk.join("platform/src/playback/imu.rs"),
-            sdk.join("platform/src/playback/gnss.rs"),
+            sdk.join("platform/device/src/playback/imu.rs"),
+            sdk.join("platform/device/src/playback/gnss.rs"),
         );
         fs::write(fixture.join("src/main.rs"), source).unwrap();
         let output = run(command().args(["run", "--quiet", "--offline", "--locked", "-j2"]));

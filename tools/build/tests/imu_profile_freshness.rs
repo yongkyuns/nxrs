@@ -12,28 +12,32 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
     let temporary = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = &temporary.0;
     let sdk = root.join("sdk");
-    fs::create_dir_all(sdk.join("platform/cores3")).unwrap();
-    fs::create_dir_all(sdk.join("platform/nuttx/resources")).unwrap();
+    fs::create_dir_all(sdk.join("platform/nuttx/esp32s3/cores3/resources")).unwrap();
     // This isolated host fixture also models a SPI endpoint. The real CoreS3
     // BSP does not register one and is independently required to reject it.
-    let resources = |name: &str| -> toml_edit::DocumentMut {
-        let input = fs::read_to_string(source.join("platform/nuttx/resources").join(name)).unwrap();
+    let resources = |board: &str, name: &str| -> toml_edit::DocumentMut {
+        let path = source
+            .join("platform/nuttx/esp32s3")
+            .join(board)
+            .join("resources")
+            .join(name);
+        let input = fs::read_to_string(path).unwrap();
         input.parse().unwrap()
     };
-    let mut bsp = resources("esp32s3-m5-cores3.toml");
-    let devkit = resources("esp32s3-devkit.toml");
+    let mut bsp = resources("cores3", "esp32s3-m5-cores3.toml");
+    let devkit = resources("wroom", "esp32s3-devkit.toml");
     bsp["resources"]
         .as_table_mut()
         .unwrap()
         .insert("spi2", devkit["resources"]["spi2"].clone());
     fs::write(
-        sdk.join("platform/nuttx/resources/esp32s3-m5-cores3.toml"),
+        sdk.join("platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml"),
         bsp.to_string(),
     )
     .unwrap();
     fs::write(
         sdk.join("Cargo.toml"),
-        "[workspace.metadata.nxrs]\ndevice-catalogue='wiring'\n",
+        "[workspace.metadata.nxrs]\ndevice-catalogue='custom/wiring'\n",
     )
     .unwrap();
     let board_profile = Profile::resolve(&source, "m5stack-cores3-gnss").unwrap();
@@ -50,21 +54,21 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
         if relative == Path::new("Cargo.toml") {
             continue;
         }
-        let destination = match relative.strip_prefix("platform") {
-            Ok(relative) => sdk.join("wiring").join(relative),
+        let destination = match relative.strip_prefix("platform/device") {
+            Ok(relative) => sdk.join("custom/wiring").join(relative),
             Err(_) => sdk.join(relative),
         };
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(path, destination).unwrap();
     }
     fs::copy(
-        source.join("platform/cores3/profile.toml"),
-        sdk.join("platform/cores3/profile.toml"),
+        source.join("platform/nuttx/esp32s3/cores3/profile.toml"),
+        sdk.join("platform/nuttx/esp32s3/cores3/profile.toml"),
     )
     .unwrap();
     let board = board_profile.native_board().unwrap();
     for relative in board.files.keys() {
-        let destination = sdk.join("platform/cores3/board").join(relative);
+        let destination = sdk.join("platform/nuttx/esp32s3/cores3/board").join(relative);
         fs::create_dir_all(destination.parent().unwrap()).unwrap();
         fs::copy(board.directory.join(relative), destination).unwrap();
     }
@@ -102,8 +106,8 @@ fn main() {
         let package_output = output.join(capability);
         std::fs::create_dir_all(&package_output).unwrap();
         let inputs = match &handoff {
-            Some(path) => preparation::consume(path, &root.join("wiring"), capability, &profile, "xtensa-esp32s3-nuttx", "nuttx", &package_output).unwrap().unwrap(),
-            None => preparation::prepare_package(&root.join("wiring"), capability, &profile, "nuttx", &package_output).unwrap(),
+            Some(path) => preparation::consume(path, &root.join("custom/wiring"), capability, &profile, "xtensa-esp32s3-nuttx", "nuttx", &package_output).unwrap().unwrap(),
+            None => preparation::prepare_package(&root.join("custom/wiring"), capability, &profile, "nuttx", &package_output).unwrap(),
         };
         for path in inputs {
             println!("cargo:rerun-if-changed={}", path.display());
@@ -220,7 +224,7 @@ fn main() {
         .replace("@HAL_UNBOUND@", &format!("{:?}", source.join("hal/imu/src/platform/unbound.rs")))
         .replace(
             "@FACTORY@",
-            &format!("{:?}", source.join("platform/src/nuttx/imu.rs")),
+            &format!("{:?}", source.join("platform/device/src/nuttx/imu.rs")),
         ),
     )
     .unwrap();
@@ -252,7 +256,7 @@ fn verify_named() {
     let receipt = root.join("resolved-profile.json");
     let prepare = |profile: &Profile| {
         resolved::write(&receipt, &sdk, profile, "xtensa-esp32s3-nuttx", "nuttx").unwrap();
-        let directory = sdk.join("wiring");
+        let directory = sdk.join("custom/wiring");
         let features = ["imu".into(), "gnss".into()].into_iter().collect();
         preparation::prepare_consumers(
             [(directory.as_path(), &features)],
@@ -487,7 +491,7 @@ fn verify_named() {
     let mut selected = Profile::resolve(&sdk, "m5stack-cores3-gnss").unwrap();
     let mut prepared = prepare(&selected);
     assert!(run(Some(&prepared), &selected, false).status.success());
-    let additional_header = sdk.join("platform/cores3/board/include/freshness.h");
+    let additional_header = sdk.join("platform/nuttx/esp32s3/cores3/board/include/freshness.h");
     for add in [true, false] {
         if add {
             fs::write(&additional_header, "/* added board header */\n").unwrap();
@@ -517,12 +521,12 @@ fn verify_named() {
     // Content changes at the same declared path must invalidate both Cargo and
     // the receipt, even when the resolved values are semantically unchanged.
     for relative in [
-        "platform/nuttx/resources/esp32s3-m5-cores3.toml",
-        "platform/cores3/board/Kconfig",
+        "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml",
+        "platform/nuttx/esp32s3/cores3/board/Kconfig",
         "driver/bmi270/bindings.toml",
         "driver/lsm6dso/bindings.toml",
         "driver/bmi270/Cargo.toml",
-        "wiring/Cargo.toml",
+        "custom/wiring/Cargo.toml",
         "Cargo.toml",
         "driver/ubx/bindings.toml",
     ] {

@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-nxrs-device = { path = "../../../platform", features = ["imu"] }
+nxrs-device = { path = "../../../platform/device", features = ["imu"] }
 nxrs-imu = { path = "../../../hal/imu" }
 nxrs-messaging = { path = "../../../shared/messaging" }
 

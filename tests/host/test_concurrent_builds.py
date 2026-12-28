@@ -115,9 +115,9 @@ class Witness:
                  "gnss_implementation": "NeoM9n"}
         overlays = [str(source / "tests/host/fixtures/lsm6dso-overlay.toml")] if alternate else []
         profiles = [str(source / name)
-                    for name in ("platform/cores3/profile.toml", *CHECK.BOARD_SOURCES)]
+                    for name in ("platform/nuttx/esp32s3/cores3/profile.toml", *CHECK.BOARD_SOURCES)]
         profiles += [*overlays,
-                    str(source / "platform/nuttx/resources/esp32s3-m5-cores3.toml")]
+                    str(source / "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml")]
         semantic = text_sha(json.dumps({"graph": graph, "target": TARGET, "nuttx-resources": None, "playback": None},
                                       sort_keys=True, separators=(",", ":")))
         save(out / ".nxrs-build.json", {"workspace": str(source)})
@@ -144,7 +144,7 @@ class Witness:
             identity = text_sha(case + capability)
             path = write(out / "configuration" / identity / f"{capability}_config.rs", contents)
             configurations[capability] = {"identity": identity, "output": {"file": path.name, "sha256": sha(path)}}
-        handoff = json.dumps({str(source / "platform"): configurations}, sort_keys=True, separators=(",", ":"))
+        handoff = json.dumps({str(source / "platform/device"): configurations}, sort_keys=True, separators=(",", ":"))
         configuration = write(out / "configuration" / (text_sha(handoff) + ".json"), handoff)
         native_values = {"I2C": "y", "I2C_DRIVER": "y", "ESP32S3_I2C0": "y", "ESP32S3_I2C0_MASTER_MODE": "y",
             "ESP32S3_I2C0_SCLPIN": "11", "ESP32S3_I2C0_SDAPIN": "12", "ESP32S3_UART1": "y",
@@ -193,7 +193,7 @@ class Witness:
             "configuration": str(configuration), "native-resources": native_resources})
         cargo_binary = write(out / "cargo" / TARGET / "release/event-demo", elf(1))
         messages = []
-        library_sources = {"nxrs-" + case: "driver/" + case, "nxrs-device": "platform",
+        library_sources = {"nxrs-" + case: "driver/" + case, "nxrs-device": "platform/device",
                            "nxrs-imu": "hal/imu", "nxrs-gnss": "hal/gnss", "nxrs-ubx-driver": "driver/ubx"}
         for package in packages:
             main = package == "nxrs-event-demo"
@@ -212,7 +212,7 @@ class Witness:
         for capability, contents in generated.items():
             write(composition_out / f"{capability}_config.rs", contents)
             save(composition_out / f"nxrs-device-{capability}.configuration.json", {"version": 1, "file": f"{capability}_config.rs"})
-        messages += [{"reason": "build-script-executed", "package_id": f"path+{(source / 'platform').as_uri()}#nxrs-device@0.1.0",
+        messages += [{"reason": "build-script-executed", "package_id": f"path+{(source / 'platform/device').as_uri()}#nxrs-device@0.1.0",
                       "out_dir": str(composition_out), "linked_paths": [], "linked_libs": [], "env": []},
                      *native_messages, {"reason": "build-finished", "success": True}]
         write(out / "cargo-messages.jsonl", "\n".join(json.dumps(row) for row in messages) + "\n")
@@ -378,7 +378,7 @@ class ConcurrentCheckerTests(unittest.TestCase):
         selection = self.fixture.json("bmi270", "provider-selection.json")
         handoff_path = Path(selection["configuration"])
         handoff = json.loads(handoff_path.read_text())
-        record = handoff[str(self.fixture.root / "platform")]["imu"]
+        record = handoff[str(self.fixture.root / "platform/device")]["imu"]
         generated = handoff_path.parent / record["identity"] / record["output"]["file"]
         write(generated, generated.read_text().replace("104", "105"))
         record["output"]["sha256"] = sha(generated)

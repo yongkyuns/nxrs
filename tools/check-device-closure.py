@@ -23,13 +23,13 @@ TARGET = "xtensa-esp32s3-nuttx"
 PLATFORM = "m5stack-cores3-gnss"
 APP = "nxrs-event-demo"
 BIN = "event-demo"
-BASE = "platform/cores3/profile.toml"
+BASE = "platform/nuttx/esp32s3/cores3/profile.toml"
 OVERLAY = "tests/host/fixtures/lsm6dso-overlay.toml"
-BSP = "platform/nuttx/resources/esp32s3-m5-cores3.toml"
-BOARD_SOURCES = tuple("platform/cores3/board/" + name for name in (
+BSP = "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml"
+BOARD_SOURCES = tuple("platform/nuttx/esp32s3/cores3/board/" + name for name in (
     "Kconfig", "configs/nsh/defconfig", "include/board.h", "include/board_memorymap.h",
     "scripts/Make.defs", "src/Make.defs", "src/cores3_i2c.h", "src/esp32s3_boot.c",
-    "src/esp32s3_camera.c", "src/esp32s3_lcd_bus.c",
+    "src/esp32s3_camera.c", "src/esp32s3_lcd_bus.c", "src/esp32s3_microphone.c",
 ))
 MATRIX_ROOT = "tests/nuttx-std/device-composition"
 TWO_IMUS = MATRIX_ROOT + "/overlays/two-bmi270.toml"
@@ -366,7 +366,7 @@ def validate_selection(evidence, case, revision):
     for cap in ("imu", "gnss"):
         catalog = composition["binding-inputs"][cap]
         require(catalog["package"] == "nxrs-device"
-                and catalog["manifest"]["path"] == str(e.workspace / "platform/Cargo.toml"),
+                and catalog["manifest"]["path"] == str(e.workspace / "platform/device/Cargo.toml"),
                 "unexpected composition catalogue")
         for item in [catalog["manifest"], *catalog["bindings"], *catalog["dependencies"]]:
             require(dependencies.get(item["path"]) == item["sha256"], "catalogue input hash mismatch")
@@ -450,7 +450,7 @@ def validate_preparation(e, case, composition):
     local = e.mapped(handoff)
     require(SHA.fullmatch(handoff.stem) and digest(local) == handoff.stem, "stale configuration handoff")
     selected = e.read_json(str(local.relative_to(e.out)))
-    catalogue = str(e.workspace / "platform")
+    catalogue = str(e.workspace / "platform/device")
     require(set(selected) == {catalogue} and set(selected[catalogue]) == expected["capabilities"],
             "wrong prepared catalogue/capabilities")
     scripts = [r for r in e.records if r.get("reason") == "build-script-executed"

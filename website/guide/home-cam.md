@@ -116,9 +116,9 @@ worker.
 
 ### Use a physical camera
 
-The [Freenove WROOM camera baseline](../../platform/wroom/profiles/esp32s3-camera.toml)
+The [Freenove WROOM camera baseline](../../platform/nuttx/esp32s3/wroom/profiles/esp32s3-camera.toml)
 selects the camera sensor, native pin configuration and `/dev/video0`. The
-[streaming profile](../../platform/wroom/profiles/esp32s3-camera-stream.toml)
+[streaming profile](../../platform/nuttx/esp32s3/wroom/profiles/esp32s3-camera-stream.toml)
 adds Wi-Fi and detection. NuttX's
 video driver exposes format negotiation, buffer admission, and capture
 completion through `VIDIOC_*` controls. The

@@ -1,7 +1,7 @@
 # The same destructive fixture on the actual CoreS3 BSP, with the native WDT.
 extends = "esp32s3-retained-crash"
 board = "esp32s3-m5-cores3:nsh"
-board-dir = "../../platform/cores3/board"
+board-dir = "../../platform/nuttx/esp32s3/cores3/board"
 image = "nuttx.bin"
 requires-qemu = false
 hal = { imu = "none", gnss = "none", watchdog = "nuttx" }

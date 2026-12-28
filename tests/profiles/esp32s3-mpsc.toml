@@ -6,7 +6,7 @@ machine = "Tensilica Xtensa Processor"
 image = "nuttx.merged.bin"
 requires-qemu = false
 hal = {}
-iram-layout = "platform/nuttx/linker/esp32s3-mpsc.ld"
+iram-layout = "platform/nuttx/esp32s3/linker/esp32s3-mpsc.ld"
 
 [math]
 library = "toolchain"

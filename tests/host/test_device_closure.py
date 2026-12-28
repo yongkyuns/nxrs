@@ -64,9 +64,9 @@ class DeviceClosureFixture(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         self.outputs = {case: self.root / "builds" / case for case in ("bmi270", "lsm6dso")}
         self.elf_output = {}
-        self.sources = ["Cargo.toml", "app/event-demo/Cargo.toml", "platform/Cargo.toml",
-                        "platform/cores3/profile.toml", *CHECK.BOARD_SOURCES,
-                        "platform/nuttx/resources/esp32s3-m5-cores3.toml"]
+        self.sources = ["Cargo.toml", "app/event-demo/Cargo.toml", "platform/device/Cargo.toml",
+                        "platform/nuttx/esp32s3/cores3/profile.toml", *CHECK.BOARD_SOURCES,
+                        "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml"]
         self.sources += [f"driver/{driver}/{name}" for driver in ("bmi270", "lsm6dso", "ubx")
                          for name in ("Cargo.toml", "bindings.toml")]
         for name in self.sources + ["tests/host/fixtures/lsm6dso-overlay.toml"]:
@@ -162,7 +162,7 @@ class DeviceClosureFixture(unittest.TestCase):
                    "product_manifest": manifest, "data": data, "graph": graph, "semantic_digest": semantic,
                    "raw_fingerprint": sha(case.encode()), "dependencies": dependencies}
         write_json(out / "resolved-profile.json", receipt)
-        sources = {app_package: app_path, "nxrs-device": "platform", "nxrs-acquisition": "shared/acquisition"}
+        sources = {app_package: app_path, "nxrs-device": "platform/device", "nxrs-acquisition": "shared/acquisition"}
         if "imu" in caps:
             sources.update({"nxrs-imu": "hal/imu", "nxrs-i2c": "driver/i2c", "nxrs-gpio": "driver/gpio"})
         if "gnss" in caps:
@@ -179,7 +179,7 @@ class DeviceClosureFixture(unittest.TestCase):
         features = drivers | ({"i2c"} if "imu" in caps else set()) | ({"ubx"} if "gnss" in caps else set())
         composition["features"] = sorted(features | caps)
         artifacts.append(self.artifact(case, "nxrs-build-support", RECORDED / "tools/build-support", "host"))
-        artifacts.append(self.artifact(case, "nxrs-device", RECORDED / "platform", "host", "custom-build"))
+        artifacts.append(self.artifact(case, "nxrs-device", RECORDED / "platform/device", "host", "custom-build"))
         std_root = old / "toolchain/lib/rustlib/src/rust/library/std"
         std = self.artifact(case, "std", std_root)
         std["package_id"] = std_root.as_uri().replace("file:", "path+file:", 1) + "#0.0.0"
@@ -220,7 +220,7 @@ class DeviceClosureFixture(unittest.TestCase):
             self.put(case, f"configuration/{identity}/{cap}_config.rs", text)
             self.put(case, copied.relative_to(old) / f"{cap}_config.rs", text)
             prepared[cap] = {"identity": identity, "output": {"file": cap + "_config.rs", "sha256": sha(text.encode())}}
-        handoff = json.dumps({str(RECORDED / "platform"): prepared}, sort_keys=True, separators=(",", ":"))
+        handoff = json.dumps({str(RECORDED / "platform/device"): prepared}, sort_keys=True, separators=(",", ":"))
         handoff_name = "configuration/" + sha(handoff.encode()) + ".json"
         self.put(case, handoff_name, handoff)
         native = []
@@ -229,7 +229,7 @@ class DeviceClosureFixture(unittest.TestCase):
         for name in sorted(native_packages):
             path = self.put(case, "native-resources/" + name + ".a", "archive " + name + case)
             native.append({"package": packages[name], "archive": str(old / path.relative_to(out)), "sha256": CHECK.digest(path)})
-        catalog = {"package": "nxrs-device", "manifest": self.source_hash("platform/Cargo.toml"),
+        catalog = {"package": "nxrs-device", "manifest": self.source_hash("platform/device/Cargo.toml"),
                    "dependencies": [self.source_hash(f"driver/{driver}/Cargo.toml") for driver in ("bmi270", "lsm6dso", "ubx")]}
         binding_inputs = {cap: {**catalog, "bindings": [self.source_hash(f"driver/{driver}/bindings.toml") for driver in drivers]}
                           for cap, drivers in (("imu", ("bmi270", "lsm6dso")), ("gnss", ("ubx",)))}
@@ -237,8 +237,8 @@ class DeviceClosureFixture(unittest.TestCase):
         selection = {"app_manifest": manifest, "app_package": app_package, "platform": "m5stack-cores3-gnss",
                      "target_os": "nuttx", "nuttx-build-mode": "flat", "configuration": str(old / handoff_name),
                      "providers": [{"capability": c, "implementation": "nuttx", "package": "nxrs-" + c} for c in ("gnss", "imu")],
-                     "profiles": [self.source_hash(n) for n in ("platform/cores3/profile.toml", *CHECK.BOARD_SOURCES,
-                                                               *overlay, "platform/nuttx/resources/esp32s3-m5-cores3.toml")],
+                     "profiles": [self.source_hash(n) for n in ("platform/nuttx/esp32s3/cores3/profile.toml", *CHECK.BOARD_SOURCES,
+                                                               *overlay, "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml")],
                      "driver_features": features, "model_features": [], "native-resources": native,
                      "dependency_resolution": {"status": "resolved", "packages": sorted(packages.values()),
                                                "driver_features": features, "model_features": []},
@@ -326,7 +326,7 @@ class DeviceClosureFixture(unittest.TestCase):
 
 class DeviceClosureTests(DeviceClosureFixture):
     def test_expected_board_sources_match_the_checkout(self):
-        board = ROOT / "platform/cores3/board"
+        board = ROOT / "platform/nuttx/esp32s3/cores3/board"
         files = tuple(sorted(path.relative_to(ROOT).as_posix()
                              for path in board.rglob("*") if path.is_file()))
         self.assertEqual(CHECK.BOARD_SOURCES, files)
@@ -462,7 +462,7 @@ class DeviceClosureTests(DeviceClosureFixture):
         with self.assertRaisesRegex(ValueError, "missing recorded input"):
             self.check()
         path.write_bytes(before)
-        (self.root / "platform/cores3/profile.toml").write_text("changed profile")
+        (self.root / "platform/nuttx/esp32s3/cores3/profile.toml").write_text("changed profile")
         with self.assertRaisesRegex(ValueError, "stale or mismatched"):
             self.check()
 
@@ -622,7 +622,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
         out, old = self.outputs[case], self.recorded_out(case)
         selection = read_json(out / "provider-selection.json")
         selected = read_json(out / Path(selection["configuration"]).relative_to(old))
-        change(selected[str(RECORDED / "platform")])
+        change(selected[str(RECORDED / "platform/device")])
         text = json.dumps(selected, sort_keys=True, separators=(",", ":"))
         name = "configuration/" + sha(text.encode()) + ".json"
         self.put(case, name, text)

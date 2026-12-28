@@ -15,7 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORMS = ROOT / "platform"
-WROOM = PLATFORMS / "wroom/profiles"
+WROOM = PLATFORMS / "nuttx/esp32s3/wroom/profiles"
 FIXTURES = ROOT / "tests/profiles"
 _SPEC = importlib.util.spec_from_file_location('platform_config', ROOT / 'tools/platform_config.py')
 PLATFORM_CONFIG = importlib.util.module_from_spec(_SPEC)
@@ -35,7 +35,7 @@ FIRMWARE_APPS = {
     "ao-stress": ("nxrs-ao-stress", "ao-stress", "ao_stress"),
 }
 def firmware_profiles():
-    paths = [*PLATFORMS.glob("*/profile.toml"), *PLATFORMS.glob("*/profiles/*.toml"),
+    paths = [*PLATFORMS.glob("**/profile.toml"), *PLATFORMS.glob("**/profiles/*.toml"),
              *FIXTURES.glob("*.toml")]
     for path in sorted(paths):
         if path.name.endswith(".overlay.toml"):
@@ -415,7 +415,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         # Both products explicitly use the same admitted onboard NOR layout.
         voice = PLATFORM_CONFIG.resolve("nrf5340-dk-voice-offline")
         self.assertEqual(voice["flash"], data["flash"])
-        overlay = PLATFORMS / "nrf5340/profiles/qspi-storage.overlay.toml"
+        overlay = PLATFORMS / "nuttx/nrf53/nrf5340/profiles/qspi-storage.overlay.toml"
         self.assertIn(str(overlay), data["sources"])
         self.assertIn(str(overlay), voice["sources"])
         self.assert_native(native_settings(data), "NRF53_QSPI=y", "MTD_CONFIG_NVS=y",
@@ -707,7 +707,7 @@ class FirmwareFrontendTests(unittest.TestCase):
 
         platforms = self.cargo_firmware("--list-platforms").stdout.splitlines()
         self.assertEqual(platforms, ["cores3", "linux", "macos", "nrf52840", "nrf5340", "pico2w", "web", "windows", "wroom"])
-        self.assertEqual(sorted(path.parent.name for path in PLATFORMS.glob("*/profile.toml")), platforms)
+        self.assertEqual(sorted(path.parent.name for path in PLATFORMS.glob("**/profile.toml")), platforms)
 
     def test_pico_radio_profile_excludes_gpio25_led_and_boot_credentials(self):
         data = PLATFORM_CONFIG.resolve("pico2w-wifi")

@@ -42,11 +42,7 @@ def copy_dependency_closure(directory, pending):
         copied.add(source)
         destination = directory / "deps" / source.relative_to(ROOT)
         ignore = shutil.ignore_patterns("target", ".git")
-        if source == ROOT / "platform":
-            # Copy the target crate without SDK profiles or board inputs.
-            shutil.copytree(source / "src", destination / "src", ignore=ignore)
-        else:
-            shutil.copytree(source, destination, ignore=ignore)
+        shutil.copytree(source, destination, ignore=ignore)
         text = without_dev_dependencies((source / "Cargo.toml").read_text())
         (destination / "Cargo.toml").write_text(text)
         pending.extend(source / dependency["path"] for dependency in dependencies(tomllib.loads(text))
@@ -89,10 +85,11 @@ class ExternalConsumerTests(unittest.TestCase):
 
     def test_detached_consumer_with_own_lock_and_renamed_dependencies(self):
         self.assertFalse((self.directory / "deps/tools/build").exists())
-        self.assertFalse(any((self.directory / "deps/platform").glob("*/profile.toml")))
+        self.assertEqual({path.name for path in (self.directory / "deps/platform").iterdir()}, {"device"})
+        self.assertTrue((self.directory / "deps/platform/device/Cargo.toml").is_file())
         self.assertFalse((self.directory / "deps/driver/acquisition").exists())
         self.assertTrue((self.directory / "deps/shared/acquisition/Cargo.toml").is_file())
-        self.assertFalse((self.directory / "deps/platform/hal-build.rs").exists())
+        self.assertFalse((self.directory / "deps/platform/device/hal-build.rs").exists())
         native = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform)
         for profile in dict.fromkeys((None, "mock", native)):
             with self.subTest(profile=profile):
@@ -203,13 +200,14 @@ class ExternalConsumerTests(unittest.TestCase):
                     'fn main() { assert!(std::mem::size_of::<capability::DeviceError>() > 0); }\n')
                 copied = copy_dependency_closure(directory, [ROOT / "hal" / capability])
                 if capability == "imu":
-                    for concrete in ("platform", "driver/bmi270", "driver/lsm6dso",
+                    for concrete in ("platform/device", "driver/bmi270", "driver/lsm6dso",
                                      "driver/i2c", "driver/spi"):
                         self.assertNotIn((ROOT / concrete).resolve(), copied)
                 for other in {"imu", "gnss", "camera"} - {capability}:
                     self.assertNotIn((ROOT / "hal" / other).resolve(), copied)
                     self.assertFalse((directory / "deps/hal" / other).exists())
-                self.assertFalse(any((directory / "deps/platform").glob("*/profile.toml")))
+                self.assertFalse((directory / "deps/platform/device").exists())
+                self.assertFalse((directory / "deps/platform").exists())
                 self.assertFalse((directory / "deps/tools/build").exists())
 
                 env = {**self.environment, "CARGO_TARGET_DIR": str(self.directory / "isolated-target")}

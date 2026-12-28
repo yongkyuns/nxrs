@@ -13,7 +13,7 @@ priority = 100
 stack-size = 12288
 
 [dependencies]
-nxrs-device = { path = "../../platform", features = ["battery", "display", "touch", "imu", "ppg", "temperature"] }
+nxrs-device = { path = "../../platform/device", features = ["battery", "display", "touch", "imu", "ppg", "temperature"] }
 nxrs-battery = { path = "../../hal/battery" }
 nxrs-display = { path = "../../hal/display" }
 nxrs-touch = { path = "../../hal/touch" }

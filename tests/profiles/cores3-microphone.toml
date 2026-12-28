@@ -1,6 +1,6 @@
 # Native microphone qualification, not a portable Rust audio HAL binding.
 board = "esp32s3-m5-cores3:nsh"
-board-dir = "../../platform/cores3/board"
+board-dir = "../../platform/nuttx/esp32s3/cores3/board"
 target = "xtensa-esp32s3-nuttx"
 crossdev = "xtensa-esp32s3-elf-"
 machine = "Tensilica Xtensa Processor"

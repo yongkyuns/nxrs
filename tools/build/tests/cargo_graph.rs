@@ -520,7 +520,7 @@ fn physical_resource_features_follow_only_consumed_device_buses() {
         .join("../..")
         .canonicalize()
         .unwrap();
-    let catalogue = sdk.join("platform");
+    let catalogue = sdk.join("platform/device");
     let fixture = Fixture::new(&format!(
         "[dependencies]\ndevices={{package=\"nxrs-device\",path={catalogue:?},features=[\"imu\"]}}\n"
     ));
@@ -709,7 +709,7 @@ fn diagnostic_probes_follow_consumed_renamed_capabilities_without_activating_opt
 #[test]
 fn diagnostic_probes_follow_real_composition_in_a_detached_consumer() {
     let composition = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../platform")
+        .join("../../platform/device")
         .canonicalize()
         .unwrap();
     let fixture = Fixture::new(&format!(

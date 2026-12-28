@@ -119,7 +119,7 @@ class CatalogGeometryTests(unittest.TestCase):
         native = "boards/xtensa/esp32s3/esp32s3-m5-cores3/scripts/Make.defs"
         addition = retained.split("+++ b/" + native + "\n", 1)[1].split("\ndiff --git ", 1)[0]
         original = "".join(line[1:] + "\n" for line in addition.splitlines() if line.startswith("+"))
-        board = REPOSITORY / "platform/cores3/board"
+        board = REPOSITORY / "platform/nuttx/esp32s3/cores3/board"
         self.assertEqual((board / "scripts/Make.defs").read_text(), original)
         config = (board / "configs/nsh/defconfig").read_text().splitlines()
         for setting in ("CONFIG_ARCH_BOARD_CUSTOM=y",
@@ -171,7 +171,7 @@ class CatalogGeometryTests(unittest.TestCase):
         self.assertIn("CONFIG_ARCH_CHIP_NRF5340_CPUAPP=y", config)
         self.assertIn(f"CONFIG_RAM_SIZE={ram['size']}", config)
         self.assertEqual(layout["physical_resources"][0]["size"], ram["size"])
-        radio = tomllib.loads((REPOSITORY / "platform/nrf5340/profiles/ble.overlay.toml").read_text())
+        radio = tomllib.loads((REPOSITORY / "platform/nuttx/nrf53/nrf5340/profiles/ble.overlay.toml").read_text())
         self.assertEqual(radio["kconfig"]["values"]["RAM_SIZE"], ram["size"] - shared)
         self.assertTrue(radio["kconfig"]["values"]["RPTUN"])
 
@@ -189,7 +189,7 @@ class CatalogGeometryTests(unittest.TestCase):
                              (int(match.group(1), 16), int(match.group(2)) * 1024))
         config = (base / "configs/nsh/defconfig").read_text()
         self.assertIn("CONFIG_ARCH_CHIP_NRF52840=y", config)
-        profile = tomllib.loads((REPOSITORY / "platform/nrf52840/profile.toml").read_text())
+        profile = tomllib.loads((REPOSITORY / "platform/nuttx/nrf52/nrf52840/profile.toml").read_text())
         self.assertEqual(profile["kconfig"]["values"]["RAM_SIZE"], regions["nrf52840-sram"]["size"])
         self.assertEqual(regions["nrf52840-sram"]["size"], layout["physical_resources"][0]["size"])
 

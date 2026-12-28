@@ -27,7 +27,7 @@ class ArchitectureTests(unittest.TestCase):
                                ('acquisition', 'shared/acquisition'),
                                ('driver', 'driver/demo'), ('platform', 'tools/build'),
                                ('bmi270', 'driver/bmi270'), ('imu', 'hal/imu'),
-                               ('devices', 'platform'), ('platform-adapter', 'platform/adapter'),
+                               ('devices', 'platform/device'), ('platform-adapter', 'platform/adapter'),
                                ('build-support', 'tools/build-support'),
                                ('camera-build', 'tools/camera-build-support'),
                                ('test', 'tests/portable'), ('target', 'tests/nuttx')]:
@@ -300,7 +300,8 @@ class ArchitectureTests(unittest.TestCase):
                      '#[cfg(platform = "mock")] fn f() {}', 'fn f() { cfg!(platform = "simulation"); }',
                      'fn f() { let _ = std::env::consts::OS; }',
                      'fn f() { let _ = std::fs::File::open("/dev/ttyACM0"); }',
-                     '#[path="../../platform/provider.rs"] mod hidden;']:
+                     '#[path="../../platform/provider.rs"] mod hidden;',
+                     '#[path="../../platform/device/src/lib.rs"] mod hidden;']:
             with self.subTest(code=code):
                 (directory / 'src/entry.rs').write_text(code)
                 self.assertTrue(self.violations())

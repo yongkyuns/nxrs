@@ -111,7 +111,7 @@ Run `cargo nxrs` from that checkout and pass the external manifest. Relative `--
 
 As you add NXRS packages, declare normal Cargo dependencies using the actual package names and paths. Portable package checks can use Cargo directly. Selected NuttX builds use the frontend so their Cargo adapters receive a verified resolved profile and native preparation. Detached host consumers that need a profile provide `NXRS_SDK_ROOT` as described in the [external-consumer reference](../../docs/build-system.md#external-applications-and-package-boundaries).
 
-A product workspace can select its own composition package with `workspace.metadata.nxrs.device-catalogue`. Declare that package as a direct application dependency with the capability features the application consumes. Pass the same external `--manifest-path` to profile inspection and builds so both use that catalogue. Driver discovery supports local path packages, including workspace-inherited dependencies. See [product-owned catalogues](../../platform/README.md#own-the-catalogue-in-an-external-product) for the declarations and typed factory requirements.
+A product workspace can select its own composition package with `workspace.metadata.nxrs.device-catalogue`. Declare that package as a direct application dependency with the capability features the application consumes. Pass the same external `--manifest-path` to profile inspection and builds so both use that catalogue. Driver discovery supports local path packages, including workspace-inherited dependencies. See [product-owned catalogues](../../platform/device/README.md#own-the-catalogue-in-an-external-product) for the declarations and typed factory requirements.
 
 ## Optional SDKs and deployment
 

@@ -33,7 +33,7 @@ hardening change.
 | Panic policy | `panic = "abort"`, trace-only backtraces enabled, immediate abort disabled |
 
 The CoreS3 product inherits an explicit `trace-only-backtrace = true` from
-[`m5stack-cores3-dual-imu`](../../platform/cores3/profiles/m5stack-cores3-dual-imu.toml).
+[`m5stack-cores3-dual-imu`](../../platform/nuttx/esp32s3/cores3/profiles/m5stack-cores3-dual-imu.toml).
 That preserves panic reporting. The generic build frontend defaults to
 immediate abort when the profile has not requested reporting. These are
 different effective configurations; this hardening preserves the product's

@@ -296,7 +296,7 @@ def inventory():
     files.extend(p for p in (ROOT / 'tools/build/nuttx/std-app').rglob('*') if p.is_file())
     files.extend((ROOT / 'tests/profiles' / f'{b}-mpsc.toml') for b in BOARDS)
     files.extend([ROOT / 'upstream/build-patches.json', ROOT / 'Cargo.toml', ROOT / 'Cargo.lock', ROOT / '.cargo/config.toml',
-                  ROOT / 'platform/nuttx/linker/esp32s3-mpsc.ld',
+                  ROOT / 'platform/nuttx/esp32s3/linker/esp32s3-mpsc.ld',
                   HERE.parent / 'nuttx-std/channels/mpsc-fixture-iram.ld',
                   HERE.parent / 'rtos_harness/zephyr.py',
                   HERE.parent / 'event-services-comparison/image_package.py'])

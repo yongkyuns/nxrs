@@ -543,7 +543,7 @@ imu = []
             .join("../..")
             .canonicalize()
             .unwrap();
-        let directory = root.join("platform");
+        let directory = root.join("platform/device");
         let features = BTreeSet::from(["imu".into()]);
         let profile = Profile::resolve(&root, "m5stack-cores3-gnss").unwrap();
         let temp = TempDir::new(&std::env::temp_dir()).unwrap();
@@ -631,7 +631,7 @@ imu = []
             .join("../..")
             .canonicalize()
             .unwrap();
-        let directory = root.join("platform");
+        let directory = root.join("platform/device");
         for (capability, name, other) in [
             ("led", "esp32s3-userled", "display"),
             ("display", "m5stack-cores3-display", "led"),

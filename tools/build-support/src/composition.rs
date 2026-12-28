@@ -1568,7 +1568,7 @@ mod tests {
             catalogs
                 .insert(
                     capability,
-                    crate::bindings::Package::load_capability(&sdk.join("platform"), capability)
+                    crate::bindings::Package::load_capability(&sdk.join("platform/device"), capability)
                         .unwrap(),
                 )
                 .unwrap();
@@ -2342,7 +2342,7 @@ mod tests {
         catalogs
             .insert(
                 "gnss",
-                crate::bindings::Package::load_capability(&sdk.join("platform"), "gnss").unwrap(),
+                crate::bindings::Package::load_capability(&sdk.join("platform/device"), "gnss").unwrap(),
             )
             .unwrap();
         assert!(catalogs.package("imu").is_none());
@@ -2388,7 +2388,7 @@ mod tests {
         catalogs
             .insert(
                 "gnss",
-                crate::bindings::Package::load_capability(&sdk.join("platform"), "gnss").unwrap(),
+                crate::bindings::Package::load_capability(&sdk.join("platform/device"), "gnss").unwrap(),
             )
             .unwrap();
         let error = super::resolve_with_providers_and_origins(
@@ -2404,7 +2404,7 @@ mod tests {
         catalogs
             .insert(
                 "imu",
-                crate::bindings::Package::load_capability(&sdk.join("platform"), "imu").unwrap(),
+                crate::bindings::Package::load_capability(&sdk.join("platform/device"), "imu").unwrap(),
             )
             .unwrap();
         assert!(super::resolve_with_providers_and_origins(

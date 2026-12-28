@@ -2,4 +2,4 @@
 # bring up the real Nordic controller. Hardware operation remains unqualified.
 extends = "nrf5340-dk"
 board = "nrf5340-dk:rpmsghci_bt_cpuapp"
-overlays = ["../../platform/nrf5340/profiles/ble.overlay.toml"]
+overlays = ["../../platform/nuttx/nrf53/nrf5340/profiles/ble.overlay.toml"]

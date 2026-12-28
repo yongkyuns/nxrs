@@ -107,8 +107,9 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
 
 - Keep host build tooling and Cargo adapter source under `tools/`. Firmware
   manifests may reference adapters through declared build dependencies.
-  Platform directories hold declarative profiles, BSP inputs and device
-  construction. Drivers and HALs retain their runtime and native ABI sources.
+  Platform directories hold declarative profiles and BSP inputs. The
+  `platform/device/` crate owns concrete device construction. Drivers and HALs
+  retain their runtime and native ABI sources.
 - For peripheral composition work, also read `docs/peripheral-composition.md`
   and `docs/peripheral-composition-plan.md`. Composition version 1, ordered
   overlays, resolved-profile build wiring, and the migrated IMU/GNSS bindings
@@ -126,7 +127,8 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   adds stream metadata, resource ownership and delivery/lifecycle policy.
   Drivers must not depend on capability HALs, applications or services. Use `hal/<capability>/src/platform/` for OS
   implementations; the root
-  `platform/` tree owns product profiles and concrete device composition, not HAL runtime code.
+  `platform/` tree owns product profiles and BSP inputs. The `platform/device/` crate
+  owns concrete device composition.
   Profile bindings name actual operating systems: `linux`, `macos`, `windows`,
   or `nuttx`. The coordinated host `simulation` binding is available to IMU
   and GNSS only through a distinct simulation profile. `mock` is an explicit
@@ -157,7 +159,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   consume bus traits without depending on the concrete adapter. Do not add speculative OS
   backends, host stubs or another logical profile alias. Host tests inject
   test-only bus bindings. IMU and GNSS drivers own their `bindings.toml` declarations;
-  the composition crate in `platform/` or a product-owned catalogue imports them
+  the composition crate in `platform/device/` or a product-owned catalogue imports them
   through normal Cargo path dependencies, including workspace inheritance.
   Product workspace metadata may select that catalogue without an SDK registry edit.
   Sensor HALs must not depend on concrete sensors or composition.
@@ -192,7 +194,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   numbering namespace and fixed reservations for conflict checks. Do not maintain
   a second GPIO/pinctrl catalogue or infer native port/mux encoding. NuttX checks
   ranges/dependencies; verify its effective configuration against requested values.
-  Checked BSP mappings under `platform/nuttx/resources/`
+  Checked BSP mappings in each NuttX board directory under `resources/<native-board-id>.toml`
   derive NuttX configuration and Rust endpoints together. NuttX owns actual MCU
   initialization and registration; declarations cannot invent missing BSP support. A resolved hardware profile must select concrete
   supported devices; simulation uses a separate explicit profile and coordinated
@@ -248,7 +250,8 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   Services receive normalized HAL references from callers. Other app/service platform dependencies remain forbidden. Only catalogue
   wiring and qualification may use `imu::construction`; apps/services cannot create
   a second instance for an endpoint. Catalogues contain no acquisition/runtime policy.
-  Platform code stays application-agnostic; build frontends accept the selected entry
+  Platform and device catalogue code stay application-agnostic. Build frontends
+  accept the selected entry
   as input and never name an app or add an app-specific runtime crate.
 
 - Platform/provider selection belongs in crate/module wiring and platform-local

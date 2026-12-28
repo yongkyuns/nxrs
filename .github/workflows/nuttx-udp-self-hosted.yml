@@ -8,8 +8,8 @@ on:
     paths:
       - 'tests/nuttx-std/**'
       - 'tools/build-support/**'
-      - 'platform/*/profile.toml'
-      - 'platform/*/profiles/**'
+      - 'platform/**/profile.toml'
+      - 'platform/**/profiles/**'
       - 'tools/build/**'
       - 'tools/platform_config.py'
       - 'Cargo.toml'

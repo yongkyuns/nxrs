@@ -263,7 +263,7 @@ performance clock passes these checks.
 ### CoreS3 board ownership
 
 CoreS3 uses NuttX's custom-board interface. Its eight native board files live in
-[`platform/cores3/board/`](../platform/cores3/board/), selected by the profile's
+[`platform/nuttx/esp32s3/cores3/board/`](../platform/nuttx/esp32s3/cores3/board/), selected by the profile's
 `board-dir` declaration. The existing board identity and BSP resource mapping
 remain `esp32s3-m5-cores3`; the native selector is `ARCH_BOARD_CUSTOM` with that
 custom name. See [board inputs and outputs](build-system.md#inputs-and-outputs)

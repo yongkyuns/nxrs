@@ -123,7 +123,7 @@ class HalBoundariesTests(unittest.TestCase):
         self.assertEqual(self.errors(), [])
 
     def write_declarative_imu(self):
-        self.write('platform/src/nuttx/imu.rs', '''
+        self.write('platform/device/src/nuttx/imu.rs', '''
             include!(concat!(env!("OUT_DIR"), "/imu_config.rs"));
             macro_rules! declare_device {
                 static $name: Instance<$sensor, $resources> = Instance::new(
@@ -144,16 +144,16 @@ class HalBoundariesTests(unittest.TestCase):
                 nxrs_build_support::configure_composition().unwrap_or_else(|error| panic!("{error}"));
             }
         ''')
-        self.write('platform/Cargo.toml', '''
+        self.write('platform/device/Cargo.toml', '''
             [package]
             name = "nxrs-device"
-            build = "../tools/build-support/cargo/composition.rs"
+            build = "../../tools/build-support/cargo/composition.rs"
             [features]
             imu = []
             [package.metadata.nxrs]
             device-capabilities = ["imu"]
             [target.'cfg(target_os = "nuttx")'.dependencies]
-            sensor = { package = "nxrs-bmi270", path = "../driver/bmi270", optional = true }
+            sensor = { package = "nxrs-bmi270", path = "../../driver/bmi270", optional = true }
         ''')
         self.write('driver/bmi270/Cargo.toml', '''
             [package]
@@ -180,7 +180,7 @@ class HalBoundariesTests(unittest.TestCase):
         self.assertTrue(any('generic shared-preparation' in error
                             for error in CHECK.inspect_generated_imu_factory(self.root)))
         build.write_text(generic)
-        emitter = self.write('platform/build/emit.rs', 'fn emit() {}')
+        emitter = self.write('platform/device/build/emit.rs', 'fn emit() {}')
         self.assertTrue(any('host generation belongs' in error
                             for error in CHECK.inspect_generated_imu_factory(self.root)))
         emitter.unlink()
@@ -188,7 +188,7 @@ class HalBoundariesTests(unittest.TestCase):
 
     def test_generated_sensor_include_matches_its_resource_contract(self):
         self.write_declarative_imu()
-        provider = self.root / 'platform/src/nuttx/imu.rs'
+        provider = self.root / 'platform/device/src/nuttx/imu.rs'
         provider.write_text(provider.read_text().replace('imu_config.rs', 'other.rs'))
         self.assertTrue(any('declared generated output' in error
                             for error in CHECK.inspect_generated_imu_factory(self.root)))
@@ -200,7 +200,7 @@ class HalBoundariesTests(unittest.TestCase):
 
     def test_generated_imu_keeps_the_current_checked_in_constructor_boundary(self):
         self.write_declarative_imu()
-        nuttx = self.root / 'platform/src/nuttx/imu.rs'
+        nuttx = self.root / 'platform/device/src/nuttx/imu.rs'
         nuttx.write_text(nuttx.read_text() + '\ntype Bmi270 = sensor::Bmi270<Bus, Delay>;\n')
         self.assertTrue(any('generate driver types' in error
                             for error in CHECK.inspect_generated_imu_factory(self.root)))
@@ -230,21 +230,21 @@ class HalBoundariesTests(unittest.TestCase):
     def test_sensor_bindings_require_a_normal_optional_driver_dependency(self):
         self.write_declarative_imu()
         self.assertEqual(CHECK.inspect_generated_imu_factory(self.root), [])
-        manifest = self.root / 'platform/Cargo.toml'
+        manifest = self.root / 'platform/device/Cargo.toml'
         manifest.write_text(manifest.read_text().replace('.dependencies]', '.dev-dependencies]'))
         self.assertTrue(any('optional Cargo path dependency' in error
                             for error in CHECK.inspect_generated_imu_factory(self.root)))
 
     def test_gnss_uses_driver_declarations_and_retains_canonical_ownership(self):
-        for relative in ("platform/Cargo.toml", "tools/build-support/cargo/composition.rs",
-                         "platform/src/nuttx/gnss.rs", "hal/gnss/Cargo.toml",
+        for relative in ("platform/device/Cargo.toml", "tools/build-support/cargo/composition.rs",
+                         "platform/device/src/nuttx/gnss.rs", "hal/gnss/Cargo.toml",
                          "hal/gnss/src/platform/nuttx/mod.rs"):
             self.write(relative, (ROOT / relative).read_text())
-        manifest = tomllib.loads((ROOT / "platform/Cargo.toml").read_text())
+        manifest = tomllib.loads((ROOT / "platform/device/Cargo.toml").read_text())
         for target in manifest.get("target", {}).values():
             for dependency in target.get("dependencies", {}).values():
-                if isinstance(dependency, dict) and dependency.get("path", "").startswith("../driver/"):
-                    directory = (ROOT / "platform" / dependency["path"]).resolve()
+                if isinstance(dependency, dict) and dependency.get("path", "").startswith("../../driver/"):
+                    directory = (ROOT / "platform/device" / dependency["path"]).resolve()
                     for source in (directory / "Cargo.toml", directory / "bindings.toml"):
                         if source.is_file():
                             self.write(source.relative_to(ROOT), source.read_text())
