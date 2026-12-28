@@ -2,8 +2,7 @@
 //! runs on the communications or acquisition owner. A batch is replayed until
 //! the peer acknowledges its last sequence after durable storage.
 use super::{
-    decode,
-    journal::{Cursor, Journal},
+    journal::{Cursor, Journal, CHECKSUM_BYTES},
     Stream,
 };
 use std::io::{self, Read, Write};
@@ -28,6 +27,7 @@ struct Batch {
     bytes: [u8; BATCH_BYTES],
     len: usize,
     last: u64,
+    end: Cursor,
 }
 
 impl Batch {
@@ -35,31 +35,19 @@ impl Batch {
         &mut self,
         journal: &mut Journal<N>,
         cursor: &mut Cursor,
-        scratch: &mut [u8; N],
     ) -> io::Result<bool> {
-        self.len = BATCH_HEADER;
-        // Each frame consumes at least a 16-byte header, so this is bounded by
-        // the replay buffer. Never discard a frame that does not fit.
-        while self.len + super::HEADER <= BATCH_BYTES {
-            let before = *cursor;
-            let Some(frame) = journal.read(cursor, scratch)? else {
-                break;
-            };
-            let bytes = frame.as_ref();
-            if self.len + bytes.len() > BATCH_BYTES {
-                *cursor = before;
-                break;
-            }
-            self.bytes[self.len..self.len + bytes.len()].copy_from_slice(bytes);
-            self.len += bytes.len();
-            self.last = decode(bytes)?.sequence;
-        }
-        if self.len == BATCH_HEADER {
+        // Use the last four unused header bytes for the on-disk CRC. The
+        // journal moves checked frames directly into the payload position.
+        let start = BATCH_HEADER - CHECKSUM_BYTES;
+        let Some((len, last)) = journal.read_batch(cursor, &mut self.bytes[start..])? else {
             return Ok(false);
-        }
+        };
+        self.len = BATCH_HEADER + len;
+        self.last = last;
         self.bytes[..4].copy_from_slice(BATCH_MAGIC);
         self.bytes[4..8].copy_from_slice(&((self.len - BATCH_HEADER) as u32).to_le_bytes());
         self.bytes[8..BATCH_HEADER].copy_from_slice(&self.last.to_le_bytes());
+        self.end = *cursor;
         Ok(true)
     }
 }
@@ -165,16 +153,19 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    /// Supply a stable durable-receiver identity to enable upload. Reusing
+    /// that identity resumes its checkpointed receipt after a restart.
     pub fn start<const N: usize>(
         directory: PathBuf,
         segment_bytes: u64,
-        upload: bool,
+        destination: Option<[u8; 32]>,
         prepare: impl FnOnce() -> io::Result<()> + Send + 'static,
         mut produce: impl FnMut(&mut Stream<N>, Instant, bool) -> io::Result<bool> + Send + 'static,
     ) -> io::Result<(Self, Option<Replay>)> {
         if N + BATCH_HEADER > BATCH_BYTES {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let upload = destination.is_some();
         let stop = Arc::new(AtomicBool::new(false));
         let cancel = stop.clone();
         let exchange = upload.then(|| Arc::new(Mutex::new(Exchange::default())));
@@ -184,6 +175,7 @@ impl Recorder {
                 bytes: [0; BATCH_BYTES],
                 len: 0,
                 last: 0,
+                end: Cursor::default(),
             })
         });
         let task = thread::Builder::new()
@@ -204,13 +196,32 @@ impl Recorder {
                     Err(error) => return Err(error),
                 };
                 let mut stream = Stream::<N>::starting_at(journal.next_sequence());
-                let mut cursor = Cursor::default();
-                let mut scratch = [0; N];
+                let mut cursor = destination
+                    .map(|destination| journal.replay_cursor(destination))
+                    .unwrap_or_default();
                 let mut next_commit = Instant::now() + COMMIT_INTERVAL;
                 while !cancel.load(Ordering::Acquire) {
+                    let rotated = match journal.prepare_frame(|| cancel.load(Ordering::Acquire)) {
+                        Ok(rotated) => rotated,
+                        Err(error)
+                            if error.kind() == io::ErrorKind::Interrupted
+                                && cancel.load(Ordering::Acquire) =>
+                        {
+                            return Ok(journal.rotated_records())
+                        }
+                        Err(error) => return Err(error),
+                    };
                     let now = Instant::now();
-                    let rotated = journal.prepare_frame()?;
-                    let admitted = produce(&mut stream, now, rotated)?;
+                    let admitted = match produce(&mut stream, now, rotated) {
+                        Ok(admitted) => admitted,
+                        Err(error)
+                            if error.kind() == io::ErrorKind::BrokenPipe
+                                && cancel.load(Ordering::Acquire) =>
+                        {
+                            break;
+                        }
+                        Err(error) => return Err(error),
+                    };
                     if admitted {
                         stream.service(&mut journal, now)?;
                     }
@@ -218,15 +229,20 @@ impl Recorder {
                         journal.commit()?;
                         next_commit = Instant::now() + COMMIT_INTERVAL;
                     }
-                    if let Some(exchange) = &peer {
+                    if let (Some(exchange), Some(destination)) = (&peer, destination) {
                         if spare.is_none() {
                             if let Ok(mut shared) = exchange.try_lock() {
                                 spare = shared.returned.take();
                             }
+                            if let Some(batch) = spare.as_ref() {
+                                journal.acknowledge(destination, batch.end)?;
+                            }
                         }
-                        if let Some(batch) = spare.as_mut() {
+                        // Capture takes precedence over historical upload. One
+                        // chunk of replay I/O is admitted only on an idle turn.
+                        if let Some(batch) = spare.as_mut().filter(|_| !admitted) {
                             let before = cursor;
-                            if batch.fill(&mut journal, &mut cursor, &mut scratch)? {
+                            if batch.fill(&mut journal, &mut cursor)? {
                                 if let Ok(mut shared) = exchange.try_lock() {
                                     shared.ready = spare.take();
                                 } else {
@@ -239,22 +255,42 @@ impl Recorder {
                         thread::park_timeout(POLL);
                     }
                 }
-                // Drain a finite amount of admitted work at stop. Producer
-                // retirement can close the source while this last turn runs.
-                for _ in 0..64 {
-                    let now = Instant::now() + Duration::from_millis(100);
-                    let rotated = journal.prepare_frame()?;
+                // Drain admitted work at stop. Producer retirement can close
+                // the source while this last turn runs. Preserve a committed
+                // prefix and report an incomplete drain at the stop deadline.
+                let drain_deadline = Instant::now() + STOP_TIMEOUT;
+                let drained = loop {
+                    let now = Instant::now();
+                    if now >= drain_deadline {
+                        break false;
+                    }
+                    let now = now + Duration::from_millis(100);
+                    let rotated = journal.prepare_frame(|| false)?;
                     match produce(&mut stream, now, rotated) {
                         Ok(true) => {
                             stream.service(&mut journal, now)?;
                         }
-                        Ok(false) => break,
-                        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => break,
+                        Ok(false) => break true,
+                        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => break true,
                         Err(error) => return Err(error),
                     }
-                }
+                };
                 journal.commit()?;
-                Ok(journal.rotated_records())
+                if let (Some(exchange), Some(destination)) = (&peer, destination) {
+                    let returned = exchange
+                        .try_lock()
+                        .ok()
+                        .and_then(|mut shared| shared.returned.take());
+                    if let Some(batch) = returned {
+                        journal.acknowledge(destination, batch.end)?;
+                    }
+                    journal.checkpoint_receipt()?;
+                }
+                if drained {
+                    Ok(journal.rotated_records())
+                } else {
+                    Err(io::ErrorKind::TimedOut.into())
+                }
             })?;
         let replay = exchange.map(|exchange| Replay {
             exchange,
@@ -354,7 +390,7 @@ mod tests {
         let (mut recorder, _) = Recorder::start::<128>(
             path.clone(),
             1024,
-            false,
+            None,
             move || {
                 entered.send(()).unwrap();
                 released.recv().unwrap();
@@ -375,6 +411,55 @@ mod tests {
     }
 
     #[test]
+    fn source_retirement_during_stop_commits_admitted_records() {
+        let path = std::env::temp_dir().join(format!(
+            "nxrs-replay-retire-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (entered, ready) = std::sync::mpsc::sync_channel(0);
+        let (release, released) = std::sync::mpsc::sync_channel(0);
+        let mut calls = 0;
+        let (mut recorder, _) = Recorder::start::<128>(
+            path.clone(),
+            1024,
+            None,
+            || Ok(()),
+            move |stream, now, _| {
+                calls += 1;
+                if calls == 1 {
+                    stream.offer_syslog(now, |bytes| {
+                        bytes[0] = 1;
+                        Ok(1)
+                    })
+                } else {
+                    if calls == 2 {
+                        entered.send(()).unwrap();
+                        released.recv().unwrap();
+                    }
+                    Err(io::ErrorKind::BrokenPipe.into())
+                }
+            },
+        )
+        .unwrap();
+        ready.recv().unwrap();
+        recorder.request_stop();
+        release.send(()).unwrap();
+        recorder.stop().unwrap();
+        let mut journal = Journal::<128>::open(&path, 1024).unwrap();
+        assert_eq!(journal.next_sequence(), 1);
+        assert!(journal
+            .read(&mut Cursor::default(), &mut [0; 128])
+            .unwrap()
+            .is_some());
+        drop(journal);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn recorder_replays_after_partial_write_and_lost_receipt() {
         let path = std::env::temp_dir().join(format!(
             "nxrs-replay-{}-{}",
@@ -388,7 +473,7 @@ mod tests {
         let (mut recorder, replay) = Recorder::start::<128>(
             path.clone(),
             1024,
-            true,
+            Some([1; 32]),
             || Ok(()),
             move |stream, now, _rotated| {
                 if remaining == 0 {
@@ -441,6 +526,12 @@ mod tests {
         assert!(!replay.in_flight());
         assert_eq!(healthy.sent, lost.sent);
         assert_eq!(recorder.stop().unwrap(), 0);
+        let mut journal = Journal::<128>::open(&path, 1024).unwrap();
+        let mut cursor = journal.replay_cursor([1; 32]);
+        assert!(journal.read(&mut cursor, &mut [0; 128]).unwrap().is_none());
+        let mut other = journal.replay_cursor([2; 32]);
+        assert!(journal.read(&mut other, &mut [0; 128]).unwrap().is_some());
+        drop(journal);
         std::fs::remove_dir_all(path).unwrap();
     }
 }

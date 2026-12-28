@@ -1,0 +1,179 @@
+Subject: [PATCH] mmcsd: recover interrupted single-sector SPI reads
+
+A read data-token timeout can leave a card in a read operation. Stop
+the operation and retry the same sector once without resetting the
+mounted card. Yield during extended waits, report write-busy failures,
+and preserve the first geometry error when FAT invalidates a mount.
+
+diff --git a/drivers/mmcsd/mmcsd_spi.c b/drivers/mmcsd/mmcsd_spi.c
+--- a/drivers/mmcsd/mmcsd_spi.c
++++ b/drivers/mmcsd/mmcsd_spi.c
+@@ -40,6 +40,7 @@
+ #include <errno.h>
+ #include <nuttx/debug.h>
+ #include <unistd.h>
++#include <syslog.h>
+ 
+ #include <nuttx/arch.h>
+ #include <nuttx/clock.h>
+@@ -98,6 +99,7 @@
+  * ticks per second.
+  */
+ 
++#define MMCSD_DELAY_1MS              (CLK_TCK/1000 + 1)
+ #define MMCSD_DELAY_10MS             (CLK_TCK/100  + 1)
+ #define MMCSD_DELAY_50MS             (CLK_TCK/20   + 1)
+ #define MMCSD_DELAY_100MS            (CLK_TCK/10   + 1)
+@@ -464,11 +466,11 @@
+ 
+       elapsed = ELAPSED_TIME(start);
+ 
+-      if (elapsed > MMCSD_DELAY_10MS)
+-        {
+-          /* Give other threads time to run */
+-
+-          nxsched_usleep(10000);
++      if (elapsed >= MMCSD_DELAY_1MS && elapsed < MMCSD_DELAY_500MS)
++        {
++          /* Give other threads time to run while the card programs. */
++
++          nxsched_usleep(1000);
+         }
+     }
+   while (elapsed < MMCSD_DELAY_500MS);
+@@ -504,10 +506,17 @@
+    * this check makes it work also without the pull-up.
+    */
+ 
+-  ret = mmcsd_waitready(slot);
+-  if (ret != OK && cmd != &g_cmd0)
+-    {
+-      return ret;
++  /* CMD12 is legal during a read, including while data is pending.
++   * Do not wait for that transfer to finish before stopping it.
++   */
++
++  if (cmd != &g_cmd12)
++    {
++      ret = mmcsd_waitready(slot);
++      if (ret != OK && cmd != &g_cmd0)
++        {
++          return ret;
++        }
+     }
+ 
+   /* Send command code */
+@@ -569,6 +578,11 @@
+           {
+             busy = SPI_SEND(spi, 0xff);
+             elapsed = ELAPSED_TIME(start);
++            if (busy != 0xff && elapsed >= MMCSD_DELAY_1MS &&
++                elapsed < slot->twrite)
++              {
++                nxsched_usleep(1000);
++              }
+           }
+         while (elapsed < slot->twrite && busy != 0xff);
+ 
+@@ -1001,6 +1015,11 @@
+     {
+       token = SPI_SEND(spi, 0xff);
+       elapsed = ELAPSED_TIME(start);
++      if (token == 0xff && elapsed >= MMCSD_DELAY_1MS &&
++          elapsed < slot->taccess)
++        {
++          nxsched_usleep(1000);
++        }
+     }
+   while (token == 0xff && elapsed < slot->taccess);
+ 
+@@ -1018,7 +1037,7 @@
+     }
+ 
+   ferr("ERROR: Did not receive data token (%02x)\n", token);
+-  return ERROR;
++  return token == 0xff ? -ETIMEDOUT : -EIO;
+ }
+ 
+ /****************************************************************************
+@@ -1174,6 +1193,7 @@
+   FAR struct spi_dev_s *spi;
+   FAR unsigned char *restore = buffer;
+   int retry_count = 0;
++  bool retry_read = true;
+   size_t nbytes;
+   off_t offset;
+   uint8_t response;
+@@ -1268,8 +1288,27 @@
+ 
+       /* Receive the block */
+ 
+-      if (mmcsd_recvblock(slot, buffer, SECTORSIZE(slot)) != 0)
+-        {
++      ret = mmcsd_recvblock(slot, buffer, SECTORSIZE(slot));
++      if (ret != OK)
++        {
++          /* A timed-out CMD17 may leave the card in a read operation.
++           * Stop it before issuing another command. Retry this idempotent
++           * read once without reinitializing the mounted card.
++           */
++
++          if (ret == -ETIMEDOUT)
++            {
++              uint32_t stop = mmcsd_sendcmd(slot, &g_cmd12, 0);
++              if (stop == MMCSD_SPIR1_OK && retry_read)
++                {
++                  retry_read = false;
++                  SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
++                  SPI_SEND(spi, 0xff);
++                  syslog(LOG_WARNING, "MMCSD SPI read timeout: retrying\n");
++                  goto retry;
++                }
++            }
++
+           ferr("ERROR: Failed: to receive the block\n");
+           goto errout_with_eio;
+         }
+@@ -1337,7 +1376,7 @@
+     }
+ 
+   mmcsd_unlock(slot);
+-  return -EIO;
++  return ret == -ETIMEDOUT ? ret : -EIO;
+ }
+ 
+ /****************************************************************************
+@@ -1521,9 +1560,14 @@
+       SPI_SEND(spi, MMCSD_SPIDT_STOPTRANS);
+     }
+ 
+-  /* Wait until the card is no longer busy */
+-
+-  mmcsd_waitready(slot);
++  /* Do not report a successful write while the card is still busy. */
++
++  if (mmcsd_waitready(slot) != OK)
++    {
++      ferr("ERROR: Card busy at write completion\n");
++      goto errout_with_lock;
++    }
++
+   SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
+   SPI_SEND(spi, 0xff);
+   mmcsd_unlock(slot);
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -730,6 +730,12 @@
+                 {
+                   return OK;
+                 }
++
++              if (errcode < 0)
++                {
++                  fs->fs_mounted = false;
++                  return errcode;
++                }
+             }
+         }
+ 

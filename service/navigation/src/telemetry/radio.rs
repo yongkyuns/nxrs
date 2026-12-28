@@ -414,10 +414,12 @@ impl<'a, L: Listener> Output<'a, L> {
         self.pairing.live()
     }
 
-    /// An authenticated recording has a complete sensor batch awaiting delivery.
-    /// Background traffic on a shared radio can defer admission until it drains.
+    /// An authenticated recording has a partially sent frame or a complete
+    /// sensor batch ready. Defer new background radio work until it drains.
     pub fn export_backlogged(&self, capture: &Capture) -> bool {
-        self.pairing.live() && self.export.next.is_some() && self.export.batch_ready(capture)
+        self.pairing.live()
+            && (self.export.len != 0
+                || (self.export.next.is_some() && self.export.batch_ready(capture)))
     }
 
     /// Current authenticated BLE connection lifetime; absent when the

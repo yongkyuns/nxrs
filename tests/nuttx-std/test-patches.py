@@ -2196,6 +2196,27 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         ], check=True, timeout=30)
         subprocess.run([str(executable)], check=True, timeout=10)
 
+    def test_ram_uart_publishes_only_reserved_tx_bytes(self):
+        source, upstream, _, _ = self.fixture("nuttx")
+        self.assertEqual(self.apply("nuttx", source).returncode, 0)
+        for label, directory in (("baseline", upstream), ("patched", source)):
+            dma = (directory / "drivers/serial/serial_dma.c").read_text()
+            ram = (directory / "drivers/serial/uart_ram.c").read_text()
+            functions = [function_definition(dma, name) for name in (
+                "void uart_xmitchars_dma(", "void uart_xmitchars_done(")]
+            functions += [function_definition(ram, name) for name in (
+                "static void uart_ram_dmasend(", "static void uart_ram_dmatxavail(")]
+            (self.base / "ram-uart-tx-functions.h").write_text("\n\n".join(functions))
+            binary = self.base / f"ram-uart-tx-{label}"
+            subprocess.run([
+                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                *(["-DEXPECT_BASELINE_DUPLICATE"] if label == "baseline" else []),
+                "-I", str(self.base), str(ROOT / "tests/nuttx-std/ram-uart-tx.c"),
+                "-o", str(binary),
+            ], check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_rp23xx_dma_status_acknowledges_owned_mask(self):
         source, upstream, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)

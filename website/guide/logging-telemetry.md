@@ -144,7 +144,7 @@ Each layer has a distinct capacity and success condition.
 | High-rate capture pool | Report a terminal overflow gap before starting a new capture epoch |
 | Native RAMLOG | Overwrite old bytes when full, with unknown native overwrite loss |
 | Telemetry stream | Retain one immutable in-flight frame and retry an incomplete frame from its beginning on a replacement authenticated stream |
-| Persistent file journal | Rotate the oldest file at the configured limit, keeping sequence gaps visible |
+| Persistent file journal | Retire the oldest segments when the mounted volume runs low on free space, keeping sequence gaps visible |
 | Gateway archive | Validate frame sizes, cap file size and acknowledge synchronized batches |
 
 An accepted record and a successful TLS write establish different milestones.
@@ -188,9 +188,12 @@ existing I/O owner.
 ## Retain data when a link is unavailable
 
 A configured storage destination can retain the same Protobuf records and native
-syslog chunks through network outages. A single filesystem worker writes two
-size-limited rotating files, checks record integrity, and synchronizes the active
-file before making batches available to the communications owner. The gateway
+syslog chunks through network outages. A single filesystem worker writes
+small numbered segments and uses the available volume capacity with a small
+free-space reserve. Two checksummed index copies allow startup recovery to scan
+only the active segment, regardless of the total retained data. The worker
+uses standard Rust filesystem operations, checks record integrity, and
+synchronizes the active file before making batches available to the communications owner. The gateway
 acknowledges a batch after synchronizing it. A lost receipt causes the same batch
 to replay on the next authenticated connection. If an outage exceeds the selected
 retention, old segments expire and their sequence gaps indicate lost data.

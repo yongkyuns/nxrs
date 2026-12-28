@@ -1,0 +1,48 @@
+Subject: [PATCH] esp32s3: bound SPI DMA wait by transfer duration
+
+Use the programmed clock and byte count rather than a ten-second
+completion wait. Preserve the existing abort and quiescence path.
+
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_spi.c b/arch/xtensa/src/esp32s3/esp32s3_spi.c
+--- a/arch/xtensa/src/esp32s3/esp32s3_spi.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_spi.c
+@@ -213,7 +213,8 @@
+                                  void *rxbuffer, size_t nwords);
+ #ifdef CONFIG_ESP32S3_SPI_DMA
+ static int esp32s3_spi_interrupt(int irq, void *context, void *arg);
+-static int esp32s3_spi_sem_waitdone(struct esp32s3_spi_priv_s *priv);
++static int esp32s3_spi_sem_waitdone(struct esp32s3_spi_priv_s *priv,
++                                     uint32_t bytes);
+ static void esp32s3_spi_dma_exchange(struct esp32s3_spi_priv_s *priv,
+                                      const void *txbuffer,
+                                      void *rxbuffer,
+@@ -585,9 +586,17 @@
+  ****************************************************************************/
+ 
+ #ifdef CONFIG_ESP32S3_SPI_DMA
+-static int esp32s3_spi_sem_waitdone(struct esp32s3_spi_priv_s *priv)
+-{
+-  return nxsem_tickwait_uninterruptible(&priv->sem_isr, SEC2TICK(10));
++static int esp32s3_spi_sem_waitdone(struct esp32s3_spi_priv_s *priv,
++                                     uint32_t bytes)
++{
++  /* Allow the actual wire time plus 50 ms for GDMA startup and interrupt
++   * delivery. A fixed ten-second wait can hold a shared SPI bus far beyond
++   * the acquisition budget even for a single sector transfer.
++   */
++
++  uint32_t msec = ((uint64_t)bytes * 8000 + priv->actual - 1) /
++                  priv->actual + 50;
++  return nxsem_tickwait_uninterruptible(&priv->sem_isr, MSEC2TICK(msec));
+ }
+ #endif
+ 
+@@ -1047,7 +1056,7 @@
+         }
+ 
+       esp32s3_spi_set_regbits(SPI_CMD_REG(id), SPI_USR_M);
+-      ret = esp32s3_spi_sem_waitdone(priv);
++      ret = esp32s3_spi_sem_waitdone(priv, chunk);
+ 
+       flags = enter_critical_section();
+       priv->dma_active = false;

@@ -42,12 +42,14 @@ OPEN_FLAGS = ['O_RDONLY', 'O_WRONLY', 'O_RDWR', 'O_CREAT', 'O_EXCL', 'O_NOCTTY',
               'O_CLOEXEC', 'O_ACCMODE']
 CONSTANTS += OPEN_FLAGS + ['SOL_SOCKET', 'SO_BROADCAST']
 SIGNAL_HANDLERS = ['SIG_IGN', 'SIG_DFL', 'SIG_ERR']
-# libc reserves trailing storage in stat and a larger NAME_MAX in dirent.
+# libc reserves trailing storage in stat/statvfs and a larger NAME_MAX in dirent.
 # Capacity is sufficient only with every public field offset/width checked.
 FILESYSTEM_FIELDS = {
     'dirent': ['d_ino', 'd_type', 'd_name'],
     'stat': ['st_dev', 'st_ino', 'st_mode', 'st_nlink', 'st_uid', 'st_gid',
              'st_rdev', 'st_size', 'st_atim', 'st_mtim', 'st_ctim', 'st_blksize', 'st_blocks'],
+    'statvfs': ['f_bsize', 'f_frsize', 'f_blocks', 'f_bfree', 'f_bavail', 'f_files',
+                'f_ffree', 'f_favail', 'f_fsid', 'f_flag', 'f_namemax'],
 }
 
 
@@ -404,7 +406,7 @@ def run(out, target=TARGET, target_spec=None, require_finalized_context=False):
         c_source = ('#include <nuttx/config.h>\n#include <stdint.h>\n#include <stddef.h>\n'
                     '#include <time.h>\n#include <sys/types.h>\n#include <poll.h>\n'
                     '#include <pthread.h>\n#include <semaphore.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <signal.h>\n'
-                    '#include <dirent.h>\n#include <sys/stat.h>\n#include <sys/socket.h>\n#include <sys/time.h>\n'
+                    '#include <dirent.h>\n#include <sys/stat.h>\n#include <sys/statvfs.h>\n#include <sys/socket.h>\n#include <sys/time.h>\n'
                     f'__attribute__((section("{section}"), used))\n'
                     'const uint32_t nxrs_abi[] = {\n'
                     + ''.join(f'  (uint32_t)({c}), /* {name} */\n' for name, c, _, _ in rows) + '};\n')
@@ -451,7 +453,7 @@ def run(out, target=TARGET, target_spec=None, require_finalized_context=False):
     os_checks = []
     if 'os_libc' in artifacts:
         # Qualify the native types and constants used by direct OS calls.
-        clock_rows = [row for row in rows if row[0].startswith(('timespec.', 'timeval.', 'time_t.', 'long.', 'pthread_t.', 'int.'))
+        clock_rows = [row for row in rows if row[0].startswith(('timespec.', 'timeval.', 'time_t.', 'long.', 'pthread_t.', 'int.', 'statvfs.'))
                       or row[0] == 'CLOCK_REALTIME']
         for name in ('clockid_t',):
             for label, operation in [('size', 'sizeof'), ('align', '_Alignof')]:
@@ -461,9 +463,12 @@ def run(out, target=TARGET, target_spec=None, require_finalized_context=False):
             clock_rows.append((name, name, f'libc::{name}', 'exact'))
         clock_values, clock_commands = witness(clock_rows, artifacts['os_libc'], 'abi-os-libc')
         commands.extend(clock_commands)
-        for name, _, _, _ in clock_rows:
+        for name, _, _, rule in clock_rows:
             c, rust = clock_values['native'][name], clock_values['rust'][name]
-            os_checks.append(dict(name=name, native=c, rust=rust, rule='exact', status='compatible' if c == rust else 'incompatible'))
+            valid = rust >= c if rule == 'capacity' else c == rust
+            if rule == 'capacity' and name.endswith('.align'):
+                valid = rust >= c and rust % c == 0
+            os_checks.append(dict(name=name, native=c, rust=rust, rule=rule, status='compatible' if valid else 'incompatible'))
     fixes = (
         patch.get('mode') == 'nuttx-parker-fcntl-sigign-and-libc-socket-align'
         and patch.get('startup_sig_ign') == 0

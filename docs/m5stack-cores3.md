@@ -180,3 +180,26 @@ Espressif QEMU's `esp32s3` machine. From NSH, run `lvgl_qualification` and
 expect `LVGL FRAMEBUFFER PASS 320x240 RGB565 (10 flushes, 369 ink pixels, recovery)`.
 The virtual display checks the order and contents of the RGB565 updates and
 injects one write failure before two successful renders.
+
+## Shared LCD and microSD bus
+
+The default Motion Tracker profile shares SPI2 between the LCD and the
+microSD card. NuttX serializes transactions with a priority-inheriting mutex.
+The board switches GPIO35 between LCD D/C and SD MISO under that lock and
+leaves it as an input until the SD driver has sent the release clocks.
+
+The effective configuration uses both CPUs, a 1 ms scheduler tick, 400 kHz
+card identification and 20 MHz SPI transfers in mode 0.
+`ESP32S3_SPI_DMA` uses a 5,120-byte internal staging buffer for transfers
+of at least 64 bytes. FAT uses indirect sector transfers
+(`FAT_FORCE_INDIRECT`) so a filesystem operation does not retain the bus
+for an arbitrarily large multi-block request. MMCSD automatic reinitialization
+on I/O failure is disabled. The driver stops an interrupted single-sector read and retries the same
+sector once after a data-token timeout. It also reports a final write-busy
+failure. SPI DMA waits use the actual
+transfer length and clock, with a 50 ms interrupt-delivery allowance.
+
+The file owner batches small sequential writes and historical reads separately
+from live acquisition and BLE. A card can still have its own internal write
+latency or fail. The system keeps a bounded separate capture pool and reports
+errors and overflows explicitly.

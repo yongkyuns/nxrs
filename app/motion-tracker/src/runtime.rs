@@ -24,6 +24,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use telemetry::logs::journal::MAX_SEGMENT_BYTES;
 use telemetry::logs::persistent::{Recorder, Replay};
 use touch::{Device as _, Session as _};
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
@@ -87,7 +88,7 @@ impl Options {
             aiding: None,
             zoom: None,
             log_dir: None,
-            log_segment_bytes: 64 * 1024 * 1024,
+            log_segment_bytes: MAX_SEGMENT_BYTES,
         };
         let mut apn = None;
         let mut wifi_ssid = None;
@@ -131,7 +132,7 @@ impl Options {
                     let kib = value(&mut args)?
                         .parse::<u64>()
                         .ok()
-                        .filter(|kib| (4..=1_048_576).contains(kib))
+                        .filter(|kib| (4..=MAX_SEGMENT_BYTES / 1024).contains(kib))
                         .ok_or(io::ErrorKind::InvalidInput)?;
                     options.log_segment_bytes = kib * 1024;
                 }
@@ -364,7 +365,7 @@ pub(super) const USAGE: &[&str] = &[
     "  [--cellular-apn APN] [--wifi-ssid SSID (--wifi-open | --wifi-password-file PATH)]",
     "  [--collector IPv4:PORT --collector-pin SHA256]",
     "  [--collector-report-secs 1..86400] [--collector-log-format json|protobuf] | --collector-logs",
-    "  [--log-dir PATH [--log-segment-kib 4..1048576]]",
+    "  [--log-dir PATH [--log-segment-kib 4..2048]]",
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
     "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18]",
@@ -418,7 +419,7 @@ struct StartedSensors<C> {
 struct ArchiveConfig {
     directory: PathBuf,
     segment_bytes: u64,
-    upload: bool,
+    upload: Option<[u8; 32]>,
 }
 
 // Release setup temporaries before drawing or servicing the event loop.
@@ -633,7 +634,10 @@ fn track(
         Some(ArchiveConfig {
             directory,
             segment_bytes: options.log_segment_bytes,
-            upload: archive_upload,
+            upload: options
+                .collector
+                .filter(|collector| collector.logs)
+                .map(|collector| collector.endpoint.pin),
         })
     });
     let gateway_logs =
