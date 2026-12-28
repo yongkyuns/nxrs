@@ -706,8 +706,13 @@ fn serve(
         if view != previous {
             notify();
         }
+        let archive_admitted = !radio
+            .as_ref()
+            .is_some_and(|radio| radio.export_backlogged(capture));
         if let Some(output) = collector.as_mut() {
-            output.service(summary_route, ingress, now, tls, || snapshot(now));
+            output.service(summary_route, ingress, archive_admitted, now, tls, || {
+                snapshot(now)
+            });
         }
         if let Some(seed) = aiding.as_mut() {
             // Receiver UTC retires time-only initialization; orbital assistance
@@ -850,10 +855,9 @@ fn serve(
             let poll = Instant::now() + ACTIVE_POLL;
             wake = Some(wake.map_or(poll, |deadline| deadline.min(poll)));
         }
-        if let Some(deadline) = collector
-            .as_ref()
-            .and_then(|output| output.next_service(summary_route, Instant::now() + ACTIVE_POLL))
-        {
+        if let Some(deadline) = collector.as_ref().and_then(|output| {
+            output.next_service(summary_route, archive_admitted, Instant::now() + ACTIVE_POLL)
+        }) {
             wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
         }
         if let Some(deadline) = ip.next_service() {

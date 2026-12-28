@@ -82,6 +82,11 @@ pub struct Replay {
 }
 
 impl Replay {
+    /// A batch is retained until its durable receipt, including across reconnects.
+    pub fn in_flight(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub fn restart(&mut self) {
         self.sent = 0;
         self.received = 0;
@@ -398,6 +403,7 @@ mod tests {
         )
         .unwrap();
         let mut replay = replay.unwrap();
+        assert!(!replay.in_flight());
         let mut first = Link {
             sent: Vec::new(),
             reply: io::Cursor::new(Vec::new()),
@@ -410,6 +416,7 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(first.sent.len(), 8);
+        assert!(replay.in_flight());
         replay.restart();
         let mut lost = Link {
             sent: Vec::new(),
@@ -431,6 +438,7 @@ mod tests {
             writable: BATCH_BYTES,
         };
         assert!(replay.service(&mut healthy, Instant::now()).unwrap());
+        assert!(!replay.in_flight());
         assert_eq!(healthy.sent, lost.sent);
         assert_eq!(recorder.stop().unwrap(), 0);
         std::fs::remove_dir_all(path).unwrap();

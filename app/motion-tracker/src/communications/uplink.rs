@@ -145,6 +145,7 @@ impl<'a> Output<'a> {
         &mut self,
         route: Option<AdmittedRoute>,
         ingress: bool,
+        archive_admitted: bool,
         now: Instant,
         identity: impl FnOnce() -> Result<&'a tls::Identity, tls::Error>,
         snapshot: impl FnOnce() -> Snapshot,
@@ -161,6 +162,9 @@ impl<'a> Output<'a> {
         let Some(route) = route else {
             return;
         };
+        if self.archive_deferred(archive_admitted) {
+            return;
+        }
         if let Some(upload) = self.upload.as_mut() {
             if !ingress && self.idle_until.is_some_and(|until| now < until) {
                 return;
@@ -291,8 +295,24 @@ impl<'a> Output<'a> {
         self.tls_retry.later(now);
     }
 
-    pub fn next_service(&self, route: Option<AdmittedRoute>, poll: Instant) -> Option<Instant> {
+    // Finish the retained batch on an existing connection, then leave durable
+    // background replay to the next live-radio service turn.
+    fn archive_deferred(&self, archive_admitted: bool) -> bool {
+        !archive_admitted
+            && matches!(&self.delivery, Delivery::Persistent(replay)
+                if self.upload.is_none() || !replay.in_flight())
+    }
+
+    pub fn next_service(
+        &self,
+        route: Option<AdmittedRoute>,
+        archive_admitted: bool,
+        poll: Instant,
+    ) -> Option<Instant> {
         route?;
+        if self.archive_deferred(archive_admitted) {
+            return None;
+        }
         Some(if self.dial.is_some() || self.upload.is_some() {
             match &self.delivery {
                 Delivery::Summary(_) => self.idle_until.unwrap_or(poll),

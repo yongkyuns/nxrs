@@ -357,6 +357,10 @@ locally. Configure `--collector IPv4:PORT --collector-pin SHA256 --collector-log
 with `--log-dir` to upload synchronized records after connecting or reconnecting.
 This route can run with `--ble` at the same time. The gateway must accept the
 [acknowledged archive protocol](../../service/telemetry/README.md#persistent-logs-and-reconnects).
+When the BLE recording has a complete sensor batch waiting to be sent, the
+communications owner defers new archive transfers on the shared radio. A
+transfer already in progress can finish. The journal retains the deferred work
+for later delivery, subject to its configured retention limit.
 
 The storage owner uses a separate capture reservation (up to 44 KiB of scalar
 pool plus its fixed Protobuf workspace), one 12 KiB stack and at most one 4 KiB
@@ -434,6 +438,16 @@ backtraces enabled, the four completed lifetimes left 98,508–98,556 bytes of
 SRAM heap and exactly 35,308 bytes of PSRAM heap in use after the app and
 Wi-Fi had stopped. All four 40-second iPhone recordings were complete and
 gap-free through one WPA2 reconnect per lifetime.
+
+The standard allocator qualification after integrating the native Syslog
+Protobuf changes exposed BLE capture pressure during background archive replay.
+After adding batch-based admission, all four 40-second phone recordings passed
+at approximately 101.5 and 100.5 Hz for the IMUs and 2 Hz for GNSS, with zero
+missed samples. Settled SRAM use was 91,544–91,576 bytes and PSRAM use was
+33,984 bytes on every restart. The largest free blocks were unchanged at
+132,624 and 8,008,104 bytes respectively. The minimum product worker stack
+headroom was 21.9%. Each of the four WPA2 reconnects resumed acknowledged
+archive delivery.
 
 A recorder stop waits at most ten seconds. A timeout keeps the handle available
 for retry, leaves the tracker watchdog armed on a supported target, and retains
