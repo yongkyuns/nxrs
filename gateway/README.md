@@ -36,6 +36,31 @@ untrusted media endpoints and invalid bounds. Proxy only public control routes
 through trusted HTTPS; never proxy the internal listener. Local host processes
 are trusted in this profile, which is not intended for untrusted shared hosts.
 
+## Structured telemetry archives
+
+`nxrs-gateway-telemetry` validates and saves the common NXL1 stream from an
+already admitted device connection. It accepts both capability-owned Protobuf
+payloads and raw syslog chunks without requiring sensor-specific libraries.
+The caller supplies the authenticated stream, archive path and byte budget.
+
+```sh
+cargo run --locked -p nxrs-gateway-telemetry -- capture.nxl 10485760 < admitted-stream.nxl
+```
+
+For the persistent telemetry protocol, use `--acknowledged` with an admitted
+duplex stream. The receiver validates one bounded `NXP1` batch, synchronizes the
+archive, then sends its `NXA1` receipt on standard output. The library operation
+`ingest_acknowledged` can append to an existing per-device archive. A lost
+receipt or reboot can replay records; keep the device and journal identity with
+the stream sequence when consuming the archive.
+
+The live-mode archive is created exclusively and synchronized on successful completion.
+Truncated or oversized records and exhausted storage return errors. The receiver
+reports stream sequence discontinuities, including replayed frames. Device
+identity, connection admission and archive naming belong to the gateway's
+transport owner. This entry point consumes an admitted stream on standard input;
+live device enrollment and listener integration are separate deployment work.
+
 ## Application and media authorization
 
 The [OpenAPI contract](../docs/monitoring-api.json) is unchanged: authenticated

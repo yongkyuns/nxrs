@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["control", "ingest", "publisher", "fuzz", "matter"]
+members = ["control", "ingest", "publisher", "fuzz", "matter", "telemetry"]
 # The SDK helper is built explicitly; portable controller/ingest checks need no media headers.
-default-members = ["control", "ingest", "matter"]
+default-members = ["control", "ingest", "matter", "telemetry"]
 
 [workspace.package]
 edition = "2021"

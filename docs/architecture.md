@@ -317,9 +317,16 @@ Home Cam composes the station session with streaming and detection.
 The [telemetry service](../service/telemetry/README.md) is generic over the
 caller’s message and owned frame. It owns bounded publication, partial writes,
 report cadence and optional TLS delivery. Its default core has no dependencies
-and creates no workers. Capability-owned protocols select their encoding,
-framing, delivery policy and buffer bounds. Ordered high-rate capture uses the
-shared bounded messaging pool; BLE authentication uses connectivity.
+and creates no workers. Modules publish typed Protobuf log values through an
+injected `telemetry::logs::Sink<T>` and use the ordinary Rust log facade or OS
+syslog for text diagnostics. The producer owns the record schema and its bounds.
+Composition selects which sources to retain, their rates and destination routes.
+The existing communications owner encodes admitted records and reads native
+syslog into a common bounded `logs::Stream`. Both kinds share framing, partial
+writes and the authenticated transport. The gateway can archive unknown schema
+payloads unchanged. An unselected source needs no queue or worker. Ordinary
+records may use the typed bounded inbox; ordered high-rate capture reuses the
+shared messaging pool. BLE authentication and IP route admission use connectivity.
 
 The [health service](../service/health/README.md) owns reusable wearable
 activity, pulse and skin-temperature processing, freshness and coordinated
@@ -344,14 +351,14 @@ configured cellular, while direct map transfers require Wi-Fi or explicitly
 selected system routing. An independent authenticated phone relay is outside
 IP selection. It supplies BLE UUIDs, source
 rates, capture budgets, summary cadence and permitted endpoints. It reserves
-the export pool only when the selected provider supports BLE peripheral
-operation. The worker advances BLE and pending TCP connections using bounded
+the export pool when BLE peripheral operation is selected or a full-rate
+gateway log route is explicitly configured. The worker advances BLE and pending TCP connections using bounded
 TLS operations. Full-rate export and limited collector summaries remain
 product policy.
 
 <span id="sensor-and-diagnostic-telemetry"></span>
 
-Production CoreS3 Motion Tracker has two telemetry paths. Sensor HAL acquisition
+For live delivery, production CoreS3 Motion Tracker has two telemetry paths. Sensor HAL acquisition
 tasks deliver typed measurements to the navigation capture pool (44 KiB
 requested-heap ceiling in Motion Tracker) and latest observation storage. The app-owned communications worker runs the navigation
 telemetry encoder. It uses Protobuf `SensorBatch` messages for full-rate BLE
@@ -361,7 +368,7 @@ publication slot and its partial-write handling.
 
 Every logging caller formats its own diagnostic text through the Rust `log`
 facade or native `syslog()`. Both use standard `libc::syslog()` and the native
-4,096-byte RAMLOG payload on NuttX. The communications worker owns the reader
+4,096-byte RAMLOG payload on NuttX. For direct live delivery, the communications worker owns the reader
 and encodes each admitted fragment using the logging service's bounded Protobuf
 `LogChunk` codec. It reuses the existing summary/diagnostic publication slot.
 
@@ -385,6 +392,16 @@ publisher require no extra worker or retained log queue. See the
 [diagnostic wire contract](../service/navigation/README.md#diagnostic-byte-stream)
 and [system logging](../os/docs/syslog.md) for format negotiation, resource bounds
 and measured codec performance.
+
+An explicitly selected full-rate gateway route sends capability-owned Protobuf
+records and the same native log bytes through generic telemetry. When persistent
+retention is selected, the storage worker takes ownership of the reader and
+a separate bounded capture endpoint. It isolates blocking filesystem work from
+live acquisition, uses two capped rotating files, and hands one synchronized
+batch to the existing communications worker for durable acknowledgment. Archive
+replay defers new batches when live BLE export is backlogged. The storage worker
+starts only for an available selected directory. See
+[Logging and telemetry](../website/guide/logging-telemetry.md) for composition and delivery.
 
 The [map library](../shared/map/README.md) owns the bounded tile protocol,
 projection, viewport selection and four-tile cache. It has no display, network

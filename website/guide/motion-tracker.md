@@ -101,8 +101,8 @@ of these owners and joins their workers at shutdown.
 
 ### Sensor and diagnostic streams
 
-On the physical CoreS3, Motion Tracker sends ordered sensor measurements and
-system logs through its communications worker. Sensor acquisition tasks deliver
+For direct live delivery on the physical CoreS3, Motion Tracker sends ordered
+sensor measurements and system logs through its communications worker. Sensor acquisition tasks deliver
 typed observations with sequence numbers and timestamps. The BLE capture pool
 reserves up to 44 KiB of requested heap, including pool control storage. With
 two 100 Hz IMUs, 2 Hz GNSS and temperature logging, CoreS3 reserves 992 capture
@@ -131,12 +131,18 @@ The framed Protobuf record occupies at most 113 bytes, and the current allowance
 carries up to 960 raw log bytes per second. BLE peers negotiate this format and
 compatible TLS collectors opt in. Each chunk goes to one eligible peer. An
 in-flight log frame can delay a newly ready sensor batch until the frame finishes
-or its stream is retired. Congestion can overwrite older logs in RAMLOG. Physical
-radio latency while both streams are active remains unmeasured.
+or its stream is retired. Congestion can overwrite older logs in RAMLOG. The physical radio latency of direct BLE diagnostic streaming remains unmeasured.
 
 See [Motion Tracker system logs](../../app/motion-tracker/README.md#system-logs-through-telemetry),
 [the sensor export and log wire contracts](../../service/navigation/README.md#diagnostic-byte-stream),
 and [system logging](../../os/docs/syslog.md) for detailed limits and peer behavior.
+
+On the default CoreS3 profile, an available SD card also supports persistent
+logging. The full-rate gateway mode shares bounded delivery between Protobuf
+measurements and native system logs. An optional storage worker owns the rotating
+journal and hands synchronized batches to the same communications owner. See
+[Logging and telemetry](logging-telemetry.md) for composition, retention and
+acknowledged upload after reconnect.
 
 ### Follow the profile
 

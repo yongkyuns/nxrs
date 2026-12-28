@@ -386,6 +386,8 @@ pub(crate) fn open_peripheral(
         Some(prior) if prior != (legacy, notifications) => return Err(Error::Unsupported),
         Some(_) => {}
         None => {
+            // The registration and its callbacks have board lifetime. Reserve
+            // both queue buffers once and reuse them across peripheral opens.
             INPUT
                 .lock()
                 .map_err(|_| Error::Io)?

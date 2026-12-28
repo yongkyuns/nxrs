@@ -223,10 +223,13 @@ workload; they do not represent independent physical sensors.
 ## Communications
 
 Motion Tracker's communications worker owns one lazily initialized TLS identity,
-one logical wait point and a 19 KiB stack reservation. It advances collector,
+one logical wait point and a 21 KiB stack reservation. It advances collector,
 map and GNSS relay TCP connection attempts in nonblocking steps. Link loss
 retires pending cellular sockets, and viewport changes retire pending map
-requests. The cellular HAL owns PPP redial.
+requests. The cellular HAL owns PPP redial. CoreS3 profiles reserve eight TCP
+write-buffer chain heads, disallow dynamic chain-head allocation and limit
+each socket send buffer to 4 KiB. Buffered writes are required for the
+shared BLE and TCP worker because the native unbuffered send waits for ACKs.
 
 The CoreS3 BLE test left 5,000 usable stack bytes at the highest observed mark
 while retaining three map tiles, rejecting a full 40 KiB aiding body, and
@@ -303,6 +306,164 @@ sink below removes its console dependency. The host failure test installs
 no logger and establishes no physical latency, stack-watermark, native-heap or
 watchdog-reset timing guarantee.
 
+## Full-rate gateway logs
+
+Select `--collector-logs` with `--collector` and `--collector-pin` to deliver typed
+IMU/GNSS Protobuf logs and native syslog bytes together on the authenticated IP
+route. The existing communications task drains the same preallocated high-rate
+capture pool used for BLE, multiplexing logs into one 768-byte bounded frame.
+The producer callbacks are unchanged by the route. Without a persistent log directory, this mode owns full-rate
+capture exclusively and cannot be combined with `--ble`, `--aiding-via-phone`, or
+`--collector-report-secs`. Default collection and BLE peers retain their existing
+protocols. Reserve the capture resources at setup; the gateway mode needs a
+profile with sufficient memory for both capture and TLS.
+
+The [generic log envelope](../../service/telemetry/README.md#structured-and-system-logs)
+contains `CaptureInfo`, `SensorBatch` and raw syslog chunks. Capture begins when
+the gateway authenticates. An incomplete frame is replayed from its beginning
+on authenticated reconnection, and the capture pool retains the bounded backlog.
+An extended outage
+can exhaust the fixed capture pool, and its terminal indication marks that epoch's
+loss. Successful transport writes do not acknowledge persistence at the gateway.
+
+The selected route needs the existing capture budget (up to 44 KiB for the scalar
+pool, plus the fixed Protobuf workspace) and one bounded gateway frame allocated
+at startup. It reuses the 21 KiB communications worker and the native RAMLOG ring.
+With the RAMLOG-only ESP32-S3 QEMU profile, matched `cargo nxrs build` outputs
+were 956,915 and 978,459 linked flash bytes, and 1,043,912 and 1,045,456 unpadded
+image bytes. Static DRAM (64,264 bytes) and IRAM (34,304 bytes) were identical.
+The largest linked increase is the existing high-rate capture encoder and
+Protobuf helpers, which the earlier no-BLE build did not need. The 60-second
+[QEMU test](../../tests/nuttx-std/tracker-sim/gateway_logs.py) verified both IMUs
+at 100 Hz and GNSS at 2 Hz after authentication, zero source sequence gaps
+through PPP reconnect, both native and Rust syslog markers, and clean shutdown.
+The independent gateway receiver validated and archived 1,038 frames (218,282
+bytes), including 301 syslog chunks, with zero stream sequence discontinuities.
+This is a single-core NuttX SIL profile without PSRAM. Runtime heap, peak
+stack use and physical radio throughput require device qualification.
+
+## Persistent logs on microSD
+
+The CoreS3 tracker boots with `--log-dir /mnt/sdcard/NXRSLOG`. The board mounts an
+existing FAT16/FAT32 volume on `/mnt/sdcard` when the card responds. It never formats a
+card. Insert the card before boot. If no mounted directory is available the
+tracker continues with live BLE and the usual diagnostics route. Other targets
+can select any writable mounted directory via the same option.
+
+`--log-segment-kib` sets the size of each of the two rotating journal files
+(default 65,536 KiB each, at most 128 MiB of record files in total). All admitted
+IMU/GNSS Protobuf records and the single native syslog reader are recorded
+locally. Configure `--collector IPv4:PORT --collector-pin SHA256 --collector-logs`
+with `--log-dir` to upload synchronized records after connecting or reconnecting.
+This route can run with `--ble` at the same time. The gateway must accept the
+[acknowledged archive protocol](../../service/telemetry/README.md#persistent-logs-and-reconnects).
+When the BLE recording has a complete sensor batch waiting to be sent, the
+communications owner defers new archive transfers on the shared radio. A
+transfer already in progress can finish. The journal retains the deferred work
+for later delivery, subject to its configured retention limit.
+
+The storage owner uses a separate capture reservation (up to 44 KiB of scalar
+pool plus its fixed Protobuf workspace), one 12 KiB stack and at most one 4 KiB
+upload batch. It starts only for a selected available directory. The native
+RAMLOG reader moves to the storage owner; BLE still serves its existing sensor
+stream. Rotated-out records and capture overflow represent explicit loss.
+If storage fails, the app reports the worker error and live acquisition and
+BLE continue. The shared LCD/SD SPI bus switches GPIO35 between D/C output and
+SD MISO under the native SPI lock.
+
+The two-core [SIL test](../../tests/nuttx-std/tracker-sim/persistent_logs.py)
+uses the production NuttX FAT filesystem with a fixed 512 KiB PSRAM block device
+in place of the SD card. A 60-second BLE capture delivered 6,005 samples from each
+IMU at 100 Hz and 120 GNSS samples at 2 Hz, with zero sequence gaps. The collector
+received 6,075 and 6,012 IMU samples, and 121 GNSS samples, also gap-free, through a
+lost receipt and a refused PPP redial. Both files remained below the 128 KiB test
+segment limit. Measured heap peaks were 28,344 bytes SRAM and 359,552 bytes PSRAM
+(excluding the fixed test disk); the storage task used 7,248 of 12,056 available
+stack bytes. Live PSRAM heap usage remained at 354,728 bytes across the sampled
+recovery and rotations. The existing communications task met its 15% minimum
+stack headroom with 19.9% free. At shutdown the two heaps retained 272 and 4,560
+bytes above their initial, mounted volumes respectively. The production gateway
+receiver also validated 374,371 bytes from the recorded stream and returned 96
+matching durable receipts, with one sequence discontinuity from the deliberately
+lost receipt.
+
+Matched `cargo nxrs build motion_tracker-cores3` builds with both cores and PSRAM
+admitted measured 1,431,801 to 1,469,453 load-bearing flash bytes (+37,652 B),
+1,441,148 to 1,508,340 unpadded image bytes (+67,192 B, including image alignment),
+and 97,760 to 97,840 static DRAM bytes (+80 B). IRAM remained at 83,200 B. The
+new FAT and MMCSD code is linked into the board image; card formatting utilities
+are disabled. The additional capture and filesystem worker run only if the
+selected log directory is available. On the physical CoreS3 with an empty slot,
+NuttX reported `ENODEV` and the tracker reported the unavailable log directory.
+Both IMUs and GNSS then advanced with zero continuity gaps during startup, the
+touch task started, and no storage task was present.
+
+The physical CoreS3 also mounted a 16 GB FAT32 card with a blank FSINFO sector.
+The board enables the card's dedicated ALDO4 rail at 3.3 V; the native FAT driver
+uses the allocation table when FSINFO hints are invalid and leaves that sector
+untouched. The SPI driver restores full-duplex word transfers after LCD-only
+writes. The card was mounted at 20 MHz and the active archive grew from 27,667
+bytes to 358,331 bytes over 84 seconds (3.95 kB/s). Both IMUs and GNSS advanced
+with zero reported continuity gaps, the touch and storage tasks remained active,
+and both cores were running.
+
+The [physical radio fixture](../../tests/nuttx-std/tracker-radio-replay/README.md#physical-sd-recording-and-upload)
+exercised both cores, the display, SD recording, and authenticated BLE and
+Wi-Fi TLS upload together. The automated iPhone recorded 18,273 and 18,090 IMU
+samples (101.51 and 100.50 Hz) and 360 GNSS fixes (2 Hz) in 180 seconds with
+zero missed samples or interruptions. Three 12-second Wi-Fi outages recovered
+and the gateway received 5,428 contiguous archive records (1,086,419 bytes),
+including every phone sensor sequence and 198,930 syslog bytes. The 256 KiB
+rotation limit retained files of 63,807 and 261,597 bytes. The tracker and Wi-Fi
+workers exited successfully.
+
+During the concurrent run, SRAM heap use ranged from 97,864 to 101,272 bytes
+(out of 235,192), and PSRAM heap use ranged from 358,624 to 361,128 bytes
+(out of 8,388,608). Minimum sampled largest free blocks were 132,992 and
+8,027,416 bytes respectively. The communications stack used 16,480 of
+21,280 available bytes, and storage used 7,296 of 12,056. After joining the
+tracker with Wi-Fi still connected, SRAM and PSRAM use were 4,216 and 4,648
+bytes above the pre-tracker snapshot.
+
+Allocation tracing across four same-boot restarts identified the main
+board-lifetime reservations. The first cross-core Espressif IPC call creates
+one native task on each CPU (two 1,280-byte stacks and their task control
+blocks). The kernel heap also retains the expanded task ID table, BLE
+advertising and message-queue state, and native Wi-Fi management state. The
+two 2 KiB BLE transport queues and synchronization state of the registered
+peripheral and static sensor devices are allocated once in PSRAM. These
+owners reuse their memory when the tracker restarts. Static pointer inspection
+confirmed the IPC task handles and BLE queue and device owners. With allocator
+backtraces enabled, the four completed lifetimes left 98,508–98,556 bytes of
+SRAM heap and exactly 35,308 bytes of PSRAM heap in use after the app and
+Wi-Fi had stopped. All four 40-second iPhone recordings were complete and
+gap-free through one WPA2 reconnect per lifetime.
+
+The standard allocator qualification after integrating the native Syslog
+Protobuf changes exposed BLE capture pressure during background archive replay.
+After adding batch-based admission, all four 40-second phone recordings passed
+at approximately 101.5 and 100.5 Hz for the IMUs and 2 Hz for GNSS, with zero
+missed samples. Settled SRAM use was 91,544–91,576 bytes and PSRAM use was
+33,984 bytes on every restart. The largest free blocks were unchanged at
+132,624 and 8,008,104 bytes respectively. The minimum product worker stack
+headroom was 21.9%. Each of the four WPA2 reconnects resumed acknowledged
+archive delivery.
+
+A recorder stop waits at most ten seconds. A timeout keeps the handle available
+for retry, leaves the tracker watchdog armed on a supported target, and retains
+the worker's file ownership until it has exited. Card power interruption remains
+a separate qualification step.
+
+With bounded native TCP send buffers and the measured communications stack
+adjustment, the matched production build added 2,224 linked text bytes,
+728 static DRAM bytes and 2 KiB of worker stack reservation for the full-rate
+gateway and archive upload paths. Ordinary BLE and summary delivery reserve
+the existing 19 KiB stack; the extended paths reserve 21 KiB. The matched
+SIL coexistence test retained the original 292 KiB PSRAM peak limit with a
+measured 298,584-byte peak and 19.4% minimum communications stack headroom.
+The packed
+firmware image grew by eight bytes because of section alignment.
+
 ## System logs through telemetry
 
 The `m5stack-cores3-dual-imu`, `m5stack-cores3-stamp-catm` and inherited diagnostic
@@ -326,7 +487,7 @@ fatal output are separate; this change does not redirect or qualify them.
 | Native formatter | 384-byte stack buffer for one bounded message and native prefixes |
 | Native log reader | One OS-owned descriptor, opened during setup and retained across communications restarts |
 | Drain turn | At most one 96-byte read; at most one admission attempt per 100 ms |
-| Diagnostic telemetry frame | At most 113 bytes of framed Protobuf or 264 bytes of legacy NDJSON |
+| Diagnostic telemetry frame | At most 113 bytes of framed Protobuf or 264 bytes of legacy NDJSON, or one 112-byte NXL1 syslog frame in the selected 768-byte gateway slot |
 | Retained diagnostic work | Native ring plus the one existing in-flight telemetry frame; no additional log queue or worker |
 | In-flight frame deadline | Three seconds; transport progress remains nonblocking |
 
@@ -335,15 +496,16 @@ uses a naturally wrapping 32-bit byte position; configuring 4,096 *total* bytes
 would leave a 4,088-byte payload and discontinuous modulo addressing at counter
 wrap. The native adapter admits the qualified 4,104-byte configuration.
 
-The communications owner services sensor summaries, capture and maps before
-offering a diagnostic chunk. It prefers an authenticated BLE peer that has
+For legacy routes, the communications owner services sensor summaries, capture
+and maps before offering a diagnostic chunk. It prefers an authenticated BLE peer that has
 negotiated logs, then an authenticated collector when BLE cannot admit a chunk.
 Only one destination receives each chunk. Admission checks run before reading,
 so an unavailable or backed-up transport leaves bytes in the native ring.
 There is no catch-up burst after a disconnection. An admitted frame keeps its
 bytes through partial writes; a later summary cannot split that frame. A stalled
 frame expires and its connection is retired through the existing transport
-policy.
+policy. The gateway log route admits a due syslog chunk before offering the next
+Protobuf batch; both use the same bounded slot.
 
 BLE advertises `syslog_version:1` and, when space permits, `syslog_protobuf:1`.
 The iOS client negotiates binary log streaming on compatible firmware and saves
@@ -351,7 +513,8 @@ the same native bytes in recordings. Legacy requests continue receiving JSON.
 For a compatible TLS collector over a configured IP route, add
 `--collector-log-format protobuf` to the existing collector arguments. JSON
 remains the default for older collectors. Sensor summaries keep their JSON
-format in both cases. See the
+format in both cases. The unified gateway route selected with `--collector-logs`
+uses its own NXL1 framing and does not require this option. See the
 [telemetry wire contract](../../service/navigation/README.md#diagnostic-byte-stream).
 Logs never update sensor timestamps, freshness or sample counts.
 
@@ -371,12 +534,12 @@ turn. The sensor/display owner keeps its existing failure and watchdog policy.
 No log consumer is started merely to drain the ring when no telemetry route is
 active.
 
-The native ring is static; opening its reader still allocates native per-open
-state and VFS resources, and logger installation retains its existing boxed
-backend on first installation. The sink writes one startup marker before returning so any native
-first-write ring clear belongs to setup. Subsequent Rust sink writes and
-96-byte reads copy under NuttX's native critical section. Native callers and
-additional readers opened outside this HAL can change that cost. Arbitrary
+The native ring and logger are static; opening the reader still allocates native
+per-open state and VFS resources. The sink writes one startup marker before
+returning so any native first-write ring clear belongs to setup. Subsequent
+Rust sink writes and 96-byte reads copy under NuttX's native critical section.
+Native callers and additional readers opened outside the OS adapter can change
+that cost. Arbitrary
 Rust formatting code also remains caller-controlled. Host controls and the
 full product build establish the stated behavior and static costs; physical
 worst-case critical-section time, scheduling interference and task stack

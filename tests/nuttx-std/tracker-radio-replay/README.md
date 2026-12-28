@@ -58,6 +58,39 @@ before the tracker starts and after the radio and tracker have stopped, to avoid
 introducing heap walks into the live pairing workload. The test owner uses a 16 KiB
 stack and a bounded 16-event inbox. These are fixture resources.
 
+## Physical SD recording and upload
+
+Pass `persistent-reconnects` as the second fixture argument with the ordinary
+tracker options `--collector IPv4:PORT --collector-pin SHA256 --collector-logs
+--log-dir /mnt/sdcard/NXRSTEST --log-segment-kib 256`. Use a dedicated directory
+on a mounted FAT card and a compatible acknowledged TLS collector. The fixture
+drops Wi-Fi for 12 seconds at 45, 90 and 135 seconds. The automated iPhone
+recording should span all three reconnects. A persistent run leaves the RAMLOG
+reader with the storage owner, samples live heap and task stack peaks, and lists
+the journal files after shutdown. Require contiguous archive and phone sample
+sequences, durable receipts after each reconnect, bounded rotation and stable
+heap usage. The 15% minimum stack headroom also applies.
+
+Use `300 persistent-restarts` to run four complete application lifetimes on
+the same boot with the ordinary production diagnostics settings, with one 12-second Wi-Fi outage beginning at 20 seconds in
+each lifetime. Reuse the same SD directory. Run the automated iPhone tool for
+40 seconds per pairing key, with outputs in `phone-1` through `phone-4`. Keep
+the fixture console in `serial.log` and check all four lifetimes with
+
+```sh
+python3 tests/nuttx-std/tracker-radio-replay/restarts.py /path/to/results
+```
+
+The restart check requires exact warmed PSRAM usage, bounded SRAM variation
+within 256 bytes for native radio management allocations, stable largest free
+blocks, loss-free phone recordings, and the existing stack headroom floor.
+For allocation attribution, select `persistent-restarts-diagnostic` with
+native `MM_BACKTRACE = 4`, `MM_BACKTRACE_DEFAULT = true`,
+`MM_BACKTRACE_SEQNO = true` and `SCHED_BACKTRACE = true` in a qualification
+profile. Keep the production RAMLOG size. It dumps allocations created after
+each baseline through RAMLOG after the app has released its reader.
+
+
 ## Qualify shared ESP32-S3 startup and SPI master DMA
 
 The optional native fixture forces CoreS3 board bring-up onto CPU 1 and

@@ -21,7 +21,7 @@ path = "src/main.rs"
 probe = ["nxrs-navigation-services/probe"]
 
 [dependencies]
-nxrs-telemetry-service = { path = "../../service/telemetry", features = ["collector-tls"] }
+nxrs-telemetry-service = { path = "../../service/telemetry", features = ["collector-tls", "persistent-logs"] }
 nxrs-connectivity-service = { path = "../../service/connectivity" }
 log = "0.4"
 nxrs-log-router = { path = "../../service/logging", features = ["telemetry"] }

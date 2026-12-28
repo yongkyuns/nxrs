@@ -6,6 +6,8 @@ Run the host commands from the NXRS checkout. On NuttX, select a profile with th
 
 See the [Rust API reference](../api.md) for `media_recording::recording` and the related service contracts.
 
+For diagnostic logs and typed records that share a transport, see [Logging and telemetry](logging-telemetry.md).
+
 ## Networking
 
 Use `std::net` for supported TCP and UDP data paths. Configure the network interface, addressing, and any radio connection before starting application traffic. Wi-Fi or Bluetooth control belongs to the relevant capability implementation rather than the socket code.

@@ -183,3 +183,31 @@ pub(super) fn temperature(output: &mut [u8], sample: Sample, imu: u8) -> Option<
     };
     append(output, 6, &message)
 }
+
+/// Describe the configured source layout before any packed sensor batches.
+pub(super) fn capture_info(capture: &super::Capture, output: &mut [u8]) -> std::io::Result<usize> {
+    let mut info = schema::CaptureInfo {
+        imu: Default::default(),
+        gnss_rate_millihertz: Some(capture.rates_millihz[2]),
+    };
+    for (index, rate) in capture.rates_millihz[..2].iter().copied().enumerate() {
+        if rate == 0 {
+            continue;
+        }
+        let scale = capture.shared.scales[index];
+        info.imu.push(schema::ImuSource {
+            source: Some(index as u32 + 1),
+            rate_millihertz: Some(rate),
+            accel_scale_bits: scale.map(|values| values[0]),
+            gyro_scale_bits: scale.map(|values| values[1]),
+            temperature: Some(capture.shared.temperature_sources[index]),
+        });
+    }
+    let count = info.compute_size();
+    let bytes = output
+        .get_mut(..count)
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
+    info.encode(&mut PbEncoder::new(bytes))
+        .map_err(|_| std::io::ErrorKind::InvalidData)?;
+    Ok(count)
+}

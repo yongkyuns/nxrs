@@ -16,12 +16,15 @@ use messaging::{bounded, Sender};
 use navigation::observations::{
     publication, Observation, ObservationPublishers, ObservationReader,
 };
-use navigation::telemetry::{Capture, CapturePublisher, CaptureView};
+use navigation::telemetry::export::CaptureLog;
+use navigation::telemetry::{Capture, CaptureView};
 use screen::{Action, Screen};
 use std::io::{self, Read, Write};
+use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use telemetry::logs::persistent::{Recorder, Replay};
 use touch::{Device as _, Session as _};
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
 
@@ -35,6 +38,8 @@ struct Options {
     relays: Relays,
     aiding: Option<AidingConfig>,
     zoom: Option<Zoom>,
+    log_dir: Option<PathBuf>,
+    log_segment_bytes: u64,
 }
 
 // A WPA2 passphrase plus optional CRLF fits in 65 bytes. Reserve an
@@ -81,6 +86,8 @@ impl Options {
             relays: Relays::default(),
             aiding: None,
             zoom: None,
+            log_dir: None,
+            log_segment_bytes: 64 * 1024 * 1024,
         };
         let mut apn = None;
         let mut wifi_ssid = None;
@@ -89,6 +96,7 @@ impl Options {
         let mut collector = None;
         let mut pin = None;
         let mut report_interval = None;
+        let mut collector_logs = false;
         let mut collector_log_format = None;
         let mut tile_relay = None;
         let mut tile_pin = None;
@@ -117,6 +125,16 @@ impl Options {
                 "--wifi-open" => wifi_open = true,
                 "--collector" => collector = Some(value(&mut args)?),
                 "--collector-pin" => pin = Some(value(&mut args)?),
+                "--collector-logs" => collector_logs = true,
+                "--log-dir" => options.log_dir = Some(PathBuf::from(value(&mut args)?)),
+                "--log-segment-kib" => {
+                    let kib = value(&mut args)?
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|kib| (4..=1_048_576).contains(kib))
+                        .ok_or(io::ErrorKind::InvalidInput)?;
+                    options.log_segment_bytes = kib * 1024;
+                }
                 "--collector-log-format" => {
                     collector_log_format = Some(match value(&mut args)?.as_str() {
                         "json" => logging::wire::Encoding::Json,
@@ -179,19 +197,36 @@ impl Options {
             }
         }
         let collector = match (collector, pin) {
-            (None, None) if report_interval.is_none() && collector_log_format.is_none() => None,
+            (None, None)
+                if report_interval.is_none()
+                    && !collector_logs
+                    && collector_log_format.is_none() =>
+            {
+                None
+            }
             (Some(address), Some(pin)) => Some(Collector {
                 endpoint: Endpoint::parse(&address, &pin)?,
                 interval: report_interval.unwrap_or(Duration::from_secs(60)),
+                logs: collector_logs,
                 log_format: collector_log_format.unwrap_or_default(),
             }),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--collector and --collector-pin require each other. --collector-report-secs and --collector-log-format require a collector",
+                    "--collector and --collector-pin require each other. Report intervals and log routes require a collector",
                 ));
             }
         };
+        if collector_logs
+            && ((options.ble && options.log_dir.is_none())
+                || report_interval.is_some()
+                || collector_log_format.is_some())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "--collector-logs with BLE requires a persistent log directory; summary report intervals and log formats are separate routes",
+            ));
+        }
         options.relays.map = match (tile_relay, tile_pin) {
             (None, None) => None,
             (Some(address), Some(pin)) if apn.is_none() || wifi_ssid.is_some() => {
@@ -309,14 +344,14 @@ enum Event {
 }
 
 fn sensor_event(
-    mut capture: CapturePublisher,
+    mut capture: impl telemetry::logs::Sink<navigation::observations::Measurement> + Send + 'static,
 ) -> impl FnMut(Observation) -> Option<Event> + Send + 'static {
     move |event| {
         if let Some(sample) = event.measurement() {
             capture.record(sample);
         }
         if event.fault().is_some() {
-            capture.sensor_failed();
+            capture.source_failed();
             Some(Event::SensorChanged)
         } else {
             None
@@ -327,7 +362,9 @@ fn sensor_event(
 pub(super) const USAGE: &[&str] = &[
     "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble]",
     "  [--cellular-apn APN] [--wifi-ssid SSID (--wifi-open | --wifi-password-file PATH)]",
-    "  [--collector IPv4:PORT --collector-pin SHA256 [--collector-report-secs 1..86400] [--collector-log-format json|protobuf]]",
+    "  [--collector IPv4:PORT --collector-pin SHA256]",
+    "  [--collector-report-secs 1..86400] [--collector-log-format json|protobuf] | --collector-logs",
+    "  [--log-dir PATH [--log-segment-kib 4..1048576]]",
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
     "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18]",
@@ -374,6 +411,14 @@ struct StartedSensors<C> {
     clock: Option<clock::Clock<C>>,
     fusion: fusion::Fusion,
     position: Option<navigation::PositionReader>,
+    recorder: Option<Recorder>,
+    replay: Option<Replay>,
+}
+
+struct ArchiveConfig {
+    directory: PathBuf,
+    segment_bytes: u64,
+    upload: bool,
 }
 
 // Release setup temporaries before drawing or servicing the event loop.
@@ -381,6 +426,8 @@ struct StartedSensors<C> {
 fn start_sensors(
     events: &Sender<Event>,
     reserve_export: bool,
+    archive: Option<ArchiveConfig>,
+    logs: &mut Option<crate::diagnostics::Logs>,
     quiescent: &mut bool,
 ) -> Result<StartedSensors<impl os::clock::Control>, Error> {
     use imu::Device as _;
@@ -392,21 +439,77 @@ fn start_sensors(
     let secondary_config = secondary.default_config();
     let secondary_present = !matches!(&secondary_config, Err(imu::DeviceError::Unsupported));
     let secondary_scale = secondary_config.and_then(|config| secondary.resolve(config));
-    // A display can start BLE later; headless builds without BLE retain only
-    // clock/fault state and do not reserve the full-rate export pool.
+    // Reserve the capture pool only when a full-rate destination is selected.
     let rates = [&primary_scale, &secondary_scale]
         .map(|applied| applied.as_ref().ok().map(|config| config.rate_millihz));
-    let temperature_sources = [primary.supports_temperature(), secondary.supports_temperature()];
-    let (capture, [primary_capture, secondary_capture, gnss_capture]) =
-        Capture::new(communications::capture(
-            [primary_scale, secondary_scale]
-                .map(|applied| applied.ok().and_then(|config| config.counts_scale)),
+    let temperature_sources = [
+        primary.supports_temperature(),
+        secondary.supports_temperature(),
+    ];
+    let scales = [primary_scale, secondary_scale]
+        .map(|applied| applied.ok().and_then(|config| config.counts_scale));
+    let (capture, [primary_capture, secondary_capture, gnss_capture]) = Capture::new(
+        communications::capture(scales, rates, temperature_sources, reserve_export),
+    )
+    .map_err(Error::Capture)?;
+    let capture_view = capture.view();
+    // Independent destinations have independent progress requirements. The
+    // storage pool isolates card stalls from the live BLE capture pool.
+    let (mut recorder, replay, [archive_primary, archive_secondary, archive_gnss]) = match archive {
+        Some(archive) => match Capture::new(communications::capture(
+            scales,
             rates,
             temperature_sources,
-            reserve_export,
-        ))
-        .map_err(Error::Capture)?;
-    let capture_view = capture.view();
+            true,
+        )) {
+            Ok((mut capture, publishers)) => {
+                let mut source = CaptureLog::new(Instant::now());
+                let mut system_logs = logs.take();
+                let mut registered = false;
+                match Recorder::start::<768>(
+                    archive.directory,
+                    archive.segment_bytes,
+                    archive.upload,
+                    || match os::execution::configure_current(os::execution::Priority::Background) {
+                        Ok(()) | Err(os::execution::Error::Unsupported) => Ok(()),
+                        Err(_) => Err(io::ErrorKind::Other.into()),
+                    },
+                    move |stream, now, rotated| {
+                        if rotated {
+                            source.reset_stream();
+                        }
+                        if !registered {
+                            capture.register_owner();
+                            registered = true;
+                        }
+                        let mut admitted = false;
+                        if let Some(logs) = system_logs.as_mut() {
+                            logs.service(|now, _, reader| {
+                                admitted = stream.offer_syslog(now, |bytes| reader.read(bytes))?;
+                                Ok(admitted)
+                            })?;
+                        }
+                        if admitted {
+                            Ok(true)
+                        } else {
+                            source.offer(stream, &mut capture, now)
+                        }
+                    },
+                ) {
+                    Ok((recorder, replay)) => (Some(recorder), replay, publishers.map(Some)),
+                    Err(error) => {
+                        log::warn!("motion-tracker persistent log worker: {error}");
+                        (None, None, [None, None, None])
+                    }
+                }
+            }
+            Err(error) => {
+                log::warn!("motion-tracker persistent capture: {error}");
+                (None, None, [None, None, None])
+            }
+        },
+        None => (None, None, [None, None, None]),
+    };
     let (
         ObservationPublishers {
             imu: [primary_publisher, secondary_publisher],
@@ -416,13 +519,23 @@ fn start_sensors(
     ) = publication::<2, 2>(IMU_FRESH, Some(FIX_FRESH));
     let gnss_publisher = gnss.expect("GNSS publication configured");
     let (fusion, fusion_inputs, position) =
-        fusion::Fusion::start(secondary_present, reserve_export).map_err(Error::Fusion)?;
+        match fusion::Fusion::start(secondary_present, reserve_export) {
+            Ok(fusion) => fusion,
+            Err(error) => {
+                if let Some(recorder) = recorder.as_mut() {
+                    if recorder.stop().is_err() && !recorder.is_finished() {
+                        *quiescent = false;
+                    }
+                }
+                return Err(Error::Fusion(error));
+            }
+        };
     let mut sensors = Sensors::new(display_readings, fusion_inputs);
     *quiescent = false;
     let mut required = Ok(());
     let clock = clock::open();
     let mut clock_source = clock.is_some().then(clock::GnssSource::default);
-    let mut gnss_event = sensor_event(gnss_capture);
+    let mut gnss_event = sensor_event((gnss_capture, archive_gnss));
     for result in [
         sensors.start_imu(
             0,
@@ -430,7 +543,7 @@ fn start_sensors(
             primary,
             primary_publisher,
             events.clone(),
-            sensor_event(primary_capture),
+            sensor_event((primary_capture, archive_primary)),
         ),
         sensors.start_gnss(
             device::gnss::primary_gnss(),
@@ -457,7 +570,7 @@ fn start_sensors(
             secondary,
             secondary_publisher,
             events.clone(),
-            sensor_event(secondary_capture),
+            sensor_event((secondary_capture, archive_secondary)),
         ) {
             capture_view.sensor_failed();
             report_fault(fault);
@@ -466,6 +579,7 @@ fn start_sensors(
         // No acquisition owns these endpoints. Their drop must not leave a
         // phantom source keeping an otherwise disconnected capture alive.
         drop(secondary_capture);
+        drop(archive_secondary);
         drop(secondary_publisher);
     }
     Ok(StartedSensors {
@@ -478,17 +592,19 @@ fn start_sensors(
         clock,
         fusion,
         position,
+        recorder,
+        replay,
     })
 }
 
 fn track(
-    options: Options,
+    mut options: Options,
     mut timer: Option<&mut dyn watchdog::RuntimeWatchdog>,
     quiescent: &mut bool,
     observe_pairing: &mut impl FnMut(&[u8; 32]),
 ) -> Result<(), Error> {
     // Keep the reader through communications restarts.
-    let logs = crate::diagnostics::Logs::open()?;
+    let mut logs = Some(crate::diagnostics::open_logs()?);
     let interval = crate::preferences(options.reports.interval)?.duration();
     let mut screen = match device::display::primary_display()
         .open()
@@ -501,7 +617,32 @@ fn track(
             None
         }
     };
-    let mut allow_ble = connectivity::ble::AVAILABLE && (options.ble || screen.is_some());
+    let archive_requested = options.log_dir.is_some();
+    let archive_upload =
+        archive_requested && options.collector.is_some_and(|collector| collector.logs);
+    let archive = options.log_dir.take().and_then(|directory| {
+        // A mount must already exist. Never create an unmounted storage path.
+        let parent = directory
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(std::path::Path::new("."));
+        if !parent.is_dir() {
+            log::warn!("motion-tracker persistent log directory unavailable");
+            return None;
+        }
+        Some(ArchiveConfig {
+            directory,
+            segment_bytes: options.log_segment_bytes,
+            upload: archive_upload,
+        })
+    });
+    let gateway_logs =
+        !archive_requested && options.collector.is_some_and(|collector| collector.logs);
+    // Select and reserve the gateway frame before starting sensor acquisition.
+    let gateway_storage =
+        gateway_logs.then(|| Box::new(communications::GatewayLogs::new(Instant::now())));
+    let mut allow_ble =
+        !gateway_logs && connectivity::ble::AVAILABLE && (options.ble || screen.is_some());
     let remembered = if allow_ble {
         match crate::pairing::prepare() {
             Ok(value) => value,
@@ -545,7 +686,19 @@ fn track(
         mut clock,
         mut fusion,
         position,
-    } = start_sensors(&events, allow_ble, quiescent)?;
+        mut recorder,
+        replay,
+    } = start_sensors(
+        &events,
+        allow_ble || gateway_logs,
+        archive,
+        &mut logs,
+        quiescent,
+    )?;
+    if archive_upload && replay.is_none() {
+        log::warn!("motion-tracker persistent collector unavailable");
+        options.collector = None;
+    }
     if options.ble && !allow_ble {
         log::warn!("motion-tracker BLE peripheral unavailable");
     }
@@ -569,6 +722,8 @@ fn track(
         position,
         interval,
         logs,
+        gateway_storage,
+        replay,
         sensors.take_gnss_aiding(),
         options.aiding,
     ));
@@ -693,6 +848,13 @@ fn track(
             }
             if report_due {
                 fusion.report(now).map_err(Error::Fusion)?;
+                if recorder.as_ref().is_some_and(Recorder::is_finished) {
+                    if let Some(mut stopped) = recorder.take() {
+                        if let Err(error) = stopped.stop() {
+                            log::error!("motion-tracker persistent log stopped: {error}");
+                        }
+                    }
+                }
                 if let Some(output) = &mut serial {
                     let mut snapshot = Snapshot::from(sensors.snapshot(now));
                     snapshot.clock = capture_view.clock();
@@ -829,6 +991,11 @@ fn track(
     let refresh_watchdog = crate::health::progress(&mut timer);
     if let Some(links) = &communications {
         links.aiding_time(None);
+        // Signal the capture consumer before its acquisition publishers close.
+        links.request_stop();
+    }
+    if let Some(recorder) = &recorder {
+        recorder.request_stop();
     }
     let stop_clock = clock.as_mut().map(clock::Clock::stop);
     // Ask sensor and touch workers to stop before waiting for either join.
@@ -849,14 +1016,21 @@ fn track(
         drop(links.take_telemetry());
         result
     });
+    if let Some(recorder) = recorder.as_mut() {
+        match recorder.stop() {
+            Ok(rotated) => log::info!("motion-tracker persistent log rotated records={rotated}"),
+            Err(error) => log::error!("motion-tracker persistent log stop: {error}"),
+        }
+    }
+    let storage_finished = recorder.as_ref().is_none_or(Recorder::is_finished);
     let touch_finished = touch.as_ref().is_none_or(touch::Session::is_finished);
     if touch_finished && join_touch.as_ref().is_some_and(Result::is_err) {
         // A failed wake may race completion; join that finished handle as well.
         let _ = touch.as_mut().map(touch::Session::join);
     }
-    // Communications::stop always joins. A failed sensor/touch wake can return
-    // before its worker finishes, whereas a joined terminal error is quiescent.
-    *quiescent = sensors.is_quiescent() && touch_finished;
+    // Communications::stop always joins. A failed sensor/touch wake or storage
+    // timeout may leave work active. A joined terminal error is quiescent.
+    *quiescent = sensors.is_quiescent() && touch_finished && storage_finished;
     for (operation, cleanup) in [
         ("refresh watchdog before cleanup", refresh_watchdog),
         (
@@ -921,7 +1095,9 @@ fn report_battery() -> Result<(), Error> {
             ),
         },
         battery::BatteryPresence::Absent => writeln!(output, "No battery detected ({input})"),
-        battery::BatteryPresence::Unknown => writeln!(output, "Battery presence unavailable ({input})"),
+        battery::BatteryPresence::Unknown => {
+            writeln!(output, "Battery presence unavailable ({input})")
+        }
     }
     .map_err(Error::Io)
 }
@@ -1124,6 +1300,29 @@ mod tests {
         assert!(parse(&["--collector-log-format", "protobuf"]).is_err());
         assert!(parse(&[&args[..], &["--collector-log-format", "bad"]].concat()).is_err());
         let binary = parse(&[&args[..], &["--collector-log-format", "protobuf"]].concat()).unwrap();
+        assert!(
+            parse(
+                &[
+                    &args[..],
+                    &["--collector-logs", "--collector-log-format", "protobuf"]
+                ]
+                .concat()
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                &[
+                    &args[..],
+                    &["--collector-logs", "--ble", "--log-dir", "/mnt/NXRSLOG"]
+                ]
+                .concat()
+            )
+            .unwrap()
+            .collector
+            .unwrap()
+            .logs
+        );
         assert_eq!(
             binary.collector.unwrap().log_format,
             logging::wire::Encoding::Protobuf

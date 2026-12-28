@@ -1198,6 +1198,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-gateway-telemetry"
+version = "0.1.0"
+dependencies = [
+ "nxrs-telemetry-service",
+]
+
+[[package]]
 name = "nxrs-media-stream-service"
 version = "0.1.0"
 dependencies = [
@@ -1230,6 +1237,10 @@ dependencies = [
  "nxrs-person-detection-service",
  "zeroize",
 ]
+
+[[package]]
+name = "nxrs-telemetry-service"
+version = "0.1.0"
 
 [[package]]
 name = "octseq"
