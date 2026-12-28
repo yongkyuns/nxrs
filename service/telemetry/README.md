@@ -112,7 +112,11 @@ existing per-device archive file.
 
 The store has one 12 KiB worker stack, one fixed frame and scan workspace, and
 one optional 4 KiB replay buffer. Source queues and native filesystem buffers
-are separate bounded reservations. File opens and closes during rotation use
+are separate bounded reservations. Explicit shutdown requests cancellation and waits
+up to ten seconds for the file owner to finish. On timeout the handle remains
+available for retry. Dropping the handle requests cancellation without waiting
+for a filesystem operation. The caller must preserve exclusive ownership of the
+directory until the worker finishes. File opens and closes during rotation use
 ordinary filesystem allocations. The active file uses one handle for writes and
 replay because NuttX FAT caches the last sector per open handle. The previous
 segment is immutable and has its own read handle. A file error stops recording and is retained

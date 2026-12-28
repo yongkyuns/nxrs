@@ -22,6 +22,7 @@ const STACK_BYTES: usize = 12 * 1024;
 const POLL: Duration = Duration::from_millis(15);
 const COMMIT_INTERVAL: Duration = Duration::from_secs(1);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10);
+const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Batch {
     bytes: [u8; BATCH_BYTES],
@@ -276,8 +277,21 @@ impl Recorder {
             task.thread().unpark();
         }
     }
+    /// Retire the journal owner within a bounded wait. A timeout retains the
+    /// handle and its exclusive directory ownership for a subsequent stop.
     pub fn stop(&mut self) -> io::Result<u64> {
+        self.stop_until(Instant::now() + STOP_TIMEOUT)
+    }
+
+    pub fn stop_until(&mut self, until: Instant) -> io::Result<u64> {
         self.request_stop();
+        while !self.is_finished() {
+            let remaining = until.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            thread::sleep(remaining.min(Duration::from_millis(10)));
+        }
         match self.task.take() {
             Some(task) => task.join().map_err(|_| io::ErrorKind::Other)?,
             None => Ok(0),
@@ -287,7 +301,7 @@ impl Recorder {
 
 impl Drop for Recorder {
     fn drop(&mut self) {
-        let _ = self.stop();
+        self.request_stop();
     }
 }
 
@@ -318,6 +332,41 @@ mod tests {
         fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
             self.reply.read(bytes)
         }
+    }
+
+    #[test]
+    fn stop_timeout_retains_the_owner_until_it_finishes() {
+        let path = std::env::temp_dir().join(format!(
+            "nxrs-replay-stop-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (entered, ready) = std::sync::mpsc::sync_channel(0);
+        let (release, released) = std::sync::mpsc::sync_channel(0);
+        let (mut recorder, _) = Recorder::start::<128>(
+            path.clone(),
+            1024,
+            false,
+            move || {
+                entered.send(()).unwrap();
+                released.recv().unwrap();
+                Ok(())
+            },
+            |_, _, _| Ok(false),
+        )
+        .unwrap();
+        ready.recv().unwrap();
+        assert_eq!(
+            recorder.stop_until(Instant::now()).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(!recorder.is_finished());
+        release.send(()).unwrap();
+        assert_eq!(recorder.stop().unwrap(), 0);
+        std::fs::remove_dir_all(path).unwrap();
     }
 
     #[test]

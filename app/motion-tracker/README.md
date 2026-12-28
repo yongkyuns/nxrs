@@ -223,10 +223,13 @@ workload; they do not represent independent physical sensors.
 ## Communications
 
 Motion Tracker's communications worker owns one lazily initialized TLS identity,
-one logical wait point and a 19 KiB stack reservation. It advances collector,
+one logical wait point and a 21 KiB stack reservation. It advances collector,
 map and GNSS relay TCP connection attempts in nonblocking steps. Link loss
 retires pending cellular sockets, and viewport changes retire pending map
-requests. The cellular HAL owns PPP redial.
+requests. The cellular HAL owns PPP redial. CoreS3 profiles reserve eight TCP
+write-buffer chain heads, disallow dynamic chain-head allocation and limit
+each socket send buffer to 4 KiB. Buffered writes are required for the
+shared BLE and TCP worker because the native unbuffered send waits for ACKs.
 
 The CoreS3 BLE test left 5,000 usable stack bytes at the highest observed mark
 while retaining three map tiles, rejecting a full 40 KiB aiding body, and
@@ -325,7 +328,7 @@ loss. Successful transport writes do not acknowledge persistence at the gateway.
 
 The selected route needs the existing capture budget (up to 44 KiB for the scalar
 pool, plus the fixed Protobuf workspace) and one bounded gateway frame allocated
-at startup. It reuses the 19 KiB communications worker and the native RAMLOG ring.
+at startup. It reuses the 21 KiB communications worker and the native RAMLOG ring.
 With the RAMLOG-only ESP32-S3 QEMU profile, matched `cargo nxrs build` outputs
 were 956,915 and 978,459 linked flash bytes, and 1,043,912 and 1,045,456 unpadded
 image bytes. Static DRAM (64,264 bytes) and IRAM (34,304 bytes) were identical.
@@ -398,9 +401,49 @@ untouched. The SPI driver restores full-duplex word transfers after LCD-only
 writes. The card was mounted at 20 MHz and the active archive grew from 27,667
 bytes to 358,331 bytes over 84 seconds (3.95 kB/s). Both IMUs and GNSS advanced
 with zero reported continuity gaps, the touch and storage tasks remained active,
-and both cores were running. Physical BLE export with the card inserted, visual
-panel confirmation and media power interruption remain separate qualification
-steps.
+and both cores were running.
+
+The [physical radio fixture](../../tests/nuttx-std/tracker-radio-replay/README.md#physical-sd-recording-and-upload)
+exercised both cores, the display, SD recording, and authenticated BLE and
+Wi-Fi TLS upload together. The automated iPhone recorded 18,273 and 18,090 IMU
+samples (101.51 and 100.50 Hz) and 360 GNSS fixes (2 Hz) in 180 seconds with
+zero missed samples or interruptions. Three 12-second Wi-Fi outages recovered
+and the gateway received 5,428 contiguous archive records (1,086,419 bytes),
+including every phone sensor sequence and 198,930 syslog bytes. The 256 KiB
+rotation limit retained files of 63,807 and 261,597 bytes. The tracker and Wi-Fi
+workers exited successfully.
+
+During the concurrent run, SRAM heap use ranged from 97,864 to 101,272 bytes
+(out of 235,192), and PSRAM heap use ranged from 358,624 to 361,128 bytes
+(out of 8,388,608). Minimum sampled largest free blocks were 132,992 and
+8,027,416 bytes respectively. The communications stack used 16,480 of
+21,280 available bytes, and storage used 7,296 of 12,056. After joining the
+tracker with Wi-Fi still connected, SRAM and PSRAM use were 4,216 and 4,648
+bytes above the pre-tracker snapshot.
+
+Allocation tracing across four same-boot restarts identified the main
+board-lifetime reservations. The first cross-core Espressif IPC call creates
+one native task on each CPU (two 1,280-byte stacks and their task control
+blocks). The kernel heap also retains the expanded task ID table, BLE
+advertising and message-queue state, and native Wi-Fi management state. The
+two 2 KiB BLE transport queues and synchronization state of the registered
+peripheral and static sensor devices are allocated once in PSRAM. These
+owners reuse their memory when the tracker restarts. Static pointer inspection
+confirmed the IPC task handles and BLE queue and device owners. With allocator
+backtraces enabled, the four completed lifetimes left 98,508–98,556 bytes of
+SRAM heap and exactly 35,308 bytes of PSRAM heap in use after the app and
+Wi-Fi had stopped. All four 40-second iPhone recordings were complete and
+gap-free through one WPA2 reconnect per lifetime.
+
+A recorder stop waits at most ten seconds. A timeout keeps the handle available
+for retry, leaves the tracker watchdog armed on a supported target, and retains
+the worker's file ownership until it has exited. Card power interruption remains
+a separate qualification step.
+
+With bounded native TCP send buffers and the measured communications stack
+adjustment, the matched production build added 2,224 linked text bytes,
+728 static DRAM bytes and 2 KiB of worker stack reservation. The packed
+firmware image grew by eight bytes because of section alignment.
 
 ## System logs through telemetry
 

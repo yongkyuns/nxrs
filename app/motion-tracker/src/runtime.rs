@@ -435,7 +435,7 @@ fn start_sensors(
     let capture_view = capture.view();
     // Independent destinations have independent progress requirements. The
     // storage pool isolates card stalls from the live BLE capture pool.
-    let (recorder, replay, [archive_primary, archive_secondary, archive_gnss]) = match archive {
+    let (mut recorder, replay, [archive_primary, archive_secondary, archive_gnss]) = match archive {
         Some(archive) => match Capture::new(communications::capture(
             scales,
             rates,
@@ -499,7 +499,17 @@ fn start_sensors(
     ) = publication::<2, 2>(IMU_FRESH, Some(FIX_FRESH));
     let gnss_publisher = gnss.expect("GNSS publication configured");
     let (fusion, fusion_inputs, position) =
-        fusion::Fusion::start(secondary_present, reserve_export).map_err(Error::Fusion)?;
+        match fusion::Fusion::start(secondary_present, reserve_export) {
+            Ok(fusion) => fusion,
+            Err(error) => {
+                if let Some(recorder) = recorder.as_mut() {
+                    if recorder.stop().is_err() && !recorder.is_finished() {
+                        *quiescent = false;
+                    }
+                }
+                return Err(Error::Fusion(error));
+            }
+        };
     let mut sensors = Sensors::new(display_readings, fusion_inputs);
     *quiescent = false;
     let mut required = Ok(());
@@ -986,20 +996,21 @@ fn track(
         drop(links.take_telemetry());
         result
     });
-    if let Some(mut recorder) = recorder {
+    if let Some(recorder) = recorder.as_mut() {
         match recorder.stop() {
             Ok(rotated) => log::info!("motion-tracker persistent log rotated records={rotated}"),
             Err(error) => log::error!("motion-tracker persistent log stop: {error}"),
         }
     }
+    let storage_finished = recorder.as_ref().is_none_or(Recorder::is_finished);
     let touch_finished = touch.as_ref().is_none_or(touch::Session::is_finished);
     if touch_finished && join_touch.as_ref().is_some_and(Result::is_err) {
         // A failed wake may race completion; join that finished handle as well.
         let _ = touch.as_mut().map(touch::Session::join);
     }
-    // Communications::stop always joins. A failed sensor/touch wake can return
-    // before its worker finishes, whereas a joined terminal error is quiescent.
-    *quiescent = sensors.is_quiescent() && touch_finished;
+    // Communications::stop always joins. A failed sensor/touch wake or storage
+    // timeout may leave work active. A joined terminal error is quiescent.
+    *quiescent = sensors.is_quiescent() && touch_finished && storage_finished;
     for (operation, cleanup) in [
         ("refresh watchdog before cleanup", refresh_watchdog),
         (
