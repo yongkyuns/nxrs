@@ -38,7 +38,3 @@ BOARD_CRASHDUMP_EARLY = true
 # Clear inherited settings that do not apply to this product.
 OTHER_SERIAL_CONSOLE = "default"
 UART0_SERIAL_CONSOLE = "default"
-
-[kconfig.require]
-BOARD_CRASHDUMP_EARLY = true
-BOARD_RESET_ON_ASSERT = 2

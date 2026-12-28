@@ -271,7 +271,7 @@ pub(crate) fn kconfig_literal(value: &Value) -> Option<String> {
 
 fn validate_kconfig_settings(config: &Value) -> Result<()> {
     for (field, table) in config.as_object().ok_or("kconfig must be a table")? {
-        if !matches!(field.as_str(), "values" | "require") {
+        if field != "values" {
             return Err(format!("unknown profile field kconfig.{field}"));
         }
         for (name, value) in table.as_object().ok_or_else(|| format!("kconfig.{field} must be a table"))? {
@@ -837,20 +837,6 @@ impl Profile {
                 path: path.to_path_buf(),
                 assignments: NativeAssignments::Values(kconfig_entries(values)),
             });
-        }
-        for (name, value) in kconfig_entries(&config["require"]) {
-            if value == KCONFIG_DEFAULT {
-                if let Some(requirements) = self.data.get_mut("kconfig")
-                    .and_then(|config| config.get_mut("require"))
-                    .and_then(Value::as_object_mut)
-                {
-                    requirements.remove(&name);
-                }
-                self.origins.remove(&format!("kconfig.require.{name}"));
-            } else {
-                self.data["kconfig"]["require"][&name] = json!(value);
-                self.origins.insert(format!("kconfig.require.{name}"), path.to_path_buf());
-            }
         }
         Ok(())
     }
@@ -1528,9 +1514,6 @@ impl Profile {
             if value.get("write-quiescence").is_some() && binding != "nuttx" {
                 return Err("flash write quiescence requires NuttX settings".into());
             }
-            if value["write-quiescence"] == "none" && self.data["kconfig"]["require"]["RP23XX_FLASH_MTD_SAFE_XIP"] != "y" {
-                return Err("settings without radio quiescence require qualified native safe-XIP flash writes".into());
-            }
             if value["credential-custody"] == "development-unprotected"
                 && (binding != "nuttx" || self.data["hardware-protection"] == true)
             {
@@ -1539,11 +1522,9 @@ impl Profile {
         }
         self.cellular_uart()?;
         if let Some(memory) = self.data.get("memory") {
-            let requires = |setting: &str| self.data["kconfig"]["require"][setting] == "y";
             if self.binding("execution") != "nuttx"
                 || crate::schema::validate_field("memory", memory).is_err()
-                || !requires("BUILD_FLAT")
-                || !requires("MM_KERNEL_HEAP")
+                || self.data.pointer("/build/protected-runtime") == Some(&json!(true))
             {
                 return Err("memory placement requires flat NuttX execution, a separate kernel heap, and the internal-kernel/external-user layout".into());
             }
@@ -1916,9 +1897,9 @@ mod tests {
         wrong_region.data["memory"]["user"] = json!("internal");
         assert!(wrong_region.validate_resources().unwrap_err().contains("memory placement"));
 
-        let mut shared_heap = profile;
-        shared_heap.data["kconfig"]["require"] = json!({"BUILD_FLAT":"y"});
-        assert!(shared_heap.validate_resources().unwrap_err().contains("memory placement"));
+        let mut protected = profile;
+        protected.data["build"]["protected-runtime"] = json!(true);
+        assert!(protected.validate_resources().unwrap_err().contains("memory placement"));
     }
 
     #[test]
@@ -1936,6 +1917,7 @@ mod tests {
             ("[build]\nsize-optimized='true'\n", "build.size-optimized"),
             ("[kconfig]\nenabel=['NET']\n", "kconfig.enabel"),
             ("[kconfig-add]\nenabel=['NET']\n", "kconfig-add"),
+            ("[kconfig.require]\nNET=true\n", "kconfig.require"),
             ("[kconfig.values]\nCONFIG_NET=true\n", "kconfig.values.CONFIG_NET"),
             ("[kconfig.values]\nNET=['y']\n", "kconfig.values.NET"),
         ] {
@@ -2011,17 +1993,16 @@ mod tests {
         let base = profiles.join("base.toml");
         let child = profiles.join("child.toml");
         let overlay = profiles.join("radio.overlay.toml");
-        fs::write(&base, "board='test:nsh'\n[kconfig.values]\nRAW_BINARY=true\nPORT=12\nOLD=true\n[kconfig.require]\nBUILD_FLAT=true\nSMP=false\n").unwrap();
-        fs::write(&child, "extends='base'\n[kconfig.values]\nPORT=13\nOLD='default'\n[kconfig.require]\nSMP='default'\n").unwrap();
-        fs::write(&overlay, "[kconfig.values]\nPORT=14\nSYSLOG=true\n[kconfig.require]\nRAMLOG=true\n").unwrap();
+        fs::write(&base, "board='test:nsh'\n[kconfig.values]\nRAW_BINARY=true\nPORT=12\nOLD=true\nSMP=false\n").unwrap();
+        fs::write(&child, "extends='base'\n[kconfig.values]\nPORT=13\nOLD='default'\nSMP='default'\n").unwrap();
+        fs::write(&overlay, "[kconfig.values]\nPORT=14\nSYSLOG=true\nRAMLOG=true\n").unwrap();
         let profile = Profile::resolve_with_overlays(&root, "child", std::slice::from_ref(&overlay)).unwrap();
-        assert_eq!(profile.data["kconfig"]["values"], json!({"RAW_BINARY":"y", "PORT":"14", "SYSLOG":"y"}));
-        assert_eq!(profile.data["kconfig"]["require"], json!({"BUILD_FLAT":"y", "RAMLOG":"y"}));
+        assert_eq!(profile.data["kconfig"], json!({"values":{"RAW_BINARY":"y", "PORT":"14", "SYSLOG":"y", "RAMLOG":"y"}}));
         assert_eq!(profile.source_of("kconfig.values.RAW_BINARY"), Some(base.as_path()));
         assert_eq!(profile.source_of("kconfig.values.PORT"), Some(overlay.as_path()));
-        assert_eq!(profile.source_of("kconfig.require.RAMLOG"), Some(overlay.as_path()));
+        assert_eq!(profile.source_of("kconfig.values.RAMLOG"), Some(overlay.as_path()));
         assert_eq!(profile.source_of("kconfig.values.OLD"), None);
-        assert_eq!(profile.source_of("kconfig.require.SMP"), None);
+        assert_eq!(profile.source_of("kconfig.values.SMP"), None);
     }
 
     #[test]

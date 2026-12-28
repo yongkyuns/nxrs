@@ -31,11 +31,10 @@ An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `r
 | --- | --- |
 | Cargo manifest | Packages, dependencies, and optional features |
 | Application firmware metadata | Binary, NuttX command, entry priority, and stack |
-| Native board `defconfig` | Shared board-wide NuttX defaults, validated before product settings |
+| Native board `defconfig` | Shared board-wide NuttX defaults and native board identity |
 | Platform profile | OS, board, devices, resources, implementation bindings, and product feature requests |
 | Overlay | An ordered change to a base profile |
 | Profile or overlay values | `[kconfig.values]` requests explicit native settings checked by NuttX |
-| Profile or overlay requirements | `[kconfig.require]` asserts values in the effective native configuration |
 | NuttX BSP and Kconfig | Native pin/controller configuration and device registration |
 
 A reusable driver implements a device protocol. The profile selects its physical instance and resource bindings. A service receives the resulting capability, while the application chooses how that service participates in the firmware.
@@ -175,7 +174,6 @@ Resolution applies inherited profile values, the child profile, declared overlay
 | Change | Merge behavior |
 | --- | --- |
 | Select explicit native values | `[kconfig.values]` merges by symbol; later requests take precedence |
-| Assert the effective value of a native symbol | `[kconfig.require]` merges by symbol; later assertions take precedence |
 | Bind a capability left unbound by the base | Add its `[hal]` binding; an overlay cannot replace an existing binding |
 | Set the console device | Supply the complete `[console]` table; it replaces the inherited table |
 | Select optional Cargo features | `[cargo.features]` merges by feature name; `[cargo] default-features` replaces the inherited value |
@@ -186,9 +184,8 @@ Resolution applies inherited profile values, the child profile, declared overlay
 | Remove a device, resource, or alias | Use the explicit removal list and repair references that would become invalid |
 
 Overlays cannot change the execution OS, target, BSP, or composition mode, and
-cannot include further overlays. A TOML overlay can use `[kconfig.values]`
-or `[kconfig.require]`. Use `"default"` in either table to release an inherited
-entry. Use a named profile to replace an existing HAL binding. The resolver checks the final
+cannot include further overlays. A TOML overlay can use `[kconfig.values]`.
+Use `"default"` to release an inherited request. Use a named profile to replace an existing HAL binding. The resolver checks the final
 graph for missing references, unsupported combinations, duplicate physical
 claims, and conflicting declared native settings.
 
@@ -318,9 +315,9 @@ RAMLOG_BUFSIZE = 4096
 Use the symbol name without `CONFIG_`. A boolean maps to `y` or `n`, and an
 integer maps to the native decimal literal. Use a string for other native
 literals such as `"0x03"`, `"m"`, or `'"/dev/kmsg"'`. These explicit requests
-must take effect in NuttX. Use `[kconfig.require]` to check an independently
-derived value such as `ESP32S3_SPIRAM_SIZE = 8388608`. Mandatory build and
-BSP settings remain checked by their owners.
+must take effect in NuttX. Kconfig derives values such as the SPIRAM size from
+native hardware choices. Use `cargo nxrs config show` to inspect those values.
+The build also checks mandatory settings owned by capabilities and BSP resources.
 
 The editor saves an ordinary change in the selected profile, or in the active
 overlay that already supplies the setting. Review shows the exact destination.

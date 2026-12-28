@@ -20,8 +20,3 @@ USERLED = true
 USERLED_LOWER = false
 USERLED_LOWER_READSTATE = false
 USERLED_EFFECTS = false
-
-[kconfig.require]
-USERLED_LOWER = false
-USERLED_LOWER_READSTATE = false
-USERLED_EFFECTS = false

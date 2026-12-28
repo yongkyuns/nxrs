@@ -9,9 +9,5 @@ sample-ms = 750
 [kconfig.values]
 ARCH_PERF_EVENTS = false
 PERF_OVERFLOW_CORRECTION = false
-
-[kconfig.require]
-ARCH_PERF_EVENTS = false
-PERF_OVERFLOW_CORRECTION = false
 TIMER_ARCH = false
 ALARM_ARCH = false

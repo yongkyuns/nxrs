@@ -611,23 +611,8 @@
     },
     "kconfig": {
       "additionalProperties": false,
-      "description": "Native Kconfig requests and assertions. Symbols omit the CONFIG_ prefix.",
+      "description": "Native Kconfig requests. Symbols omit the CONFIG_ prefix.",
       "properties": {
-        "require": {
-          "additionalProperties": {
-            "description": "Native Kconfig literal or \"default\" to release the inherited setting.",
-            "type": [
-              "boolean",
-              "integer",
-              "string"
-            ]
-          },
-          "description": "Assert the effective native symbol value.",
-          "propertyNames": {
-            "pattern": "^[A-Z][A-Za-z0-9_]*$"
-          },
-          "type": "object"
-        },
         "values": {
           "additionalProperties": {
             "description": "Native Kconfig literal or \"default\" to release the inherited setting.",
@@ -720,6 +705,7 @@
               "gpio_ppg_falling",
               "i2c0",
               "i2c1",
+              "pulse_feedback",
               "qemu_i2c",
               "qemu_imu_irq",
               "qemu_spi",

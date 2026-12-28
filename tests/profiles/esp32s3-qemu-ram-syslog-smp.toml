@@ -11,7 +11,3 @@ normal = 99
 [kconfig.values]
 SMP = true
 LIBC_FLOATINGPOINT = true
-
-[kconfig.require]
-SMP = true
-LIBC_FLOATINGPOINT = true

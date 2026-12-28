@@ -155,10 +155,8 @@ pub(crate) fn resolve(data: &mut Value, path: &Path) -> Result<()> {
             json!({"binding": name, "device": binding.device, "kconfig": pins}),
         );
     }
-    for field in ["values", "require"] {
-        for (key, value) in data["kconfig"][field].as_object().into_iter().flatten() {
-            check(&settings, key, &crate::profile::kconfig_literal(value).ok_or("invalid Kconfig literal")?)?;
-        }
+    for (key, value) in data["kconfig"]["values"].as_object().into_iter().flatten() {
+        check(&settings, key, &crate::profile::kconfig_literal(value).ok_or("invalid Kconfig literal")?)?;
     }
     data["resolved-nuttx-resources"] = json!({"selections": selections, "kconfig": settings, "pin-namespace": board.pin_namespace});
     Ok(())
@@ -392,7 +390,7 @@ mod tests {
                 "conflicts with BSP",
             ),
             (
-                "/kconfig/require",
+                "/kconfig/values",
                 json!({"ESP32S3_I2C0":false}),
                 "conflicts with BSP",
             ),

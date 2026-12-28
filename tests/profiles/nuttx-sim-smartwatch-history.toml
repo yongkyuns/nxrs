@@ -38,10 +38,3 @@ MTD_CONFIG_NVS = true
 MTD_CONFIG_NAMED = true
 MTD_CONFIG_NAME_LEN = 32
 MTD_CONFIG_NONE = false
-
-[kconfig.require]
-MTD_PARTITION = true
-BCH = true
-RAMMTD_FLASHSIM = true
-MTD_CONFIG_NVS = true
-MTD_CONFIG_NAMED = true

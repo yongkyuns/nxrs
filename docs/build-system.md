@@ -45,7 +45,7 @@ add profile settings such as a console binding and `[kconfig.values]` requests. 
 fields a TOML overlay can add.
 
 Profile resolution rejects unknown top-level fields and unknown or mistyped
-`[build]`, `[kconfig.values]`, and `[kconfig.require]` fields before inheritance or SDK
+`[build]` and `[kconfig.values]` fields before inheritance or SDK
 preparation. Keep product-owned annotations under `[metadata]`; NXRS retains
 them as source data but they do not select firmware behavior. This catches a
 misspelled `[build]` table in the same way for profile inspection, dry runs,
@@ -386,19 +386,19 @@ command-line overlays in order. Direct `--kconfig-*` requests apply last.
 The editor saves native changes in the selected profile, or in the active
 overlay that supplies the symbol. Review identifies the destination.
 
-`[kconfig.require]` asserts the effective value of an independently derived
-or mandatory setting without assigning it. Use the same symbol and literal
-syntax as `[kconfig.values]`. Native Kconfig verifies both tables. The build
-and BSP still enforce settings they own, including those selected by `cpus`
-and resource bindings. A later profile or overlay can replace an individual
-entry in either table. Use the reserved string `"default"` to release an
-inherited assignment or assertion when the selected variant no longer needs it.
-The editor's reset removes a local assignment, revealing the inherited value.
+The build checks that the final native configuration satisfies the requests and
+the settings owned by profile choices such as `board`, `cpus`, memory placement,
+settings write policy and BSP resources. Kconfig computes derived symbols
+from their native choices. For example, select
+`ESP32S3_DATA_CACHE_LINE_32B = true` and inspect the effective cache line size
+with `cargo nxrs config show`. Tests can check derived results for specific
+qualification scenarios.
 
-Existing profiles using `enable`, `disable`, or `set` lists should migrate to
-`[kconfig.values]`. Convert independent `require` and `forbid-regex` checks to
-`[kconfig.require]`, using `false` to assert a disabled symbol. Profiles and
-overlays use the same merge rule, so `kconfig-add` is retired.
+Use the reserved string `"default"` to release an inherited request when the
+selected variant no longer needs it. The editor's reset removes a local
+assignment, revealing the inherited value. The former profile assertion table
+has been removed. Migrate product choices into `[kconfig.values]`, and use native
+Kconfig or the existing build and BSP checks for derived and mandatory settings.
 
 Existing `nuttx-config` references and native `.conf` overlays remain supported
 for importing Kconfig fragments. The referenced fragment is applied at its

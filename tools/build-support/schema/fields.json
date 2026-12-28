@@ -178,17 +178,11 @@
     },
     "kconfig": {
       "type": "object",
-      "description": "Native Kconfig requests and assertions. Symbols omit the CONFIG_ prefix.",
+      "description": "Native Kconfig requests. Symbols omit the CONFIG_ prefix.",
       "properties": {
         "values": {
           "type": "object",
           "description": "Request a native symbol value.",
-          "additionalProperties": {"type": ["boolean", "integer", "string"], "description": "Native Kconfig literal or \"default\" to release the inherited setting."},
-          "propertyNames": {"pattern": "^[A-Z][A-Za-z0-9_]*$"}
-        },
-        "require": {
-          "type": "object",
-          "description": "Assert the effective native symbol value.",
           "additionalProperties": {"type": ["boolean", "integer", "string"], "description": "Native Kconfig literal or \"default\" to release the inherited setting."},
           "propertyNames": {"pattern": "^[A-Z][A-Za-z0-9_]*$"}
         }

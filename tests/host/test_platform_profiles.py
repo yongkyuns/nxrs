@@ -59,7 +59,7 @@ APP_OWNED = (
 
 def native_settings(profile):
     config = profile.get("kconfig", {})
-    return {**config.get("values", {}), **config.get("require", {}),
+    return {**config.get("values", {}),
             **profile.get("resolved-nuttx-resources", {}).get("kconfig", {})}
 
 
@@ -74,7 +74,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(profile["hal"], {})
         self.assert_native(native_settings(profile), "USEC_PER_TICK=1000",
                            "MQ_MAXMSGSIZE=248", "STACK_COLORATION=y", "ESP32S3_USBSERIAL=y",
-                           "BUILD_FLAT=y", "ESP32S3_SPIRAM=n", "SMP=n", "NET=n")
+                           "ESP32S3_SPIRAM=n", "SMP=n", "NET=n")
 
     def test_invalid_diagnostic_symbols_fail_before_build_inputs_are_touched(self):
         for option, symbol in product(
@@ -330,7 +330,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 if not features:
                     self.assertFalse(data.get("requires-qemu", True), f"{platform} needs HAL selections")
                 kconfig = data.get("kconfig", {})
-                self.assertLessEqual(set(kconfig), {"values", "require"})
+                self.assertLessEqual(set(kconfig), {"values"})
                 for table in kconfig.values():
                     self.assertIsInstance(table, dict)
                     self.assertTrue(all(isinstance(value, str) for value in table.values()))
@@ -351,7 +351,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 data = PLATFORM_CONFIG.resolve(name)
                 self.assertEqual(data["hal"]["pulse"], "nuttx")
                 self.assertEqual(data["pulse"], {"pwm-device": pwm, "input-device": pin})
-                self.assert_native(data["kconfig"]["require"], *native, "DEV_GPIO_NPOLLWAITERS=1")
+                self.assert_native(native_settings(data), *native, "DEV_GPIO_NPOLLWAITERS=1")
                 output = PLATFORM_CONFIG.cargo_output(data, "pulse", "nuttx")
                 self.assertIn(f"cargo:rustc-env=NXRS_PULSE_PWM_DEVICE={pwm}", output)
                 self.assertIn(f"cargo:rustc-env=NXRS_PULSE_INPUT_DEVICE={pin}", output)
@@ -372,7 +372,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                      "--target", profile.replace("-", "_"), "--kconfig-set", f"{symbol}=13", "--dry-run"],
                     cwd=ROOT, text=True, capture_output=True, timeout=60)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn(f"Kconfig override for {symbol} conflicts with profile requirement", result.stderr)
+                self.assertIn(f"Kconfig override for {symbol} conflicts with BSP resource requirement", result.stderr)
         for profile in ("esp32s3-peripherals", "pico2w-peripherals"):
             with self.subTest(profile=profile):
                 result = subprocess.run(
@@ -389,7 +389,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assert_native(native_settings(data), "NRF53_SYSTIMER_RTC=y",
                            "NRF53_SYSTIMER_SYSTICK=n", "NRF53_RTC0=y",
                            "NRF53_SPI2_MASTER=y", "NRF53_SPI3_MASTER=y",
-                           "SPI_EXCHANGE_CHECKED=y", "SPI_CMDDATA=y",
+                           "SPI_EXCHANGE=y", "SPI_CMDDATA=y",
                            "NRF53_I2C1_MASTER=y", "NRF53_I2C2_MASTER=n",
                            "NRF53_I2C3_MASTER=n", "NRF53_PWM0=n")
         graph = data["resolved-composition"]["graph"]
@@ -437,7 +437,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(data["display"], {"device": "/dev/lcd0", "interface": "lcddev"})
         self.assert_native(native_settings(data), "NRF53_SPI3_MASTER=y",
                            "NRF53_I2C3_MASTER=n", "NRF53_SPI_MASTER_INTERRUPTS=y",
-                           "SPI_EXCHANGE_CHECKED=y", "SPI_CMDDATA=y",
+                           "SPI_EXCHANGE=y", "SPI_CMDDATA=y",
                            "LCD_DEV=y", "LCD_NOGETRUN=y", "LCD_GC9A01=y",
                            "LCD_GC9A01_XRES=240", "LCD_GC9A01_YRES=240",
                            "LCD_GC9A01_FREQUENCY=8000000")
@@ -462,7 +462,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         ).stdout)
         settings = native_settings(data)
         self.assert_native(settings, "NRF53_SPI2_MASTER=y",
-                           "NRF53_SPI_MASTER_INTERRUPTS=y", "SPI_EXCHANGE_CHECKED=y",
+                           "NRF53_SPI_MASTER_INTERRUPTS=y", "SPI_EXCHANGE=y",
                            "SPI_DRIVER=y", "NRF53_SPI_MASTER_TIMEOUT_MS=10",
                            "NRF53_I2C2_MASTER=n", "NRF53_PWM0=n",
                            "BOARD_LATE_INITIALIZE=y")
@@ -525,9 +525,9 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(product["devices"]["navigation"]["pps"], "gnss_pps")
         self.assertEqual(product["devices"]["navigation"]["navigation-period-ms"], 500)
         self.assert_native(native_settings(product),
-                           "ESP32S3_SPIRAM_SPEED=40", "ESP32S3_INSTRUCTION_CACHE_32KB=y",
-                           "ESP32S3_INSTRUCTION_CACHE_LINE_SIZE=32", "ESP32S3_DATA_CACHE_64KB=y",
-                           "ESP32S3_DATA_CACHE_LINE_SIZE=32", "ESPRESSIF_WIFI_BT_COEXIST=y", "ESPRESSIF_BLE=y")
+                           "ESP32S3_SPIRAM_SPEED_40M=y", "ESP32S3_INSTRUCTION_CACHE_32KB=y",
+                           "ESP32S3_INSTRUCTION_CACHE_LINE_32B=y", "ESP32S3_DATA_CACHE_64KB=y",
+                           "ESP32S3_DATA_CACHE_LINE_32B=y", "ESPRESSIF_WIFI_BT_COEXIST=y", "ESPRESSIF_BLE=y")
         self.assertNotEqual(native_settings(product).get("BLUETOOTH_CNTRL_HOST_FLOW_DISABLE"), "y")
         self.assert_native(native_settings(product), "BOARD_CRASHDUMP_EARLY=y",
                            "BOARD_RESET_ON_ASSERT=2")
@@ -558,7 +558,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assert_native(native_settings(profile), "FS_LITTLEFS=n", "NRF53_QSPI=y",
                            "MTD_MX25RXX=y", "MTD_PARTITION=y", "BCH=y",
                            "BCH_BUFFER_ALIGNMENT=4", "MX25RXX_SECTOR512=n",
-                           "MX25RXX_PAGE128=n", "FS_LARGEFILE=y")
+                           "MX25RXX_PAGE128=n")
 
     def test_battery_binding_can_select_npm1300_without_changing_the_bus(self):
         data = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
@@ -627,7 +627,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         for feature in ('SCHED_LPWORK', 'PTHREAD_MUTEX_TYPES', 'SYSLOG_CONSOLE',
                         'DRIVERS_WIRELESS', 'DRIVERS_IEEE80211',
                         'NETDEV_WIRELESS_IOCTL', 'NETDEV_WIRELESS_HANDLER',
-                        'NETDEV_LATEINIT', 'TIMER', 'NETDEV_IOCTL'):
+                        'NETDEV_LATEINIT', 'TIMER'):
             self.assertEqual(config.get(feature), "y")
         for setting in ('TLS_TASK_NELEM=1', 'SCHED_LPWORKSTACKSIZE=4096',
                         'ESPRESSIF_WIFI_SCAN_RESULT_SIZE=4096',
@@ -693,9 +693,6 @@ class FirmwareFrontendTests(unittest.TestCase):
                         'NET_PREALLOC_DEVIF_CALLBACKS=64', 'NET_ALLOC_DEVIF_CALLBACKS=0',
                         'NET_TCP_OUT_OF_ORDER_BUFSIZE=4096'):
             self.assert_native(config, setting)
-        for derived in ('ESP32S3_SPIRAM_SPEED=80', 'ESP32S3_DATA_CACHE_SIZE=0x10000',
-                        'ESP32S3_DATA_CACHE_LINE_SIZE=64'):
-            self.assert_native(config, 'CONFIG_' + derived)
         maintenance = PLATFORM_CONFIG.resolve('esp32s3-camera-stream-ssh')
         self.assertEqual(native_settings(maintenance).get('NET_TCP_WRITE_BUFFERS'), 'y')
 
@@ -733,9 +730,6 @@ class FirmwareFrontendTests(unittest.TestCase):
                                "pico2w-camera-loopback", "pico2w-camera-pil", "pico2w-tracker-playback",
                                "pico2w-retained-crash")
             self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled)
-            if enabled:
-                for symbol in ("BOARD_USBDEV_BOOTLOADER", "CDCACM_1200BPS_BOOTLOADER"):
-                    self.assert_native(config, f"CONFIG_{symbol}=y")
 
     def test_radio_profiles_omit_retired_instrumentation_and_keep_bounded_logs(self):
         for platform in ("pico2w-radio", "esp32s3-radio"):

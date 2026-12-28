@@ -19,10 +19,13 @@ size-optimized = true
 
 [kconfig.values]
 NRF53_NET_BOOT = false
+RPTUN = false
 # SysTick is the pinned BSP's supported scheduler timer. Its idle loop
 # does not use WFI/WFE. RTC clock and wake qualification are separate.
 NRF53_SYSTIMER_SYSTICK = true
 SCHED_TICKLESS = true
+TIMER_ARCH = true
+SCHED_TICKLESS_ALARM = false
 BUILTIN = true
 NSH_BUILTIN_APPS = true
 RAW_BINARY = true
@@ -34,23 +37,3 @@ DISABLE_PTHREAD = false
 SMP = false
 NET = false
 PTHREAD_STACK_DEFAULT = 4096
-
-[kconfig.require]
-ARCH_ARM = true
-ARCH_BOARD_NRF5340_DK = true
-ARCH_CHIP_NRF5340_CPUAPP = true
-BUILD_FLAT = true
-RAM_SIZE = 524288
-RAM_START = "0x20000000"
-NRF53_NET_BOOT = false
-RPTUN = false
-NRF53_SYSTIMER_SYSTICK = true
-TIMER_ARCH = true
-SCHED_TICKLESS = true
-SCHED_TICKLESS_ALARM = false
-BUILTIN = true
-NSH_BUILTIN_APPS = true
-RAW_BINARY = true
-DISABLE_PTHREAD = false
-SMP = false
-NET = false

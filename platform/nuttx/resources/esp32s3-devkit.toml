@@ -114,3 +114,23 @@ ESP32S3_UART0 = "y"
 ESP32S3_UART1 = "y"
 UART0_SERIAL_CONSOLE = "y"
 SERIAL_TERMIOS = "y"
+
+# The pulse controller drives and observes GPIO14 on the same pad.
+[resources.pulse_feedback]
+kind = "gpio-interrupt"
+device = "/dev/gpio2"
+reserved-pins = [14, 15, 18]
+properties = { trigger = "rising" }
+[resources.pulse_feedback.kconfig]
+DEV_GPIO = "y"
+GPIO_LOWER_HALF = "n"
+ESPRESSIF_GPIO_IRQ = "y"
+ESP32S3_DEVKIT_GPIO_IRQ_PIN = "14"
+ESP32S3_DEVKIT_GPIO_IRQ_RISING = "y"
+DEV_GPIO_NPOLLWAITERS = "1"
+DEV_GPIO_NSIGNALS = "0"
+ESPRESSIF_LEDC = "y"
+ESPRESSIF_LEDC_TIMER0 = "y"
+ESPRESSIF_LEDC_CHANNEL0_PIN = "14"
+ESPRESSIF_LEDC_GPIO_READBACK = "y"
+PWM_NCHANNELS = "1"

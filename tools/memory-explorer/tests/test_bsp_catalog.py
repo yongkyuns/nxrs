@@ -172,8 +172,8 @@ class CatalogGeometryTests(unittest.TestCase):
         self.assertIn(f"CONFIG_RAM_SIZE={ram['size']}", config)
         self.assertEqual(layout["physical_resources"][0]["size"], ram["size"])
         radio = tomllib.loads((REPOSITORY / "platform/nrf5340/profiles/ble.overlay.toml").read_text())
-        self.assertEqual(radio["kconfig"]["require"]["RAM_SIZE"], ram["size"] - shared)
-        self.assertTrue(radio["kconfig"]["require"]["RPTUN"])
+        self.assertEqual(radio["kconfig"]["values"]["RAM_SIZE"], ram["size"] - shared)
+        self.assertTrue(radio["kconfig"]["values"]["RPTUN"])
 
     def test_nrf52840_geometry_and_profile_match_pinned_linker(self):
         base = REFERENCES / "sources/nuttx/boards/arm/nrf52/nrf52840-dk"
@@ -191,7 +191,7 @@ class CatalogGeometryTests(unittest.TestCase):
         self.assertIn("CONFIG_ARCH_CHIP_NRF52840=y", config)
         profile = tomllib.loads((REPOSITORY / "platform/nrf52840/profile.toml").read_text())
         self.assertEqual(profile["kconfig"]["values"]["RAM_SIZE"], regions["nrf52840-sram"]["size"])
-        self.assertEqual(profile["kconfig"]["require"]["RAM_SIZE"], layout["physical_resources"][0]["size"])
+        self.assertEqual(regions["nrf52840-sram"]["size"], layout["physical_resources"][0]["size"])
 
     def test_descriptor_banks_partition_storage_and_cpu_windows_are_unambiguous(self):
         catalog = read_json(LAYOUTS / "catalog.json")

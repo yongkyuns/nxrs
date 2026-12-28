@@ -7,9 +7,3 @@ NET_IPv4 = true
 NET_TCP = true
 NET_LOOPBACK = true
 NET_SOCKOPTS = true
-
-[kconfig.require]
-NET_IPv4 = true
-NET_TCP = true
-NET_LOOPBACK = true
-NET_SOCKOPTS = true

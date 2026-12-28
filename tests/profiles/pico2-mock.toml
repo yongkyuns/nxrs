@@ -18,12 +18,3 @@ SMP = false
 NET = false
 DISABLE_PTHREAD = false
 PTHREAD_STACK_DEFAULT = 65536
-
-[kconfig.require]
-ARCH_ARM = true
-ARCH_BOARD_RASPBERRYPI_PICO_2 = true
-ARCH_CHIP_RP23XX = true
-RAM_SIZE = 532480
-SMP = false
-NET = false
-DISABLE_PTHREAD = false

@@ -40,7 +40,3 @@ INIT_ENTRYPOINT = '"temperature_sim_init"'
 INIT_ENTRYNAME = '"temperature_sim_init"'
 USEC_PER_TICK = 1000
 PTHREAD_STACK_DEFAULT = 32768
-
-[kconfig.require]
-HOST_MACOS = true
-SMP = false

@@ -120,9 +120,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `init.priority` | integer. Minimum 1. Maximum 255 | Startup task priority. Defaults to application metadata. |
 | `init.stack-bytes` | integer. Minimum 1 | Entry task stack in bytes. Defaults to application metadata. |
 | `iram-layout` | string | Linker fragment for qualified instruction RAM placement. |
-| `kconfig` | object | Native Kconfig requests and assertions. Symbols omit the CONFIG_ prefix. |
-| `kconfig.require` | object | Assert the effective native symbol value. |
-| `kconfig.require.*` | boolean, integer, string | Native Kconfig literal or "default" to release the inherited setting. |
+| `kconfig` | object | Native Kconfig requests. Symbols omit the CONFIG_ prefix. |
 | `kconfig.values` | object | Request a native symbol value. |
 | `kconfig.values.*` | boolean, integer, string | Native Kconfig literal or "default" to release the inherited setting. |
 | `led` | object. Required fields device | LED set. Defaults to /dev/userleds. |
@@ -160,7 +158,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `resources` | object | Product-defined resource IDs. Multiple devices may share a controller. |
 | `resources.*` | object | Named physical controller or signal. Its ID is chosen by the product. |
 | `resources.*.baud` | integer. Minimum 1. Maximum 4294967295. Examples 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600 | UART line speed in bits per second. Device bindings constrain the allowed values. |
-| `resources.*.binding` | string. Allowed gpio10, gpio_irq, gpio_ppg_falling, i2c0, i2c1, qemu_i2c, qemu_imu_irq, qemu_spi, spi0, spi2, tracker_i2c, uart0, uart1, uart2 | Board resource binding. The BSP supplies its controller kind and registered path. |
+| `resources.*.binding` | string. Allowed gpio10, gpio_irq, gpio_ppg_falling, i2c0, i2c1, pulse_feedback, qemu_i2c, qemu_imu_irq, qemu_spi, spi0, spi2, tracker_i2c, uart0, uart1, uart2 | Board resource binding. The BSP supplies its controller kind and registered path. |
 | `resources.*.frequency` | integer. Minimum 1. Maximum 4294967295. Examples 100000, 400000, 1000000, 2000000, 4000000, 8000000 | I²C or SPI bus frequency in Hz. The connected device driver constrains allowed values. |
 | `resources.*.kconfig` | object | Native pin symbol values, in the BSP pin numbering namespace. A changed table replaces the entire inherited pin assignment. |
 | `resources.*.kconfig.*` | integer. Minimum 0 | Native pin number. |
@@ -197,7 +195,7 @@ These top-level fields are admitted by an overlay, subject to the merge and owne
 - `console` — Console endpoint.
 - `devices` — Product-defined physical device IDs. Each device claims its endpoint once.
 - `hal` — Device and native support provider bindings. Available implementations come from the owning package. An overlay may add an unbound capability.
-- `kconfig` — Native Kconfig requests and assertions. Symbols omit the CONFIG_ prefix.
+- `kconfig` — Native Kconfig requests. Symbols omit the CONFIG_ prefix.
 - `playback` — Recorded IMU and GNSS device inputs for firmware qualification.
 - `remove-aliases` — Remove inherited aliases by ID.
 - `remove-devices` — Remove inherited devices by ID.
@@ -231,6 +229,7 @@ Use a binding available for the selected NuttX board. Its native pin symbols ide
 | `gpio_irq` | gpio-interrupt | `/dev/gpio2` | ESP32S3_DEVKIT_GPIO_IRQ_PIN |  |
 | `i2c0` | i2c | `/dev/i2c0` | ESP32S3_I2C0_SCLPIN, ESP32S3_I2C0_SDAPIN |  |
 | `i2c1` | i2c | `/dev/i2c1` | ESP32S3_I2C1_SCLPIN, ESP32S3_I2C1_SDAPIN |  |
+| `pulse_feedback` | gpio-interrupt | `/dev/gpio2` |  |  |
 | `qemu_i2c` | i2c | `/dev/i2c0` |  |  |
 | `qemu_imu_irq` | gpio-interrupt | `/dev/gpio-sim-imu` |  |  |
 | `qemu_spi` | spi | `/dev/spi2` |  | 0 |
@@ -266,6 +265,7 @@ Use a binding available for the selected NuttX board. Its native pin symbols ide
 | Binding | Kind | Native endpoint | Pin symbols | Chip selects |
 | --- | --- | --- | --- | --- |
 | `i2c0` | i2c | `/dev/i2c0` | RP23XX_I2C0_SCL_GPIO, RP23XX_I2C0_SDA_GPIO |  |
+| `pulse_feedback` | gpio-interrupt | `/dev/gpio14` |  |  |
 | `uart0` | uart | `/dev/ttyS0` | RP23XX_UART0_RX_GPIO, RP23XX_UART0_TX_GPIO |  |
 
 ### sim

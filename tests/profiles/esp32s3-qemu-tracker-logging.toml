@@ -12,9 +12,4 @@ SYSLOG_DEFAULT = false
 SYSLOG_CONSOLE = false
 RAMLOG_BUFSIZE = 8192
 SYSLOG_DEVPATH = '"/dev/kmsg"'
-
-[kconfig.require]
-RAMLOG_NONBLOCKING = false
-SYSLOG_DEFAULT = false
-SYSLOG_CONSOLE = false
 SYSLOG_FILE = false

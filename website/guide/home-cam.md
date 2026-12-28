@@ -47,7 +47,7 @@ width = 160
 height = 120
 jpeg-buffer-bytes = 16384
 
-[kconfig.require]
+[kconfig.values]
 NET = true
 NET_IPv4 = true
 NET_TCP = true

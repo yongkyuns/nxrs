@@ -63,13 +63,6 @@ RAM_UART = true
 RAM_UART_BUFSIZE = 2048
 RAM_UART_POLLING_INTERVAL = 1000
 
-[kconfig.require]
-ESP32S3_SPIRAM = true
-XTENSA_EXTMEM_BSS = true
-ESP32S3_SPIRAM_USER_HEAP = true
-DEBUG_FEATURES = true
-DEBUG_ASSERTIONS = true
-
 [watchdog]
 device = "/dev/watchdog0"
 mode = "runtime"
