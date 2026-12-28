@@ -20,8 +20,8 @@ without changing files and fails for missing or stale output. Commit the source
 and generated SVGs together. Website validation checks reproducibility.
 
 Each SVG has a scalable `viewBox`, a descriptive title, and an accessible text
-alternative. Guide figures generally use an 800-pixel design width, with a
-smaller canvas for compact figures. Their text remains editable.
+alternative. Guide figures typically use an 800-pixel design width, with a smaller canvas for compact figures.
+The tracker telemetry figure also has a narrower phone layout of the same paths. Their text remains editable.
 Check the generated artwork visually when changing labels or routing,
 including both themes and the website's narrower reading width. An SVG that
 parses correctly can still contain overlapping text or ambiguous connections.
@@ -44,6 +44,7 @@ parses correctly can still contain overlapping text or ambiguous connections.
 | [Motion Tracker profile and resource ownership](nxrs-motion-tracker-product.svg) | The dashboard and BLE example from generated configuration to the sensor and radio resources |
 | [Home Cam profile and resource ownership](nxrs-home-cam-product.svg) | Shared camera pipeline, browser fixture and physical resource bindings |
 | [Motion Tracker software communication](nxrs-motion-tracker-software.svg) | Typed acquisition events, latest observations, bounded fusion input, ordered export and app control |
+| [Motion Tracker sensor and diagnostic telemetry](nxrs-motion-tracker-telemetry.svg) | Separate sensor and RAMLOG paths, one communications worker and bounded log admission |
 | [Home Cam software communication](nxrs-home-cam-software.svg) | Capture, independent stream and inference workers, network state and metadata |
 | [IMU profile and resource ownership](nxrs-imu-profile-ownership.svg) | The same IMU application with profile-selected chip, bus and wake resources |
 | [Owner event loop](nxrs-owner-event-loop.svg) | Bounded input, one wait, private state and synchronous handling |

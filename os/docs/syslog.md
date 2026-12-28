@@ -82,11 +82,15 @@ enabled only for qualification. See the [physical CoreS3 benchmark](../../tests/
 
 ### Text over the network
 
+The [Motion Tracker telemetry diagram](../../website/guide/motion-tracker.md#sensor-and-diagnostic-streams)
+shows the task and transport ownership on CoreS3.
+
 Format text on the calling task with `log::info!` and borrowed strings.
 Use the existing bounded byte buffer and native RAMLOG retention. The receiver
 should join admitted chunks and handle incomplete UTF-8 and unknown native
 overwrite loss. Keep high-rate measurements in the typed sensor export
-stream so diagnostics cannot displace sensor samples.
+stream so the communications owner can prioritize sensor work before admitting
+a log chunk.
 
 The [Protobuf log schema](../../service/logging/proto/log.proto) carries raw
 bytes, a chunk sequence and an absent loss count when the native count is

@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="626" viewBox="0 0 800 626" role="img" aria-labelledby="title description">
+  <title id="title">Motion Tracker sensor and diagnostic telemetry</title>
+  <desc id="description">IMU and GNSS acquisition tasks deliver typed measurements into navigation capture (44 KiB requested-heap ceiling) and latest observation storage. Rust and C tasks format diagnostics on their calling tasks and write to the 4,096-byte native NuttX RAMLOG ring, which overwrites its oldest bytes. The application communications worker encodes sensor batches and summaries, then admits a log read of at most 96 bytes per 100 milliseconds when telemetry allows it. The Protobuf LogChunk frame is at most 113 bytes. The existing publication paths send full-rate sensor batches to an authenticated BLE peer and JSON summaries to a TLS collector. Compatible peers can also receive binary logs; each log chunk goes to one selected destination. No additional log worker or queue is required.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8199B1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
+      <feFlood flood-color="#000000" flood-opacity="0.055" result="shadow-color"/>
+      <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
+      <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+      .card { fill: #1A2533; stroke: #34465A; stroke-width: 1.2; }
+      .label { fill: #E5EDF5; font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: #ACBDCE; font-size: 24px; }
+      .edge { fill: none; stroke: #8199B1; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: #ACBDCE; font-size: 16px; }
+    </style>
+  </defs>
+  <rect width="800" height="626" rx="24" fill="#10161F"/>
+
+  <g id="node-sensors">
+      <rect x="44" y="20" width="344" height="86" rx="15" class="card" filter="url(#shadow)"/>
+      <rect x="64" y="44" width="4" height="38" rx="2" fill="#83C5EA"/>
+      <text x="224" y="55" text-anchor="middle" class="label" font-size="29">IMU and GNSS tasks</text>
+      <text x="224" y="85" text-anchor="middle" class="subtitle">Typed measurements</text>
+    </g>
+  <g id="node-callers">
+      <rect x="412" y="20" width="344" height="86" rx="15" class="card" filter="url(#shadow)"/>
+      <rect x="432" y="44" width="4" height="38" rx="2" fill="#F2A06A"/>
+      <text x="592" y="55" text-anchor="middle" class="label" font-size="29">Rust and C tasks</text>
+      <text x="592" y="85" text-anchor="middle" class="subtitle">Formatted syslog text</text>
+    </g>
+  <path id="edge-sensors-capture" data-from="sensors" data-to="capture" d="M216 106 V128" class="edge"/>
+  <path id="edge-callers-ramlog" data-from="callers" data-to="ramlog" d="M584 106 V128" class="edge"/>
+  <g id="node-capture">
+      <rect x="44" y="130" width="344" height="86" rx="15" class="card" filter="url(#shadow)"/>
+
+      <text x="216" y="165" text-anchor="middle" class="label" font-size="29">Navigation buffers</text>
+      <text x="216" y="195" text-anchor="middle" class="subtitle">Capture pool ≤44 KiB</text>
+    </g>
+  <g id="node-ramlog">
+      <rect x="412" y="130" width="344" height="86" rx="15" class="card" filter="url(#shadow)"/>
+
+      <text x="584" y="165" text-anchor="middle" class="label" font-size="29">NuttX RAMLOG</text>
+      <text x="584" y="195" text-anchor="middle" class="subtitle">4,096 B · overwrites oldest</text>
+    </g>
+  <g id="group-comms">
+    <rect x="24" y="242" width="752" height="262" rx="21" fill="#141E2B" stroke="#3B5066" stroke-width="1.2"/>
+    <text x="400" y="279" text-anchor="middle" class="label" font-size="27">App communications worker</text>
+    <g id="node-sensor-codec">
+      <rect x="44" y="298" width="344" height="86" rx="15" class="card" filter="url(#shadow)"/>
+      <rect x="64" y="322" width="4" height="38" rx="2" fill="#83C5EA"/>
+      <text x="224" y="333" text-anchor="middle" class="label" font-size="29">Navigation encoder</text>
+      <text x="224" y="363" text-anchor="middle" class="subtitle">Protobuf / JSON</text>
+    </g>
+    <g id="node-log-codec">
+      <rect x="412" y="298" width="344" height="86" rx="15" class="card" filter="url(#shadow)"/>
+      <rect x="432" y="322" width="4" height="38" rx="2" fill="#F2A06A"/>
+      <text x="592" y="333" text-anchor="middle" class="label" font-size="29">LogChunk Protobuf</text>
+      <text x="592" y="363" text-anchor="middle" class="subtitle">96 B → ≤113 B framed</text>
+    </g>
+    <path id="edge-sensor-codec-admission" data-from="sensor-codec" data-to="admission" d="M216 384 V408" class="edge"/>
+    <path id="edge-log-codec-admission" data-from="log-codec" data-to="admission" d="M584 384 V408" class="edge"/>
+    <g id="node-admission">
+      <rect x="136" y="410" width="528" height="78" rx="15" class="card" filter="url(#shadow)"/>
+
+      <text x="400" y="445" text-anchor="middle" class="label" font-size="29">Ordered transmission</text>
+      <text x="400" y="475" text-anchor="middle" class="subtitle">Sensor work first · logs ≤10/s</text>
+    </g>
+  </g>
+  <path id="edge-capture-sensor-codec" data-from="capture" data-to="sensor-codec" d="M216 216 V296" class="edge"/>
+  <path id="edge-ramlog-log-codec" data-from="ramlog" data-to="log-codec" d="M584 216 V296" class="edge"/>
+  <path id="edge-admission-ble" data-from="admission" data-to="ble" d="M216 488 V528" class="edge"/>
+  <path id="edge-admission-tls" data-from="admission" data-to="tls" d="M584 488 V528" class="edge"/>
+  <g id="node-ble">
+      <rect x="44" y="530" width="344" height="86" rx="15" class="card" filter="url(#shadow)"/>
+
+      <text x="216" y="565" text-anchor="middle" class="label" font-size="29">BLE peer</text>
+      <text x="216" y="595" text-anchor="middle" class="subtitle">Full-rate sensors · logs</text>
+    </g>
+  <g id="node-tls">
+      <rect x="412" y="530" width="344" height="86" rx="15" class="card" filter="url(#shadow)"/>
+
+      <text x="584" y="565" text-anchor="middle" class="label" font-size="29">TLS collector</text>
+      <text x="584" y="595" text-anchor="middle" class="subtitle">Summaries · logs</text>
+    </g>
+
+</svg>
