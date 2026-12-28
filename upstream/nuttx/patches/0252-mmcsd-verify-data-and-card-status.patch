@@ -1,0 +1,656 @@
+Subject: [PATCH] mmcsd: verify SD SPI data and programming status
+
+Enable SD command and data CRC, propagate checked SPI transfer errors,
+verify programming status, and stop incomplete reads before retrying.
+Quarantine an uncertain write and retain the native failure. Report
+initialization failures and sleep between card initialization polls.
+
+diff --git a/drivers/mmcsd/mmcsd_spi.c b/drivers/mmcsd/mmcsd_spi.c
+--- a/drivers/mmcsd/mmcsd_spi.c
++++ b/drivers/mmcsd/mmcsd_spi.c
+@@ -44,6 +44,7 @@
+ 
+ #include <nuttx/arch.h>
+ #include <nuttx/clock.h>
++#include <nuttx/crc16.h>
+ #include <nuttx/mutex.h>
+ #include <nuttx/signal.h>
+ #include <nuttx/spi/spi.h>
+@@ -144,7 +145,6 @@
+ {
+   uint8_t  cmd;
+   uint8_t  resp;
+-  uint8_t  chksum;
+ };
+ 
+ /****************************************************************************
+@@ -179,7 +179,8 @@
+ #define mmcsd_getcid(slot, cid) mmcsd_getcardinfo(slot, cid, &g_cmd10);
+ 
+ static int      mmcsd_recvblock(FAR struct mmcsd_slot_s *slot,
+-                                FAR uint8_t *buffer, int nbytes);
++                                FAR uint8_t *buffer, int nbytes,
++                                FAR bool *complete);
+ #if !defined(CONFIG_MMCSD_READONLY)
+ static int      mmcsd_xmitblock(FAR struct mmcsd_slot_s *slot,
+                                 FAR const uint8_t *buffer, int nbytes,
+@@ -309,69 +310,79 @@
+ 
+ static const struct mmcsd_cmdinfo_s g_cmd0   =
+ {
+-  CMD0,   MMCSD_CMDRESP_R1, 0x95
++  CMD0,   MMCSD_CMDRESP_R1
+ };
+ static const struct mmcsd_cmdinfo_s g_cmd1   =
+ {
+-  CMD1,   MMCSD_CMDRESP_R1, 0xff
++  CMD1,   MMCSD_CMDRESP_R1
+ };
+ static const struct mmcsd_cmdinfo_s g_cmd8   =
+ {
+-  CMD8,   MMCSD_CMDRESP_R7, 0x87
++  CMD8,   MMCSD_CMDRESP_R7
+ };
+ static const struct mmcsd_cmdinfo_s g_cmd9   =
+ {
+-  CMD9,   MMCSD_CMDRESP_R1, 0xff
++  CMD9,   MMCSD_CMDRESP_R1
+ };
+ #if 0 /* Not used */
+ static const struct mmcsd_cmdinfo_s g_cmd10  =
+ {
+-  CMD10,  MMCSD_CMDRESP_R1, 0xff
++  CMD10,  MMCSD_CMDRESP_R1
+ };
+ #endif
+ static const struct mmcsd_cmdinfo_s g_cmd12  =
+ {
+-  CMD12,  MMCSD_CMDRESP_R1, 0xff
++  CMD12,  MMCSD_CMDRESP_R1
+ };
++#if !defined(CONFIG_MMCSD_READONLY)
++static const struct mmcsd_cmdinfo_s g_cmd13  =
++{
++  CMD13,  MMCSD_CMDRESP_R2
++};
++#endif
+ static const struct mmcsd_cmdinfo_s g_cmd16  =
+ {
+-  CMD16,  MMCSD_CMDRESP_R1, 0xff
++  CMD16,  MMCSD_CMDRESP_R1
+ };
+ static const struct mmcsd_cmdinfo_s g_cmd17  =
+ {
+-  CMD17,  MMCSD_CMDRESP_R1, 0xff
++  CMD17,  MMCSD_CMDRESP_R1
+ };
+ static const struct mmcsd_cmdinfo_s g_cmd18  =
+ {
+-  CMD18,  MMCSD_CMDRESP_R1, 0xff
++  CMD18,  MMCSD_CMDRESP_R1
+ };
+ #if !defined(CONFIG_MMCSD_READONLY)
+ static const struct mmcsd_cmdinfo_s g_cmd24  =
+ {
+-  CMD24,  MMCSD_CMDRESP_R1, 0xff
++  CMD24,  MMCSD_CMDRESP_R1
+ };
+ static const struct mmcsd_cmdinfo_s g_cmd25  =
+ {
+-  CMD25,  MMCSD_CMDRESP_R1, 0xff
++  CMD25,  MMCSD_CMDRESP_R1
+ };
+ #endif
+ static const struct mmcsd_cmdinfo_s g_cmd55  =
+ {
+-  CMD55,  MMCSD_CMDRESP_R1, 0xff
++  CMD55,  MMCSD_CMDRESP_R1
+ };
+ static const struct mmcsd_cmdinfo_s g_cmd58  =
+ {
+-  CMD58,  MMCSD_CMDRESP_R3, 0xff
++  CMD58,  MMCSD_CMDRESP_R3
++};
++static const struct mmcsd_cmdinfo_s g_cmd59 =
++{
++  CMD59,  MMCSD_CMDRESP_R1
+ };
+ #if !defined(CONFIG_MMCSD_READONLY)
+ static const struct mmcsd_cmdinfo_s g_acmd23 =
+ {
+-  ACMD23, MMCSD_CMDRESP_R1, 0xff
++  ACMD23, MMCSD_CMDRESP_R1
+ };
+ #endif
+ static const struct mmcsd_cmdinfo_s g_acmd41 =
+ {
+-  ACMD41, MMCSD_CMDRESP_R1, 0xff
++  ACMD41, MMCSD_CMDRESP_R1
+ };
+ 
+ /****************************************************************************
+@@ -530,6 +541,32 @@
+ }
+ #endif
+ 
++/* CRC7 of the command and four argument bytes, followed by the end bit. */
++
++static uint8_t mmcsd_cmdcrc(FAR const uint8_t *packet)
++{
++  uint8_t crc = 0;
++  int i;
++  int bit;
++
++  for (i = 0; i < 5; i++)
++    {
++      uint8_t byte = packet[i];
++      for (bit = 0; bit < 8; bit++)
++        {
++          crc <<= 1;
++          if ((byte ^ crc) & 0x80)
++            {
++              crc ^= 0x09;
++            }
++
++          byte <<= 1;
++        }
++    }
++
++  return (crc << 1) | 1;
++}
++
+ /****************************************************************************
+  * Name: mmcsd_sendcmd
+  *
+@@ -550,6 +587,10 @@
+   uint8_t response = 0xff;
+   int ret;
+   int i;
++  uint8_t packet[5] =
++    {
++      cmd->cmd, arg >> 24, arg >> 16, arg >> 8, arg
++    };
+ 
+   /* Wait until the card is not busy.  Some SD cards will not enter the IDLE
+    * state until CMD0 is sent for the first time, switching the card  to SPI
+@@ -570,24 +611,12 @@
+         }
+     }
+ 
+-  /* Send command code */
+-
+-  SPI_SEND(spi, cmd->cmd);
+-
+-  /* Send command's arguments (should be zero if there are no arguments) */
+-
+-  SPI_SEND(spi, (arg >> 24) & 0xff);
+-  SPI_SEND(spi, (arg >> 16) & 0xff);
+-  SPI_SEND(spi, (arg >> 8) & 0xff);
+-  SPI_SEND(spi, arg & 0xff);
+-
+-  /* Send CRC if needed.  The SPI interface is initialized in non-protected
+-   * mode.  However, the reset command (CMD0) and CMD8 are received by the
+-   * card while it is still in SD mode and, therefore, must have a valid
+-   * CRC field.
+-   */
+-
+-  SPI_SEND(spi, cmd->chksum);
++  for (i = 0; i < 5; i++)
++    {
++      SPI_SEND(spi, packet[i]);
++    }
++
++  SPI_SEND(spi, mmcsd_cmdcrc(packet));
+ 
+   /* Skip stuff byte on CMD12 */
+ 
+@@ -974,6 +1003,20 @@
+     }
+ }
+ 
++static int mmcsd_readcrc(FAR struct mmcsd_slot_s *slot,
++                         FAR const uint8_t *buffer, size_t nbytes)
++{
++  uint16_t crc = (uint16_t)SPI_SEND(slot->spi, 0xff) << 8;
++  crc |= SPI_SEND(slot->spi, 0xff) & 0xff;
++
++  if (IS_SD(slot->type) && crc != crc16xmodem(buffer, nbytes))
++    {
++      return -EILSEQ;
++    }
++
++  return OK;
++}
++
+ /****************************************************************************
+  * Name: mmcsd_getcardinfo
+  *
+@@ -1026,14 +1069,10 @@
+         {
+           for (i = 0; i < 16; ++i)
+             {
+-              *buffer++ = SPI_SEND(spi, 0xff);
++              buffer[i] = SPI_SEND(spi, 0xff);
+             }
+ 
+-          /* CRC receive */
+-
+-          SPI_SEND(spi, 0xff);
+-          SPI_SEND(spi, 0xff);
+-          return OK;
++          return mmcsd_readcrc(slot, buffer, 16);
+         }
+     }
+ 
+@@ -1041,6 +1080,31 @@
+   return -EIO;
+ }
+ 
++/* Use the controller's error-reporting operation when available. */
++
++static int mmcsd_exchangeblock(FAR struct spi_dev_s *spi,
++                               FAR const uint8_t *tx, FAR uint8_t *rx,
++                               size_t nbytes)
++{
++#ifdef CONFIG_SPI_EXCHANGE_CHECKED
++  if (spi->ops->exchange_checked != NULL)
++    {
++      return spi->ops->exchange_checked(spi, tx, rx, nbytes);
++    }
++#endif
++
++  if (tx != NULL)
++    {
++      SPI_SNDBLOCK(spi, tx, nbytes);
++    }
++  else
++    {
++      SPI_RECVBLOCK(spi, rx, nbytes);
++    }
++
++  return OK;
++}
++
+ /****************************************************************************
+  * Name: mmcsd_recvblock
+  *
+@@ -1049,7 +1113,8 @@
+  ****************************************************************************/
+ 
+ static int mmcsd_recvblock(FAR struct mmcsd_slot_s *slot,
+-                           FAR uint8_t *buffer, int nbytes)
++                           FAR uint8_t *buffer, int nbytes,
++                           FAR bool *complete)
+ {
+   FAR struct spi_dev_s *spi = slot->spi;
+   clock_t start;
+@@ -1061,6 +1126,7 @@
+    * received.
+    */
+ 
++  *complete = false;
+   start = START_TIME;
+   do
+     {
+@@ -1078,13 +1144,15 @@
+     {
+       /* Receive the block */
+ 
+-      SPI_RECVBLOCK(spi, buffer, nbytes);
+-
+-      /* Discard the CRC */
+-
+-      SPI_SEND(spi, 0xff);
+-      SPI_SEND(spi, 0xff);
+-      return OK;
++      int ret = mmcsd_exchangeblock(spi, NULL, buffer, nbytes);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      ret = mmcsd_readcrc(slot, buffer, nbytes);
++      *complete = true;
++      return ret;
+     }
+ 
+   ferr("ERROR: Did not receive data token (%02x)\n", token);
+@@ -1104,7 +1172,10 @@
+                            uint8_t token)
+ {
+   FAR struct spi_dev_s *spi = slot->spi;
+-  uint8_t response;
++  uint8_t response = 0xff;
++  uint16_t crc;
++  int ret;
++  int i;
+ 
+   /* Start the block transfer:
+    * 1. 0xff (sync)
+@@ -1117,18 +1188,26 @@
+ 
+   /* Transmit the block to the MMC/SD card */
+ 
+-  SPI_SNDBLOCK(spi, buffer, nbytes);
+-
+-  /* Add the bogus CRC.  By default, the SPI interface is initialized in
+-   * non-protected mode.  However, we still have to send bogus CRC values
+-   */
+-
+-  SPI_SEND(spi, 0xff);
+-  SPI_SEND(spi, 0xff);
+-
+-  /* Now get the data response */
+-
+-  response = SPI_SEND(spi, 0xff);
++  ret = mmcsd_exchangeblock(spi, buffer, NULL, nbytes);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  crc = crc16xmodem(buffer, nbytes);
++  SPI_SEND(spi, crc >> 8);
++  SPI_SEND(spi, crc & 0xff);
++
++  /* Allow fill bytes before the card's data response. */
++
++  for (i = 0; i < 8; i++)
++    {
++      response = SPI_SEND(spi, 0xff);
++      if (response != 0xff)
++        {
++          break;
++        }
++    }
+   if ((response & MMCSD_SPIDR_MASK) != MMCSD_SPIDR_ACCEPTED)
+     {
+       ferr("ERROR: Bad data response: %02x\n", response);
+@@ -1251,6 +1330,7 @@
+   FAR unsigned char *restore = buffer;
+   int retry_count = 0;
+   bool retry_read = true;
++  bool complete;
+   size_t nbytes;
+   off_t offset;
+   uint8_t response;
+@@ -1346,30 +1426,33 @@
+       if (response != MMCSD_SPIR1_OK)
+         {
+           ferr("ERROR: CMD17 failed: R1=%02x\n", response);
++          ret = -EIO;
+           goto errout_with_eio;
+         }
+ 
+       /* Receive the block */
+ 
+-      ret = mmcsd_recvblock(slot, buffer, SECTORSIZE(slot));
++      ret = mmcsd_recvblock(slot, buffer, SECTORSIZE(slot), &complete);
+       if (ret != OK)
+         {
+-          /* A timed-out CMD17 may leave the card in a read operation.
+-           * Stop it before issuing another command. Retry this idempotent
+-           * read once without reinitializing the mounted card.
++          /* A complete block with a bad CRC can be retried directly.
++           * Otherwise stop a possibly incomplete read first.
+            */
+ 
+-          if (ret == -ETIMEDOUT)
++          if (!complete &&
++              mmcsd_sendcmd(slot, &g_cmd12, 0) != MMCSD_SPIR1_OK)
+             {
+-              uint32_t stop = mmcsd_sendcmd(slot, &g_cmd12, 0);
+-              if (stop == MMCSD_SPIR1_OK && retry_read)
+-                {
+-                  retry_read = false;
+-                  SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
+-                  SPI_SEND(spi, 0xff);
+-                  syslog(LOG_WARNING, "MMCSD SPI read timeout: retrying\n");
+-                  goto retry;
+-                }
++              slot->state |= MMCSD_SLOTSTATUS_NOTREADY;
++              goto errout_with_eio;
++            }
++
++          if (retry_read)
++            {
++              retry_read = false;
++              SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
++              SPI_SEND(spi, 0xff);
++              syslog(LOG_WARNING, "MMCSD SPI read error %d: retrying\n", ret);
++              goto retry;
+             }
+ 
+           ferr("ERROR: Failed: to receive the block\n");
+@@ -1386,6 +1469,7 @@
+       if (response != MMCSD_SPIR1_OK)
+         {
+           ferr("ERROR: CMD18 failed: R1=%02x\n", response);
++          ret = -EIO;
+           goto errout_with_eio;
+         }
+ 
+@@ -1393,13 +1477,14 @@
+ 
+       for (i = 0; i < nsectors; i++)
+         {
+-          if (mmcsd_recvblock(slot, buffer, SECTORSIZE(slot)) != 0)
++          ret = mmcsd_recvblock(slot, buffer, SECTORSIZE(slot), &complete);
++          if (ret < 0)
+             {
+-              ferr("ERROR: Failed: to receive the block\n");
+-
+-              /* Send CMD12: Stops transmission */
+-
+-              response = mmcsd_sendcmd(slot, &g_cmd12, 0);
++              if (mmcsd_sendcmd(slot, &g_cmd12, 0) != MMCSD_SPIR1_OK)
++                {
++                  slot->state |= MMCSD_SLOTSTATUS_NOTREADY;
++                }
++
+               goto errout_with_eio;
+             }
+ 
+@@ -1409,6 +1494,12 @@
+       /* Send CMD12: Stops transmission */
+ 
+       response = mmcsd_sendcmd(slot, &g_cmd12, 0);
++      if (response != MMCSD_SPIR1_OK)
++        {
++          slot->state |= MMCSD_SLOTSTATUS_NOTREADY;
++          ret = -EIO;
++          goto errout_with_eio;
++        }
+     }
+ 
+   /* On success, return the number of sectors transfer */
+@@ -1423,7 +1514,8 @@
+ 
+ errout_with_eio:
+   SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
+-  if (retry_count++ < CONFIG_MMCSD_SPIRETRY_COUNT)
++  if (!(slot->state & MMCSD_SLOTSTATUS_NOTREADY) &&
++      retry_count++ < CONFIG_MMCSD_SPIRETRY_COUNT)
+     {
+       buffer = restore;
+       ret = mmcsd_mediainitialize(slot);
+@@ -1439,7 +1531,7 @@
+     }
+ 
+   mmcsd_unlock(slot);
+-  return ret == -ETIMEDOUT ? ret : -EIO;
++  return ret < 0 ? ret : -EIO;
+ }
+ 
+ /****************************************************************************
+@@ -1567,10 +1659,10 @@
+ 
+       /* Then transfer the sector */
+ 
+-      if (mmcsd_xmitblock(slot, buffer, SECTORSIZE(slot), 0xfe) != 0)
+-        {
+-          ferr("ERROR: Block transfer failed\n");
+-          goto errout_with_lock;
++      ret = mmcsd_xmitblock(slot, buffer, SECTORSIZE(slot), 0xfe);
++      if (ret < 0)
++        {
++          goto errout_transfer;
+         }
+     }
+   else
+@@ -1609,10 +1701,10 @@
+ 
+       for (i = 0; i < nsectors; i++)
+         {
+-          if (mmcsd_xmitblock(slot, buffer, SECTORSIZE(slot), 0xfc) != 0)
++          ret = mmcsd_xmitblock(slot, buffer, SECTORSIZE(slot), 0xfc);
++          if (ret < 0)
+             {
+-              ferr("ERROR: Failed: to receive the block\n");
+-              goto errout_with_lock;
++              goto errout_transfer;
+             }
+ 
+           buffer += SECTORSIZE(slot);
+@@ -1637,6 +1729,16 @@
+       goto errout_programming;
+     }
+ 
++  /* The accepted data response precedes internal programming. Check
++   * final card status for programming and media errors.
++   */
++
++  if (mmcsd_sendcmd(slot, &g_cmd13, 0) != 0)
++    {
++      ret = -EIO;
++      goto errout_transfer;
++    }
++
+   SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
+   SPI_SEND(spi, 0xff);
+   mmcsd_unlock(slot);
+@@ -1644,6 +1746,14 @@
+   /* The success return value is the number of sectors written */
+ 
+   return nsectors;
++
++errout_transfer:
++  /* A transfer or final status failed while we still own the SPI bus. */
++
++  SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
++  slot->state |= MMCSD_SLOTSTATUS_NOTREADY;
++  mmcsd_unlock(slot);
++  goto report_failure;
+ 
+ errout_programming:
+   /* The write outcome is unknown. The shared bus has already been
+@@ -1652,7 +1762,9 @@
+ 
+   slot->state |= MMCSD_SLOTSTATUS_NOTREADY;
+   nxmutex_unlock(&slot->lock);
+-  syslog(LOG_ERR, "MMCSD write completion failed: sector=%" PRIuOFF
++
++report_failure:
++  syslog(LOG_ERR, "MMCSD write failed: sector=%" PRIuOFF
+          " count=%u error=%d\n", start_sector, nsectors, ret);
+   return ret;
+ 
+@@ -1809,6 +1921,7 @@
+    */
+ 
+   slot->state |= MMCSD_SLOTSTATUS_NOTREADY;
++  slot->type = MMCSD_CARDTYPE_UNKNOWN;
+ 
+   /* Check if there is a card present in the slot.  This is normally a
+    * matter is of GPIO sensing and does not really involve SPI, but by
+@@ -1873,12 +1986,10 @@
+ 
+   if (result != MMCSD_SPIR1_IDLESTATE)
+     {
+-      ferr("ERROR: Send CMD0 failed: R1=%02" PRIx32 "\n", result);
++      syslog(LOG_WARNING, "MMCSD CMD0 failed: R1=%02" PRIx32 "\n", result);
+       SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
+       return -EIO;
+     }
+-
+-  slot->type = MMCSD_CARDTYPE_UNKNOWN;
+ 
+   /* Check for SDHC Version 2.x.  CMD 8 is reserved on SD version 1.0 and
+    * MMC.
+@@ -1894,6 +2005,17 @@
+            MMCSD_SPIR7_VOLTAGE_27) &&
+           ((slot->r7 & MMCSD_SPIR7_ECHO_MASK) == 0xaa))
+         {
++          /* Enable CRC before the SD card leaves its idle state. */
++
++          result = mmcsd_sendcmd(slot, &g_cmd59, 1);
++          if (result != MMCSD_SPIR1_IDLESTATE)
++            {
++              syslog(LOG_WARNING, "MMCSD CMD59 failed: R1=%02" PRIx32
++                     "\n", result);
++              SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
++              return -EIO;
++            }
++
+           /* Try CMD55/ACMD41 for up to 1 second or until the card exits
+            * the IDLE state
+            */
+@@ -1914,9 +2036,16 @@
+                     }
+                 }
+ 
++              nxsched_usleep(1000);
+               elapsed = ELAPSED_TIME(start);
+             }
+           while (elapsed < MMCSD_DELAY_1SEC);
++
++          if (elapsed >= MMCSD_DELAY_1SEC)
++            {
++              syslog(LOG_WARNING, "MMCSD ACMD41 timeout: R1=%02" PRIx32
++                     "\n", result);
++            }
+ 
+           /* Check if ACMD41 was sent successfully */
+ 
+@@ -1997,6 +2126,7 @@
+                 }
+             }
+ 
++          nxsched_usleep(1000);
+           elapsed = ELAPSED_TIME(start);
+         }
+       while (elapsed < MMCSD_DELAY_1SEC);
+@@ -2005,13 +2135,22 @@
+         {
+           ferr("ERROR: Failed to exit IDLE state\n");
+           SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
++          slot->type = MMCSD_CARDTYPE_UNKNOWN;
+           return -EIO;
+         }
++
++      if (IS_SD(slot->type) &&
++          mmcsd_sendcmd(slot, &g_cmd59, 1) != MMCSD_SPIR1_OK)
++        {
++          slot->type = MMCSD_CARDTYPE_UNKNOWN;
++          SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
++          return -EIO;
++        }
+     }
+ 
+   if (slot->type == MMCSD_CARDTYPE_UNKNOWN)
+     {
+-      ferr("ERROR: Failed to identify card\n");
++      syslog(LOG_WARNING, "MMCSD card identification failed: R1=%02" PRIx32 "\n", result);
+       SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
+       return -EIO;
+     }
+@@ -2022,7 +2161,8 @@
+   result = mmcsd_getcsd(slot, csd);
+   if (result != OK)
+     {
+-      ferr("ERROR: mmcsd_getcsd(CMD9) failed: %" PRId32 "\n", result);
++      syslog(LOG_WARNING, "MMCSD CSD read failed: %d\n", (int)result);
++      slot->type = MMCSD_CARDTYPE_UNKNOWN;
+       SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
+       return -EIO;
+     }

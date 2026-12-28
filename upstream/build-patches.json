@@ -210,7 +210,9 @@
       "0247-esp32s3-spi-dma-wire-deadline.patch",
       "0248-ram-uart-publish-reserved-tx.patch",
       "0249-mmcsd-spi-lock-errors.patch",
-      "0250-mmcsd-release-bus-during-programming.patch"
+      "0250-mmcsd-release-bus-during-programming.patch",
+      "0251-esp32s3-sdmmc-attach-result.patch",
+      "0252-mmcsd-verify-data-and-card-status.patch"
     ]
   },
   "mcuboot": {

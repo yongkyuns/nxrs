@@ -2218,6 +2218,28 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
             ], check=True, timeout=30)
             subprocess.run([str(binary)], check=True, timeout=10)
 
+    def test_mmcsd_spi_data_integrity(self):
+        source, upstream, _, _ = self.fixture("nuttx")
+        result = self.apply("nuttx", source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        code = (source / "drivers/mmcsd/mmcsd_spi.c").read_text()
+        crc = (upstream / "libs/libc/misc/lib_crc16xmodem.c").read_text()
+        crc = crc[crc.index("static const uint16_t crc16xmodem_tab"):]
+        functions = [crc] + [function_definition(code, signature) for signature in (
+            "static uint8_t mmcsd_cmdcrc(", "static int mmcsd_readcrc(",
+            "static int mmcsd_exchangeblock(")]
+        sdio = (source / "arch/xtensa/src/esp32s3/esp32s3_sdmmc.c").read_text()
+        functions.append(function_definition(sdio, "static int esp32s3_attach("))
+        (self.base / "mmcsd-integrity-functions.h").write_text("\n\n".join(functions))
+        executable = self.base / "mmcsd-integrity"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+            "-I", str(self.base), str(ROOT / "tests/nuttx-std/mmcsd-integrity.c"),
+            "-o", str(executable),
+        ], check=True, timeout=30)
+        subprocess.run([str(executable)], check=True, timeout=10)
+
     def test_ram_uart_publishes_only_reserved_tx_bytes(self):
         source, upstream, _, _ = self.fixture("nuttx")
         self.assertEqual(self.apply("nuttx", source).returncode, 0)

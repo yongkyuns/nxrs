@@ -98,25 +98,60 @@ int esp32s3_spi2_cmddata(struct spi_dev_s *dev, uint32_t devid, bool command)
 #ifdef CONFIG_ESP32S3_M5_CORES3_SD
 static int cores3_sd_power_cycle(struct i2c_master_s *i2c)
 {
+  struct i2c_config_s config =
+  {
+    .frequency = I2C_SPEED_STANDARD,
+    .address = AXP2101_ADDR,
+    .addrlen = 7,
+  };
+  uint8_t reg = 0x90;
+  uint8_t enabled;
   int ret;
 
-  /* The PMIC can retain card power across a processor reset. Reset the
-   * card before registering either SPI device. Avoid supplying power
-   * through CLK, MOSI, CS or the shared MISO/D/C pin while ALDO4 is off.
-   * SD Physical Layer 6.4.1.5 requires VDD below 0.5 V for at least 1 ms.
+  /* The PMIC retains card power across a processor reset. The board has
+   * 10 kΩ pull-ups on all three SPI signals to the unswitched 3.3 V rail.
+   * An input on MISO alone does not prevent power through the card's
+   * signal pins. First deselect a powered card and clock it to release DO.
    */
 
-  esp_gpiowrite(SD_CS, false);
+  esp_gpiowrite(SD_CS, true);
   esp_configgpio(SD_CS, OUTPUT);
+  esp_configgpio(LCD_DC, INPUT);
   esp_gpiowrite(CONFIG_ESP32S3_SPI2_CLKPIN, false);
   esp_configgpio(CONFIG_ESP32S3_SPI2_CLKPIN, OUTPUT);
+  ret = i2c_writeread(i2c, &config, &reg, 1, &enabled, 1);
+  if (ret < 0 || (enabled & SD_POWER) != 0)
+    {
+      esp_gpiowrite(CONFIG_ESP32S3_SPI2_MOSIPIN, true);
+      esp_configgpio(CONFIG_ESP32S3_SPI2_MOSIPIN, OUTPUT);
+      for (int i = 0; i < 8; i++)
+        {
+          up_udelay(2);
+          esp_gpiowrite(CONFIG_ESP32S3_SPI2_CLKPIN, true);
+          up_udelay(2);
+          esp_gpiowrite(CONFIG_ESP32S3_SPI2_CLKPIN, false);
+        }
+    }
+
+  if (ret < 0)
+    {
+      return ret;
+    }
+
+  /* SD Physical Layer 6.4.1.5 requires VDD below 0.5 V for at least
+   * 1 ms. Hold every signal low during the power-off interval, including
+   * the shared LCD D/C and MISO pin after the card has released it.
+   */
+
   esp_gpiowrite(CONFIG_ESP32S3_SPI2_MOSIPIN, false);
   esp_configgpio(CONFIG_ESP32S3_SPI2_MOSIPIN, OUTPUT);
-  esp_configgpio(LCD_DC, INPUT);
+  esp_gpiowrite(LCD_DC, false);
+  esp_configgpio(LCD_DC, OUTPUT);
 
   ret = cores3_set_bits(i2c, AXP2101_ADDR, 0x90, SD_POWER, 0);
   if (ret >= 0)
     {
+      esp_gpiowrite(SD_CS, false);
       ret = nxsig_usleep(50000);
     }
 
@@ -139,6 +174,10 @@ static int cores3_sd_power_cycle(struct i2c_master_s *i2c)
       ret = nxsig_usleep(40000);
     }
 
+  /* Restore MISO to input before the controller starts clocking. */
+
+  esp_gpiowrite(SD_CS, true);
+  esp_configgpio(LCD_DC, INPUT | PULLUP);
   return ret;
 }
 #endif

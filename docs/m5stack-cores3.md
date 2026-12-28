@@ -191,10 +191,12 @@ MMCSD driver's bus lock is interrupted, it releases its slot lock and returns
 the original error before changing SPI configuration or pins.
 
 The card has its own 3.3 V rail (AXP2101 ALDO4), which can remain powered
-during a processor reset. Before registering the LCD or card, the board
-disables this rail for 50 ms with SD CS, MOSI and SCK low and MISO configured
-as an input. It then enables the rail and allows 40 ms for power to stabilize.
-Only the boot sequence resets card power. A mounted filesystem must never
+during a processor reset. The CoreS3 schematic connects 10 kΩ pull-ups on
+MOSI, SCK and MISO to the unswitched 3.3 V rail. The board deselects a powered
+card and supplies release clocks, then drives all four SD signals low during
+the 50 ms rail-off interval. It allows 40 ms for power to stabilize and
+restores MISO as an input before clocking the card. Only the boot sequence
+resets card power. A mounted filesystem must never
 lose power as part of an automatic I/O retry.
 
 The effective configuration uses both CPUs, a 1 ms scheduler tick, 400 kHz
@@ -203,8 +205,11 @@ card identification and 20 MHz SPI transfers in mode 0.
 of at least 64 bytes. FAT uses indirect sector transfers
 (`FAT_FORCE_INDIRECT`) so a filesystem operation does not retain the bus
 for an arbitrarily large multi-block request. MMCSD automatic reinitialization
-on I/O failure is disabled. The driver stops an interrupted single-sector read and retries the same
-sector once after a data-token timeout. During accepted write programming,
+on I/O failure is disabled. The driver enables SD command and data CRC,
+uses checked SPI exchanges when available and verifies a write's final card
+status. It retries a failed single-sector read once, after stopping an
+incomplete transfer or consuming a complete block with a bad CRC.
+During accepted write programming,
 the driver retains the card mutex, deselects the card, sends release clocks
 and releases SPI ownership between 1 ms readiness polls. Each acquisition
 restores the SD mode, word width and clock. The 500 ms programming deadline
@@ -220,18 +225,16 @@ errors and overflows explicitly. The LCD can acquire SPI while the card
 programs a block. Command and data-token waits still hold SPI, so their
 native timeouts remain part of the worst-case display latency.
 
-The native lock regression covers an interrupted acquisition, a successful
-retry, programming completion after LCD access, programming timeout and
-interrupted bus reacquisition. CoreS3 SPI traces showed a card that could
-remain busy across processor resets. Resetting the rail recovered mounting
-on successive warm boots. The same card accepted a sector write but remained
-busy until the 500 ms deadline at both 20 MHz and 10 MHz. It subsequently
-also failed to complete card initialization, including with the rail disabled
-for one second and with the earlier firmware that had mounted it. The raw
-block test could not open the card. The programming fault still needs
-isolation with known-good media or measurement of the SD power rail.
-The normal firmware starts the tracker and reports unavailable storage in
-these conditions. The matched product build adds 692 bytes of flash code
-and 64 bytes of flash read-only data, with unchanged static internal RAM.
+The native regressions cover interrupted lock acquisition, programming
+completion and timeout, checked transfer failures and CRC rejection.
+During CoreS3 qualification, a card accepted sector writes but remained
+busy past 500 ms at both 20 MHz and 10 MHz. It subsequently remained in its
+initialization state even with a separate CRC-enabled, polled SPI sequence
+and the ESP32-S3 one-bit SDMMC controller. A long card-power interruption,
+a temporary 3.4 V regulator setting and a complete PMIC power-on reset
+did not recover it. The normal firmware reports the initialization failure
+and starts the tracker without persistent storage. The exact electrical or
+media cause requires a known-good card or measurement of the SD supply.
+The current card cannot be formatted until it becomes ready.
 Concurrent SD/LCD lock-hold time and touch response with sustained logging
 remain unqualified.
