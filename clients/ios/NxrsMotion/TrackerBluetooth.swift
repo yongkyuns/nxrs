@@ -117,6 +117,7 @@ struct TrackerTransportProbe: Codable, Sendable {
     var peakRelayBytes = 0
     var largestGapBytes: UInt32 = 0
     var firstGapOffset: UInt32?
+    var lastRecovery: String?
 
     mutating func received(_ packet: Data, expected: UInt32) {
         let size = UInt32(packet.count - 4)
@@ -176,7 +177,7 @@ struct TrackerPresentation: Sendable {
     }
 
     private var attempt = UUID()
-    private lazy var connection = TrackerConnection(voice: voice, present: { [weak self] snapshot in
+    private lazy var connection = TrackerConnection(voiceSession: voice ? VoiceSession() : nil, present: { [weak self] snapshot in
         self?.presentation = snapshot
     }, authenticated: { [weak self] pairing, attempt in
         guard let self, self.attempt == attempt else { return }
@@ -377,10 +378,10 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         }
     }
 
-    init(voice: Bool = false, present: @escaping @MainActor @Sendable (TrackerPresentation) -> Void,
+    init(voiceSession: VoiceSession? = nil, present: @escaping @MainActor @Sendable (TrackerPresentation) -> Void,
          authenticated: @escaping @MainActor @Sendable (TrackerPairing, UUID) -> Void = { _, _ in }) {
         updates = TrackerUpdates(present: present)
-        voiceSession = voice ? VoiceSession() : nil
+        self.voiceSession = voiceSession
         self.authenticated = authenticated
     }
 
@@ -468,6 +469,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var pairedTracker: UUID?
     private var discovery = TrackerDiscovery()
     private var foreground = true
+    private var canConnect: Bool { foreground || voiceSession != nil }
     private var retries = 0
     private var frames = TrackerExportFrames()
     private var capture = TrackerHistory()
@@ -539,7 +541,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     }
 
     private func connect() {
-        guard foreground, presentation.active, pairingKey != nil else { return }
+        guard canConnect, presentation.active, pairingKey != nil else { return }
         presentation.status = pairedTracker == nil ? "Looking for \(deviceName)" : "Reconnecting to \(deviceName)"
         if let manager {
             beginDiscovery(manager)
@@ -554,7 +556,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     }
 
     private func beginDiscovery(_ central: CBCentralManager) {
-        guard foreground, presentation.active, peripheral == nil, central.state == .poweredOn else { return }
+        guard canConnect, presentation.active, peripheral == nil, central.state == .poweredOn else { return }
         if disconnectingPeer != nil {
             connectAfterDisconnect = true
             return
@@ -649,6 +651,9 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         guard foreground != value else { return }
         foreground = value
         guard presentation.active else { return }
+        // CoreBluetooth wakes the voice owner for its subscribed notifications
+        // even while the screen is locked. Motion tracking still pauses.
+        if voiceSession != nil { return }
         if value {
             retries = 0
             connect()
@@ -660,6 +665,9 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     }
 
     private func recover(_ message: String) {
+        #if DEBUG
+        transportProbe.lastRecovery = message
+        #endif
         guard pairedTracker != nil || retries < 3 else {
             stop(message)
             return
@@ -1255,7 +1263,7 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard central === manager, foreground, presentation.active, self.peripheral == nil, disconnectingPeer == nil else { return }
+        guard central === manager, canConnect, presentation.active, self.peripheral == nil, disconnectingPeer == nil else { return }
         let exportOffered = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?
             .contains(exportService.uuid) == true
         switch discovery.offer(peripheral.identifier) {
@@ -1268,7 +1276,7 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
             // address changed on reboot, authenticate another candidate
             // with the saved key instead of waiting on a stale identifier.
             queue.asyncAfter(deadline: .now() + .seconds(2)) { [weak self, weak central, peripheral] in
-                guard let self, let central, self.generation == token, self.foreground,
+                guard let self, let central, self.generation == token, self.canConnect,
                       self.presentation.active, self.peripheral == nil,
                       self.disconnectingPeer == nil, central === self.manager else { return }
                 self.requiresExport = exportOffered
@@ -1430,7 +1438,10 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
             #if DEBUG
             transportProbe.peakBufferedBytes = max(transportProbe.peakBufferedBytes, notificationStream.bufferedCount)
             #endif
-            guard let accepted else { return }
+            guard let accepted else {
+                if voiceSession != nil { pump() }
+                return
+            }
             #if DEBUG
             transportProbe.contiguousBytes += accepted.count
             #endif
@@ -1451,6 +1462,8 @@ extension TrackerConnection: CBCentralManagerDelegate, CBPeripheralDelegate {
             self.relayBytes -= data.count
             self.relaySending = false
             if error != nil { self.recover("Secure connection closed") }
+            else if self.voiceSession != nil { self.pump() }
         })
+        if voiceSession != nil { pump() }
     }
 }

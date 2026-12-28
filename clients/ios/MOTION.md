@@ -179,9 +179,12 @@ and its acquisition path are unchanged.
 
 ### Build with local models
 
-The pinned Cactus 4.2.2 ARM64 archives declare a minimum of iOS 27.2. Use an
-Xcode SDK and device that support that version. The ordinary iOS 16+ app build
-and CI can run without downloading the model package.
+The pinned Cactus 4.2.2 ARM64 archives declare iOS 27.2 in their build
+metadata. The native library also links against iOS 27.0 and ran the actual
+models on an iPhone 14 Pro with iOS 27.0.1. The voice build therefore targets
+iOS 27.0 and retains the linker warning about the newer vendor archive.
+The ordinary iOS 16+ app build and CI can run without downloading the model
+package.
 
 ```sh
 python3 clients/ios/ci/prepare_voice.py target/phone-voice
@@ -224,10 +227,58 @@ commands came from the Daniel voice. More real wearable speech is needed
 to establish recognition quality. The simulator also ran the actual linked
 Whistle/Needle provider on a timer recording twice and on silence (0.23–2.84 s
 cold, 0.04–0.72 s warm for the spoken command, using the local iOS 27.0 simulator
-with a qualification-only deployment override). The supported build retains
-the vendor's 27.2 minimum. Physical Nordic BLE, locked-phone and
-release-to-reply latency qualification remain open. The companion currently
-pauses when backgrounded.
+with a qualification-only deployment override). The iPhone qualification
+below exercises the same native library on iOS 27.0.1.
+
+### Locked-phone response timing
+
+With an active voice connection, the iPhone continues to receive subscribed
+BLE notifications while locked using the CoreBluetooth central background
+mode. Motion Tracker continues to pause its own recording on backgrounding.
+Explicit Disconnect retires the voice connection. The background session
+qualification assumes the app has been opened after unlocking the phone.
+
+An iPhone 14 Pro (iOS 27.0.1) connected to an independent Mac BLE
+peripheral using the firmware's 16 kHz ADPCM codec, the notification/ACK
+transport and TLS 1.2 PSK. The Mac paced a recorded note command at 50
+blocks/s and timed Finish to its matching authenticated reply. The
+physical phone ran recognition and saved the note.
+
+| Phone state | Successful replies | Median | Range |
+| --- | ---: | ---: | ---: |
+| Foreground | 5/5 | 176 ms | 174–240 ms |
+| Locked, active session | 5/5 | 807 ms | 717–830 ms |
+| Locked, reconnected session | 5/5 | 801 ms | 784–807 ms |
+
+After two idle intervals longer than a minute, the first attempted command
+encountered a closed connection. The phone reauthenticated while locked;
+the five reconnected measurements above succeeded. First-command delivery
+after extended idle remains a qualification gate
+([#764](https://github.com/yongkyuns/nxrs/issues/764)). The wearable hardware
+itself was emulated on the Mac.
+
+Repeat with the [Mac BLE fixture](ci/voice_locked_peer.py) (Python 3.13+,
+Swift, Rust). It generates a one-use lab key and an ADPCM command using
+the production codec. Use a model-enabled Debug build installed on a paired
+iPhone. Copy the lab key into the app container and launch the test screen.
+
+```sh
+python3.13 clients/ios/ci/voice_locked_peer.py target/voice-locked
+# In another terminal:
+xcrun devicectl device copy to --device "$IPHONE" \
+  --domain-type appDataContainer --domain-identifier org.nxrs.motion \
+  --source target/voice-locked/voice-qualification-key \
+  --destination Documents/voice-qualification-key
+xcrun devicectl device process launch --device "$IPHONE" \
+  --terminate-existing org.nxrs.motion --voice-qualification
+```
+
+Enter `foreground 5` in the Mac fixture after TLS authentication, then lock
+the phone and enter `locked 5`. Repeat after at least a minute of idle.
+Check the device's lock state using `devicectl device info lockState`.
+The qualification screen uses a separate note store. Connection transitions
+and recovery reasons are available in `Documents/voice-qualification-status.txt`.
+
 
 Repeat the Mac comparison using
 [voice_benchmark.py](ci/voice_benchmark.py) and
