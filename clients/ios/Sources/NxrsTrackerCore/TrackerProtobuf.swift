@@ -4,6 +4,19 @@ import SwiftProtobuf
 /// Convert the shared wire schema into the recording and presentation types.
 /// Validate an entire bounded batch before publishing any of its readings.
 enum TrackerProtobuf {
+    static func decodeLog(_ payload: Data) throws -> TrackerSyslog {
+        let message: Nxrs_Logging_V1_LogChunk
+        do {
+            message = try Nxrs_Logging_V1_LogChunk(serializedBytes: payload)
+        } catch {
+            throw TrackerFrames.FrameError.invalidRecord
+        }
+        guard message.isInitialized, !message.hasLostBytes else {
+            throw TrackerFrames.FrameError.invalidRecord
+        }
+        return try TrackerSyslog(sequence: message.sequence, bytes: message.data)
+    }
+
     static func decode(_ payload: Data, scales: [[Float]?], temperatureAvailable: Bool, emit: (TrackerMeasurement) -> Void) throws {
         let invalid = TrackerFrames.FrameError.invalidRecord
         let batch: Nxrs_Telemetry_V1_SensorBatch

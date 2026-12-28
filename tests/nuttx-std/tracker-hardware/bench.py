@@ -15,6 +15,11 @@ import tempfile
 import time
 
 
+repo_tools = Path(__file__).resolve().parent / "../../../tools/log-stream"
+if repo_tools.is_dir():
+    sys.path.insert(0, str(repo_tools))
+from log_wire import TAG as LOG_TAG, decode_protobuf, read_frame_async
+
 UUID = "3cb1de6e-a955-49b7-be4f-c4572d3f"
 SERVICE, INGRESS, EGRESS = (UUID + suffix for suffix in ("3400", "3401", "3402"))
 FRAME_LIMIT = 768
@@ -78,11 +83,15 @@ async def collect(address, port):
         session = next(sessions)
         event("tls_connected", session=session)
         try:
-            while raw := await asyncio.wait_for(reader.readline(), 180):
-                if json.loads(raw).get("kind") == "syslog":
-                    chunk = syslog_chunk(raw)
+            while (record := await asyncio.wait_for(read_frame_async(reader, SUMMARY_LIMIT), 180)) is not None:
+                raw, complete = record
+                if not complete:
+                    raise ValueError("incomplete collector record")
+                if raw[0] == LOG_TAG or json.loads(raw).get("kind") == "syslog":
+                    chunk = decode_protobuf(raw) if raw[0] == LOG_TAG else syslog_chunk(raw)
                     event("syslog", session=session, sequence=chunk["seq"],
-                          hex=chunk["hex"], native_loss="unknown")
+                          hex=chunk["hex"], native_loss="unknown",
+                          wire_bytes=len(raw), raw_bytes=len(chunk["hex"]) // 2)
                 else:
                     event("upload", session=session, received_ms=summary_time(raw))
         except (KeyError, OSError, TimeoutError, TypeError, ValueError) as err:

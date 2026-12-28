@@ -2,11 +2,20 @@
 name = "nxrs-log-router"
 version.workspace = true
 edition.workspace = true
+build = "../../tools/protobuf-codegen/cargo/encode_telemetry.rs"
 
 [lib]
 name = "logging"
+
+[features]
+telemetry = ["dep:micropb", "dep:arrayvec", "dep:nxrs-protobuf-codegen"]
 
 [dependencies]
 log = { version = "0.4", features = ["std"] }
 nxrs-text = { path = "../../shared/text" }
 nxrs-os = { path = "../../os" }
+micropb = { version = "=0.8.0", default-features = false, features = ["encode", "enable-64bit", "container-arrayvec-0-7"], optional = true }
+arrayvec = { version = "0.7", default-features = false, optional = true }
+
+[build-dependencies]
+nxrs-protobuf-codegen = { path = "../../tools/protobuf-codegen", optional = true }

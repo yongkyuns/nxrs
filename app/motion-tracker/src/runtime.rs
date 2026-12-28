@@ -89,6 +89,7 @@ impl Options {
         let mut collector = None;
         let mut pin = None;
         let mut report_interval = None;
+        let mut collector_log_format = None;
         let mut tile_relay = None;
         let mut tile_pin = None;
         let mut time_relay = None;
@@ -116,6 +117,13 @@ impl Options {
                 "--wifi-open" => wifi_open = true,
                 "--collector" => collector = Some(value(&mut args)?),
                 "--collector-pin" => pin = Some(value(&mut args)?),
+                "--collector-log-format" => {
+                    collector_log_format = Some(match value(&mut args)?.as_str() {
+                        "json" => logging::wire::Encoding::Json,
+                        "protobuf" => logging::wire::Encoding::Protobuf,
+                        _ => return Err(io::ErrorKind::InvalidInput.into()),
+                    });
+                }
                 "--cellular-report-secs" | "--collector-report-secs" => {
                     let seconds = value(&mut args)?
                         .parse()
@@ -171,15 +179,16 @@ impl Options {
             }
         }
         let collector = match (collector, pin) {
-            (None, None) if report_interval.is_none() => None,
+            (None, None) if report_interval.is_none() && collector_log_format.is_none() => None,
             (Some(address), Some(pin)) => Some(Collector {
                 endpoint: Endpoint::parse(&address, &pin)?,
                 interval: report_interval.unwrap_or(Duration::from_secs(60)),
+                log_format: collector_log_format.unwrap_or_default(),
             }),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--collector and --collector-pin require each other. --collector-report-secs requires a collector",
+                    "--collector and --collector-pin require each other. --collector-report-secs and --collector-log-format require a collector",
                 ));
             }
         };
@@ -318,7 +327,7 @@ fn sensor_event(
 pub(super) const USAGE: &[&str] = &[
     "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble]",
     "  [--cellular-apn APN] [--wifi-ssid SSID (--wifi-open | --wifi-password-file PATH)]",
-    "  [--collector IPv4:PORT --collector-pin SHA256 [--collector-report-secs 1..86400]]",
+    "  [--collector IPv4:PORT --collector-pin SHA256 [--collector-report-secs 1..86400] [--collector-log-format json|protobuf]]",
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
     "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18]",
@@ -1112,6 +1121,17 @@ mod tests {
         let timed = |secs| parse(&[&args[..], &["--cellular-report-secs", secs]].concat());
         assert!(timed("0").is_err());
         assert!(timed("86401").is_err());
+        assert!(parse(&["--collector-log-format", "protobuf"]).is_err());
+        assert!(parse(&[&args[..], &["--collector-log-format", "bad"]].concat()).is_err());
+        let binary = parse(&[&args[..], &["--collector-log-format", "protobuf"]].concat()).unwrap();
+        assert_eq!(
+            binary.collector.unwrap().log_format,
+            logging::wire::Encoding::Protobuf
+        );
+        assert_eq!(
+            parse(&args).unwrap().collector.unwrap().log_format,
+            logging::wire::Encoding::Json
+        );
         assert_eq!(
             timed("5").unwrap().collector.unwrap().interval,
             Duration::from_secs(5)

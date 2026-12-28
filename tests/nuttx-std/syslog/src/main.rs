@@ -11,6 +11,7 @@ use std::time::Instant;
 
 mod format_parity;
 mod formats;
+mod wire_formats;
 
 const ITERATIONS: usize = 10_000;
 const STACK: usize = 16 * 1024;
@@ -263,6 +264,7 @@ fn main() {
         let after = ALLOCATOR.snapshot();
         assert!(after.alloc > before.alloc && after.dealloc > before.dealloc);
         formats::compare_all(&mut reader);
+        wire_formats::compare(&mut reader);
         let native_before = native_requests();
         let rust_before = ALLOCATOR.snapshot();
         format_parity::check();

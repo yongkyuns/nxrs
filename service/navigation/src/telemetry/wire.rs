@@ -5,6 +5,22 @@ use std::fmt::{self, Write};
 use std::io;
 use text::{FixedDecimal, Text};
 
+/// One retained wire frame. JSON snapshots and negotiated binary messages use
+/// the same publisher slot, preserving byte identity across partial writes.
+pub enum Frame<const N: usize> {
+    Text(Text<N>),
+    Binary(arrayvec::ArrayVec<u8, N>),
+}
+
+impl<const N: usize> AsRef<[u8]> for Frame<N> {
+    fn as_ref(&self) -> &[u8] {
+        match self {
+            Self::Text(text) => text.as_ref(),
+            Self::Binary(bytes) => bytes.as_slice(),
+        }
+    }
+}
+
 // JSON numbers retain the reading's f32 precision. Use a stack buffer so
 // packet encoding doesn't link the general-purpose float formatting path.
 struct JsonReading(f32);
@@ -233,6 +249,12 @@ fn encode(
     const TEMPERATURE: &str = ",\"temperature_version\":1";
     if scales.is_some() && out.bytes().len() + TEMPERATURE.len() + end.len() <= 768 {
         out.write_str(TEMPERATURE)?;
+    }
+    // Preserve the legacy capability and existing advertisement priorities.
+    // A peer requests the binary variant only if this additional field fits.
+    const LOG_PROTOBUF: &str = ",\"syslog_protobuf\":1";
+    if end == SYSLOG_END && out.bytes().len() + LOG_PROTOBUF.len() + end.len() <= 768 {
+        out.write_str(LOG_PROTOBUF)?;
     }
     out.write_str(end)
 }
@@ -767,6 +789,7 @@ mod tests {
         assert_eq!(&limited.bytes()[exact.len()..], frame.bytes());
 
         let body = line.strip_suffix(",\"syslog_version\":1}\n").unwrap();
+        let body = body.strip_suffix(",\"syslog_protobuf\":1").unwrap_or(body);
         let body = body
             .strip_suffix(",\"temperature_version\":1")
             .unwrap_or(body);

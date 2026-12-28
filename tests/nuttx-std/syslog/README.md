@@ -347,3 +347,53 @@ Flash includes `.flash.text` and `.flash.rodata`, IRAM includes
 `.iram0.vectors`, `.iram0.text` and `.iram0.text_end`, and static DRAM includes
 `.dram0.data`, `.dram0.bss` and `.noinit`. Runtime task stack use is measured
 separately above. No additional worker, queue or retained log buffer was added.
+
+## Protobuf log stream
+
+The same measurement images compare legacy hexadecimal JSON and the
+bounded Protobuf `LogChunk`, using the existing telemetry publisher and a
+counting output. `LOG_WIRE` measures encoding and complete publication of a
+known fragment. `LOG_RING` adds a real native RAMLOG write and the production
+nonblocking read. Each row covers 10,000 iterations and uses `u64::MAX` for
+the sequence, so the envelope size is the worst case. The test checks exact
+byte counts, first-use and steady-state allocator calls, stack high-water
+marks and the instrumented native heap request controls.
+
+Physical 240 MHz CoreS3, ordinary image, December 28, 2026:
+
+| Native bytes per chunk | JSON frame | Protobuf frame | JSON encode + publish | Protobuf encode + publish |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 88 B | 25 B | 24.77 µs | 6.08 µs |
+| 32 | 136 B | 49 B | 42.80 µs | 6.21 µs |
+| 64 | 200 B | 81 B | 65.71 µs | 6.63 µs |
+| 96 | 264 B | 113 B | 89.43 µs | 6.82 µs |
+
+For the full chunk, RAMLOG write, read, encode and publish averaged 101.92 µs
+with JSON and 12.97 µs with Protobuf. At the existing limit of ten full chunks
+per second, the worst-case application stream uses 2,640 B/s for JSON and
+1,130 B/s for Protobuf, a 57.2% reduction. The maximum measured publisher task
+stack high-water mark was 2,624 B for JSON and 2,480 B for Protobuf.
+These are device processing measurements and application-framed byte counts;
+BLE/TLS record overhead, physical radio latency and concurrent sensor traffic
+are outside this isolated timing fixture.
+
+The instrumented image observed zero Rust allocator calls and zero native user
+and kernel allocation requests in all eight codec/publication windows (first
+use and 10,000 repetitions) and both native-ring windows. The positive control
+recorded one user and one kernel heap request. Both images passed the original
+formatting parity, reader and concurrent-message checks. Original device flash
+sectors were verified after restoration.
+
+The matched `motion_tracker-cores3` image linked 1,334,769 bytes of flash code
+and data versus 1,330,697 bytes before the wire change (+4,072 B, 0.31%).
+IRAM (83,200 B) and static DRAM (97,768 B) are unchanged. The packaged image
+increased from 1,442,452 to 1,442,596 B, with identical effective Kconfig.
+The existing Xtensa stack-pointer audit passed. No new worker or reserved log
+queue is needed; the full product's runtime radio and sensor workload remains
+separate from the isolated stack measurements.
+
+The ESP32-S3 QEMU RAMLOG tracker test passed with the Protobuf collector option,
+including native and Rust markers, fresh sensor summaries after PPP loss and
+zero application records with the wrong TLS pin. The iOS Swift tests verified
+negotiation and split, mixed JSON/Protobuf decoding. These checks exercise
+protocol delivery separately from the CoreS3 timing fixture.

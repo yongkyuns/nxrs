@@ -5,17 +5,22 @@ use super::{
     export::{BatchPlan, Capture, Version, MAX_BYTES, REQUEST_LEN, REQUEST_PREFIX},
     wire, Position, Snapshot,
 };
+use ::telemetry::publication::Publisher;
 use connectivity::ble::{
-    relay::{self, RelayStream}, BleServices, BleView, Listener, PairingError, Pairing, Wake, listen,
+    listen,
+    relay::{self, RelayStream},
+    BleServices, BleView, Listener, Pairing, PairingError, Wake,
 };
+use logging::wire::Encoding as LogEncoding;
 use maps::wire::{Key, Receiver, Response};
 use std::io::{self, Read, Write};
 use std::net::SocketAddrV4;
 use std::time::{Duration, Instant};
-use ::telemetry::publication::Publisher;
 
 const TIMED_WITH_RELAY: u8 = 4;
 const PROTOBUF_WITH_RELAY: u8 = 6;
+const PROTOBUF_LOGS: u8 = 7;
+const PROTOBUF_LOGS_WITH_RELAY: u8 = 8;
 const SYSLOG_REQUEST: u8 = 0x80;
 const POSITION_REQUEST_FLAG: u8 = 0x40;
 const GNSS_REQUEST_FLAG: u8 = 0x20;
@@ -55,8 +60,6 @@ impl PositionStream {
         });
     }
 }
-use text::Text;
-
 
 /// Open the selected BLE services. The caller's identity outlives the session.
 pub fn pair<'a>(
@@ -102,7 +105,7 @@ struct Export {
     request: [u8; REQUEST_LEN],
     request_len: usize,
     version: Option<Version>,
-    syslog: bool,
+    syslog: Option<LogEncoding>,
     positions: bool,
     temperatures: bool,
     pending_start: bool,
@@ -122,7 +125,7 @@ impl Default for Export {
             request: [0; REQUEST_LEN],
             request_len: 0,
             version: None,
-            syslog: false,
+            syslog: None,
             positions: false,
             temperatures: false,
             pending_start: false,
@@ -146,7 +149,7 @@ impl Export {
     fn relay_requested(&self) -> bool {
         matches!(
             self.request[REQUEST_LEN - 1] & !REQUEST_FLAGS,
-            TIMED_WITH_RELAY | PROTOBUF_WITH_RELAY
+            TIMED_WITH_RELAY | PROTOBUF_WITH_RELAY | PROTOBUF_LOGS_WITH_RELAY
         )
     }
 
@@ -166,9 +169,18 @@ impl Export {
                     // Optional diagnostics and position updates leave the
                     // selected sensor-batch wire version unchanged.
                     let request = self.request[REQUEST_LEN - 1];
+                    if matches!(
+                        request & !REQUEST_FLAGS,
+                        PROTOBUF_LOGS | PROTOBUF_LOGS_WITH_RELAY
+                    ) && request & SYSLOG_REQUEST == 0
+                    {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
                     let version = match request & !REQUEST_FLAGS {
                         TIMED_WITH_RELAY => Version::Timed,
-                        PROTOBUF_WITH_RELAY => Version::Protobuf,
+                        PROTOBUF_WITH_RELAY | PROTOBUF_LOGS | PROTOBUF_LOGS_WITH_RELAY => {
+                            Version::Protobuf
+                        }
                         version => {
                             Version::from_request(version).ok_or(io::ErrorKind::InvalidData)?
                         }
@@ -181,7 +193,16 @@ impl Export {
                     } else {
                         version
                     });
-                    self.syslog = request & SYSLOG_REQUEST != 0;
+                    self.syslog = (request & SYSLOG_REQUEST != 0).then_some(
+                        if matches!(
+                            request & !REQUEST_FLAGS,
+                            PROTOBUF_LOGS | PROTOBUF_LOGS_WITH_RELAY
+                        ) {
+                            LogEncoding::Protobuf
+                        } else {
+                            LogEncoding::Json
+                        },
+                    );
                     self.positions = request & POSITION_REQUEST_FLAG != 0;
                     self.temperatures = request & TEMPERATURE_REQUEST_FLAG != 0;
                     if self.temperatures
@@ -345,7 +366,7 @@ pub struct Output<'a, L: Listener> {
     export: Export,
     last_export_service: Option<Instant>,
     max_service_gap: Duration,
-    publication: Publisher<Snapshot, Text<768>>,
+    publication: Publisher<Snapshot, wire::Frame<768>>,
     drained: bool,
 }
 
@@ -624,7 +645,7 @@ impl<'a, L: Listener> Output<'a, L> {
                             !self.export.requested(),
                         )?;
                         self.advertised_tile = requested_tile;
-                        Ok(frame)
+                        Ok(wire::Frame::Text(frame))
                     })?
                 } else {
                     self.publication.service(conn, now, expires, |snapshot| {
@@ -635,7 +656,7 @@ impl<'a, L: Listener> Output<'a, L> {
                             true,
                         )?;
                         self.advertised_tile = requested_tile;
-                        Ok(frame)
+                        Ok(wire::Frame::Text(frame))
                     })?
                 };
                 if !notifications || !self.publication.is_idle() {
@@ -681,7 +702,7 @@ impl<'a, L: Listener> Output<'a, L> {
                 && self
                     .publication
                     .try_frame(expires.min(now + Duration::from_secs(1)), || {
-                        Ok(Some(wire::position_frame(position())?))
+                        Ok(Some(wire::Frame::Text(wire::position_frame(position())?)))
                     })?
             {
                 self.export.position_stream.sent(now);
@@ -744,17 +765,22 @@ impl<'a, L: Listener> Output<'a, L> {
         sequence: u64,
         read: impl FnOnce(&mut [u8]) -> io::Result<usize>,
     ) -> io::Result<bool> {
+        let Some(encoding) = self.export.syslog else {
+            return Ok(false);
+        };
         if !self.pairing.live()
             || !self.pairing.notifying()
-            || !self.export.syslog
             || self.export.len != 0
             || self.export.batch_ready(capture)
         {
             return Ok(false);
         }
         self.publication
-            .try_frame(now + Duration::from_secs(3), || {
-                logging::wire::syslog_frame(sequence, read)
+            .try_frame(now + Duration::from_secs(3), || match encoding {
+                LogEncoding::Json => logging::wire::syslog_frame(sequence, read)
+                    .map(|frame| frame.map(wire::Frame::Text)),
+                LogEncoding::Protobuf => logging::wire::protobuf_frame(sequence, read)
+                    .map(|frame| frame.map(wire::Frame::Binary)),
             })
     }
 }
@@ -861,7 +887,7 @@ mod tests {
                 let mut source = bytes.as_slice();
                 export.read_request(&mut source).unwrap();
                 assert_eq!(export.version, Some(version));
-                assert_eq!(export.syslog, opt_in);
+                assert_eq!(export.syslog, opt_in.then_some(LogEncoding::Json));
                 assert_eq!(
                     export.relay_requested(),
                     matches!(request, TIMED_WITH_RELAY | PROTOBUF_WITH_RELAY)
@@ -870,7 +896,7 @@ mod tests {
                 assert_eq!(export.version.unwrap() as u8, version as u8);
             }
         }
-        for version in [0, 7, 0x80, 0x87, 0xff] {
+        for version in [0, 7, 8, 0x80, 0xff] {
             let mut export = Export::default();
             let mut bytes = *b"NXRS\0";
             bytes[4] = version;
@@ -885,6 +911,25 @@ mod tests {
     }
 
     #[test]
+    fn protobuf_log_request_keeps_sensor_version_and_relay_selection() {
+        for base in [PROTOBUF_LOGS, PROTOBUF_LOGS_WITH_RELAY] {
+            let mut export = Export::default();
+            let request = [
+                b'N',
+                b'X',
+                b'R',
+                b'S',
+                base | SYSLOG_REQUEST | POSITION_REQUEST_FLAG | TEMPERATURE_REQUEST_FLAG,
+            ];
+            export.read_request(&mut request.as_slice()).unwrap();
+            assert_eq!(export.version, Some(Version::Protobuf));
+            assert_eq!(export.syslog, Some(LogEncoding::Protobuf));
+            assert_eq!(export.relay_requested(), base == PROTOBUF_LOGS_WITH_RELAY);
+            assert!(export.positions && export.temperatures);
+        }
+    }
+
+    #[test]
     fn gnss_extension_negotiates_independently_of_other_flags() {
         for request in [0x23, 0xe4, 0x33, 0xf4] {
             let mut export = Export::default();
@@ -893,7 +938,10 @@ mod tests {
             export.read_request(&mut bytes.as_slice()).unwrap();
             assert_eq!(export.version, Some(Version::Gnss));
             assert_eq!(export.relay_requested(), request & !REQUEST_FLAGS == 4);
-            assert_eq!(export.syslog, request & SYSLOG_REQUEST != 0);
+            assert_eq!(
+                export.syslog,
+                (request & SYSLOG_REQUEST != 0).then_some(LogEncoding::Json)
+            );
             assert_eq!(export.positions, request & POSITION_REQUEST_FLAG != 0);
             assert_eq!(export.temperatures, request & TEMPERATURE_REQUEST_FLAG != 0);
         }

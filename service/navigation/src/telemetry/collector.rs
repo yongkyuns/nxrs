@@ -1,14 +1,13 @@
 //! Navigation report codec and its concrete collector type.
-use super::{Snapshot, wire};
+use super::{wire, Snapshot};
 use ::telemetry::collector::Report;
 use std::io;
-use text::Text;
 
 impl Report for Snapshot {
-    type Frame = Text<{ wire::CELLULAR_FRAME_BYTES }>;
+    type Frame = wire::Frame<{ wire::CELLULAR_FRAME_BYTES }>;
 
     fn encode(&self) -> io::Result<Self::Frame> {
-        wire::cellular_frame(self)
+        wire::cellular_frame(self).map(wire::Frame::Text)
     }
 }
 

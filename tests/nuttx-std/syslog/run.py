@@ -89,6 +89,21 @@ def main():
                         if args.allocations:
                             assert b"native_requests=0" in row, "missing native allocation check"
                         print(row.decode())
+                    wire_rows = re.findall(rb"LOG_WIRE [^\r\n]+", data)
+                    ring_rows = re.findall(rb"LOG_RING [^\r\n]+", data)
+                    expected_wire = {(mode, str(size).encode()) for mode in (b"json", b"protobuf")
+                                     for size in (8, 32, 64, 96)}
+                    expected_ring = {(mode, b"96") for mode in (b"json", b"protobuf")}
+                    for rows, expected in ((wire_rows, expected_wire), (ring_rows, expected_ring)):
+                        if args.raw:
+                            expected = set()
+                        actual = [re.search(rb"mode=(\w+) raw=(\d+)", row).groups() for row in rows]
+                        assert set(actual) == expected and len(actual) == len(expected), "missing log wire measurements"
+                        for row in rows:
+                            assert b"rust_allocator_calls=0" in row
+                            if args.allocations:
+                                assert b"native_requests=0" in row
+                            print(row.decode())
                     if args.allocations:
                         control = re.search(rb"SYSLOG_NATIVE_CONTROL user_requests=(\d+) kernel_requests=(\d+)", data)
                         assert control and int(control[1]) > 0, "missing native allocation positive control"

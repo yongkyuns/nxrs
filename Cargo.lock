@@ -2343,8 +2343,11 @@ dependencies = [
 name = "nxrs-log-router"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "log",
+ "micropb",
  "nxrs-os",
+ "nxrs-protobuf-codegen",
  "nxrs-text",
 ]
 
@@ -2908,6 +2911,7 @@ dependencies = [
  "nxrs-build-support",
  "nxrs-log-router",
  "nxrs-os",
+ "nxrs-telemetry-service",
  "nxrs-text",
 ]
 

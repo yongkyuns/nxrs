@@ -88,17 +88,14 @@ should join admitted chunks and handle incomplete UTF-8 and unknown native
 overwrite loss. Keep high-rate measurements in the typed sensor export
 stream so diagnostics cannot displace sensor samples.
 
-The current versioned JSON syslog frame uses hexadecimal to preserve arbitrary
-native bytes. A full 96-byte chunk occupies 245–264 bytes before transport
-framing, depending on the sequence number. Base64 would reduce that to
-181–200 bytes. For a future negotiated binary telemetry frame use the existing
-bounded Protobuf codecs and a `bytes` field for the RAMLOG payload, with the
-sequence and explicit unknown-loss semantics. A 96-byte payload plus a
-variable-length sequence and length framing would occupy about 101–112 bytes,
-depending on the envelope. This saves airtime without allocating, compressing
-or changing the rendered text. Keep the current JSON contract until both
-ends admit the binary version, and retain the existing communications owner
-and bounded read/admission policy.
+The [Protobuf log schema](../../service/logging/proto/log.proto) carries raw
+bytes, a chunk sequence and an absent loss count when the native count is
+unknown. A full 96-byte chunk takes 104–113 framed bytes, compared with
+245–264 bytes of hexadecimal JSON. BLE peers negotiate the format; compatible
+IP collectors select it with `--collector-log-format protobuf`. Both reuse the
+existing bounded read and telemetry publication slot. See the
+[wire contract](../../service/navigation/README.md#diagnostic-byte-stream) and
+[CoreS3 measurements](../../tests/nuttx-std/syslog/README.md#protobuf-log-stream).
 
 The native formatter's buffer is on the calling task's stack. The ring is
 static; opening a reader allocates native descriptor and reader state. Linux
