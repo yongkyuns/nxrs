@@ -207,7 +207,8 @@
       "0244-esp32s3-spi-restore-word-exchange.patch",
       "0245-fat-preserve-truncated-file-clusters.patch",
       "0246-mmcsd-spi-read-recovery.patch",
-      "0247-esp32s3-spi-dma-wire-deadline.patch"
+      "0247-esp32s3-spi-dma-wire-deadline.patch",
+      "0248-ram-uart-publish-reserved-tx.patch"
     ]
   },
   "mcuboot": {

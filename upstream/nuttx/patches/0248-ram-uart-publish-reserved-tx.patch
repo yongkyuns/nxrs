@@ -1,0 +1,99 @@
+Subject: [PATCH] serial: publish only reserved RAM UART transmit bytes
+
+On SMP the serial writer can advance the head during a watchdog-started
+DMA transfer. RAM UART published the current head instead of the reserved
+end, so the host could consume bytes that the completion did not retire.
+The next reservation could send those bytes twice and desynchronize H4.
+Snapshot the DMA indices once and serialize RAM UART start/completion
+with the watchdog's existing critical section.
+
+diff --git a/drivers/serial/serial_dma.c b/drivers/serial/serial_dma.c
+--- a/drivers/serial/serial_dma.c
++++ b/drivers/serial/serial_dma.c
+@@ -99,27 +99,29 @@
+ void uart_xmitchars_dma(FAR uart_dev_t *dev)
+ {
+   FAR struct uart_dmaxfer_s *xfer = &dev->dmatx;
+-
+-  if (dev->xmit.head == dev->xmit.tail)
++  sbuf_size_t head = dev->xmit.head;
++  sbuf_size_t tail = dev->xmit.tail;
++
++  if (head == tail)
+     {
+       /* No data to transfer. */
+ 
+       return;
+     }
+ 
+-  if (dev->xmit.tail < dev->xmit.head)
+-    {
+-      xfer->buffer  = &dev->xmit.buffer[dev->xmit.tail];
+-      xfer->length  = dev->xmit.head - dev->xmit.tail;
++  if (tail < head)
++    {
++      xfer->buffer  = &dev->xmit.buffer[tail];
++      xfer->length  = head - tail;
+       xfer->nbuffer = NULL;
+       xfer->nlength = 0;
+     }
+   else
+     {
+-      xfer->buffer  = &dev->xmit.buffer[dev->xmit.tail];
+-      xfer->length  = dev->xmit.size - dev->xmit.tail;
++      xfer->buffer  = &dev->xmit.buffer[tail];
++      xfer->length  = dev->xmit.size - tail;
+       xfer->nbuffer = dev->xmit.buffer;
+-      xfer->nlength = dev->xmit.head;
++      xfer->nlength = head;
+     }
+ 
+   uart_dmasend(dev);
+diff --git a/drivers/serial/uart_ram.c b/drivers/serial/uart_ram.c
+--- a/drivers/serial/uart_ram.c
++++ b/drivers/serial/uart_ram.c
+@@ -29,6 +29,7 @@
+ #include <string.h>
+ #include <sys/types.h>
+ 
++#include <nuttx/irq.h>
+ #include <nuttx/kmalloc.h>
+ #include <nuttx/serial/serial.h>
+ #include <nuttx/serial/uart_ram.h>
+@@ -348,7 +349,18 @@
+ {
+   FAR struct uart_ram_s *priv = dev->priv;
+ 
+-  atomic_set(&priv->tx->wroff, dev->xmit.head);
++  size_t end = dev->xmit.tail + dev->dmatx.length + dev->dmatx.nlength;
++
++  /* Publish only this DMA reservation. The writer can advance head on
++   * another CPU while the watchdog starts a transfer.
++   */
++
++  if (end >= dev->xmit.size)
++    {
++      end -= dev->xmit.size;
++    }
++
++  atomic_set_release(&priv->tx->wroff, end);
+ }
+ 
+ /****************************************************************************
+@@ -398,10 +410,16 @@
+ 
+ static void uart_ram_dmatxavail(FAR struct uart_dev_s *dev)
+ {
++  irqstate_t flags = enter_critical_section();
++
++  /* The watchdog completes and starts DMA with this same lock held. */
++
+   if (dev->dmatx.length == 0)
+     {
+       uart_xmitchars_dma(dev);
+     }
++
++  leave_critical_section(flags);
+ }
+ 
+ /****************************************************************************
