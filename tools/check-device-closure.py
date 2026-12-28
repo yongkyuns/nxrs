@@ -24,6 +24,7 @@ PLATFORM = "m5stack-cores3-gnss"
 APP = "nxrs-event-demo"
 BIN = "event-demo"
 BASE = "platform/nuttx/esp32s3/cores3/profile.toml"
+BASE_DEVICES = "platform/nuttx/esp32s3/cores3/profiles/gnss-imu.overlay.toml"
 OVERLAY = "tests/host/fixtures/lsm6dso-overlay.toml"
 BSP = "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml"
 BOARD_SOURCES = tuple("platform/nuttx/esp32s3/cores3/board/" + name for name in (
@@ -350,7 +351,7 @@ def validate_selection(evidence, case, revision):
     expected_overlays = [(e.root / name).resolve() for name in expected["overlays"]]
     require(cli_overlays == expected_overlays, "wrong overlay receipt")
     profiles = [str(e.workspace / name) for name in (BASE, *BOARD_SOURCES)]
-    profiles += [*overlays, str(e.workspace / BSP)]
+    profiles += [str(e.workspace / BASE_DEVICES), *overlays, str(e.workspace / BSP)]
     require([p["path"] for p in s["profiles"]] == profiles, "wrong profile source order")
     dependencies = {}
     for item in r["dependencies"]:

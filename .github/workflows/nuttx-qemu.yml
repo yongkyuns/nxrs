@@ -176,15 +176,16 @@ jobs:
           set -euo pipefail
           source target/qemu-tools/environment.sh
           fixture=tests/nuttx-std/imu-qemu
+          physical=tests/nuttx-std/imu-qualification/overlays
           out=target/imu-qemu
           for variant in bmi270-i2c bmi270-spi lsm6dso-i2c lsm6dso-spi; do
             sensor=${variant%-*}
             bus=${variant##*-}
             overlay=()
             case "$variant" in
-              bmi270-spi) overlay=(--overlay "$fixture/spi.overlay.toml");;
-              lsm6dso-i2c) overlay=(--overlay "$fixture/lsm6dso.overlay.toml");;
-              lsm6dso-spi) overlay=(--overlay "$fixture/lsm6dso-spi.overlay.toml");;
+              bmi270-spi) overlay=(--overlay "$physical/bmi270-spi.toml" --overlay "$fixture/spi.overlay.toml");;
+              lsm6dso-i2c) overlay=(--overlay "$physical/lsm6dso.toml" --overlay "$fixture/lsm6dso.overlay.toml");;
+              lsm6dso-spi) overlay=(--overlay "$physical/lsm6dso-spi.toml" --overlay "$fixture/lsm6dso-spi.overlay.toml");;
             esac
             report="target/imu-qemu-results/$variant"
             mkdir -p "$report/nuttx"

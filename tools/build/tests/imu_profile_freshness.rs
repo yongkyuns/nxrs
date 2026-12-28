@@ -66,6 +66,10 @@ fn profile_switch_refreshes_generated_sensor_bindings_in_the_same_cargo_output()
         sdk.join("platform/nuttx/esp32s3/cores3/profile.toml"),
     )
     .unwrap();
+    let overlay = "platform/nuttx/esp32s3/cores3/profiles/gnss-imu.overlay.toml";
+    let destination = sdk.join(overlay);
+    fs::create_dir_all(destination.parent().unwrap()).unwrap();
+    fs::copy(source.join(overlay), destination).unwrap();
     let board = board_profile.native_board().unwrap();
     for relative in board.files.keys() {
         let destination = sdk.join("platform/nuttx/esp32s3/cores3/board").join(relative);

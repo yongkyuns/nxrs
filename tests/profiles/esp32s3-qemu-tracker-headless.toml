@@ -1,24 +1,13 @@
 # Qualify the headless tracker with one modeled BMI270 on the NuttX I2C bus.
-board = "esp32s3-devkit:nsh"
-target = "xtensa-esp32s3-nuttx"
-crossdev = "xtensa-esp32s3-elf-"
-machine = "Tensilica Xtensa Processor"
+extends = "esp32s3-devkit"
+overlays = ["../nuttx-std/tracker-sim/emulated-i2c.overlay.toml"]
+requires-qemu = true
 image = "nuttx.merged.bin"
 hal = { imu = "nuttx" }
-
-[math]
-library = "toolchain"
-f32 = "hardware"
-f64 = "software"
-software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
 
 [composition]
 version = 1
 mode = "hardware"
-
-[resources.sensor_bus]
-binding = "qemu_i2c"
-frequency = 400000
 
 [devices.motion]
 compatible = "bosch,bmi270"

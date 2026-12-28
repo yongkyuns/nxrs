@@ -148,8 +148,8 @@ with the M135 GNSS module. The [CoreS3 NuttX board](../../platform/nuttx/esp32s3
 adds the board and its `nsh` defconfig. Its `board_late_initialize()` calls
 NuttX's shared `board_i2c_init()`. The [resource mapping](../../platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml)
 enables I²C0 master mode and the I²C character driver, so that initializer
-registers `/dev/i2c0`. The profile selects that bus as `sensor_bus` and
-configures the M135's BMI270 at `0x68`. Both sensors use the same registered
+registers `/dev/i2c0`. The profile’s [device overlay](../../platform/nuttx/esp32s3/cores3/profiles/gnss-imu.overlay.toml)
+selects that bus as `sensor_bus` and configures the M135’s BMI270 at `0x68`. Both sensors use the same registered
 bus endpoint. Each sensor address is handled by the Rust driver.
 
 For a standalone NuttX smoke build, configure `esp32s3-m5-cores3:nsh` with

@@ -1,5 +1,5 @@
 # Exercise native logger concurrency on the same MCU architecture as CoreS3.
-extends = "esp32s3-qemu-mock"
+extends = "esp32s3-devkit-qemu"
 overlays = ["syslog-qualification.overlay.toml"]
 hal = { syslog = "nuttx", execution = "nuttx" }
 cpus = 2

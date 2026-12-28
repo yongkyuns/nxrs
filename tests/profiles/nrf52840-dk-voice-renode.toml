@@ -1,5 +1,6 @@
 # Native PDM, button, LED and power bus; external MTD backing supplied by Renode.
 extends = "nrf52840-dk-pdm"
+overlays = ["../../platform/nuttx/nrf53/nrf5340/profiles/voice-pmic.overlay.toml", "../nuttx-std/renode/wearable-storage.overlay.toml"]
 
 [hal]
 button = "nuttx"
@@ -15,14 +16,6 @@ mode = "hardware"
 [resources.power_bus]
 binding = "i2c0"
 frequency = 400000
-
-[devices.pmic]
-compatible = "nordic,npm1300"
-bus = "power_bus"
-address = 0x6b
-
-[aliases]
-battery = "pmic"
 
 [button]
 device = "/dev/buttons"
@@ -53,14 +46,3 @@ NRF52_I2C_MASTER_COPY_BUF_SIZE = 32
 NRF52_I2C_MASTER_TIMEOUT_MS = 50
 TASK_NAME_SIZE = 16
 FS_PROCFS = true
-MTD = true
-MTD_PARTITION = true
-BCH = true
-RAMMTD = true
-RAMMTD_FLASHSIM = true
-RAMMTD_ERASESIZE = 4096
-RAMMTD_BLOCKSIZE = 256
-MTD_CONFIG_NVS = true
-MTD_CONFIG_NAMED = true
-MTD_CONFIG_NAME_LEN = 32
-MTD_CONFIG_NONE = false

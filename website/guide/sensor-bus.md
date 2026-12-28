@@ -66,43 +66,37 @@ The HAL returns the applied settings for the selected device.
 
 ## Change the profile input
 
-The existing [DevKit QEMU profile](../../tests/profiles/esp32s3-devkit-imu-qemu.toml)
-declares a BMI270 at I²C address `0x68` and a simulated rising-edge GPIO wake.
-The relevant part of that profile selects the resource and sensor.
+The [DevKit IMU wiring](../../tests/profiles/esp32s3-devkit-imu.toml)
+declares a BMI270 at I²C address `0x68` and a rising-edge GPIO wake. Both the
+[physical qualification](../../tests/profiles/esp32s3-devkit-imu-qualification.toml)
+and the [QEMU profile](../../tests/profiles/esp32s3-devkit-imu-qemu.toml) extend it.
+Its [emulated bus overlay](../../tests/nuttx-std/imu-qemu/emulated-bus.overlay.toml)
+replaces the bus and interrupt resources.
 
 ```toml
 [resources.sensor_bus]
 binding = "qemu_i2c"
 frequency = 400000
 
-[devices.imu]
-compatible = "bosch,bmi270"
-bus = "sensor_bus"
-address = 0x68
-wake = { kind = "interrupt", resource = "imu_irq" }
+[resources.imu_irq]
+binding = "qemu_imu_irq"
 ```
 
-The [SPI overlay](../../tests/nuttx-std/imu-qemu/spi.overlay.toml) replaces the
-device and bus resource. It retains the same compatible sensor, GPIO wake and
-logical IMU alias.
+To switch to SPI, first select the [physical SPI wiring](../../tests/nuttx-std/imu-qualification/overlays/bmi270-spi.toml).
+Then apply the [QEMU SPI overlay](../../tests/nuttx-std/imu-qemu/spi.overlay.toml).
+It replaces the SPI controller binding and keeps the modeled data-ready
+interrupt for this acquisition test. The physical SPI wiring uses periodic wake.
 
 ```toml
-remove-devices = ["imu"]
 remove-resources = ["sensor_bus"]
 
 [resources.sensor_spi]
 binding = "qemu_spi"
 frequency = 4_000_000
 
-[devices.imu_spi]
-compatible = "bosch,bmi270"
-bus = "sensor_spi"
-chip-select = 0
-spi-mode = 3
-wake = { kind = "interrupt", resource = "imu_irq" }
-
-[aliases]
-imu = "imu_spi"
+[devices.imu_spi.wake]
+kind = "interrupt"
+resource = "imu_irq"
 ```
 
 The [driver binding declarations](../../driver/bmi270/bindings.toml) associate
@@ -119,6 +113,7 @@ shared build command, then change only the overlay and output directory.
 
 ```sh
 fixture=tests/nuttx-std/imu-qemu
+physical=tests/nuttx-std/imu-qualification/overlays
 mkdir -p target
 
 build_imu() {
@@ -132,7 +127,7 @@ build_imu() {
 
 build_imu bmi270 --dry-run --out target/imu-i2c > target/imu-i2c-plan.json
 build_imu bmi270 --dry-run --out target/imu-spi \
-  --overlay "$fixture/spi.overlay.toml" > target/imu-spi-plan.json
+  --overlay "$physical/bmi270-spi.toml" --overlay "$fixture/spi.overlay.toml" > target/imu-spi-plan.json
 ```
 
 The plan resolves the alias, resource and compatible driver. Read the relevant
@@ -165,7 +160,7 @@ Run each image in the next step and keep the two output directories for comparis
 ```sh
 source target/qemu-tools/environment.sh
 build_imu bmi270 --out target/imu-i2c
-build_imu bmi270 --out target/imu-spi --overlay "$fixture/spi.overlay.toml"
+build_imu bmi270 --out target/imu-spi --overlay "$physical/bmi270-spi.toml" --overlay "$fixture/spi.overlay.toml"
 
 find target/imu-i2c/configuration -name imu_config.rs -exec cat {} \;
 find target/imu-spi/configuration -name imu_config.rs -exec cat {} \;
@@ -258,25 +253,15 @@ available.
 ## Change the IMU model
 
 Suppose the next board revision uses an ST LSM6DSO in place of the Bosch BMI270.
-Use the [LSM6DSO overlay](../../tests/nuttx-std/imu-qemu/lsm6dso.overlay.toml)
-with the same DevKit QEMU profile to replace the chip on the I²C bus.
+Apply the [physical LSM6DSO I²C overlay](../../tests/nuttx-std/imu-qualification/overlays/lsm6dso.toml)
+to choose the chip and address. The [QEMU overlay](../../tests/nuttx-std/imu-qemu/lsm6dso.overlay.toml)
+removes the emulated interrupt resource because this chip uses periodic wake.
 
-```toml
-remove-resources = ["imu_irq"]
-
-[devices.imu]
-compatible = "st,lsm6dso"
-bus = "sensor_bus"
-address = 0x6a
-wake = { kind = "periodic" }
-```
-
-The [LSM6DSO binding](../../driver/lsm6dso/bindings.toml) selects `Lsm6dso`
-and currently supports periodic FIFO acquisition. The overlay selects the new
-chip's valid I²C address and retains the logical IMU name. The
-[LSM6DSO SPI overlay](../../tests/nuttx-std/imu-qemu/lsm6dso-spi.overlay.toml)
-also replaces the bus resource with SPI at 4 MHz. Both use LSM6DSO's
-104 Hz hardware sampling rate when the application requests 100–110 Hz.
+For SPI, apply the [physical LSM6DSO SPI overlay](../../tests/nuttx-std/imu-qualification/overlays/lsm6dso-spi.toml)
+followed by the [QEMU SPI overlay](../../tests/nuttx-std/imu-qemu/lsm6dso-spi.overlay.toml)
+for the modeled controller. The [driver binding](../../driver/lsm6dso/bindings.toml)
+selects the native implementation. Both buses use LSM6DSO's 104 Hz hardware
+sampling rate when the application requests 100–110 Hz.
 
 The build helper chooses the matching mock register/FIFO model as a target test
 source. The profile and binding declarations independently select the production
@@ -288,9 +273,9 @@ Reuse the same helper and the two BMI270 plan files from earlier in the tutorial
 
 ```sh
 build_imu lsm6dso --dry-run --out target/imu-lsm6dso-i2c \
-  --overlay "$fixture/lsm6dso.overlay.toml" > target/imu-lsm6dso-i2c-plan.json
+  --overlay "$physical/lsm6dso.toml" --overlay "$fixture/lsm6dso.overlay.toml" > target/imu-lsm6dso-i2c-plan.json
 build_imu lsm6dso --dry-run --out target/imu-lsm6dso-spi \
-  --overlay "$fixture/lsm6dso-spi.overlay.toml" > target/imu-lsm6dso-spi-plan.json
+  --overlay "$physical/lsm6dso-spi.toml" --overlay "$fixture/lsm6dso-spi.overlay.toml" > target/imu-lsm6dso-spi-plan.json
 
 python3 - <<'PYCODE'
 import json
@@ -321,9 +306,9 @@ exposes both chips through the IMU HAL.
 
 ```sh
 build_imu lsm6dso --out target/imu-lsm6dso-i2c \
-  --overlay "$fixture/lsm6dso.overlay.toml"
+  --overlay "$physical/lsm6dso.toml" --overlay "$fixture/lsm6dso.overlay.toml"
 build_imu lsm6dso --out target/imu-lsm6dso-spi \
-  --overlay "$fixture/lsm6dso-spi.overlay.toml"
+  --overlay "$physical/lsm6dso-spi.toml" --overlay "$fixture/lsm6dso-spi.overlay.toml"
 python3 "$fixture/run.py" target/imu-lsm6dso-i2c --sensor lsm6dso --bus i2c
 python3 "$fixture/run.py" target/imu-lsm6dso-spi --sensor lsm6dso --bus spi
 ```

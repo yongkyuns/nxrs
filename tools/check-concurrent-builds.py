@@ -142,6 +142,7 @@ _device_checker = importlib.util.module_from_spec(_device_spec)
 _device_spec.loader.exec_module(_device_checker)
 GENERATED = {case: _device_checker.expected_case(case)["generated"] for case in CASES}
 BOARD_SOURCES = _device_checker.BOARD_SOURCES
+BASE_DEVICES = _device_checker.BASE_DEVICES
 SOURCE_INPUTS = (
     "Cargo.toml", "Cargo.lock", "tools/qualify-concurrent-builds.py",
     "tools/check-concurrent-builds.py", "tools/check-device-closure.py",
@@ -150,7 +151,7 @@ SOURCE_INPUTS = (
       ("main", "build", "targets", "nuttx", "cargo_graph", "deployment", "sdk", "source")),
     *(f"tools/build-support/src/{name}.rs" for name in
       ("preparation", "resolved", "configuration", "prepared_resource")),
-    "platform/nuttx/esp32s3/cores3/profile.toml", *BOARD_SOURCES, BSP, OVERLAY,
+    "platform/nuttx/esp32s3/cores3/profile.toml", *BOARD_SOURCES, BASE_DEVICES, BSP, OVERLAY,
 )
 
 
@@ -203,7 +204,7 @@ def _prepared(case: str, ctx: Context) -> tuple[dict[str, str], dict]:
             "selection and profile receipt disagree")
     sources = [str(ctx.original_source / name)
                for name in ("platform/nuttx/esp32s3/cores3/profile.toml", *BOARD_SOURCES)]
-    sources += [*overlays,
+    sources += [str(ctx.original_source / BASE_DEVICES), *overlays,
                str(ctx.original_source / BSP)]
     require(all(path in seen for path in sources), "missing profile/BSP source dependency")
     require(composition["sources"] == sources, "wrong selected profile source order")

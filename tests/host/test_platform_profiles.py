@@ -145,6 +145,66 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertGreater(firmware.get("priority", 100), 0)
                 self.assertGreater(firmware.get("stack-size", 32768), 0)
 
+    def test_emulator_profiles_reuse_native_device_composition(self):
+        physical = "esp32s3-devkit-imu-qualification"
+        emulated = "esp32s3-devkit-imu-qemu"
+        for sensor_overlay, emulator_overlay, implementation, binding in (
+            (None, None, "Bmi270", "qemu_i2c"),
+            ("bmi270-spi.toml", "spi.overlay.toml", "Bmi270Spi", "qemu_spi"),
+            ("lsm6dso.toml", "lsm6dso.overlay.toml", "Lsm6dso", "qemu_i2c"),
+            ("lsm6dso-spi.toml", "lsm6dso-spi.overlay.toml", "Lsm6dsoSpi", "qemu_spi"),
+        ):
+            with self.subTest(implementation=implementation):
+                sensor_args = [] if sensor_overlay is None else [
+                    "--overlay", f"tests/nuttx-std/imu-qualification/overlays/{sensor_overlay}"]
+                fixture_args = [] if emulator_overlay is None else [
+                    "--overlay", f"tests/nuttx-std/imu-qemu/{emulator_overlay}"]
+                real = json.loads(self.cargo_firmware("profile", "--platform", physical, *sensor_args).stdout)
+                model = json.loads(self.cargo_firmware("profile", "--platform", emulated,
+                                                        *sensor_args, *fixture_args).stdout)
+                self.assertIn("init", real)
+                self.assertNotIn("init", model)  # QEMU runs the firmware through the shell.
+                self.assertNotIn("build", model)
+                for field in ("board", "target", "crossdev", "machine", "math"):
+                    self.assertEqual(real[field], model[field])
+                for profile in (real, model):
+                    self.assertEqual(profile["hal"]["imu"], "nuttx")
+                    self.assertEqual(profile["resolved-composition"]["graph"]["imu_implementation"], implementation)
+                real_graph = real["resolved-composition"]["graph"]
+                model_graph = model["resolved-composition"]["graph"]
+                real_device = real_graph["devices"][real_graph["aliases"]["imu"]]
+                model_device = model_graph["devices"][model_graph["aliases"]["imu"]]
+                self.assertEqual({k: v for k, v in real_device.items() if k != "wake"},
+                                 {k: v for k, v in model_device.items() if k != "wake"})
+                resource = model["resolved-nuttx-resources"]["selections"][model_device["bus"]]
+                self.assertEqual(resource["binding"], binding)
+
+        cores3 = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
+        qemu = PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-devices")
+        for alias in ("imu", "imu_secondary", "battery", "gnss"):
+            self.assertEqual(cores3["aliases"][alias], qemu["aliases"][alias])
+            self.assertEqual(qemu["hal"]["imu" if alias == "imu_secondary" else alias], "nuttx")
+            a = cores3["devices"][cores3["aliases"][alias]]
+            b = qemu["devices"][qemu["aliases"][alias]]
+            self.assertEqual(a["compatible"], b["compatible"])
+            self.assertEqual(a.get("address"), b.get("address"))
+        self.assertEqual(qemu["resolved-nuttx-resources"]["selections"]["sensor_bus"]["binding"], "qemu_i2c")
+
+        nordic = PLATFORM_CONFIG.resolve("nrf52840-dk")
+        for physical, emulated, alias in (
+            ("nrf5340-dk-voice-offline", "nrf52840-dk-voice-renode", "battery"),
+            ("nrf5340-dk-smartwatch", "nrf52840-dk-watch-renode", "temperature"),
+        ):
+            real = PLATFORM_CONFIG.resolve(physical)
+            model = PLATFORM_CONFIG.resolve(emulated)
+            self.assertEqual(model["board"], nordic["board"])
+            self.assertEqual(model["target"], nordic["target"])
+            self.assertEqual(model["hal"][alias], "nuttx")
+            self.assertEqual(real["devices"][real["aliases"][alias]],
+                             model["devices"][model["aliases"][alias]])
+            device = model["devices"][model["aliases"][alias]]
+            self.assertEqual(model["resolved-nuttx-resources"]["selections"][device["bus"]]["binding"], "i2c0")
+
     def test_platforms_are_declarative_and_own_hardware_not_app_policy(self):
         profiles = list(firmware_profiles())
         self.assertTrue(profiles)
@@ -172,6 +232,11 @@ class FirmwareFrontendTests(unittest.TestCase):
                             ),
                             "cores3-imu-qualification": cores3,
                             "cores3-protected-qualification": cores3,
+                            "esp32s3-devkit": {},
+                            "esp32s3-devkit-qemu": {},
+                            "esp32s3-qemu-microduck-dynamixel": {},
+                            "esp32s3-retained-crash": {},
+                            "esp32s3-devkit-imu": {"imu": "nuttx"},
                             "esp32s3-devkit-imu-qemu": {"imu": "nuttx", "gnss": "none"},
                             "esp32s3-devkit-imu-qualification": {"imu": "nuttx"},
                             "esp32s3-devkit-imu-protected-qualification": {"imu": "nuttx"},
@@ -209,10 +274,11 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "nrf52840-dk-voice-renode": dict.fromkeys(
                                 ("audio", "button", "led", "battery", "flash", "settings"), "nuttx"),
                             "mps2-an521-std-overhead": {},
-                            "esp32s3-qemu-pulse-mock": {"imu": "mock", "gnss": "mock", "pulse": "mock"},
+                            "mps2-an521-qemu": {},
+                            "esp32s3-qemu-pulse-mock": {"pulse": "mock"},
                             "pico2w-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
                             "pico2w-pulse": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
-                            "esp32s3-userled": {"imu": "mock", "gnss": "mock", "led": "nuttx"},
+                            "esp32s3-userled": {"led": "nuttx"},
                             "esp32s3-peripherals": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
                             "wroom-pulse": {"boot": "nuttx", "rtc": "nuttx", "watchdog": "nuttx", "flash": "nuttx", "pulse": "nuttx"},
                             "pico2-tls": {"tls": "nuttx"},
@@ -260,7 +326,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 }
                 for name in ("mps2-an521-ram-syslog", "mps2-an521-syslog-allocations",
                              "esp32s3-qemu-ram-syslog-smp"):
-                    expected[name] = {"imu": "mock", "gnss": "mock", "syslog": "nuttx", "execution": "nuttx"}
+                    expected[name] = {"syslog": "nuttx", "execution": "nuttx"}
                 expected["esp32s3-qemu-tracker-coexist"] = {
                     **expected["esp32s3-qemu-tracker-upload"], "ble": "nuttx", "execution": "nuttx",
                     "boot": "nuttx", "watchdog": "nuttx",
@@ -296,10 +362,10 @@ class FirmwareFrontendTests(unittest.TestCase):
                 }
                 expected["nuttx-sim-temperature"] = {"temperature": "nuttx"}
                 expected["nuttx-wasm-tracker-qualification"] = expected["nuttx-sim-tracker"]
-                expected["esp32s3-qemu-led-mock"] = {"gnss": "mock", "imu": "mock", "led": "mock"}
-                expected["esp32s3-qemu-persistence"] = {"gnss": "mock", "imu": "mock", "settings": "nuttx"}
+                expected["esp32s3-qemu-led-mock"] = {"led": "mock"}
+                expected["esp32s3-qemu-persistence"] = {"settings": "nuttx"}
                 for name in ("mps2-an521-time-sync", "mps2-an521-time-size", "esp32s3-time-sync"):
-                    expected[name] = {"gnss": "mock", "imu": "mock", "time": "nuttx"}
+                    expected[name] = {"time": "nuttx"}
                 expected["m5stack-cores3-camera-hardware"] = dict.fromkeys(
                     ("camera", "console", "detector", "execution", "tls", "wifi"), "nuttx",
                 )
@@ -311,7 +377,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **dict.fromkeys(("boot", "settings", "watchdog"), "nuttx"),
                 }
                 expected["cores3-camera-pil"] = expected["m5stack-cores3-camera"]
-                expected["mps2-an521-camera-pil"] = {"camera": "mock", "imu": "mock", "gnss": "mock"}
+                expected["mps2-an521-camera-pil"] = {"camera": "mock"}
                 expected["esp32s3-qemu-camera-pil"] = expected["mps2-an521-camera-pil"]
                 expected["pico2w-camera-loopback"] = {"camera": "mock"}
                 expected["pico2w-camera-pil"] = {
@@ -327,7 +393,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
-                if not features:
+                if not features and platform.is_relative_to(PLATFORMS):
                     self.assertFalse(data.get("requires-qemu", True), f"{platform} needs HAL selections")
                 kconfig = data.get("kconfig", {})
                 self.assertLessEqual(set(kconfig), {"values"})

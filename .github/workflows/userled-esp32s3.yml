@@ -11,6 +11,7 @@ on:
       - 'platform/**/profiles/**'
       - 'tests/profiles/esp32s3-userled.toml'
       - 'tests/profiles/esp32s3-qemu-mock.toml'
+      - 'tests/profiles/esp32s3-devkit-qemu.toml'
       - 'platform/nuttx/**'
       - 'tools/build/**'
       - 'tools/platform_config.py'

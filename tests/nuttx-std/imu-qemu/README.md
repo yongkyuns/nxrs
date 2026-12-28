@@ -21,16 +21,22 @@ cargo nxrs build --manifest-path "$fixture/Cargo.toml" \
 python3 "$fixture/run.py" target/imu-qemu --sensor bmi270 --bus i2c
 ```
 
-For each additional combination, select the matching mock source and overlay.
-Use a separate output directory or reuse the build directory sequentially.
-The runner's `--sensor` and `--bus` arguments identify the expected selection.
+The default profile and the physical qualification extend the same DevKit IMU
+wiring profile. Its declared overlay registers the modeled I²C and GPIO lower halves. For the
+other combinations, pass the physical sensor/wiring overlay first, followed
+by the fixture overlay. The same production driver and HAL run in both builds.
 
-| Sensor | Bus | Mock source | Overlay |
-| --- | --- | --- | --- |
-| BMI270 | I²C | `bmi270_lower.c` | Default profile |
-| BMI270 | SPI | `bmi270_lower.c` | `spi.overlay.toml` |
-| LSM6DSO | I²C | `lsm6dso_lower.c` | `lsm6dso.overlay.toml` |
-| LSM6DSO | SPI | `lsm6dso_lower.c` | `lsm6dso-spi.overlay.toml` |
+| Sensor | Bus | Model source | Physical overlay | Fixture overlay |
+| --- | --- | --- | --- | --- |
+| BMI270 | I²C | `bmi270_lower.c` | Default | Default |
+| BMI270 | SPI | `bmi270_lower.c` | `bmi270-spi.toml` | `spi.overlay.toml` |
+| LSM6DSO | I²C | `lsm6dso_lower.c` | `lsm6dso.toml` | `lsm6dso.overlay.toml` |
+| LSM6DSO | SPI | `lsm6dso_lower.c` | `lsm6dso-spi.toml` | `lsm6dso-spi.overlay.toml` |
+
+Physical overlays live under `tests/nuttx-std/imu-qualification/overlays/`.
+Fixture overlays live alongside the model sources. Reuse the output directory
+sequentially, or choose a different directory for each combination. See the
+[sensor-bus tutorial](../../../website/guide/sensor-bus.md) for the complete commands.
 
 The fixture checks six samples for sequence, SI units and nominal cadence at
 100 Hz (BMI270) or 104 Hz (LSM6DSO). BMI270 also checks 10 ms capture timestamp

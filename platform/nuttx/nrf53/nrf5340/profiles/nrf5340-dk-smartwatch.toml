@@ -1,6 +1,6 @@
 # DK reference watch: external sensors, native panel and onboard NOR; no touch wire.
 extends = "nrf5340-dk-lcd"
-overlays = ["qspi-storage.overlay.toml"]
+overlays = ["qspi-storage.overlay.toml", "watch-temperature.overlay.toml"]
 
 [hal]
 imu = "nuttx"
@@ -27,11 +27,6 @@ compatible = "nordic,npm1300"
 bus = "sensor_bus"
 address = 0x6b
 
-[devices.skin]
-compatible = "adi,max30208"
-bus = "sensor_bus"
-address = 0x50
-
 [resources.optical_spi]
 binding = "spi2"
 frequency = 2000000
@@ -47,7 +42,6 @@ ppg = { led = 1, current-code = 32, sample-rate-hz = 50, adc-range-ua = 16, capa
 [aliases]
 ppg = "optical"
 battery = "pmic"
-temperature = "skin"
 
 [flash]
 device = "/dev/mtdqspi0"

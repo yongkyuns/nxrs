@@ -1,5 +1,5 @@
 # Compact Home Cam replay with the real NuttX TCP loopback on ESP32-S3.
-extends = "esp32s3-qemu-mock"
+extends = "esp32s3-devkit-qemu"
 hal = { camera = "mock" }
 
 [camera]

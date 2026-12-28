@@ -1,0 +1,13 @@
+# Supply the native I2C and GPIO upper halves using modeled controllers.
+# A changed binding replaces the physical pin selection.
+[resources.sensor_bus]
+binding = "qemu_i2c"
+frequency = 400000
+
+[resources.imu_irq]
+binding = "qemu_imu_irq"
+
+[kconfig.values]
+ESP32S3_I2C0 = false
+ESP32S3_I2C1 = false
+NSH_PIPELINE = false

@@ -65,7 +65,7 @@ class DeviceClosureFixture(unittest.TestCase):
         self.outputs = {case: self.root / "builds" / case for case in ("bmi270", "lsm6dso")}
         self.elf_output = {}
         self.sources = ["Cargo.toml", "app/event-demo/Cargo.toml", "platform/device/Cargo.toml",
-                        "platform/nuttx/esp32s3/cores3/profile.toml", *CHECK.BOARD_SOURCES,
+                        "platform/nuttx/esp32s3/cores3/profile.toml", *CHECK.BOARD_SOURCES, CHECK.BASE_DEVICES,
                         "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml"]
         self.sources += [f"driver/{driver}/{name}" for driver in ("bmi270", "lsm6dso", "ubx")
                          for name in ("Cargo.toml", "bindings.toml")]
@@ -237,7 +237,7 @@ class DeviceClosureFixture(unittest.TestCase):
         selection = {"app_manifest": manifest, "app_package": app_package, "platform": "m5stack-cores3-gnss",
                      "target_os": "nuttx", "nuttx-build-mode": "flat", "configuration": str(old / handoff_name),
                      "providers": [{"capability": c, "implementation": "nuttx", "package": "nxrs-" + c} for c in ("gnss", "imu")],
-                     "profiles": [self.source_hash(n) for n in ("platform/nuttx/esp32s3/cores3/profile.toml", *CHECK.BOARD_SOURCES,
+                     "profiles": [self.source_hash(n) for n in ("platform/nuttx/esp32s3/cores3/profile.toml", *CHECK.BOARD_SOURCES, CHECK.BASE_DEVICES,
                                                                *overlay, "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml")],
                      "driver_features": features, "model_features": [], "native-resources": native,
                      "dependency_resolution": {"status": "resolved", "packages": sorted(packages.values()),

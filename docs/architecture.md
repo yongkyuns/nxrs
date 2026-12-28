@@ -145,6 +145,15 @@ Use instruction-level software-in-the-loop (SIL), with Renode or QEMU, for
 MCU-specific register, interrupt and DMA behavior when the target SoC and relevant peripheral models
 are available. Otherwise record the missing model and qualify the driver on
 hardware. CPU proxies and NuttX SIM qualify only the paths they actually execute.
+For instruction-level tests, extend the actual board profile when the emulator
+models that board. Apply fixture overlays for resources the emulator supplies at
+the lowest supported boundary. When a different board serves as a CPU proxy,
+use that board's profile and share the product's device declarations through
+overlays. For example, the DevKit QEMU tracker reuses the CoreS3 sensors, and
+the nRF52840 Renode wearable tests reuse the nRF5340 product's supported chip
+declarations. Native firmware still owns driver and HAL behavior. Use
+capability mocks only for tests that exercise higher-level contracts.
+
 Build both instruction-level and NuttX SIM images with `cargo nxrs build` and
 an explicit test profile or overlay. The simulator runner consumes that build's
 artifacts and connects the modeled devices. Keep machine definitions, runner

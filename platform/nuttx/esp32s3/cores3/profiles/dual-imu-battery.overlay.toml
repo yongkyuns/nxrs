@@ -1,0 +1,17 @@
+# CoreS3 onboard BMI270 and AXP2101; the M135 sensor remains secondary.
+[devices.onboard]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x69
+wake = { kind = "periodic" }
+
+[devices.fuel_gauge]
+compatible = "x-powers,axp2101-fuel-gauge"
+bus = "sensor_bus"
+address = 0x34
+
+[aliases]
+# The inherited imu device is the M135 BMI270, set to 0x68.
+imu = "onboard"
+imu_secondary = "imu"
+battery = "fuel_gauge"

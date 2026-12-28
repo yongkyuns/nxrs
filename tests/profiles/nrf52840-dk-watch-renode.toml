@@ -1,22 +1,15 @@
 # Nordic watch with native TWIM temperature and explicit LCDDEV/UINPUT/MTD models.
 extends = "nrf52840-dk-rtc"
+overlays = ["../../platform/nuttx/nrf53/nrf5340/profiles/watch-temperature.overlay.toml", "../nuttx-std/renode/wearable-storage.overlay.toml", "../nuttx-std/renode/watch-panel.overlay.toml"]
 hal = { display = "nuttx", touch = "nuttx", temperature = "nuttx", flash = "nuttx", settings = "nuttx" }
 
 [composition]
 version = 1
 mode = "hardware"
 
-[resources.thermal_bus]
+[resources.sensor_bus]
 binding = "i2c0"
 frequency = 400000
-
-[devices.skin]
-compatible = "adi,max30208"
-bus = "thermal_bus"
-address = 0x50
-
-[aliases]
-temperature = "skin"
 
 [display]
 device = "/dev/lcd0"
@@ -29,12 +22,6 @@ device = "/dev/utouch"
 device = "/dev/watch-records"
 
 [kconfig.values]
-LCD = true
-LCD_DEV = true
-INPUT = true
-UINPUT_TOUCH = true
-UINPUT_TOUCH_MAXPOINT = 1
-UINPUT_TOUCH_BUFNUMBER = 8
 PIPES = true
 NSH_PIPELINE = false
 FS_TMPFS = true
@@ -46,14 +33,3 @@ INIT_STACKSIZE = 4096
 IDLETHREAD_STACKSIZE = 1536
 NRF52_I2C_MASTER_COPY_BUF_SIZE = 32
 NRF52_I2C_MASTER_TIMEOUT_MS = 50
-MTD = true
-MTD_PARTITION = true
-BCH = true
-RAMMTD = true
-RAMMTD_FLASHSIM = true
-RAMMTD_ERASESIZE = 4096
-RAMMTD_BLOCKSIZE = 256
-MTD_CONFIG_NVS = true
-MTD_CONFIG_NAMED = true
-MTD_CONFIG_NAME_LEN = 32
-MTD_CONFIG_NONE = false

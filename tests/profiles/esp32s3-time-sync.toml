@@ -1,6 +1,6 @@
 # Isolated ESP32-S3 clock qualification. The slew.overlay.toml overlay opts in to the
 # repaired software backend; the base is the matched step-only control.
-extends = "esp32s3-qemu-mock"
+extends = "esp32s3-devkit-qemu"
 
 [hal]
 time = "nuttx"

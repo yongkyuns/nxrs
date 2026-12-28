@@ -1,5 +1,5 @@
 # Cortex-M33 software-path proxy for the compact camera profile.
-extends = "mps2-an521-mock"
+extends = "mps2-an521-qemu"
 hal = { camera = "mock" }
 
 [camera]

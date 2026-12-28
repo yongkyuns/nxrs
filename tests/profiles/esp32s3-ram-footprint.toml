@@ -1,18 +1,9 @@
 # Same-substrate ordinary Rust RAM controls; NSH is a shared measured baseline.
 # This is a new cohort, not the October shell-free POSIX comparison profile.
-board = "esp32s3-devkit:nsh"
-target = "xtensa-esp32s3-nuttx"
-crossdev = "xtensa-esp32s3-elf-"
-machine = "Tensilica Xtensa Processor"
+extends = "esp32s3-devkit"
 image = "nuttx.merged.bin"
 requires-qemu = false
 hal = {}
-
-[math]
-library = "toolchain"
-f32 = "hardware"
-f64 = "software"
-software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
 
 [kconfig.values]
 ESP32S3_QEMU_IMAGE = true

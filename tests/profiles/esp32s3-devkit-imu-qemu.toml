@@ -1,46 +1,6 @@
-# DevKit QEMU with fixture-owned I2C and GPIO lower halves.
-extends = "esp32s3-qemu-mock"
-hal = { imu = "nuttx", gnss = "none" }
-
-[composition]
-version = 1
-mode = "qualification"
-
-[resources.sensor_bus]
-binding = "qemu_i2c"
-frequency = 400000
-
-[resources.imu_irq]
-binding = "qemu_imu_irq"
-
-[devices.imu]
-compatible = "bosch,bmi270"
-bus = "sensor_bus"
-address = 0x68
-wake = { kind = "interrupt", resource = "imu_irq" }
-
-[kconfig.values]
-PIPES = true
-USEC_PER_TICK = 1000
-ESPRESSIF_WIFI = false
-ESPRESSIF_BLE = false
-ESP32S3_I2C0 = false
-ESP32S3_I2C1 = false
-NSH_PIPELINE = false
-
-# Clear inherited settings that do not apply to this product.
-ARCH_INTERRUPTSTACK = "default"
-DEBUG_ASSERTIONS = "default"
-DEBUG_FEATURES = "default"
-DEBUG_SYMBOLS = "default"
-DISABLE_PTHREAD = "default"
-ESP32S3_QEMU_IMAGE = "default"
-ESP32S3_SPIRAM = "default"
-NET = "default"
-NETUTILS_NETINIT = "default"
-NET_ETHERNET = "default"
-NET_USRSOCK = "default"
-NSH_NETINIT = "default"
-PTHREAD_STACK_DEFAULT = "default"
-SMP = "default"
-STACK_COLORATION = "default"
+# Shared physical DevKit IMU wiring with modeled bus and GPIO lower halves.
+extends = "esp32s3-devkit-imu"
+overlays = ["../nuttx-std/imu-qemu/emulated-bus.overlay.toml"]
+image = "nuttx.merged.bin"
+requires-qemu = true
+hal = { gnss = "none" }

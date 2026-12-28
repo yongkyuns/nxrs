@@ -1,0 +1,4 @@
+# Modeled I2C controller registered by the tracker device fixture.
+[resources.sensor_bus]
+binding = "qemu_i2c"
+frequency = 400000

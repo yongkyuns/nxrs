@@ -1,5 +1,5 @@
 # Cortex-M33 SIL for the compact record and native exception handler.
-extends = "mps2-an521-mock"
+extends = "mps2-an521-qemu"
 requires-qemu = false
 hal = { imu = "none", gnss = "none" }
 

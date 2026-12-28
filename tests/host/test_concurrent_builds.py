@@ -116,7 +116,7 @@ class Witness:
         overlays = [str(source / "tests/host/fixtures/lsm6dso-overlay.toml")] if alternate else []
         profiles = [str(source / name)
                     for name in ("platform/nuttx/esp32s3/cores3/profile.toml", *CHECK.BOARD_SOURCES)]
-        profiles += [*overlays,
+        profiles += [str(source / CHECK.BASE_DEVICES), *overlays,
                     str(source / "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml")]
         semantic = text_sha(json.dumps({"graph": graph, "target": TARGET, "nuttx-resources": None, "playback": None},
                                       sort_keys=True, separators=(",", ":")))
