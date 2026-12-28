@@ -85,17 +85,28 @@ segment byte limit and bounded source adapter. It owns the blocking file work.
 The same `Sink<T>` can publish to independent bounded destinations for live
 and stored data. The live route's buffers and progress remain independent.
 
-The journal holds `ACTIVE.NXL` and `OLD.NXL`, each at most the selected byte
-limit. Each NXL1 frame is followed by a little-endian CRC32. The storage owner
+The journal keeps numbered files under `SEGMENTS/`, each at most the selected
+byte limit (maximum 4 MiB). The mounted filesystem determines total retention.
+At each new segment, the worker queries available space through `os::storage`
+and retires whole oldest segments until the next segment fits, leaving 1% of
+the volume free (at least 64 KiB and at most 64 MiB). Each NXL1 frame is
+followed by a little-endian CRC32. The storage owner
 synchronizes writes every second and before rotation; only synchronized frames
 are eligible for upload. It repeats capability decoding metadata at each
-segment boundary using the source adapter. Restart scans the two files,
-retains their sequence numbers and truncates an incomplete active tail. The
-scan runs on the storage worker and capture begins after recovery; its work is
-bounded by twice the segment limit and cancellation is checked between records. A
-checksum error or an oversized existing file fails closed. Rotation retires
-whole oldest segments, including records still awaiting delivery if the
-outage exceeds the retention limit. Gaps remain visible in the sequence.
+segment boundary using the source adapter. Two 44-byte checksummed index copies
+record the oldest and active segment numbers and their starting sequences.
+Rotation synchronizes the old segment and empty successor before publishing the
+new index; retirement publishes the new oldest segment before removing its
+predecessor. Restart checks the index copies, completes a pending removal, and
+scans only the active file, repairing an incomplete final record. A fixed-depth
+directory tree bounds FAT directory lookup. Recovery reads at most one 4 MiB
+segment regardless of retained history. Cancellation is checked between records.
+Sealed files are validated as replay reaches them. A legacy `OLD.NXL` and
+`ACTIVE.NXL` pair is scanned once and adopted without rewriting its records;
+the one-time migration can take longer. Invalid checksums, missing files or
+unrecoverable index damage stop the recorder and preserve the affected files.
+Retired unuploaded records remain visible as sequence gaps. Filesystem capacity
+discovery may itself take longer when FAT has invalid free-cluster hints.
 
 When upload is selected, the current communications owner takes one 4,096-byte
 batch (16-byte `NXP1` header containing length and last sequence, then complete
@@ -105,8 +116,8 @@ The sender retains the same batch until the receipt arrives and restarts its
 write on a replacement connection. Receipt loss or device restart can replay
 records, so gateway consumers must retain device identity and interpret
 sequence numbers within the journal lifetime. The device does not persist a
-separate acknowledgment index. The two-file limit applies independently of
-successful upload. Use `nxrs-gateway-telemetry <new archive> <byte limit>
+separate acknowledgment index. Capacity-based retention applies independently
+of successful upload. Use `nxrs-gateway-telemetry <new archive> <byte limit>
 --acknowledged` with an admitted duplex connection; its library accepts an
 existing per-device archive file.
 
@@ -118,8 +129,8 @@ available for retry. Dropping the handle requests cancellation without waiting
 for a filesystem operation. The caller must preserve exclusive ownership of the
 directory until the worker finishes. File opens and closes during rotation use
 ordinary filesystem allocations. The active file uses one handle for writes and
-replay because NuttX FAT caches the last sector per open handle. The previous
-segment is immutable and has its own read handle. A file error stops recording and is retained
+replay because NuttX FAT caches the last sector per open handle. The immutable
+segment being replayed has its own read handle. A file error stops recording and is retained
 in the worker result; producers must have explicit overload behavior. Filesystem
 power-loss guarantees depend on the selected medium and filesystem. A FAT
 volume is not a transactional database. The journal's validation does not

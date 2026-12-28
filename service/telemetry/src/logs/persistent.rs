@@ -209,7 +209,16 @@ impl Recorder {
                 let mut next_commit = Instant::now() + COMMIT_INTERVAL;
                 while !cancel.load(Ordering::Acquire) {
                     let now = Instant::now();
-                    let rotated = journal.prepare_frame()?;
+                    let rotated = match journal.prepare_frame(|| cancel.load(Ordering::Acquire)) {
+                        Ok(rotated) => rotated,
+                        Err(error)
+                            if error.kind() == io::ErrorKind::Interrupted
+                                && cancel.load(Ordering::Acquire) =>
+                        {
+                            return Ok(journal.rotated_records())
+                        }
+                        Err(error) => return Err(error),
+                    };
                     let admitted = produce(&mut stream, now, rotated)?;
                     if admitted {
                         stream.service(&mut journal, now)?;
@@ -243,7 +252,7 @@ impl Recorder {
                 // retirement can close the source while this last turn runs.
                 for _ in 0..64 {
                     let now = Instant::now() + Duration::from_millis(100);
-                    let rotated = journal.prepare_frame()?;
+                    let rotated = journal.prepare_frame(|| false)?;
                     match produce(&mut stream, now, rotated) {
                         Ok(true) => {
                             stream.service(&mut journal, now)?;

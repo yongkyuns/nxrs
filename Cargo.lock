@@ -2563,6 +2563,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "nxrs-build-support",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2921,6 +2922,7 @@ version = "0.1.0"
 dependencies = [
  "log",
  "nxrs-messaging",
+ "nxrs-os",
  "nxrs-tls",
 ]
 

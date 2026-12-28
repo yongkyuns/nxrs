@@ -85,7 +85,8 @@ PORTABLE_EXTERNAL_BY_PACKAGE = {
     # Latest storage and acquisition ownership stay in NXRS.
     'nxrs-navigation-services': {'log', 'sensor_fusion', 'stack-algebra', 'ryu', 'micropb', 'arrayvec'},
     'nxrs-log-router': {'log', 'micropb', 'arrayvec'},
-    'nxrs-os': {'libc'},
+    # Native filesystem capacity queries live with OS support.
+    'nxrs-os': {'libc', 'windows-sys'},
 }
 
 

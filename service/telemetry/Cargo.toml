@@ -9,10 +9,11 @@ name = "telemetry"
 [features]
 default = []
 queued-logs = ["dep:nxrs-messaging"]
-persistent-logs = []
+persistent-logs = ["dep:nxrs-os"]
 collector-tls = ["dep:nxrs-tls", "dep:log"]
 
 [dependencies]
+nxrs-os = { path = "../../os", optional = true }
 nxrs-messaging = { path = "../../shared/messaging", features = ["channels"], optional = true }
 nxrs-tls = { path = "../../shared/tls", optional = true }
 log = { version = "0.4", optional = true }

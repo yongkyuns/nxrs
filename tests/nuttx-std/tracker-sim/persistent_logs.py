@@ -59,10 +59,22 @@ class ArchiveReceiver(Receive):
 
 
 class Persistent(Scenario):
+    @staticmethod
+    async def segments(guest):
+        offset = len(guest.buffer)
+        guest.command('ls -l /mnt/NXRSLOG/SEGMENTS/00/00/00')
+        await guest.wait_text(b'\nnsh>', offset)
+        listing = guest.buffer[offset:]
+        files = {name: int(size) for size, name in re.findall(
+            rb'(?m)^.*?\b(\d+)\s+(?:[^\n]*\s)?([0-9A-F]{2}\.NXL)\s*$', listing)}
+        assert len(files) >= 3 and all(0 < size <= 64 * 1024 for size in files.values()), listing
+        return files
+
     async def exercise(self, guest, panel, phone, args):
         await guest.wait_text(b'PASS: TCP interface selection with two live IPv4 routes')
         await guest.wait_text(b'nsh>')
-        for command in ('mkfatfs -F 12 /dev/ram7', 'mount -t vfat /dev/ram7 /mnt'):
+        for command in ('mkfatfs -F 12 /dev/ram7', 'mount -t vfat /dev/ram7 /mnt',
+                        'dd if=/dev/zero of=/mnt/KEEP.BIN bs=512 count=256'):
             offset = len(guest.buffer)
             guest.command(command)
             await guest.wait_text(b'\nnsh>', offset)
@@ -73,7 +85,7 @@ class Persistent(Scenario):
         frames = (args.seconds + 30) * 2
         guest.command(f'motion_tracker --frames {frames} --interval-ms 500 --stream-usb --ble '
                       f'--cellular-apn nxrs.test --collector {COLLECTOR}:{self.stamp.port} --collector-pin {self.pin} '
-                      '--collector-logs --log-dir /mnt/NXRSLOG --log-segment-kib 128')
+                      '--collector-logs --log-dir /mnt/NXRSLOG --log-segment-kib 64')
         key = await panel.pairing_key()
         connection, stream, disconnected = await authenticated_link(phone, key)
         capability = await asyncio.wait_for(stream.sample(), 5)
@@ -174,16 +186,43 @@ class Persistent(Scenario):
         guest.command('ls -l /mnt/NXRSLOG')
         await guest.wait_text(b'\nnsh>', list_offset)
         listing = guest.buffer[list_offset:]
-        assert b'ACTIVE.NXL' in listing and b'OLD.NXL' in listing, listing
-        sizes = re.findall(rb'(?m)^.*?\b(\d+)\s+(?:[^\n]*\s)?(?:ACTIVE|OLD)\.NXL\s*$', listing)
-        assert len(sizes) == 2 and all(0 < int(size) <= 128 * 1024 for size in sizes), listing
-        print('PASS: rotation on production FAT:', listing.decode(errors='replace'), flush=True)
+        assert b'INDEX0.BIN' in listing and b'INDEX1.BIN' in listing, listing
+        segments = await self.segments(guest)
+        assert b'00.NXL' not in segments, 'oldest segment was not retired under capacity pressure'
+        print('PASS: rotation on production FAT:', segments, flush=True)
+        list_offset = len(guest.buffer)
+        guest.command('ls -l /mnt')
+        await guest.wait_text(b'\nnsh>', list_offset)
+        assert re.search(rb'\b131072\s+KEEP\.BIN', guest.buffer[list_offset:]), guest.buffer[list_offset:]
         peaks = check_stack_headroom(bytes(guest.buffer[offset:]), {**COEXIST_STACK_TASKS, 'telemetry-store': 1})
         await stop_stack_monitor(guest)
         joined_after = await read_heap(guest)
         for name, allowed in (('Kmem', 2 * 1024), ('Umem', 8 * 1024)):
             assert joined_after[name].used <= joined_before[name].used + allowed, (joined_before, joined_after)
-        resources = {'active': heap, 'before': joined_before, 'after': joined_after, 'stacks': peaks}
+        # Exercise native FAT reopen on the same mounted volume, with old
+        # segments still present. New records must extend the journal.
+        offset = len(guest.buffer)
+        guest.command('motion_tracker --frames 12 --interval-ms 500 --stream-usb '
+                      '--log-dir /mnt/NXRSLOG --log-segment-kib 64')
+        await guest.wait_text(b'\nnsh>', offset, args.timeout)
+        exit_offset = len(guest.buffer)
+        guest.command('echo archive-restart:$?')
+        await guest.wait_text(b'\narchive-restart:0\n', exit_offset)
+        reopened = await self.segments(guest)
+        newest = max(segments)
+        assert max(reopened) > newest or reopened[newest] > segments[newest], (segments, reopened)
+        print('PASS: recording resumed after restart:', reopened, flush=True)
+        free_offset = len(guest.buffer)
+        guest.command('df')
+        await guest.wait_text(b'\nnsh>', free_offset)
+        free = re.search(rb'(?m)^\s*(\d+)\s+\d+\s+\d+\s+(\d+)\s+/mnt\s*$', guest.buffer[free_offset:])
+        assert free and int(free[1]) * int(free[2]) >= 64 * 1024, guest.buffer[free_offset:]
+        restart_heap = await read_heap(guest)
+        for name, allowed in (('Kmem', 2 * 1024), ('Umem', 8 * 1024)):
+            assert restart_heap[name].used <= joined_before[name].used + allowed, (joined_before, restart_heap)
+            assert restart_heap[name].used <= joined_after[name].used + 512, (joined_after, restart_heap)
+        resources = {'active': heap, 'before': joined_before, 'after': joined_after,
+                     'after_restart': restart_heap, 'stacks': peaks}
         args.log.with_suffix('.resources.json').write_text(json.dumps(resources, default=asdict, indent=2) + '\n')
 
 

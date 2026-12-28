@@ -1,5 +1,6 @@
 #[allow(unsafe_code)]
 mod ffi;
+pub(crate) use crate::unix_storage as storage;
 
 #[cfg(os_support = "time")]
 pub(crate) mod clock;

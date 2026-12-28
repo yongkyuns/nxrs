@@ -350,8 +350,10 @@ card. Insert the card before boot. If no mounted directory is available the
 tracker continues with live BLE and the usual diagnostics route. Other targets
 can select any writable mounted directory via the same option.
 
-`--log-segment-kib` sets the size of each of the two rotating journal files
-(default 65,536 KiB each, at most 128 MiB of record files in total). All admitted
+The journal retains numbered files using the available card capacity, leaving a
+small free-space reserve. `--log-segment-kib` sets the maximum size of each file
+(default 4,096 KiB, range 4–4,096 KiB). It also bounds ordinary restart recovery
+to a single active segment, independent of total retention. All admitted
 IMU/GNSS Protobuf records and the single native syslog reader are recorded
 locally. Configure `--collector IPv4:PORT --collector-pin SHA256 --collector-logs`
 with `--log-dir` to upload synchronized records after connecting or reconnecting.
@@ -372,20 +374,21 @@ BLE continue. The shared LCD/SD SPI bus switches GPIO35 between D/C output and
 SD MISO under the native SPI lock.
 
 The two-core [SIL test](../../tests/nuttx-std/tracker-sim/persistent_logs.py)
-uses the production NuttX FAT filesystem with a fixed 512 KiB PSRAM block device
-in place of the SD card. A 60-second BLE capture delivered 6,005 samples from each
-IMU at 100 Hz and 120 GNSS samples at 2 Hz, with zero sequence gaps. The collector
-received 6,075 and 6,012 IMU samples, and 121 GNSS samples, also gap-free, through a
-lost receipt and a refused PPP redial. Both files remained below the 128 KiB test
-segment limit. Measured heap peaks were 28,344 bytes SRAM and 359,552 bytes PSRAM
-(excluding the fixed test disk); the storage task used 7,248 of 12,056 available
-stack bytes. Live PSRAM heap usage remained at 354,728 bytes across the sampled
-recovery and rotations. The existing communications task met its 15% minimum
-stack headroom with 19.9% free. At shutdown the two heaps retained 272 and 4,560
-bytes above their initial, mounted volumes respectively. The production gateway
-receiver also validated 374,371 bytes from the recorded stream and returned 96
-matching durable receipts, with one sequence discontinuity from the deliberately
-lost receipt.
+uses production NuttX FAT on a fixed 512 KiB PSRAM block device. A 128 KiB file
+outside the journal reduces available space. With 64 KiB segments, the journal
+retired the oldest two files, kept four segments, and preserved the unrelated
+file. A 60-second BLE capture delivered 6,002 samples from each IMU at 100 Hz
+and 119 GNSS samples at approximately 2 Hz, with zero sequence gaps. The collector
+received 6,082 and 6,022 IMU samples and 120 GNSS samples, also gap-free, through a
+lost receipt and a refused PPP redial. Heap peaks were 29,016 bytes SRAM and
+361,344 bytes PSRAM (excluding the fixed test disk). The storage task retained
+40.3% stack headroom and the communications task 26.5%. On restart the journal
+continued writing into segment 06 and preserved the free-space reserve. After two app lifetimes,
+settled SRAM and PSRAM were identical at 18,128 and 13,392 bytes respectively.
+The matched SIL image added 9,628 bytes of loaded flash code and read-only data;
+static DRAM and IRAM and worker stack reservations were unchanged. Host tests
+also verify that startup scans only the active segment, that a torn index or
+interrupted retirement recovers safely, and that legacy logs remain readable.
 
 Matched `cargo nxrs build motion_tracker-cores3` builds with both cores and PSRAM
 admitted measured 1,431,801 to 1,469,453 load-bearing flash bytes (+37,652 B),
@@ -398,7 +401,8 @@ NuttX reported `ENODEV` and the tracker reported the unavailable log directory.
 Both IMUs and GNSS then advanced with zero continuity gaps during startup, the
 touch task started, and no storage task was present.
 
-The physical CoreS3 also mounted a 16 GB FAT32 card with a blank FSINFO sector.
+The earlier physical qualification used the two-file journal. The CoreS3 also
+mounted a 16 GB FAT32 card with a blank FSINFO sector.
 The board enables the card's dedicated ALDO4 rail at 3.3 V; the native FAT driver
 uses the allocation table when FSINFO hints are invalid and leaves that sector
 untouched. The SPI driver restores full-duplex word transfers after LCD-only
@@ -413,8 +417,7 @@ Wi-Fi TLS upload together. The automated iPhone recorded 18,273 and 18,090 IMU
 samples (101.51 and 100.50 Hz) and 360 GNSS fixes (2 Hz) in 180 seconds with
 zero missed samples or interruptions. Three 12-second Wi-Fi outages recovered
 and the gateway received 5,428 contiguous archive records (1,086,419 bytes),
-including every phone sensor sequence and 198,930 syslog bytes. The 256 KiB
-rotation limit retained files of 63,807 and 261,597 bytes. The tracker and Wi-Fi
+including every phone sensor sequence and 198,930 syslog bytes. The tracker and Wi-Fi
 workers exited successfully.
 
 During the concurrent run, SRAM heap use ranged from 97,864 to 101,272 bytes

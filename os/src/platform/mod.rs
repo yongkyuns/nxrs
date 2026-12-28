@@ -9,10 +9,13 @@ cfg_if::cfg_if! {
     } else if #[cfg(target_os = "macos")] {
         mod macos;
         use macos as selected;
+    } else if #[cfg(target_os = "windows")] {
+        mod windows;
+        use windows as selected;
     } else {
         use unbound as selected;
     }
 }
 pub(crate) mod unbound;
 
-pub(crate) use selected::{clock, execution, syslog};
+pub(crate) use selected::{clock, execution, storage, syslog};
