@@ -9,6 +9,7 @@ name = "telemetry"
 [features]
 default = []
 queued-logs = ["dep:nxrs-messaging"]
+persistent-logs = []
 collector-tls = ["dep:nxrs-tls", "dep:log"]
 
 [dependencies]

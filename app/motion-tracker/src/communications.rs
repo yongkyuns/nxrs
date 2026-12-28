@@ -192,8 +192,9 @@ pub struct Telemetry {
     pub capture: Capture,
     position: Option<navigation::PositionReader>,
     pub interval: Duration,
-    logs: crate::diagnostics::Logs,
+    logs: Option<crate::diagnostics::Logs>,
     gateway_logs: Option<Box<GatewayLogs>>,
+    replay: Option<telemetry::logs::persistent::Replay>,
     // The GNSS session outlives a joined communications restart. Keep its
     // request client and spent source budget with the moved telemetry owner.
     aiding: Option<Aiding>,
@@ -205,8 +206,9 @@ impl Telemetry {
         capture: Capture,
         position: Option<navigation::PositionReader>,
         interval: Duration,
-        logs: crate::diagnostics::Logs,
+        logs: Option<crate::diagnostics::Logs>,
         gateway_logs: Option<Box<GatewayLogs>>,
+        replay: Option<telemetry::logs::persistent::Replay>,
         aiding: Option<gnss::AidingHandle>,
         config: Option<AidingConfig>,
     ) -> Self {
@@ -222,6 +224,7 @@ impl Telemetry {
             interval,
             logs,
             gateway_logs,
+            replay,
             aiding,
         }
     }
@@ -539,6 +542,7 @@ fn serve(
             Instant::now(),
             config.names.product,
             telemetry.gateway_logs.as_deref_mut(),
+            telemetry.replay.as_mut(),
         )
     });
     // The relay shares one connection for maps and GNSS. A display can
@@ -781,27 +785,29 @@ fn serve(
         // existing frame storage. Prefer negotiated BLE; otherwise use the
         // authenticated collector. An empty read cannot cause a second drain.
         let mut collector_log_admitted = false;
-        if let Err(error) = logs.service(|now, sequence, source| {
-            let mut read = false;
-            if let Some(output) = radio.as_mut().filter(|_| !summaries.due(now, false)) {
-                if output.offer_syslog(capture, now, sequence, |bytes| {
-                    read = true;
-                    source.read(bytes)
-                })? {
-                    next_radio = now;
-                    return Ok(true);
+        if let Some(logs) = logs.as_mut() {
+            if let Err(error) = logs.service(|now, sequence, source| {
+                let mut read = false;
+                if let Some(output) = radio.as_mut().filter(|_| !summaries.due(now, false)) {
+                    if output.offer_syslog(capture, now, sequence, |bytes| {
+                        read = true;
+                        source.read(bytes)
+                    })? {
+                        next_radio = now;
+                        return Ok(true);
+                    }
                 }
-            }
-            if !read {
-                if let Some(output) = collector.as_mut() {
-                    collector_log_admitted =
-                        output.offer_syslog(now, sequence, |bytes| source.read(bytes))?;
-                    return Ok(collector_log_admitted);
+                if !read {
+                    if let Some(output) = collector.as_mut() {
+                        collector_log_admitted =
+                            output.offer_syslog(now, sequence, |bytes| source.read(bytes))?;
+                        return Ok(collector_log_admitted);
+                    }
                 }
+                Ok(false)
+            }) {
+                break Err(error.into());
             }
-            Ok(false)
-        }) {
-            break Err(error.into());
         }
         if collector_log_admitted {
             continue;
@@ -830,7 +836,7 @@ fn serve(
         if let Some(deadline) = collector
             .as_ref()
             .filter(|output| output.authenticated())
-            .and_then(|_| logs.next_attempt())
+            .and_then(|_| logs.as_ref().and_then(|logs| logs.next_attempt()))
         {
             wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
         }

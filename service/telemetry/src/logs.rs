@@ -11,6 +11,30 @@ pub trait Sink<T> {
     fn source_failed(&mut self);
 }
 
+impl<T, S: Sink<T>> Sink<T> for Option<S> {
+    fn record(&mut self, value: T) {
+        if let Some(sink) = self {
+            sink.record(value);
+        }
+    }
+    fn source_failed(&mut self) {
+        if let Some(sink) = self {
+            sink.source_failed();
+        }
+    }
+}
+
+impl<T: Copy, A: Sink<T>, B: Sink<T>> Sink<T> for (A, B) {
+    fn record(&mut self, value: T) {
+        self.0.record(value);
+        self.1.record(value);
+    }
+    fn source_failed(&mut self) {
+        self.0.source_failed();
+        self.1.source_failed();
+    }
+}
+
 /// Intentionally disabled logging needs no storage or execution owner.
 pub struct Disabled;
 impl<T> Sink<T> for Disabled {
@@ -29,6 +53,13 @@ pub trait ProtoLog {
 mod queued;
 #[cfg(feature = "queued-logs")]
 pub use queued::{channel, Producer, Source, Status};
+
+#[cfg(feature = "persistent-logs")]
+pub mod journal;
+#[cfg(feature = "persistent-logs")]
+pub mod persistent;
+
+pub mod archive_wire;
 
 const MAGIC: &[u8; 4] = b"NXL1";
 const HEADER: usize = 16;
@@ -60,6 +91,20 @@ fn valid_schema(schema: &[u8]) -> bool {
 }
 
 impl<const N: usize> Frame<N> {
+    pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
+        decode(bytes)?;
+        let mut frame = Self {
+            bytes: [0; N],
+            len: bytes.len(),
+        };
+        frame
+            .bytes
+            .get_mut(..bytes.len())
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .copy_from_slice(bytes);
+        Ok(frame)
+    }
+
     fn build(
         kind: Kind,
         sequence: u64,
@@ -126,6 +171,13 @@ impl<const N: usize> Default for Stream<N> {
 }
 
 impl<const N: usize> Stream<N> {
+    pub fn starting_at(sequence: u64) -> Self {
+        Self {
+            publication: Publisher::default(),
+            sequence,
+        }
+    }
+
     pub fn in_flight(&self) -> bool {
         self.publication.in_flight()
     }

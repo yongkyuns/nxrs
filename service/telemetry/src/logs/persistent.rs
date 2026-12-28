@@ -1,0 +1,389 @@
+//! A storage worker and one transferable replay buffer. Filesystem I/O never
+//! runs on the communications or acquisition owner. A batch is replayed until
+//! the peer acknowledges its last sequence after durable storage.
+use super::{
+    decode,
+    journal::{Cursor, Journal},
+    Stream,
+};
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use super::archive_wire::{acknowledgement, ACK_BYTES, BATCH_BYTES, BATCH_HEADER, BATCH_MAGIC};
+// FAT on the two-core SIL fixture used about 7 KiB; retain additional
+// headroom for the native MMCSD/SPI call path pending physical qualification.
+const STACK_BYTES: usize = 12 * 1024;
+const POLL: Duration = Duration::from_millis(15);
+const COMMIT_INTERVAL: Duration = Duration::from_secs(1);
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(10);
+
+struct Batch {
+    bytes: [u8; BATCH_BYTES],
+    len: usize,
+    last: u64,
+}
+
+impl Batch {
+    fn fill<const N: usize>(
+        &mut self,
+        journal: &mut Journal<N>,
+        cursor: &mut Cursor,
+        scratch: &mut [u8; N],
+    ) -> io::Result<bool> {
+        self.len = BATCH_HEADER;
+        // Each frame consumes at least a 16-byte header, so this is bounded by
+        // the replay buffer. Never discard a frame that does not fit.
+        while self.len + super::HEADER <= BATCH_BYTES {
+            let before = *cursor;
+            let Some(frame) = journal.read(cursor, scratch)? else {
+                break;
+            };
+            let bytes = frame.as_ref();
+            if self.len + bytes.len() > BATCH_BYTES {
+                *cursor = before;
+                break;
+            }
+            self.bytes[self.len..self.len + bytes.len()].copy_from_slice(bytes);
+            self.len += bytes.len();
+            self.last = decode(bytes)?.sequence;
+        }
+        if self.len == BATCH_HEADER {
+            return Ok(false);
+        }
+        self.bytes[..4].copy_from_slice(BATCH_MAGIC);
+        self.bytes[4..8].copy_from_slice(&((self.len - BATCH_HEADER) as u32).to_le_bytes());
+        self.bytes[8..BATCH_HEADER].copy_from_slice(&self.last.to_le_bytes());
+        Ok(true)
+    }
+}
+
+#[derive(Default)]
+struct Exchange {
+    ready: Option<Box<Batch>>,
+    returned: Option<Box<Batch>>,
+}
+
+/// Sole communications-side consumer. It retains the same batch on transport
+/// replacement and returns its storage only after the peer's acknowledgement.
+pub struct Replay {
+    exchange: Arc<Mutex<Exchange>>,
+    pending: Option<Box<Batch>>,
+    sent: usize,
+    ack: [u8; ACK_BYTES],
+    received: usize,
+    deadline: Option<Instant>,
+}
+
+impl Replay {
+    pub fn restart(&mut self) {
+        self.sent = 0;
+        self.received = 0;
+        self.deadline = None;
+    }
+
+    pub fn service(
+        &mut self,
+        connection: &mut (impl Read + Write),
+        now: Instant,
+    ) -> io::Result<bool> {
+        if self.pending.is_none() {
+            if let Ok(mut exchange) = self.exchange.try_lock() {
+                self.pending = exchange.ready.take();
+            }
+        }
+        let Some(batch) = self.pending.as_ref() else {
+            return Ok(false);
+        };
+        let deadline = *self.deadline.get_or_insert(now + UPLOAD_TIMEOUT);
+        if now >= deadline && self.received != ACK_BYTES {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if self.sent < batch.len {
+            match connection.write(&batch.bytes[self.sent..batch.len]) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(count) => self.sent += count,
+                Err(error) if pending(&error) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+            if self.sent < batch.len {
+                return Ok(false);
+            }
+        }
+        if self.received < ACK_BYTES {
+            match connection.flush() {
+                Ok(()) => {}
+                Err(error) if pending(&error) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+            match connection.read(&mut self.ack[self.received..]) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(count) => self.received += count,
+                Err(error) if pending(&error) => return Ok(false),
+                Err(error) => return Err(error),
+            }
+            if self.received != ACK_BYTES {
+                return Ok(false);
+            }
+            if self.ack != acknowledgement(batch.last) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+        let Ok(mut exchange) = self.exchange.try_lock() else {
+            return Ok(false);
+        };
+        exchange.returned = self.pending.take();
+        drop(exchange);
+        self.restart();
+        Ok(true)
+    }
+}
+
+fn pending(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
+}
+
+/// Handle to the one file owner. The caller supplies a bounded source adapter
+/// (e.g. CaptureLog and SystemLogs) and stops the owner explicitly at shutdown.
+pub struct Recorder {
+    stop: Arc<AtomicBool>,
+    task: Option<JoinHandle<io::Result<u64>>>,
+}
+
+impl Recorder {
+    pub fn start<const N: usize>(
+        directory: PathBuf,
+        segment_bytes: u64,
+        upload: bool,
+        prepare: impl FnOnce() -> io::Result<()> + Send + 'static,
+        mut produce: impl FnMut(&mut Stream<N>, Instant, bool) -> io::Result<bool> + Send + 'static,
+    ) -> io::Result<(Self, Option<Replay>)> {
+        if N + BATCH_HEADER > BATCH_BYTES {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancel = stop.clone();
+        let exchange = upload.then(|| Arc::new(Mutex::new(Exchange::default())));
+        let peer = exchange.clone();
+        let mut spare = upload.then(|| {
+            Box::new(Batch {
+                bytes: [0; BATCH_BYTES],
+                len: 0,
+                last: 0,
+            })
+        });
+        let task = thread::Builder::new()
+            .name("telemetry-store".into())
+            .stack_size(STACK_BYTES)
+            .spawn(move || {
+                prepare()?;
+                let mut journal = match Journal::<N>::open_for(&directory, segment_bytes, || {
+                    cancel.load(Ordering::Acquire)
+                }) {
+                    Ok(journal) => journal,
+                    Err(error)
+                        if error.kind() == io::ErrorKind::Interrupted
+                            && cancel.load(Ordering::Acquire) =>
+                    {
+                        return Ok(0)
+                    }
+                    Err(error) => return Err(error),
+                };
+                let mut stream = Stream::<N>::starting_at(journal.next_sequence());
+                let mut cursor = Cursor::default();
+                let mut scratch = [0; N];
+                let mut next_commit = Instant::now() + COMMIT_INTERVAL;
+                while !cancel.load(Ordering::Acquire) {
+                    let now = Instant::now();
+                    let rotated = journal.prepare_frame()?;
+                    let admitted = produce(&mut stream, now, rotated)?;
+                    if admitted {
+                        stream.service(&mut journal, now)?;
+                    }
+                    if now >= next_commit {
+                        journal.commit()?;
+                        next_commit = Instant::now() + COMMIT_INTERVAL;
+                    }
+                    if let Some(exchange) = &peer {
+                        if spare.is_none() {
+                            if let Ok(mut shared) = exchange.try_lock() {
+                                spare = shared.returned.take();
+                            }
+                        }
+                        if let Some(batch) = spare.as_mut() {
+                            let before = cursor;
+                            if batch.fill(&mut journal, &mut cursor, &mut scratch)? {
+                                if let Ok(mut shared) = exchange.try_lock() {
+                                    shared.ready = spare.take();
+                                } else {
+                                    cursor = before;
+                                }
+                            }
+                        }
+                    }
+                    if !admitted {
+                        thread::park_timeout(POLL);
+                    }
+                }
+                // Drain a finite amount of admitted work at stop. Producer
+                // retirement can close the source while this last turn runs.
+                for _ in 0..64 {
+                    let now = Instant::now() + Duration::from_millis(100);
+                    let rotated = journal.prepare_frame()?;
+                    match produce(&mut stream, now, rotated) {
+                        Ok(true) => {
+                            stream.service(&mut journal, now)?;
+                        }
+                        Ok(false) => break,
+                        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => break,
+                        Err(error) => return Err(error),
+                    }
+                }
+                journal.commit()?;
+                Ok(journal.rotated_records())
+            })?;
+        let replay = exchange.map(|exchange| Replay {
+            exchange,
+            pending: None,
+            sent: 0,
+            ack: [0; ACK_BYTES],
+            received: 0,
+            deadline: None,
+        });
+        Ok((
+            Self {
+                stop,
+                task: Some(task),
+            },
+            replay,
+        ))
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.task.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+    pub fn request_stop(&self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(task) = &self.task {
+            task.thread().unpark();
+        }
+    }
+    pub fn stop(&mut self) -> io::Result<u64> {
+        self.request_stop();
+        match self.task.take() {
+            Some(task) => task.join().map_err(|_| io::ErrorKind::Other)?,
+            None => Ok(0),
+        }
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Link {
+        sent: Vec<u8>,
+        reply: io::Cursor<Vec<u8>>,
+        writable: usize,
+    }
+    impl Write for Link {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let count = self.writable.min(bytes.len());
+            if count == 0 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            self.sent.extend_from_slice(&bytes[..count]);
+            self.writable -= count;
+            Ok(count)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Read for Link {
+        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+            self.reply.read(bytes)
+        }
+    }
+
+    #[test]
+    fn recorder_replays_after_partial_write_and_lost_receipt() {
+        let path = std::env::temp_dir().join(format!(
+            "nxrs-replay-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut remaining = 3;
+        let (mut recorder, replay) = Recorder::start::<128>(
+            path.clone(),
+            1024,
+            true,
+            || Ok(()),
+            move |stream, now, _rotated| {
+                if remaining == 0 {
+                    return Ok(false);
+                }
+                remaining -= 1;
+                stream.offer_syslog(now, |out| {
+                    out[0] = remaining;
+                    Ok(1)
+                })
+            },
+        )
+        .unwrap();
+        let mut replay = replay.unwrap();
+        let mut first = Link {
+            sent: Vec::new(),
+            reply: io::Cursor::new(Vec::new()),
+            writable: 8,
+        };
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while first.sent.is_empty() {
+            assert!(Instant::now() < deadline && !recorder.is_finished());
+            assert!(!replay.service(&mut first, Instant::now()).unwrap());
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(first.sent.len(), 8);
+        replay.restart();
+        let mut lost = Link {
+            sent: Vec::new(),
+            reply: io::Cursor::new(Vec::new()),
+            writable: BATCH_BYTES,
+        };
+        assert_eq!(
+            replay
+                .service(&mut lost, Instant::now())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(&lost.sent[..8], first.sent);
+        replay.restart();
+        let mut healthy = Link {
+            sent: Vec::new(),
+            reply: io::Cursor::new(acknowledgement(2).to_vec()),
+            writable: BATCH_BYTES,
+        };
+        assert!(replay.service(&mut healthy, Instant::now()).unwrap());
+        assert_eq!(healthy.sent, lost.sent);
+        assert_eq!(recorder.stop().unwrap(), 0);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+}

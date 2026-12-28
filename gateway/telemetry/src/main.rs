@@ -12,11 +12,25 @@ fn run() -> io::Result<()> {
         .and_then(|value| value.to_str()?.parse::<u64>().ok())
         .filter(|limit| *limit > 0)
         .ok_or(io::ErrorKind::InvalidInput)?;
+    let acknowledged = match args.next().as_deref() {
+        None => false,
+        Some(arg) if arg == "--acknowledged" => true,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
     if args.next().is_some() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-    let stats = nxrs_gateway_telemetry::ingest(io::stdin().lock(), &mut file, limit)?;
+    let stats = if acknowledged {
+        nxrs_gateway_telemetry::ingest_acknowledged(
+            io::stdin().lock(),
+            io::stdout().lock(),
+            &mut file,
+            limit,
+        )?
+    } else {
+        nxrs_gateway_telemetry::ingest(io::stdin().lock(), &mut file, limit)?
+    };
     file.sync_all()?;
     eprintln!(
         "protobuf={} syslog={} bytes={} sequence_discontinuities={}",
@@ -27,7 +41,9 @@ fn run() -> io::Result<()> {
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("nxrs-gateway-telemetry <new archive path> <byte limit>: {error}");
+        eprintln!(
+            "nxrs-gateway-telemetry <new archive path> <byte limit> [--acknowledged]: {error}"
+        );
         std::process::exit(1);
     }
 }

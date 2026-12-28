@@ -144,12 +144,13 @@ Each layer has a distinct capacity and success condition.
 | High-rate capture pool | Report a terminal overflow gap before starting a new capture epoch |
 | Native RAMLOG | Overwrite old bytes when full, with unknown native overwrite loss |
 | Telemetry stream | Retain one immutable in-flight frame and retry an incomplete frame from its beginning on a replacement authenticated stream |
-| Gateway archive | Validate frame sizes, cap file size and return storage or input errors |
+| Persistent file journal | Rotate the oldest file at the configured limit, keeping sequence gaps visible |
+| Gateway archive | Validate frame sizes, cap file size and acknowledge synchronized batches |
 
 An accepted record and a successful TLS write establish different milestones.
-Durable gateway persistence requires its own acknowledgement contract. A reconnect
-may replay the same stream sequence. A long outage may exceed the capture pool's
-retention budget. Size the pool before acquisition, preserve loss and fault state,
+The persistent protocol acknowledges synchronized batches. A reconnect may replay
+the same stream sequence. A long outage may exceed the live capture pool or the
+configured file retention budget. Size the pool before acquisition, preserve loss and fault state,
 and stop and join the owners before releasing storage.
 
 Use task-context calls for logging and publication. Ordinary log macros format
@@ -183,3 +184,20 @@ For a new application, start with the [telemetry service API](../../service/tele
 and [service ownership rules](../../docs/architecture.md#service-boundaries-and-footprint).
 Define the record schema, select the producer endpoint and give its consumer to an
 existing I/O owner.
+
+## Retain data when a link is unavailable
+
+A configured storage destination can retain the same Protobuf records and native
+syslog chunks through network outages. A single filesystem worker writes two
+size-limited rotating files, checks record integrity, and synchronizes the active
+file before making batches available to the communications owner. The gateway
+acknowledges a batch after synchronizing it. A lost receipt causes the same batch
+to replay on the next authenticated connection. If an outage exceeds the selected
+retention, old segments expire and their sequence gaps indicate lost data.
+
+The CoreS3 tracker selects an existing FAT microSD volume by default. Other
+platforms can supply a mounted writable directory. Live BLE uses its independent
+bounded sensor capture while the file worker operates. See the
+[telemetry service](../../service/telemetry/README.md#persistent-logs-and-reconnects)
+for the bounded protocol and [Motion Tracker](../../app/motion-tracker/README.md#persistent-logs-on-microsd) for
+configuration.

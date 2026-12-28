@@ -262,6 +262,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **expected["esp32s3-qemu-tracker-upload"], "ble": "nuttx", "execution": "nuttx",
                     "boot": "nuttx", "watchdog": "nuttx",
                 }
+                expected["esp32s3-qemu-tracker-persistent"] = {
+                    **expected["esp32s3-qemu-tracker-coexist"], "syslog": "nuttx",
+                }
                 expected["esp32s3-qemu-tracker-smp"] = expected["esp32s3-qemu-tracker-coexist"]
                 expected["cores3-tracker-diagnostics"] = expected["m5stack-cores3-stamp-catm"]
                 expected["esp32s3-qemu-tracker-diagnostics"] = expected["esp32s3-qemu-tracker-coexist"]
@@ -759,7 +762,8 @@ class FirmwareFrontendTests(unittest.TestCase):
 
     def test_tracker_profiles_route_system_logs_to_bounded_ram_only(self):
         for profile in ("m5stack-cores3-dual-imu", "m5stack-cores3-stamp-catm",
-                        "cores3-tracker-diagnostics", "esp32s3-qemu-tracker-ram-syslog"):
+                        "cores3-tracker-diagnostics", "esp32s3-qemu-tracker-ram-syslog",
+                        "esp32s3-qemu-tracker-persistent"):
             with self.subTest(profile=profile):
                 data = PLATFORM_CONFIG.resolve(profile)
                 self.assertEqual(data["hal"]["syslog"], "nuttx")

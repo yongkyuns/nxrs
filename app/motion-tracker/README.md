@@ -309,7 +309,7 @@ Select `--collector-logs` with `--collector` and `--collector-pin` to deliver ty
 IMU/GNSS Protobuf logs and native syslog bytes together on the authenticated IP
 route. The existing communications task drains the same preallocated high-rate
 capture pool used for BLE, multiplexing logs into one 768-byte bounded frame.
-The producer callbacks are unchanged by the route. This mode owns full-rate
+The producer callbacks are unchanged by the route. Without a persistent log directory, this mode owns full-rate
 capture exclusively and cannot be combined with `--ble`, `--aiding-via-phone`, or
 `--collector-report-secs`. Default collection and BLE peers retain their existing
 protocols. Reserve the capture resources at setup; the gateway mode needs a
@@ -338,6 +338,45 @@ The independent gateway receiver validated and archived 1,038 frames (218,282
 bytes), including 301 syslog chunks, with zero stream sequence discontinuities.
 This is a single-core NuttX SIL profile without PSRAM. Runtime heap, peak
 stack use and physical radio throughput require device qualification.
+
+## Persistent logs on microSD
+
+The CoreS3 tracker boots with `--log-dir /mnt/sdcard/NXRSLOG`. The board mounts an
+existing FAT16/FAT32 volume on `/mnt/sdcard` when the card responds. It never formats a
+card. Insert the card before boot. If no mounted directory is available the
+tracker continues with live BLE and the usual diagnostics route. Other targets
+can select any writable mounted directory via the same option.
+
+`--log-segment-kib` sets the size of each of the two rotating journal files
+(default 65,536 KiB each, at most 128 MiB of record files in total). All admitted
+IMU/GNSS Protobuf records and the single native syslog reader are recorded
+locally. Configure `--collector IPv4:PORT --collector-pin SHA256 --collector-logs`
+with `--log-dir` to upload synchronized records after connecting or reconnecting.
+This route can run with `--ble` at the same time. The gateway must accept the
+[acknowledged archive protocol](../../service/telemetry/README.md#persistent-logs-and-reconnects).
+
+The storage owner uses a separate capture reservation (up to 44 KiB of scalar
+pool plus its fixed Protobuf workspace), one 12 KiB stack and at most one 4 KiB
+upload batch. It starts only for a selected available directory. The native
+RAMLOG reader moves to the storage owner; BLE still serves its existing sensor
+stream. Rotated-out records and capture overflow represent explicit loss.
+If storage fails, the app reports the worker error and live acquisition and
+BLE continue. The shared LCD/SD SPI bus switches GPIO35 between D/C output and
+SD MISO under the native SPI lock.
+
+The two-core [SIL test](../../tests/nuttx-std/tracker-sim/persistent_logs.py)
+uses the production NuttX FAT filesystem with a fixed 512 KiB PSRAM block device
+in place of the SD card. A 60-second BLE capture delivered 6,005 samples from each
+IMU at 100 Hz and 120 GNSS samples at 2 Hz, with zero sequence gaps. The collector
+received 6,075 and 6,012 IMU samples, and 121 GNSS samples, also gap-free, through a
+lost receipt and a refused PPP redial. Both files remained below the 128 KiB test
+segment limit. Measured heap peaks were 28,344 bytes SRAM and 359,552 bytes PSRAM
+(excluding the fixed test disk); the storage task used 7,248 of 12,056 available
+stack bytes. Live PSRAM heap usage remained at 354,728 bytes across the sampled
+recovery and rotations. The existing communications task met its 15% minimum
+stack headroom with 19.9% free. At shutdown the two heaps retained 272 and 4,560
+bytes above their initial, mounted volumes respectively. Physical card latency,
+shared SPI throughput and power interruption still require hardware qualification.
 
 ## System logs through telemetry
 

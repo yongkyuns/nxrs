@@ -164,6 +164,24 @@ impl<'a> Upload<'a> {
         Ok((sent, input_deadline))
     }
 
+    /// Replay a synchronized archive batch and wait for the gateway receipt.
+    /// Connection admission and retry are shared with the live collector.
+    #[cfg(feature = "persistent-logs")]
+    pub fn service_replay(
+        &mut self,
+        replay: &mut crate::logs::persistent::Replay,
+        now: Instant,
+    ) -> Result<(bool, Option<Instant>), UploadError> {
+        let replacing = !self.ready;
+        if !self.establish()? {
+            return Ok((false, None));
+        }
+        if replacing {
+            replay.restart();
+        }
+        Ok((replay.service(&mut self.connection, now)?, None))
+    }
+
     fn establish(&mut self) -> Result<bool, UploadError> {
         if !self.ready {
             if !self.connection.poll().map_err(UploadError::Tls)? {

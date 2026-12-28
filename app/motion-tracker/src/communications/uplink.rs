@@ -71,6 +71,7 @@ impl GatewayLogs {
 enum Delivery<'a> {
     Summary(Reports),
     Logs(&'a mut GatewayLogs),
+    Persistent(&'a mut telemetry::logs::persistent::Replay),
 }
 
 impl Delivery<'_> {
@@ -78,6 +79,7 @@ impl Delivery<'_> {
         match self {
             Self::Summary(reports) => reports.reset_stream(),
             Self::Logs(logs) => logs.reset_stream(),
+            Self::Persistent(replay) => replay.restart(),
         }
     }
 
@@ -85,6 +87,7 @@ impl Delivery<'_> {
         match self {
             Self::Summary(reports) => reports.next_report(),
             Self::Logs(logs) => logs.source.next_attempt(),
+            Self::Persistent(_) => Instant::now(),
         }
     }
 }
@@ -108,11 +111,15 @@ impl<'a> Output<'a> {
         now: Instant,
         product: &'static str,
         gateway_logs: Option<&'a mut GatewayLogs>,
+        replay: Option<&'a mut telemetry::logs::persistent::Replay>,
     ) -> Self {
         Self {
             endpoint: config.endpoint,
             delivery: if config.logs {
-                Delivery::Logs(gateway_logs.expect("configured gateway log storage"))
+                match replay {
+                    Some(replay) => Delivery::Persistent(replay),
+                    None => Delivery::Logs(gateway_logs.expect("configured gateway log storage")),
+                }
             } else {
                 Delivery::Summary(
                     Reports::new(config.interval, now)
@@ -158,6 +165,7 @@ impl<'a> Output<'a> {
             let result = match &mut self.delivery {
                 Delivery::Summary(reports) => upload.service_with_ingress(reports, now, snapshot),
                 Delivery::Logs(logs) => upload.service_logs(&mut logs.stream, now),
+                Delivery::Persistent(replay) => upload.service_replay(replay, now),
             };
             match result {
                 Ok((sent, input_deadline)) => {
@@ -226,6 +234,7 @@ impl<'a> Output<'a> {
                 upload.offer_frame(reports, now, || logging::wire::syslog_frame(sequence, read))
             }
             Delivery::Logs(logs) => logs.stream.offer_syslog(now, read),
+            Delivery::Persistent(_) => Ok(false),
         }?;
         if admitted {
             self.idle_until = None;
@@ -282,7 +291,7 @@ impl<'a> Output<'a> {
                     .idle_until
                     .unwrap_or(poll)
                     .min(logs.source.next_attempt()),
-                Delivery::Logs(_) => self.idle_until.unwrap_or(poll),
+                Delivery::Logs(_) | Delivery::Persistent(_) => self.idle_until.unwrap_or(poll),
             }
         } else {
             self.tcp_retry.next.max(self.tls_retry.next)

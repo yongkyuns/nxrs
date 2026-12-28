@@ -360,9 +360,14 @@ Production CoreS3 tracker diagnostics use the
 [`syslog` adapter](../os/docs/syslog.md). The portable logging service installs a static logger and formats a bounded
 line. The common Unix `libc::syslog()` call sends it to the operating system.
 On NuttX the admitted channel is RAMLOG. Native C diagnostics share the same ring. The application
-opens one reader during setup and moves it with the existing communications
-owner, which admits bounded byte chunks into the selected telemetry stream's
-existing transmit frame. It adds no worker or retained log queue. Native overwrite loss
+opens one reader during setup. For live delivery, the existing communications
+owner admits bounded byte chunks into its existing transmit frame. When persistent
+retention is selected, the generic telemetry storage owner consumes the same reader
+and capability-owned Protobuf records. It isolates blocking filesystem work from live
+acquisition and network progress, uses two capped rotating files, and transfers one
+synchronized batch to the existing communications owner for durable acknowledgment.
+The storage worker is justified by the independent blocking file operations and only
+starts when selected. Direct live delivery needs no storage worker. Native overwrite loss
 is unknown, and a chunk is not a complete log record. Product budgets,
 negotiation and failure behavior are defined in
 [Motion Tracker system logs](../app/motion-tracker/README.md#system-logs-through-telemetry).

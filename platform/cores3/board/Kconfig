@@ -9,12 +9,22 @@ config ESP32S3_M5_CORES3_GPIO10_IRQ
 config ESP32S3_M5_CORES3_LCD
 	bool "Register the built-in CoreS3 SPI LCD endpoint"
 	depends on ESP32S3_I2C0_MASTER_MODE && ESP32S3_SPI2
-	depends on ESP32S3_SPI_SWCS && !ESP32S3_SPI_UDCS
+	depends on ESP32S3_SPI_SWCS
 	depends on SPI_DRIVER && SPI_CMDDATA && BOARD_LATE_INITIALIZE
-	depends on !MMCSD_SPI && ESP32S3_SPI2_MISOPIN = -1
+	depends on (!MMCSD_SPI && !ESP32S3_SPI_UDCS && ESP32S3_SPI2_MISOPIN = -1) || (MMCSD_SPI && ESP32S3_SPI_UDCS && ESP32S3_SPI2_MISOPIN = 35)
 	---help---
 		Bring up the panel rails and register SPI2 for the write-only LCD.
-		GPIO35 is LCD D/C in this mode, so SD card SPI is unavailable.
+		With MMCSD SPI enabled the board selects either the LCD or the SD
+		card under the same SPI2 bus lock. GPIO35 is shared by LCD D/C and
+		SD MISO and changes direction only while both devices are deselected.
+
+config ESP32S3_M5_CORES3_SD
+	bool "Register and mount the CoreS3 microSD slot"
+	depends on ESP32S3_M5_CORES3_LCD && MMCSD_SPI && FS_FAT
+	depends on ESP32S3_SPI_UDCS && ESP32S3_SPI2_MISOPIN = 35
+	---help---
+		Register the SD card on the LCD SPI bus and mount an existing FAT
+		filesystem at /mnt/sdcard. An absent card does not prevent boot.
 
 config ESP32S3_M5_CORES3_TOUCH
 	bool "Register the built-in CoreS3 touchscreen"

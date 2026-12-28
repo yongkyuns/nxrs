@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Run the production rotating archive with FAT, full-rate BLE, and PPP loss."""
+import argparse
+import asyncio
+from dataclasses import asdict
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import struct
+import tempfile
+
+import capture_info_pb2
+from coexist import (Scenario, authenticated_link, read_active_heap, read_heap,
+                     start_stack_monitor, stop_stack_monitor, COEXIST_STACK_TASKS, check_export_lag)
+from dashboard import decode_protobuf_batch, run, wait_until
+from ram_syslog import MARKERS
+from stack_headroom import check_stack_headroom
+from upload import COLLECTOR, Receive, collector, network
+
+
+class ArchiveReceiver(Receive):
+    """Validate and sync whole batches before acknowledging their last sequence."""
+    def receive(self, secure, stream, connection):
+        while header := stream.read(16):
+            if len(header) != 16:
+                return
+            magic, length, last = struct.unpack('<4sIQ', header)
+            assert magic == b'NXP1' and 0 < length <= 4080
+            body = stream.read(length)
+            if len(body) != length:
+                return
+            records = []
+            offset = 0
+            while offset < length:
+                magic, kind, name_len, size, seq = struct.unpack_from('<4sBBHQ', body, offset)
+                end = offset + 16 + name_len + size
+                assert magic == b'NXL1' and kind in (1, 2) and end <= length
+                assert end - offset <= 768
+                name = body[offset + 16:offset + 16 + name_len].decode('ascii')
+                assert (kind == 1 and 0 < name_len <= 63) or (kind == 2 and name_len == 0 and 0 < size <= 96)
+                assert not records or seq == records[-1][0] + 1
+                records.append((seq, name, body[offset + 16 + name_len:end]))
+                offset = end
+            assert records and records[-1][0] == last
+            with self.server.lock:
+                with self.server.archive.open('ab') as file:
+                    file.write(body)
+                    file.flush()
+                    os.fsync(file.fileno())
+                self.server.events.put((connection, 'batch', (hashlib.sha256(body).digest(), records)))
+                # Persist the first batch, then lose its acknowledgment.
+                if connection == 1:
+                    secure.shutdown(socket.SHUT_RDWR)
+                    return
+                secure.sendall(struct.pack('<4sQ', b'NXA1', last))
+
+
+class Persistent(Scenario):
+    async def exercise(self, guest, panel, phone, args):
+        await guest.wait_text(b'PASS: TCP interface selection with two live IPv4 routes')
+        await guest.wait_text(b'nsh>')
+        for command in ('mkfatfs -F 12 /dev/ram7', 'mount -t vfat /dev/ram7 /mnt'):
+            offset = len(guest.buffer)
+            guest.command(command)
+            await guest.wait_text(b'\nnsh>', offset)
+            assert b'failed' not in guest.buffer[offset:], guest.buffer[offset:]
+        joined_before = await read_heap(guest)
+        await start_stack_monitor(guest)
+        offset = len(guest.buffer)
+        frames = (args.seconds + 30) * 2
+        guest.command(f'motion_tracker --frames {frames} --interval-ms 500 --stream-usb --ble '
+                      f'--cellular-apn nxrs.test --collector {COLLECTOR}:{self.stamp.port} --collector-pin {self.pin} '
+                      '--collector-logs --log-dir /mnt/NXRSLOG --log-segment-kib 128')
+        key = await panel.pairing_key()
+        connection, stream, disconnected = await authenticated_link(phone, key)
+        capability = await asyncio.wait_for(stream.sample(), 5)
+        assert capability['export_version'] >= 5 and all(stream.scales)
+        guest.ble_link.notification_rate = 5500
+        stream.tls.write(b'NXRS\x45')
+        latest = -1
+        seen = {}
+        scales = [None, None]
+        archive_counts = [0, 0, 0]
+        sequences = [None, None, None]
+        first_times = [None, None, None]
+        last_times = [None, None, None]
+        info_records = 0
+        syslog = bytearray()
+        lost_receipt = None
+        duplicate = False
+        outage = False
+        recovered = False
+        heap = []
+        heap_next = 1000
+        panel_before = await panel.memory.word('tracker_frame_sequence')
+        while min(stream.sample_counts[:2]) < args.seconds * 100 or not recovered:
+            record = await asyncio.wait_for(stream.export_record(), 15)
+            assert not disconnected.is_set(), 'BLE disconnected during archive replay'
+            if isinstance(record, tuple):
+                stream.count_export(record)
+            while not self.server.events.empty():
+                number, event, value = self.server.events.get_nowait()
+                assert event != 'invalid', value
+                if event != 'batch':
+                    continue
+                digest, records = value
+                if number == 1:
+                    lost_receipt = digest
+                elif digest == lost_receipt:
+                    duplicate = True
+                for seq, name, payload in records:
+                    if seq in seen:
+                        assert seen[seq] == (name, payload), 'replayed sequence changed'
+                        continue
+                    assert seq == latest + 1, (latest, seq)
+                    seen[seq] = (name, payload)
+                    latest = seq
+                    if not name:
+                        syslog.extend(payload)
+                    elif name.endswith('.CaptureInfo'):
+                        info_records += 1
+                        info = capture_info_pb2.CaptureInfo.FromString(payload)
+                        assert info.IsInitialized() and info.gnss_rate_millihertz == 2000
+                        for imu in info.imu:
+                            scales[imu.source - 1] = tuple(struct.unpack('<f', struct.pack('<I', bits))[0]
+                                                         for bits in (imu.accel_scale_bits, imu.gyro_scale_bits))
+                    elif name.endswith('.SensorBatch'):
+                        for source, seq, stamp, _, _ in decode_protobuf_batch(payload, scales):
+                            i = source - 1
+                            assert sequences[i] is None or seq == (sequences[i] + 1) & 0xffffffff
+                            sequences[i] = seq
+                            archive_counts[i] += 1
+                            first_times[i] = stamp if first_times[i] is None else first_times[i]
+                            last_times[i] = stamp
+                            recovered |= outage and number >= 3
+                    else:
+                        raise AssertionError(name)
+            if not outage and duplicate and min(archive_counts[:2]) >= 1000:
+                self.stamp.terminate_link()
+                outage = True
+            if outage and self.stamp.denied:
+                self.stamp.hold = False
+            if min(stream.sample_counts[:2]) >= heap_next:
+                assert all(stream.sample_ticks)
+                check_export_lag(guest.samples[-1], list(zip(stream.sample_sequences, (ticks[1] for ticks in stream.sample_ticks))))
+                heap.append(await read_active_heap(panel.memory))
+                for name, peak, scattered in (('Kmem', 32 * 1024, 4 * 1024), ('Umem', 384 * 1024, 32 * 1024)):
+                    row = heap[-1][name]
+                    assert row.maxused <= peak and row.free - row.maxfree <= scattered, (name, row)
+                print(f'Active {stream.sample_counts}, archive {archive_counts}, connections {self.server.connections}, heap {heap[-1]}', flush=True)
+                heap_next += 1000
+        assert duplicate and outage and recovered and self.stamp.terminate_ack and self.stamp.dials >= 3
+        assert await panel.memory.word('tracker_frame_sequence') > panel_before
+        rates = stream.export_rates()
+        archive_rates = [(count - 1) * 1000 / (last - first) for count, first, last in
+                         zip(archive_counts, first_times, last_times)]
+        for values in (rates, archive_rates):
+            assert all(92 <= rate <= 108 for rate in values[:2]) and 1.8 <= values[2] <= 2.2, values
+        assert min(archive_counts[:2]) >= (args.seconds - 5) * 100, archive_counts
+        assert info_records >= 2, info_records
+        assert all(marker in syslog for marker in MARKERS), syslog[-1000:]
+        print(f'PASS: BLE {stream.sample_counts} at {rates} Hz; archive {archive_counts} at {archive_rates} Hz, '
+              'zero sample gaps, lost receipt replayed, PPP recovered', flush=True)
+        await connection.disconnect()
+        await guest.wait_text(b'\nnsh>', offset, args.timeout)
+        assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
+        exit_offset = len(guest.buffer)
+        guest.command('echo archive-exit:$?')
+        await guest.wait_text(b'\narchive-exit:0\n', exit_offset)
+        list_offset = len(guest.buffer)
+        guest.command('ls -l /mnt/NXRSLOG')
+        await guest.wait_text(b'\nnsh>', list_offset)
+        listing = guest.buffer[list_offset:]
+        assert b'ACTIVE.NXL' in listing and b'OLD.NXL' in listing, listing
+        sizes = re.findall(rb'(?m)^.*?\b(\d+)\s+(?:[^\n]*\s)?(?:ACTIVE|OLD)\.NXL\s*$', listing)
+        assert len(sizes) == 2 and all(0 < int(size) <= 128 * 1024 for size in sizes), listing
+        print('PASS: rotation on production FAT:', listing.decode(errors='replace'), flush=True)
+        peaks = check_stack_headroom(bytes(guest.buffer[offset:]), {**COEXIST_STACK_TASKS, 'telemetry-store': 1})
+        await stop_stack_monitor(guest)
+        joined_after = await read_heap(guest)
+        for name, allowed in (('Kmem', 2 * 1024), ('Umem', 8 * 1024)):
+            assert joined_after[name].used <= joined_before[name].used + allowed, (joined_before, joined_after)
+        resources = {'active': heap, 'before': joined_before, 'after': joined_after, 'stacks': peaks}
+        args.log.with_suffix('.resources.json').write_text(json.dumps(resources, default=asdict, indent=2) + '\n')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('image', type=Path)
+    parser.add_argument('--qemu', default='qemu-system-xtensa')
+    parser.add_argument('--network-qemu', default='qemu-system-xtensa')
+    parser.add_argument('--qemu-data')
+    parser.add_argument('--nm', default='xtensa-esp32s3-elf-nm')
+    parser.add_argument('--seconds', type=int, default=60)
+    parser.add_argument('--timeout', type=float, default=240)
+    parser.add_argument('--log', type=Path, required=True)
+    args = parser.parse_args()
+    args.wall_clock = True
+    with tempfile.TemporaryDirectory(prefix='nxrs-persistent-', dir='/tmp') as folder:
+        directory = Path(folder)
+        with collector(directory, close_first=False, idle_timeout=15, handler=ArchiveReceiver) as (server, pin), network(
+                directory, args.network_qemu, server.server_address[1]) as ethernet, args.log.open('wb') as log:
+            server.archive = args.log.with_suffix('.nxl')
+            server.archive.write_bytes(b'')
+            scenario = Persistent(server, pin, ethernet)
+            asyncio.run(run(args, log, scenario.exercise, scenario.attach))
+
+
+if __name__ == '__main__':
+    main()

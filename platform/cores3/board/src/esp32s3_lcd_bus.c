@@ -8,6 +8,11 @@
 #include <nuttx/spi/spi.h>
 #include <nuttx/spi/spi_transfer.h>
 #include <errno.h>
+#ifdef CONFIG_ESP32S3_M5_CORES3_SD
+#  include <nuttx/mmcsd.h>
+#  include <nuttx/fs/fs.h>
+#  include <syslog.h>
+#endif
 
 #include "espressif/esp_gpio.h"
 #include "esp32s3_i2c.h"
@@ -15,6 +20,7 @@
 #include "cores3_i2c.h"
 
 #define LCD_DC        35
+#define LCD_CS        3
 #define SD_CS         4
 #define AW9523_ADDR   0x58
 #define AXP2101_ADDR  0x34
@@ -24,8 +30,55 @@
 
 uint8_t esp32s3_spi2_status(struct spi_dev_s *dev, uint32_t devid)
 {
+#ifdef CONFIG_ESP32S3_M5_CORES3_SD
+  /* The socket has no card-detect GPIO. The MMCSD driver's probe determines
+   * whether the card responds. */
+
+  if (devid == SPIDEV_MMCSD(0))
+    {
+      return SPI_STATUS_PRESENT;
+    }
+#endif
   return devid == SPIDEV_DISPLAY(0) ? SPI_STATUS_PRESENT : 0;
 }
+
+#ifdef CONFIG_ESP32S3_SPI_UDCS
+/* SPI2's lock serializes both devices. Keep the SD MISO pin as an input until
+ * the MMCSD driver has sent its trailing release clocks and unlocked the bus.
+ * The next LCD selection can then safely drive the same pin as D/C. */
+
+void esp32s3_spi2_select(struct spi_dev_s *dev, uint32_t devid, bool selected)
+{
+  static bool lcd_drives_dc;
+
+  if (devid == SPIDEV_DISPLAY(0))
+    {
+      esp_gpiowrite(SD_CS, true);
+      if (selected && !lcd_drives_dc)
+        {
+          /* SPI_TRANSFER may reselect after setting command/data. Only
+           * change direction on the first selection after SD use. */
+
+          esp_gpiowrite(LCD_DC, true);
+          esp_configgpio(LCD_DC, OUTPUT);
+          lcd_drives_dc = true;
+        }
+
+      esp_gpiowrite(LCD_CS, !selected);
+    }
+  else if (devid == SPIDEV_MMCSD(0))
+    {
+      esp_gpiowrite(LCD_CS, true);
+      if (lcd_drives_dc)
+        {
+          esp_configgpio(LCD_DC, INPUT | PULLUP);
+          lcd_drives_dc = false;
+        }
+
+      esp_gpiowrite(SD_CS, !selected);
+    }
+}
+#endif
 
 int esp32s3_spi2_cmddata(struct spi_dev_s *dev, uint32_t devid, bool command)
 {
@@ -53,6 +106,8 @@ int cores3_lcd_bus_initialize(void)
 
   esp_gpiowrite(SD_CS, true);
   esp_configgpio(SD_CS, OUTPUT | PULLUP);
+  esp_gpiowrite(LCD_CS, true);
+  esp_configgpio(LCD_CS, OUTPUT | PULLUP);
   esp_gpiowrite(LCD_DC, true);
   esp_configgpio(LCD_DC, OUTPUT);
 
@@ -111,6 +166,26 @@ int cores3_lcd_bus_initialize(void)
     {
       ret = spi_register(spi, ESP32S3_SPI2);
     }
+
+#ifdef CONFIG_ESP32S3_M5_CORES3_SD
+  if (ret >= 0)
+    {
+      /* The registered LCD and MMCSD slot share the permanent bus instance.
+       * Never format removable media or fail display registration for an
+       * absent or unmountable card. */
+
+      int sd = mmcsd_spislotinitialize(0, 0, spi);
+      if (sd >= 0)
+        {
+          sd = nx_mount("/dev/mmcsd0", "/mnt/sdcard", "vfat", 0, NULL);
+        }
+
+      if (sd < 0)
+        {
+          syslog(LOG_WARNING, "CoreS3 microSD unavailable: %d\n", sd);
+        }
+    }
+#endif
 
   if (ret < 0)
     {

@@ -5,6 +5,12 @@
 #include <stdio.h>
 #include "h4_uart.h"
 
+#if defined(CONFIG_FS_FAT) && defined(CONFIG_XTENSA_EXTMEM_BSS)
+#  include <nuttx/drivers/ramdisk.h>
+static uint8_t tracker_archive_disk[512 * 1024]
+  __attribute__((section(".ext_ram.bss")));
+#endif
+
 #if defined(CONFIG_ESP32S3_SPIRAM_USER_HEAP) && defined(CONFIG_RAM_UART)
 #  include <malloc.h>
 #  include <stdint.h>
@@ -333,6 +339,15 @@ int tracker_sim_init(int argc, char *argv[])
 {
   const char *stage = "register simulated devices";
   int ret = tracker_sim_devices();
+#if defined(CONFIG_FS_FAT) && defined(CONFIG_XTENSA_EXTMEM_BSS)
+  if (ret >= 0)
+    {
+      stage = "register fixed archive test disk";
+      ret = ramdisk_register(7, tracker_archive_disk,
+                             sizeof(tracker_archive_disk) / 512, 512,
+                             RDFLAG_WRENABLED);
+    }
+#endif
 #if defined(CONFIG_NET_TUN) && defined(CONFIG_NET_BINDTODEVICE) && \
     CONFIG_TUN_NINTERFACES >= 2
   if (ret >= 0)

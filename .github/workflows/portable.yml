@@ -157,7 +157,7 @@ jobs:
       - name: Portable applications, mocks and actual native adapters
         run: |
           cargo test --locked
-          cargo test --locked -p nxrs-telemetry-service --features queued-logs --lib
+          cargo test --locked -p nxrs-telemetry-service --features queued-logs,persistent-logs --lib
           cargo test --locked -p nxrs-connectivity-service --all-features
           cargo test --locked -p nxrs-log-router --lib wire::tests
           cargo test --locked -p nxrs-cellular -p nxrs-ssh --lib

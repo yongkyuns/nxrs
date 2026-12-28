@@ -368,6 +368,16 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --wall-clock --archive target/tracker-ram-syslog/gateway.nxl --log target/tracker-ram-syslog/gateway.log
+          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_persistent \
+            --overlay tests/profiles/motion-tracker-probe.overlay.toml \
+            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
+            --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --out target/tracker-persistent 2>&1 | tee target/tracker-persistent-build.log
+          PYTHONPATH=target/tracker-proto target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/persistent_logs.py \
+            target/tracker-persistent/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+            --network-qemu target/tracker-qemu/qemu-system-xtensa \
+            --log target/tracker-persistent/persistent.log
           target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
@@ -526,6 +536,9 @@ jobs:
             target/tracker-upload-sim/footprint.json
             target/tracker-upload-sim/provider-selection.json
             target/tracker-ram-syslog-build.log
+            target/tracker-persistent-build.log
+            target/tracker-persistent/persistent.log
+            target/tracker-persistent/persistent.resources.json
             target/tracker-ram-syslog/*upload*.log
             target/tracker-ram-syslog/*.collector.ndjson
             target/tracker-ram-syslog/nuttx/nuttx

@@ -1,9 +1,7 @@
 mod capture;
 use super::*;
 use messaging::reading::Received;
-use navigation::observations::{
-    publication, ObservationPublishers, ObservationReader, Reading,
-};
+use navigation::observations::{publication, ObservationPublishers, ObservationReader, Reading};
 use navigation::telemetry::{export, CapturePublisher};
 use std::sync::mpsc;
 
@@ -95,8 +93,9 @@ fn telemetry() -> (
             capture,
             position: None,
             interval: Duration::from_millis(500),
-            logs: crate::diagnostics::open_logs().unwrap(),
+            logs: Some(crate::diagnostics::open_logs().unwrap()),
             gateway_logs: None,
+            replay: None,
             aiding: None,
         }),
         capture_publishers,
