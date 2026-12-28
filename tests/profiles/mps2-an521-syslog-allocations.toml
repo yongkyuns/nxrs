@@ -1,0 +1,6 @@
+# Native heap-request coverage uses the existing single-core firmware fixture.
+extends = "mps2-an521-ram-syslog"
+
+[build]
+diagnostics = true
+diagnostics-trace-bytes = 4096

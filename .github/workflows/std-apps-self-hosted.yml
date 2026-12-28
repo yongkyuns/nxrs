@@ -15,6 +15,11 @@ on:
       - 'tools/detector-build-support/**'
       - 'driver/**'
       - 'shared/messaging/**'
+      - 'shared/text/**'
+      - 'os/src/**'
+      - 'upstream/rust-std/**'
+      - 'upstream/libc/**'
+      - 'tests/profiles/*syslog*.toml'
       - 'tools/build-support/**'
       - 'tools/memory-explorer/**'
       - 'tools/nuttx-trace-to-perfetto.py'
@@ -67,6 +72,11 @@ on:
       - 'tools/detector-build-support/**'
       - 'driver/**'
       - 'shared/messaging/**'
+      - 'shared/text/**'
+      - 'os/src/**'
+      - 'upstream/rust-std/**'
+      - 'upstream/libc/**'
+      - 'tests/profiles/*syslog*.toml'
       - 'tools/build-support/**'
       - 'tools/memory-explorer/**'
       - 'tools/nuttx-trace-to-perfetto.py'
@@ -415,6 +425,20 @@ jobs:
           APP: ${{ matrix.app }}
         run: |
           python3 tests/host/run-std-apps-nuttx.py --qemu "$(command -v qemu-system-arm)" --app "$APP" --image "target/firmware/$APP/mps2-an521-mock/nuttx/nuttx" --log "target/firmware/$APP/mps2-an521-mock/console.log"
+      - name: Verify allocation-free syslog publication on Cortex-M33
+        if: matrix.app == 'std-demo'
+        shell: bash
+        run: |
+          set -euo pipefail
+          output=target/firmware/std-demo/mps2-an521-syslog-allocations
+          mkdir -p "$output"
+          rustc +1.100.0 --edition 2024 --test tests/nuttx-std/syslog/src/format_parity.rs \
+            -o target/firmware/std-demo/format-parity-host
+          target/firmware/std-demo/format-parity-host
+          cargo +1.100.0 nxrs build --manifest-path tests/nuttx-std/syslog/Cargo.toml \
+            --profile mps2-an521-syslog-allocations --out "$output" 2>&1 | tee "$output/build.log"
+          python3 tests/nuttx-std/syslog/run.py "$output/nuttx/nuttx" \
+            --allocations --log "$output/console.log"
       - name: Verify compact retained crash records on Cortex-M33
         if: matrix.app == 'std-demo'
         shell: bash

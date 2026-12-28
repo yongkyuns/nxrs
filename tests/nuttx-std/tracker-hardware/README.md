@@ -71,8 +71,8 @@ For rollback, enter download mode and use the write and verify commands with
 ## Run one outage
 
 Start a fresh collector and capture log. Its first line reports the port and
-certificate pin. If running it on a separate host, copy `bench.py`, use that
-host's Python and bind to the test interface with `--listen IPV4`. Restarting
+certificate pin. If running it on a separate host, copy `bench.py` and
+`tools/log-stream/log_wire.py` to the same directory, use that host's Python and bind to the test interface with `--listen IPV4`. Restarting
 the collector generates a new certificate and pin.
 
 ```bash
@@ -86,6 +86,18 @@ run this command with the carrier APN, reachable IPv4 endpoint, and pin.
 ```text
 motion_tracker --ble --interval-ms 500 --stream-usb --cellular-apn APN --collector IPV4:PORT --collector-pin SHA256 --cellular-report-secs 1
 ```
+
+For the binary log option, start the collector with generated Python bindings:
+
+```sh
+mkdir -p target/log-peer
+python -m grpc_tools.protoc -I service/logging/proto \
+  --python_out=target/log-peer service/logging/proto/log.proto
+PYTHONPATH=target/log-peer python "$BENCH/bench.py" collector --port 8443
+```
+
+Add `--collector-log-format protobuf` to the tracker command. The collector
+handles JSON sensor summaries and binary log frames on the same connection.
 
 Once the collector receives data and USB shows two live IMUs, open the Mac BLE
 probe and use a local photo of the pairing QR code or omit `--qr-image` for a

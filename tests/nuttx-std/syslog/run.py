@@ -16,7 +16,10 @@ def main():
     parser.add_argument("--machine", choices=("mps2-an521", "esp32s3"), default="mps2-an521")
     parser.add_argument("--qemu-data", type=Path)
     parser.add_argument("--log", type=Path, required=True)
-    parser.add_argument("--raw", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--raw", action="store_true")
+    mode.add_argument("--allocations", action="store_true",
+                      help="require native heap-request instrumentation")
     parser.add_argument("--wall-clock", action="store_true", help="omit instruction counting for a scheduling check")
     args = parser.parse_args()
     command = [args.qemu, "-machine", args.machine, "-display", "none",
@@ -51,7 +54,12 @@ def main():
                 log.write(chunk)
                 log.flush()
                 if not sent and b"nsh> " in data:
-                    for byte in (b"syslog_probe raw\n" if args.raw else b"syslog_probe\n"):
+                    probe = b"syslog_probe"
+                    if args.raw:
+                        probe += b" raw"
+                    if args.allocations:
+                        probe += b" allocations"
+                    for byte in probe + b"\n":
                         process.stdin.write(bytes([byte]))
                         process.stdin.flush()
                         time.sleep(0.002)
@@ -71,12 +79,35 @@ def main():
                     expected.update((case, "fixed") for case in ("f32", "f64", "imu", "gnss"))
                     if args.raw:
                         expected.clear()
+                    else:
+                        assert b"SYSLOG_FORMAT_PARITY PASS" in data, "missing standard float parity check"
                     actual = [(case.decode(), mode.decode()) for case, mode in re.findall(
                         rb"SYSLOG_FORMAT case=(\w+) mode=(\w+)", data)]
                     assert set(actual) == expected and len(actual) == len(expected), "missing or duplicate format comparison"
                     for row in formats:
                         assert b"rust_allocator_calls=0" in row, "missing Rust allocation check"
+                        if args.allocations:
+                            assert b"native_requests=0" in row, "missing native allocation check"
                         print(row.decode())
+                    wire_rows = re.findall(rb"LOG_WIRE [^\r\n]+", data)
+                    ring_rows = re.findall(rb"LOG_RING [^\r\n]+", data)
+                    expected_wire = {(mode, str(size).encode()) for mode in (b"json", b"protobuf")
+                                     for size in (8, 32, 64, 96)}
+                    expected_ring = {(mode, b"96") for mode in (b"json", b"protobuf")}
+                    for rows, expected in ((wire_rows, expected_wire), (ring_rows, expected_ring)):
+                        if args.raw:
+                            expected = set()
+                        actual = [re.search(rb"mode=(\w+) raw=(\d+)", row).groups() for row in rows]
+                        assert set(actual) == expected and len(actual) == len(expected), "missing log wire measurements"
+                        for row in rows:
+                            assert b"rust_allocator_calls=0" in row
+                            if args.allocations:
+                                assert b"native_requests=0" in row
+                            print(row.decode())
+                    if args.allocations:
+                        control = re.search(rb"SYSLOG_NATIVE_CONTROL user_requests=(\d+) kernel_requests=(\d+)", data)
+                        assert control and int(control[1]) > 0, "missing native allocation positive control"
+                        print(control.group().decode())
                     stack = re.search(rb"SYSLOG_MIN_STACK [^\r\n]+", data)
                     assert stack, "missing minimum-stack measurement"
                     print(stack.group().decode())

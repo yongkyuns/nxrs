@@ -51,7 +51,7 @@ def check_console(transcript):
 def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin,
             reject, timeout, capture_path):
     from upload import (CELLULAR_INTERVAL_S, COLLECTOR, REPORT_INTERVAL_MS, TcpStamp,
-                        imu_time, is_live)
+                        imu_time, is_live, LOG_TAG)
     from sensors import NeoM9n, check_fix, check_live
 
     stamp = TcpStamp(modem, ethernet, server.server_address[1])
@@ -95,7 +95,7 @@ def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin,
                 if not started and b'nsh> ' in transcript:
                     send(f'motion_tracker --frames {count} --interval-ms {REPORT_INTERVAL_MS} --stream-usb '
                          f'--cellular-apn nxrs.test --collector {COLLECTOR}:{stamp.port} '
-                         f'--collector-pin {pin} --cellular-report-secs {CELLULAR_INTERVAL_S}')
+                         f'--collector-pin {pin} --cellular-report-secs {CELLULAR_INTERVAL_S} --collector-log-format protobuf')
                     started = True
                 if not reached_shell and b'nsh> ' in transcript[transcript.find(b'nsh> ') + 5:]:
                     reached_shell = True
@@ -114,7 +114,9 @@ def qualify(process, modem, gnss_wire, transcript, log, ethernet, server, pin,
                 elif event == 'partial':
                     assert not reject, 'a wrong pin let partial application bytes reach the collector'
                 elif event in ('frame', 'syslog'):
-                    _, sample = value
+                    raw, sample = value
+                    if event == 'syslog':
+                        assert raw[0] == LOG_TAG, 'collector received legacy JSON logs in Protobuf mode'
                     capture.write(json.dumps({'connection': connection, 'record': sample}) + '\n')
                     capture.flush()
                     witness.accept(connection, sample)

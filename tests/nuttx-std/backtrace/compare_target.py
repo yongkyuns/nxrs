@@ -50,6 +50,9 @@ def inspect(elf, image_path, sysroot):
                 any(name == item or name.startswith(item + "::<") for item in PRODUCT) or name == BACKTRACE
                 or name.startswith("nxrs_motion_tracker::health::")
                 or name.startswith("core::fmt::float::float_to_decimal_common_exact::<")
+                or name.startswith("core::fmt::float::float_to_decimal_common_exact_full::<")
+                or name == "core::fmt::float::float_to_decimal_bounded"
+                or name.startswith("core::fmt::float::float_to_decimal_bounded::<")
                 or name.startswith("core::fmt::float::float_to_exponential_common_exact::<")
             )
             selected = name if wanted else None

@@ -6,7 +6,6 @@ use navigation::{
 };
 use std::io;
 use std::time::{Duration, Instant};
-use text::FixedDecimal;
 
 const LOG_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -106,12 +105,12 @@ impl Fusion {
                     "selected IMU {}, t_us={}, lat={:.7}, lon={:.7}, ellipsoid_m={:.2}, NED_mps=[{:.3},{:.3},{:.3}], switches={}",
                     index + 1,
                     solution.timestamp_us,
-                    FixedDecimal(solution.latitude_deg),
-                    FixedDecimal(solution.longitude_deg),
-                    FixedDecimal(solution.altitude_m),
-                    FixedDecimal(f64::from(north)),
-                    FixedDecimal(f64::from(east)),
-                    FixedDecimal(f64::from(down)),
+                    solution.latitude_deg,
+                    solution.longitude_deg,
+                    solution.altitude_m,
+                    north,
+                    east,
+                    down,
                     snapshot.selection_changes,
                 );
             }

@@ -51,25 +51,51 @@ rejects alternate console/file/stream/remote channels and dynamic channel
 registration; the ordinary console remains independent. Build support validates
 the effective target configuration and supplies the actual device path.
 
-For embedded diagnostic logging, pass arguments directly to `log` macros.
-Preformatting with `format!` or building a `String` allocates before the logger
-sees the record. Primitive integer formatting has low measured overhead. Rust floating-point
-formatting with explicit precision can require several kilobytes of task
-stack, even for one short record. Where the measurement range and precision are
-known, the existing [`text::FixedDecimal`](../../shared/text/src/lib.rs) display type uses bounded fixed-point
-formatting (zero through seven fractional places). For example, Motion Tracker
-uses it for navigation diagnostics.
+### Embedded allocation and formatting
+
+Pass arguments directly to the `log` macros. They construct borrowed formatting
+arguments. Preformatting with `format!` or building a `String` allocates before
+the logger sees the record. The logger writes directly into its fixed line
+buffer.
+
+The [NuttX core formatting patch](../../upstream/rust-std/README.md#fixed-precision-float-formatting)
+optimizes ordinary floating-point formatting with zero through seven decimal
+places, when the rounded scaled magnitude fits in `u64`. It preserves standard
+rounding, special values, signs, width and padding. Motion Tracker's fusion
+logs use this path with standard Rust syntax.
 
 ```rust
-use text::FixedDecimal;
-log::info!("samples={samples} acceleration={:.3}", FixedDecimal(f64::from(acceleration)));
+log::info!("samples={samples} acceleration={:.3}", acceleration);
 ```
 
-This type requires the scaled rounded magnitude to fit in `u64`. Use ordinary
-floating point formatting where its wider range or precision is required and
-qualify the calling task's stack. High-rate sensor data belongs in the existing
-binary telemetry path. The native formatting comparison is in the
-[qualification report](../../tests/nuttx-std/syslog/README.md).
+Other precision and magnitudes use the full formatter, which requires more
+stack. Qualify the complete calling task for that case. `FixedDecimal` remains
+available for callers that require its explicit numeric range limit. Desktop
+Rust keeps its normal formatter.
+
+User-defined `Display` and `Debug` and argument evaluation can run arbitrary
+code, including allocations. For allocation-free operation, pass bounded
+values and borrowed strings and qualify custom formatters. The native heap
+request and Rust allocator probes check initialization, first use and repeated
+publication, including temporary and failed allocation attempts. They are
+enabled only for qualification. See the [physical CoreS3 benchmark](../../tests/nuttx-std/syslog/README.md#physical-cores3).
+
+### Text over the network
+
+Format text on the calling task with `log::info!` and borrowed strings.
+Use the existing bounded byte buffer and native RAMLOG retention. The receiver
+should join admitted chunks and handle incomplete UTF-8 and unknown native
+overwrite loss. Keep high-rate measurements in the typed sensor export
+stream so diagnostics cannot displace sensor samples.
+
+The [Protobuf log schema](../../service/logging/proto/log.proto) carries raw
+bytes, a chunk sequence and an absent loss count when the native count is
+unknown. A full 96-byte chunk takes 104–113 framed bytes, compared with
+245–264 bytes of hexadecimal JSON. BLE peers negotiate the format; compatible
+IP collectors select it with `--collector-log-format protobuf`. Both reuse the
+existing bounded read and telemetry publication slot. See the
+[wire contract](../../service/navigation/README.md#diagnostic-byte-stream) and
+[CoreS3 measurements](../../tests/nuttx-std/syslog/README.md#protobuf-log-stream).
 
 The native formatter's buffer is on the calling task's stack. The ring is
 static; opening a reader allocates native descriptor and reader state. Linux

@@ -1,5 +1,5 @@
 //! Compare equal rendered records through native and Rust formatting.
-use super::{drain, ALLOCATOR, ITERATIONS, STACK};
+use super::{ALLOCATOR, ITERATIONS, STACK, check_native_requests, drain, native_requests};
 use os::execution::probe::snapshot;
 use std::hint::black_box;
 use std::io::Read;
@@ -12,11 +12,12 @@ const PREFIX: &str = "[INFO probe] ";
 static TEXT: [u8; 242] = [b'x'; 242];
 
 fn measure(case: &str, mode: &str, bytes: usize, emit: impl Fn() + Send + 'static) {
-    let (elapsed, heap, stack) = thread::Builder::new()
+    let (elapsed, heap, stack, native_measured) = thread::Builder::new()
         .stack_size(STACK)
         .spawn(move || {
             emit_without_rust_allocations(&emit);
             let before = snapshot().unwrap();
+            let native_before = native_requests();
             let alloc_before = ALLOCATOR.snapshot();
             let start = Instant::now();
             for _ in 0..ITERATIONS {
@@ -27,24 +28,36 @@ fn measure(case: &str, mode: &str, bytes: usize, emit: impl Fn() + Send + 'stati
                 .snapshot()
                 .no_allocator_calls_since(alloc_before)
                 .unwrap();
+            check_native_requests(native_before);
             let after = snapshot().unwrap();
             assert_eq!(before.heap.used_bytes, after.heap.used_bytes);
             let stack = after.stack.expect("stack coloration");
             assert!(stack.used_high_water_bytes * 100 <= stack.reserved_bytes * 85);
-            (elapsed, after.heap.used_bytes, stack)
+            (
+                elapsed,
+                after.heap.used_bytes,
+                stack,
+                native_before.is_some(),
+            )
         })
         .unwrap()
         .join()
         .unwrap();
     println!(
-        "SYSLOG_FORMAT case={case} mode={mode} bytes={bytes} count={ITERATIONS} elapsed_us={} heap_used={} stack_used={} stack_reserved={} rust_allocator_calls=0",
-        elapsed.as_micros(), heap, stack.used_high_water_bytes, stack.reserved_bytes
+        "SYSLOG_FORMAT case={case} mode={mode} bytes={bytes} count={ITERATIONS} elapsed_us={} heap_used={} stack_used={} stack_reserved={} rust_allocator_calls=0 native_requests={}",
+        elapsed.as_micros(),
+        heap,
+        stack.used_high_water_bytes,
+        stack.reserved_bytes,
+        if native_measured { "0" } else { "unmeasured" }
     );
 }
 
 fn emit_without_rust_allocations(emit: impl FnOnce()) {
+    let native_before = native_requests();
     let before = ALLOCATOR.snapshot();
     emit();
+    check_native_requests(native_before);
     ALLOCATOR
         .snapshot()
         .no_allocator_calls_since(before)

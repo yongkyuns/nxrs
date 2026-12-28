@@ -31,6 +31,7 @@ fn invalid_intervals_preserve_the_callers_endpoint_before_starting_io() {
         config.collector = Some(Collector {
             endpoint: Endpoint::parse("127.0.0.1:1", &"01".repeat(32)).unwrap(),
             interval,
+            log_format: Default::default(),
         });
         let error = Communications::start(config, &mut pending, || {})
             .err()

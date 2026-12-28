@@ -3,6 +3,14 @@ use navigation::telemetry::{collector::Reports, Reading, Snapshot};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
+fn json_log_frame(
+    sequence: u64,
+    read: impl FnOnce(&mut [u8]) -> std::io::Result<usize>,
+) -> std::io::Result<Option<navigation::telemetry::wire::Frame<288>>> {
+    logging::wire::syslog_frame(sequence, read)
+        .map(|frame| frame.map(navigation::telemetry::wire::Frame::Text))
+}
+
 #[test]
 fn report_admission_rejects_invalid_intervals_before_requesting_a_stream() {
     let now = Instant::now();
@@ -172,29 +180,24 @@ fn syslog_admission_preserves_summary_priority_and_immutable_partial_bytes() {
     let start = Instant::now();
     let mut reports = Reports::new(Duration::from_secs(1), start).unwrap();
     assert!(!reports
-        .offer_frame(start, || logging::wire::syslog_frame(
-            0,
-            |_| panic!("a due summary has priority")
-        ))
+        .offer_frame(start, || json_log_frame(0, |_| panic!(
+            "a due summary has priority"
+        )))
         .unwrap());
     let mut summary = Vec::new();
     assert!(reports
         .service(&mut summary, start, || snapshot(1))
         .unwrap());
     assert!(reports
-        .offer_frame(start, || logging::wire::syslog_frame(
-            7,
-            |bytes| {
-                bytes[..4].copy_from_slice(&[0, 255, 10, 195]);
-                Ok(4)
-            }
-        ))
+        .offer_frame(start, || json_log_frame(7, |bytes| {
+            bytes[..4].copy_from_slice(&[0, 255, 10, 195]);
+            Ok(4)
+        }))
         .unwrap());
     assert!(!reports
-        .offer_frame(start, || logging::wire::syslog_frame(
-            8,
-            |_| panic!("a pending chunk owns the only slot")
-        ))
+        .offer_frame(start, || json_log_frame(8, |_| panic!(
+            "a pending chunk owns the only slot"
+        )))
         .unwrap());
     let mut peer = ShortWrites {
         bytes: Vec::new(),
@@ -218,10 +221,9 @@ fn syslog_admission_preserves_summary_priority_and_immutable_partial_bytes() {
         b"{\"v\":1,\"kind\":\"syslog\",\"seq\":7,\"lost\":null,\"hex\":\"00ff0ac3\"}\n"
     );
     assert!(!reports
-        .offer_frame(due, || logging::wire::syslog_frame(
-            8,
-            |_| panic!("summary must run next")
-        ))
+        .offer_frame(due, || json_log_frame(8, |_| panic!(
+            "summary must run next"
+        )))
         .unwrap());
     let mut next = Vec::new();
     assert!(reports.service(&mut next, due, || snapshot(2)).unwrap());
@@ -241,13 +243,10 @@ fn syslog_timeout_and_stream_replacement_never_replay_an_old_suffix() {
         .service(&mut Vec::new(), start, || snapshot(1))
         .unwrap();
     assert!(reports
-        .offer_frame(start, || logging::wire::syslog_frame(
-            1,
-            |bytes| {
-                bytes[0] = 0xff;
-                Ok(1)
-            }
-        ))
+        .offer_frame(start, || json_log_frame(1, |bytes| {
+            bytes[0] = 0xff;
+            Ok(1)
+        }))
         .unwrap());
     let mut peer = ShortWrites {
         bytes: Vec::new(),
@@ -277,7 +276,7 @@ fn syslog_timeout_and_stream_replacement_never_replay_an_old_suffix() {
     assert!(replacement.is_empty());
     assert!(reports
         .offer_frame(start + Duration::from_secs(3), || {
-            logging::wire::syslog_frame(2, |bytes| {
+            json_log_frame(2, |bytes| {
                 bytes[0] = b'z';
                 Ok(1)
             })
@@ -291,5 +290,58 @@ fn syslog_timeout_and_stream_replacement_never_replay_an_old_suffix() {
     assert_eq!(
         replacement,
         b"{\"v\":1,\"kind\":\"syslog\",\"seq\":2,\"lost\":null,\"hex\":\"7a\"}\n"
+    );
+}
+
+#[test]
+fn binary_log_uses_the_existing_slot_and_preserves_partial_frame() {
+    use navigation::telemetry::wire::Frame;
+    let start = Instant::now();
+    let mut reports = Reports::new(Duration::from_secs(1), start).unwrap();
+    let offer = |sequence, read: fn(&mut [u8]) -> io::Result<usize>| {
+        logging::wire::protobuf_frame(sequence, read).map(|frame| frame.map(Frame::Binary))
+    };
+    assert!(!reports
+        .offer_frame(start, || offer(0, |_| panic!("summary due")))
+        .unwrap());
+    reports
+        .service(&mut Vec::new(), start, || snapshot(1))
+        .unwrap();
+    assert!(reports
+        .offer_frame(start, || offer(7, |out| {
+            out[..4].copy_from_slice(&[0, 255, 10, 195]);
+            Ok(4)
+        }))
+        .unwrap());
+    assert!(!reports
+        .offer_frame(start, || offer(8, |_| panic!("frame already retained")))
+        .unwrap());
+    let mut peer = ShortWrites {
+        bytes: Vec::new(),
+        limit: 3,
+        blocked_flushes: 1,
+    };
+    let due = start + Duration::from_secs(1);
+    for _ in 0..10 {
+        if reports
+            .service(&mut peer, due, || {
+                panic!("binary frame must finish before summary")
+            })
+            .unwrap()
+        {
+            break;
+        }
+    }
+    assert_eq!(peer.bytes, [0xa8, 1, 8, 0, 8, 7, 18, 4, 0, 255, 10, 195]);
+    assert!(!reports
+        .offer_frame(due, || offer(8, |_| panic!("summary due")))
+        .unwrap());
+    let mut next = Vec::new();
+    assert!(reports.service(&mut next, due, || snapshot(2)).unwrap());
+    assert_eq!(
+        next,
+        navigation::telemetry::wire::cellular_frame(&snapshot(2))
+            .unwrap()
+            .bytes()
     );
 }

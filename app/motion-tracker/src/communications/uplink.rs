@@ -1,7 +1,8 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
 use super::Endpoint;
 use connectivity::AdmittedRoute;
-use navigation::telemetry::{Snapshot, collector::Reports};
+use logging::wire::Encoding as LogEncoding;
+use navigation::telemetry::{Snapshot, collector::Reports, wire::Frame};
 use std::io;
 use std::time::{Duration, Instant};
 use telemetry::collector::{Upload, UploadError};
@@ -16,6 +17,7 @@ const IDLE_FAULT_CHECK: Duration = Duration::from_millis(100);
 pub struct Collector {
     pub endpoint: Endpoint,
     pub interval: Duration,
+    pub log_format: LogEncoding,
 }
 
 struct Retry {
@@ -40,6 +42,7 @@ impl Retry {
 pub(super) struct Output<'a> {
     endpoint: Endpoint,
     reports: Reports,
+    log_format: LogEncoding,
     route: Option<AdmittedRoute>,
     dial: Option<TcpDial>,
     upload: Option<Upload<'a>>,
@@ -54,6 +57,7 @@ impl<'a> Output<'a> {
     pub fn new(config: Collector, now: Instant, product: &'static str) -> Self {
         Self {
             endpoint: config.endpoint,
+            log_format: config.log_format,
             reports: Reports::new(config.interval, now)
                 .expect("report interval validated before spawn"),
             route: None,
@@ -151,8 +155,13 @@ impl<'a> Output<'a> {
         let Some(upload) = self.upload.as_mut() else {
             return Ok(false);
         };
-        let admitted = upload.offer_frame(&mut self.reports, now, || {
-            logging::wire::syslog_frame(sequence, read)
+        let admitted = upload.offer_frame(&mut self.reports, now, || match self.log_format {
+            LogEncoding::Json => {
+                logging::wire::syslog_frame(sequence, read).map(|frame| frame.map(Frame::Text))
+            }
+            LogEncoding::Protobuf => {
+                logging::wire::protobuf_frame(sequence, read).map(|frame| frame.map(Frame::Binary))
+            }
         })?;
         if admitted {
             self.idle_until = None;

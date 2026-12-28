@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+
 import queue
 import re
 import select
@@ -33,6 +34,9 @@ CELLULAR_INTERVAL_S = 1
 CELLULAR_FRAME_BYTES = 288
 SENSOR_STATES = {'live', 'waiting', 'stale', 'fault'}
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/log-stream"))
+from log_wire import TAG as LOG_TAG, decode_protobuf, read_frame
 
 class Collector(socketserver.ThreadingTCPServer):
     daemon_threads = True
@@ -69,14 +73,15 @@ class Receive(socketserver.BaseRequestHandler):
             raise
 
     def receive(self, secure, stream, connection):
-        for raw in iter(stream.readline, b''):
+        while (record := read_frame(stream, CELLULAR_FRAME_BYTES)) is not None:
+            raw, complete = record
             assert len(raw) <= CELLULAR_FRAME_BYTES, raw
-            if not raw.endswith(b'\n'):
+            if not complete:
                 # EOF during a write may retire an incomplete frame.
                 # Never admit it or join it to the next TLS stream.
                 self.server.events.put((connection, 'partial', len(raw)))
                 return
-            sample = json.loads(raw)
+            sample = decode_protobuf(raw) if raw[0] == LOG_TAG else json.loads(raw)
             assert isinstance(sample, dict), sample
             if sample.get('kind') == 'syslog':
                 assert set(sample) == {'v', 'kind', 'seq', 'lost', 'hex'}, sample
