@@ -193,7 +193,9 @@ console so `/dev/ttyS1` cannot change identity. The CoreS3 mappings for sensor
 buses reject SPI selection; the display profile configures its dedicated SPI
 bus separately. Adding a binding requires checking BSP registration;
 an entry cannot create missing bring-up support. Pins claimed by declared
-resources must not conflict. Other board peripherals, electrical suitability
+resources must not conflict. A GPIO interrupt can explicitly observe a PWM
+output on the same pad using `readback-of` when the BSP supports this route.
+Other board peripherals, electrical suitability
 and hardware operation still require board qualification. Acquisition verifies
 endpoint availability and chip identity.
 

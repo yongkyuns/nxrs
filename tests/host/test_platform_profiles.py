@@ -350,7 +350,12 @@ class FirmwareFrontendTests(unittest.TestCase):
             with self.subTest(profile=name):
                 data = PLATFORM_CONFIG.resolve(name)
                 self.assertEqual(data["hal"]["pulse"], "nuttx")
-                self.assertEqual(data["pulse"], {"pwm-device": pwm, "input-device": pin})
+                self.assertEqual(data["pulse"], {"pwm": "pwm", "input": "gpio"})
+                self.assertEqual(data["resources"]["pwm"]["device"], pwm)
+                self.assertEqual(data["resources"]["gpio"]["device"], pin)
+                self.assertEqual(data["resources"]["gpio"]["readback-of"], "pwm")
+                self.assertEqual(data["hardware"]["signals"]["pwm"]["device"], pwm)
+                self.assertEqual(data["hardware"]["signals"]["gpio"]["readback-of"], "pwm")
                 self.assert_native(native_settings(data), *native, "DEV_GPIO_NPOLLWAITERS=1")
                 output = PLATFORM_CONFIG.cargo_output(data, "pulse", "nuttx")
                 self.assertIn(f"cargo:rustc-env=NXRS_PULSE_PWM_DEVICE={pwm}", output)

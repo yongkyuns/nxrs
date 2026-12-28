@@ -591,16 +591,19 @@ pub fn reference(options: &Value) -> String {
         )
         .unwrap();
     }
-    output.push_str("\n## Board resource bindings\n\nUse a binding available for the selected NuttX board. Its native pin symbols identify the pins the profile may configure. Fixed reservations and all native configuration dependencies are checked by the build.\n\n");
+    output.push_str("\n## Board resource bindings\n\nUse a binding available for the selected NuttX board. Its native pin symbols identify the pins the profile may configure. A fixed pin is part of the BSP registration. The build checks pin conflicts, fixed reservations and native configuration. PWM bindings with readback support can be discovered with `cargo nxrs profile discover`.\n\n");
     for (name, board) in options["boards"].as_object().unwrap() {
-        writeln!(output,"### {name}\n\n| Binding | Kind | Native endpoint | Pin symbols | Chip selects |\n| --- | --- | --- | --- | --- |").unwrap();
+        writeln!(output,"### {name}\n\n| Binding | Kind | Native endpoint | Pins | Chip selects |\n| --- | --- | --- | --- | --- |").unwrap();
         for (name, resource) in board["resources"].as_object().unwrap() {
             writeln!(
                 output,
                 "| `{name}` | {} | `{}` | {} | {} |",
                 inline(&resource["kind"]),
                 inline(&resource["device"]),
-                inline(&resource["pin-settings"]),
+                resource["fixed-pin"].as_u64().map_or_else(
+                    || inline(&resource["pin-settings"]),
+                    |pin| format!("fixed {pin}"),
+                ),
                 inline(&resource["chip-selects"])
             )
             .unwrap();

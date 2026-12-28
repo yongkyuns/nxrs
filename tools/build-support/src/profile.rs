@@ -1502,6 +1502,25 @@ impl Profile {
         let jpeg = read("jpeg-buffer-bytes", width * height * 2)?;
         Ok((width, height, jpeg))
     }
+    fn pulse_paths(&self) -> Result<(&str, &str)> {
+        let pulse = &self.data["pulse"];
+        crate::schema::validate_field("pulse", pulse)?;
+        let pwm_id = pulse["pwm"].as_str().ok_or("pulse.pwm requires a PWM resource")?;
+        let input_id = pulse["input"].as_str().ok_or("pulse.input requires a GPIO resource")?;
+        let pwm = &self.data["resources"][pwm_id];
+        let input = &self.data["resources"][input_id];
+        if pwm["kind"] != "pwm" || input["kind"] != "gpio-interrupt"
+            || input["trigger"] != "rising" || !device(&pwm["device"]) || !device(&input["device"])
+            || pwm["device"] == input["device"]
+        {
+            return Err("pulse requires distinct PWM output and rising-edge GPIO interrupt resources".into());
+        }
+        if input.get("readback-of").is_some_and(|output| output != pwm_id) {
+            return Err("pulse.input reads back a different PWM resource".into());
+        }
+        Ok((pwm["device"].as_str().unwrap(), input["device"].as_str().unwrap()))
+    }
+
     pub fn validate_resources(&self) -> Result<()> {
         self.detector()?;
         self.tls_record_bytes()?;
@@ -1563,15 +1582,7 @@ impl Profile {
         }
         let pulse = &self.data["pulse"];
         if self.binding("pulse") == "nuttx" {
-            if crate::schema::validate_field("pulse", pulse).is_err()
-                || !device(&pulse["pwm-device"])
-                || !device(&pulse["input-device"])
-                || pulse["pwm-device"] == pulse["input-device"]
-            {
-                return Err(
-                    "pulse requires distinct valid PWM and input device paths".into(),
-                );
-            }
+            self.pulse_paths()?;
         } else if !pulse.is_null() {
             return Err("pulse resource configuration requires its NuttX binding".into());
         }
@@ -1822,19 +1833,9 @@ impl Profile {
                 }
             }
             "pulse" if self.binding(capability) == "nuttx" => {
-                for (field, variable) in [
-                    ("pwm-device", "NXRS_PULSE_PWM_DEVICE"),
-                    ("input-device", "NXRS_PULSE_INPUT_DEVICE"),
-                ] {
-                    env(
-                        variable,
-                        self.data["pulse"][field]
-                            .as_str()
-                            .ok_or("missing pulse device path")?
-                            .into(),
-                    );
-                }
-
+                let (pwm, input) = self.pulse_paths()?;
+                env("NXRS_PULSE_PWM_DEVICE", pwm.into());
+                env("NXRS_PULSE_INPUT_DEVICE", input.into());
             }
             "execution" if self.binding(capability) != "none" => {
                 if self.data.get("memory").is_some() {
@@ -2634,8 +2635,10 @@ mod tests {
             assert_eq!(profile.binding("pulse"), "nuttx");
             assert_eq!(
                 profile.data["pulse"],
-                json!({"pwm-device": pwm, "input-device": input}),
+                json!({"pwm": "pwm", "input": "gpio"}),
             );
+            assert_eq!(profile.pulse_paths().unwrap(), (pwm, input));
+            assert_eq!(profile.data["resources"]["gpio"]["readback-of"], "pwm");
             let output = profile.cargo_output(&root, "pulse", "nuttx").unwrap();
             for expected in [
                 format!("cargo:rustc-env=NXRS_PULSE_PWM_DEVICE={pwm}"),
@@ -2658,7 +2661,7 @@ mod tests {
     #[test]
     fn pulse_resources_reject_missing_invalid_and_mismatched_bindings() {
         let base = Profile::resolve(&root(), "pico2w-peripherals").unwrap();
-        for field in ["pwm-device", "input-device"] {
+        for field in ["pwm", "input"] {
             let mut profile = base.clone();
             profile.data["pulse"].as_object_mut().unwrap().remove(field);
             assert!(profile.validate_resources().is_err(), "missing {field}");
@@ -2666,7 +2669,7 @@ mod tests {
         let mut missing = base.clone();
         missing.data.as_object_mut().unwrap().remove("pulse");
         assert!(missing.validate_resources().is_err());
-        for field in ["pwm-device", "input-device"] {
+        for field in ["pwm", "input"] {
             for invalid in [
                 json!(null),
                 json!(false),
@@ -2684,7 +2687,7 @@ mod tests {
         obsolete.data["pulse"]["stack-bytes"] = json!(8192);
         assert!(obsolete.validate_resources().is_err());
         let mut same_endpoint = base.clone();
-        same_endpoint.data["pulse"]["input-device"] = base.data["pulse"]["pwm-device"].clone();
+        same_endpoint.data["pulse"]["input"] = base.data["pulse"]["pwm"].clone();
         assert!(same_endpoint.validate_resources().is_err());
         let mut unexpected = base.clone();
         unexpected.data["pulse"]["frequency"] = json!(25);
@@ -2711,7 +2714,7 @@ mod tests {
         )
         .unwrap();
         let resources =
-            "[pulse]\npwm-device='/dev/pwm7'\ninput-device='/dev/gpio14'\n";
+            "[pulse]\npwm='pwm'\ninput='gpio'\n";
         fs::write(
             profiles.join("base.toml"),
             format!("[hal]\npulse='nuttx'\n{resources}"),

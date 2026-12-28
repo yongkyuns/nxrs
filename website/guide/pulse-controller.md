@@ -191,6 +191,28 @@ sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-n
 | ESP32-S3 WROOM | [`wroom-pulse`](../../platform/wroom/profiles/wroom-pulse.toml) | `/dev/pwm0` | `/dev/gpio2` | GPIO14 | 2048 bytes |
 | Raspberry Pi Pico 2 W | [`pico2w-pulse`](../../platform/pico2w/profiles/pico2w-pulse.toml) | `/dev/pwm7` | `/dev/gpio14` | GP14 | 2048 bytes |
 
+The profile selects the PWM output and GPIO interrupt independently. On WROOM,
+the input explicitly observes the PWM output on the same pad. The BSP derives
+the native paths and enables pad readback.
+
+```toml
+[resources.pwm]
+binding = "pwm0"
+kconfig = { ESPRESSIF_LEDC_CHANNEL0_PIN = 14 }
+
+[resources.gpio]
+binding = "gpio_irq"
+kconfig = { ESP32S3_DEVKIT_GPIO_IRQ_PIN = 14 }
+readback-of = "pwm"
+
+[pulse]
+pwm = "pwm"
+input = "gpio"
+```
+
+The Pico profile selects its own PWM and fixed GPIO14 input bindings. The same
+pulse HAL consumes both resolved endpoints.
+
 The WROOM profile inherits the `ARCH_CHIP_ESP32S3WROOM2N16R8V` module selection and a 16 MiB flash configuration. Confirm that the module marking and flash capacity match before using this profile.
 
 Select one profile and use the same inspection/build sequence:

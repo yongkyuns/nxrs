@@ -701,11 +701,13 @@
             "description": "Board resource binding. The BSP supplies its controller kind and registered path.",
             "enum": [
               "gpio10",
+              "gpio14",
               "gpio_irq",
               "gpio_ppg_falling",
               "i2c0",
               "i2c1",
-              "pulse_feedback",
+              "pwm0",
+              "pwm7",
               "qemu_i2c",
               "qemu_imu_irq",
               "qemu_spi",
@@ -806,12 +808,22 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "ESPRESSIF_LEDC_CHANNEL0_PIN": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
               "RP23XX_I2C0_SCL_GPIO": {
                 "description": "Native pin number.",
                 "minimum": 0,
                 "type": "integer"
               },
               "RP23XX_I2C0_SDA_GPIO": {
+                "description": "Native pin number.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "RP23XX_PWM7A_GPIO": {
                 "description": "Native pin number.",
                 "minimum": 0,
                 "type": "integer"
@@ -828,6 +840,11 @@
               }
             },
             "type": "object"
+          },
+          "readback-of": {
+            "description": "PWM resource ID observed by a GPIO interrupt on the same pad. The BSP must support readback.",
+            "minLength": 1,
+            "type": "string"
           }
         },
         "type": "object"

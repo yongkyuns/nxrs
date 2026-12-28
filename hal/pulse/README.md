@@ -1,6 +1,8 @@
 # Pulse output and edge observation
 
 The pulse capability owns a configurable PWM output and one rising-edge input.
+For NuttX, the profile names these resources in `[pulse]`. The BSP resolves their
+paths and validates any declared same-pad readback.
 Applications use the same API with an explicit timer-driven mock or a NuttX
 profile that binds real endpoints. It adds one acquisition worker because GPIO
 readiness can block. It does not add an application event bus or controller.

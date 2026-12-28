@@ -77,14 +77,19 @@ device = "/dev/rpflash"
 # Match the existing acquisition stack request; measure headroom on the board.
 # PWM7 and GPIO input sense the same GP14 pad without a jumper.
 [pulse]
-pwm-device = "/dev/pwm7"
-input-device = "/dev/gpio14"
+pwm = "pwm"
+input = "gpio"
 
 [composition]
 version = 1
 mode = "qualification"
 
-[resources.pulse_feedback]
-binding = "pulse_feedback"
+[resources.pwm]
+binding = "pwm7"
+kconfig = { RP23XX_PWM7A_GPIO = 14 }
+
+[resources.gpio]
+binding = "gpio14"
+readback-of = "pwm"
 
 [devices]

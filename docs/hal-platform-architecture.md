@@ -133,6 +133,8 @@ shared tooling emits typed resource bindings and a selected factory implementati
 For composed NuttX peripherals, BSP mappings derive required Kconfig and endpoint
 paths from the same profile resource selection. Resource `kconfig` tables name
 native pin symbols, with conflicts checked in the BSP's declared native namespace.
+A GPIO interrupt may declare `readback-of` for a PWM output on the same pin when
+the BSP supports readback. Both resources are available independently.
 NuttX owns port/mux encodings, electrical setup and numeric constraints.
 Explicit Kconfig cannot contradict
 those selections, and the effective NuttX configuration is checked after resolution.

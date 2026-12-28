@@ -65,14 +65,20 @@ device = "/dev/mtdblock0"
 
 # The PWM and GPIO registrations observe the same GPIO14 pad without a jumper.
 [pulse]
-pwm-device = "/dev/pwm0"
-input-device = "/dev/gpio2"
+pwm = "pwm"
+input = "gpio"
 
 [composition]
 version = 1
 mode = "qualification"
 
-[resources.pulse_feedback]
-binding = "pulse_feedback"
+[resources.pwm]
+binding = "pwm0"
+kconfig = { ESPRESSIF_LEDC_CHANNEL0_PIN = 14 }
+
+[resources.gpio]
+binding = "gpio_irq"
+readback-of = "pwm"
+kconfig = { ESP32S3_DEVKIT_GPIO_IRQ_PIN = 14 }
 
 [devices]
