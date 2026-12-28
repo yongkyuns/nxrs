@@ -375,8 +375,19 @@ segment limit. Measured heap peaks were 28,344 bytes SRAM and 359,552 bytes PSRA
 stack bytes. Live PSRAM heap usage remained at 354,728 bytes across the sampled
 recovery and rotations. The existing communications task met its 15% minimum
 stack headroom with 19.9% free. At shutdown the two heaps retained 272 and 4,560
-bytes above their initial, mounted volumes respectively. Physical card latency,
-shared SPI throughput and power interruption still require hardware qualification.
+bytes above their initial, mounted volumes respectively. The production gateway
+receiver also validated 374,371 bytes from the recorded stream and returned 96
+matching durable receipts, with one sequence discontinuity from the deliberately
+lost receipt.
+
+Matched `cargo nxrs build motion_tracker-cores3` builds with both cores and PSRAM
+admitted measured 1,431,801 to 1,468,969 load-bearing flash bytes (+37,168 B),
+1,441,148 to 1,508,300 unpadded image bytes (+67,152 B, including image alignment),
+and 97,760 to 97,840 static DRAM bytes (+80 B). IRAM remained at 83,200 B. The
+new FAT and MMCSD code is linked into the board image; card formatting utilities
+are disabled. The additional capture and filesystem worker run only if the
+selected log directory is available. Physical card latency, shared SPI throughput
+and power interruption still require hardware qualification.
 
 ## System logs through telemetry
 
