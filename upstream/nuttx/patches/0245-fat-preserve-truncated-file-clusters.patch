@@ -1,0 +1,51 @@
+Subject: [PATCH] fat: retain valid cluster chains when shrinking files
+
+The directory cache may contain a FAT sector after fat_dirshrink.
+A nonzero shrink preserves the starting cluster; a zero shrink clears it.
+Terminate a shortened chain with an end-of-chain marker, never a free
+cluster marker. This preserves subsequent append and allocation.
+
+diff --git a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -392,7 +392,7 @@
+            * chain.
+            */
+ 
+-          ret = fat_putcluster(fs, lastcluster, 0);
++          ret = fat_putcluster(fs, lastcluster, 0x0fffffff);
+           if (ret < 0)
+             {
+               return ret;
+@@ -2828,9 +2828,16 @@
+                * chain was cut down from under them.
+                */
+ 
+-              shared->s_startcluster =
+-                ((uint32_t)DIR_GETFSTCLUSTHI(direntry) << 16) |
+-                  DIR_GETFSTCLUSTLO(direntry);
++              /* fat_dirshrink() walks FAT sectors using fs_buffer.
++               * The directory entry pointer is no longer valid here.
++               * A nonzero shrink retains the original starting cluster.
++               */
++
++              if (length == 0)
++                {
++                  shared->s_startcluster = 0;
++                }
++
+               shared->s_size = length;
+               fat_shared_reset_cursors(fs, shared);
+               ret = OK;
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -1569,7 +1569,7 @@
+            * chain.
+            */
+ 
+-          ret = fat_putcluster(fs, lastcluster, 0);
++          ret = fat_putcluster(fs, lastcluster, 0x0fffffff);
+           if (ret < 0)
+             {
+               return ret;

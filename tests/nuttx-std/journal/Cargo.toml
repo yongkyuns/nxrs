@@ -1,0 +1,15 @@
+[package]
+name = "nxrs-journal-qualification"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+nxrs-telemetry-service = { path = "../../../service/telemetry", features = ["persistent-logs"] }
+
+[package.metadata.nxrs]
+qualification-only = true
+
+[package.metadata.nxrs.firmware]
+command = "journal_qualification"
+stack-size = 16384

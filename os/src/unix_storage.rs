@@ -1,7 +1,8 @@
 use crate::storage::Space;
 use std::{ffi::CString, io, mem::MaybeUninit, os::unix::ffi::OsStrExt, path::Path};
 
-#[allow(unsafe_code)]
+// statvfs counters use different integer widths on the supported targets.
+#[allow(unsafe_code, clippy::unnecessary_cast)]
 pub fn space(path: &Path) -> io::Result<Space> {
     let path =
         CString::new(path.as_os_str().as_bytes()).map_err(|_| io::ErrorKind::InvalidInput)?;

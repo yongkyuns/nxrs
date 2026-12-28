@@ -2313,6 +2313,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-journal-qualification"
+version = "0.1.0"
+dependencies = [
+ "nxrs-telemetry-service",
+]
+
+[[package]]
 name = "nxrs-led"
 version = "0.1.0"
 dependencies = [

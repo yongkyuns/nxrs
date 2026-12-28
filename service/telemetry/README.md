@@ -86,20 +86,21 @@ The same `Sink<T>` can publish to independent bounded destinations for live
 and stored data. The live route's buffers and progress remain independent.
 
 The journal keeps numbered files under `SEGMENTS/`, each at most the selected
-byte limit (maximum 4 MiB). The mounted filesystem determines total retention.
+byte limit (maximum 2 MiB). The mounted filesystem determines total retention.
 At each new segment, the worker queries available space through `os::storage`
 and retires whole oldest segments until the next segment fits, leaving 1% of
 the volume free (at least 64 KiB and at most 64 MiB). Each NXL1 frame is
 followed by a little-endian CRC32. The storage owner
 synchronizes writes every second and before rotation; only synchronized frames
 are eligible for upload. It repeats capability decoding metadata at each
-segment boundary using the source adapter. Two 44-byte checksummed index copies
-record the oldest and active segment numbers and their starting sequences.
+segment boundary using the source adapter. Two 96-byte checksummed index copies
+record the oldest and active segment numbers, starting sequences and the last
+checkpointed durable upload receipt.
 Rotation synchronizes the old segment and empty successor before publishing the
 new index; retirement publishes the new oldest segment before removing its
 predecessor. Restart checks the index copies, completes a pending removal, and
 scans only the active file, repairing an incomplete final record. A fixed-depth
-directory tree bounds FAT directory lookup. Recovery reads at most one 4 MiB
+directory tree bounds FAT directory lookup. Recovery reads at most one 2 MiB
 segment regardless of retained history. Cancellation is checked between records.
 Sealed files are validated as replay reaches them. A legacy `OLD.NXL` and
 `ACTIVE.NXL` pair is scanned once and adopted without rewriting its records;
@@ -113,16 +114,19 @@ batch (16-byte `NXP1` header containing length and last sequence, then complete
 NXL1 frames). A durable receiver returns `NXA1` followed by that last sequence
 as a little-endian u64, after validating and synchronizing the received bytes.
 The sender retains the same batch until the receipt arrives and restarts its
-write on a replacement connection. Receipt loss or device restart can replay
-records, so gateway consumers must retain device identity and interpret
-sequence numbers within the journal lifetime. The device does not persist a
-separate acknowledgment index. Capacity-based retention applies independently
-of successful upload. Use `nxrs-gateway-telemetry <new archive> <byte limit>
+write on a replacement connection. The storage owner checkpoints the returned
+cursor in the existing index at segment boundaries and clean shutdown. A
+replacement collector identity (the pinned certificate in Motion Tracker)
+starts at the oldest retained record. A lost receipt or abrupt reset can
+repeat records within a segment, so gateway consumers retain device identity
+and interpret sequence numbers within the journal lifetime. Capacity-based
+retention applies independently of successful upload. Use `nxrs-gateway-telemetry <new archive> <byte limit>
 --acknowledged` with an admitted duplex connection; its library accepts an
 existing per-device archive file.
 
-The store has one 12 KiB worker stack, one fixed frame and scan workspace, and
-one optional 4 KiB replay buffer. Source queues and native filesystem buffers
+The store has one 12 KiB worker stack, one fixed frame and scan workspace, one
+temporary 4 KiB buffered read allocation during recovery, and one optional
+4 KiB replay buffer. Source queues and native filesystem buffers
 are separate bounded reservations. Explicit shutdown requests cancellation and waits
 up to ten seconds for the file owner to finish. On timeout the handle remains
 available for retry. Dropping the handle requests cancellation without waiting

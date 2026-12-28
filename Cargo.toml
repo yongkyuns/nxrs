@@ -112,6 +112,7 @@ members = [
     "tests/nuttx-std/peripherals",
     "tests/nuttx-std/recording",
     "tests/nuttx-std/persistence",
+    "tests/nuttx-std/journal",
     "tests/nuttx-std/tls-identity",
     "tests/nuttx-std/wifi",
     "tests/nuttx-std/ssh",

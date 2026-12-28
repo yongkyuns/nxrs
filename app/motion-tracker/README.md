@@ -352,17 +352,19 @@ can select any writable mounted directory via the same option.
 
 The journal retains numbered files using the available card capacity, leaving a
 small free-space reserve. `--log-segment-kib` sets the maximum size of each file
-(default 4,096 KiB, range 4–4,096 KiB). It also bounds ordinary restart recovery
+(default 2,048 KiB, range 4–2,048 KiB). It also bounds ordinary restart recovery
 to a single active segment, independent of total retention. All admitted
 IMU/GNSS Protobuf records and the single native syslog reader are recorded
 locally. Configure `--collector IPv4:PORT --collector-pin SHA256 --collector-logs`
 with `--log-dir` to upload synchronized records after connecting or reconnecting.
 This route can run with `--ble` at the same time. The gateway must accept the
 [acknowledged archive protocol](../../service/telemetry/README.md#persistent-logs-and-reconnects).
-When the BLE recording has a complete sensor batch waiting to be sent, the
-communications owner defers new archive transfers on the shared radio. A
-transfer already in progress can finish. The journal retains the deferred work
-for later delivery, subject to its configured retention limit.
+When the BLE recording has a partial frame or complete sensor batch waiting
+to be sent, the communications owner defers new archive transfers on the
+shared radio. A transfer already in progress can finish. The journal retains the deferred work
+for later delivery, subject to its configured retention limit. The durable
+receipt cursor is checkpointed against the collector certificate pin so
+restarting the tracker resumes the same collector's upload.
 
 The storage owner uses a separate capture reservation (up to 44 KiB of scalar
 pool plus its fixed Protobuf workspace), one 12 KiB stack and at most one 4 KiB
@@ -400,6 +402,21 @@ selected log directory is available. On the physical CoreS3 with an empty slot,
 NuttX reported `ENODEV` and the tracker reported the unavailable log directory.
 Both IMUs and GNSS then advanced with zero continuity gaps during startup, the
 touch task started, and no storage task was present.
+
+On the physical CoreS3, the mounted-card recovery fixture wrote one and four
+segments (2,031,616 and 8,323,072 retained bytes). With an equally sized active
+segment in both cases, recovery took 2,596 and 2,620 ms. Each run truncated a
+partial header across a FAT cluster boundary and verified the recovered sequence
+and length. Appending after recovery exercised the native FAT cluster-chain
+repair. The 2 MiB segment limit leaves time within the 992-sample acquisition
+reservation during restart. The available volume still determines total retention.
+
+The same CoreS3 completed four 60-second live-sensor lifetimes with four WPA2
+reconnects. Both IMUs delivered about 101.5 and 100.5 Hz with zero missed samples.
+No valid GNSS fixes were exported after a cold power cycle during this run. The gateway durably received sequences 0–9,351 in order across
+eight TLS sessions, including resumed uploads from the previous lifetimes.
+Settled SRAM use was 91,544–91,552 bytes and PSRAM use was exactly 33,984 bytes.
+The largest free blocks remained 133,552 bytes SRAM and 8,007,032 bytes PSRAM.
 
 The earlier physical qualification used the two-file journal. The CoreS3 also
 mounted a 16 GB FAT32 card with a blank FSINFO sector.

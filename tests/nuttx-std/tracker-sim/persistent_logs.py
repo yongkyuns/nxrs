@@ -60,14 +60,14 @@ class ArchiveReceiver(Receive):
 
 class Persistent(Scenario):
     @staticmethod
-    async def segments(guest):
+    async def segments(guest, tail_bytes=0):
         offset = len(guest.buffer)
         guest.command('ls -l /mnt/NXRSLOG/SEGMENTS/00/00/00')
         await guest.wait_text(b'\nnsh>', offset)
         listing = guest.buffer[offset:]
         files = {name: int(size) for size, name in re.findall(
             rb'(?m)^.*?\b(\d+)\s+(?:[^\n]*\s)?([0-9A-F]{2}\.NXL)\s*$', listing)}
-        assert len(files) >= 3 and all(0 < size <= 64 * 1024 for size in files.values()), listing
+        assert len(files) >= 3 and all(0 < size <= 64 * 1024 + tail_bytes for size in files.values()), listing
         return files
 
     async def exercise(self, guest, panel, phone, args):
@@ -199,8 +199,14 @@ class Persistent(Scenario):
         joined_after = await read_heap(guest)
         for name, allowed in (('Kmem', 2 * 1024), ('Umem', 8 * 1024)):
             assert joined_after[name].used <= joined_before[name].used + allowed, (joined_before, joined_after)
-        # Exercise native FAT reopen on the same mounted volume, with old
-        # segments still present. New records must extend the journal.
+        # Interrupt the final record on native FAT, then reopen the same
+        # mounted volume. Recovery must truncate the tail and append safely.
+        newest = max(segments)
+        offset = len(guest.buffer)
+        guest.command(f'echo -n NXL >> /mnt/NXRSLOG/SEGMENTS/00/00/00/{newest.decode()}')
+        await guest.wait_text(b'\nnsh>', offset)
+        torn = await self.segments(guest, 3)
+        assert torn[newest] == segments[newest] + 3, (segments, torn)
         offset = len(guest.buffer)
         guest.command('motion_tracker --frames 12 --interval-ms 500 --stream-usb '
                       '--log-dir /mnt/NXRSLOG --log-segment-kib 64')
@@ -209,7 +215,6 @@ class Persistent(Scenario):
         guest.command('echo archive-restart:$?')
         await guest.wait_text(b'\narchive-restart:0\n', exit_offset)
         reopened = await self.segments(guest)
-        newest = max(segments)
         assert max(reopened) > newest or reopened[newest] > segments[newest], (segments, reopened)
         print('PASS: recording resumed after restart:', reopened, flush=True)
         free_offset = len(guest.buffer)

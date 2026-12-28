@@ -2,13 +2,17 @@
 use super::{decode, read_frame, Frame};
 use os::storage::{self, Space};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-pub const MAX_SEGMENT_BYTES: u64 = 4 * 1024 * 1024;
+pub const MAX_SEGMENT_BYTES: u64 = 2 * 1024 * 1024;
 const LEGACY_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const CHECKSUM_BYTES: u64 = 4;
-const INDEX_BYTES: usize = 44;
+// A single temporary startup buffer allows native FAT to read several sectors
+// per operation. Normal append and replay keep their existing frame storage.
+const RECOVERY_BUFFER_BYTES: usize = 4096;
+const OLD_INDEX_BYTES: usize = 44;
+const INDEX_BYTES: usize = 96;
 
 const CRC_TABLE: [u32; 16] = [
     0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158, 0x5005713c,
@@ -92,6 +96,19 @@ fn index_path(directory: &Path, generation: u64) -> PathBuf {
     })
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Cursor {
+    segment: Option<u32>,
+    next: u64,
+    offset: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Receipt {
+    destination: [u8; 32],
+    cursor: Cursor,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Index {
     generation: u64,
@@ -101,24 +118,54 @@ struct Index {
     active_sequence: u64,
     // Only the two files imported from the preceding format use legacy names.
     legacy: u8,
+    receipt: Option<Receipt>,
 }
 
 impl Index {
     fn encode(self) -> [u8; INDEX_BYTES] {
         let mut bytes = [0; INDEX_BYTES];
-        bytes[..4].copy_from_slice(b"NXJ1");
+        bytes[..4].copy_from_slice(b"NXJ2");
         bytes[4..12].copy_from_slice(&self.generation.to_le_bytes());
         bytes[12..16].copy_from_slice(&self.oldest.to_le_bytes());
         bytes[16..20].copy_from_slice(&self.active.to_le_bytes());
         bytes[20..28].copy_from_slice(&self.oldest_sequence.to_le_bytes());
         bytes[28..36].copy_from_slice(&self.active_sequence.to_le_bytes());
         bytes[36] = self.legacy;
-        let checksum = crc32(&bytes[..40]);
-        bytes[40..].copy_from_slice(&checksum.to_le_bytes());
+        if let Some(receipt) = self.receipt {
+            bytes[37] = 1;
+            bytes[40..72].copy_from_slice(&receipt.destination);
+            bytes[72..76].copy_from_slice(&receipt.cursor.segment.unwrap().to_le_bytes());
+            bytes[76..84].copy_from_slice(&receipt.cursor.next.to_le_bytes());
+            bytes[84..92].copy_from_slice(&receipt.cursor.offset.to_le_bytes());
+        }
+        let checksum = crc32(&bytes[..92]);
+        bytes[92..].copy_from_slice(&checksum.to_le_bytes());
         bytes
     }
 
-    fn decode(bytes: [u8; INDEX_BYTES]) -> io::Result<Self> {
+    fn decode(bytes: &[u8]) -> io::Result<Self> {
+        let checksum_offset = match bytes.len() {
+            OLD_INDEX_BYTES if &bytes[..4] == b"NXJ1" => 40,
+            INDEX_BYTES if &bytes[..4] == b"NXJ2" => 92,
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        };
+        if crc32(&bytes[..checksum_offset])
+            != u32::from_le_bytes(bytes[checksum_offset..].try_into().unwrap())
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let receipt = match (bytes.len(), bytes[37]) {
+            (OLD_INDEX_BYTES, _) | (_, 0) => None,
+            (INDEX_BYTES, 1) => Some(Receipt {
+                destination: bytes[40..72].try_into().unwrap(),
+                cursor: Cursor {
+                    segment: Some(u32::from_le_bytes(bytes[72..76].try_into().unwrap())),
+                    next: u64::from_le_bytes(bytes[76..84].try_into().unwrap()),
+                    offset: u64::from_le_bytes(bytes[84..92].try_into().unwrap()),
+                },
+            }),
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        };
         let index = Self {
             generation: u64::from_le_bytes(bytes[4..12].try_into().unwrap()),
             oldest: u32::from_le_bytes(bytes[12..16].try_into().unwrap()),
@@ -126,14 +173,20 @@ impl Index {
             oldest_sequence: u64::from_le_bytes(bytes[20..28].try_into().unwrap()),
             active_sequence: u64::from_le_bytes(bytes[28..36].try_into().unwrap()),
             legacy: bytes[36],
+            receipt,
         };
-        if &bytes[..4] != b"NXJ1"
-            || crc32(&bytes[..40]) != u32::from_le_bytes(bytes[40..].try_into().unwrap())
-            || index.oldest > index.active
+        if index.oldest > index.active
             || index.oldest_sequence > index.active_sequence
             || (index.oldest == index.active && index.oldest_sequence != index.active_sequence)
             || index.legacy > 3
             || (index.active < 2 && index.legacy & (1 << index.active) != 0)
+            || index.receipt.is_some_and(|receipt| {
+                let segment = receipt.cursor.segment.unwrap();
+                segment < index.oldest
+                    || segment > index.active
+                    || receipt.cursor.next < index.oldest_sequence
+                    || receipt.cursor.offset > LEGACY_MAX_BYTES
+            })
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -150,11 +203,13 @@ impl Index {
                 Err(error) => return Err(error),
             };
             found |= 1 << slot;
-            if file.metadata()?.len() != INDEX_BYTES as u64 {
+            let length = file.metadata()?.len();
+            if length != INDEX_BYTES as u64 && length != OLD_INDEX_BYTES as u64 {
                 continue;
             }
             let mut bytes = [0; INDEX_BYTES];
-            file.read_exact(&mut bytes)?;
+            let bytes = &mut bytes[..length as usize];
+            file.read_exact(bytes)?;
             if let Ok(index) = Self::decode(bytes) {
                 if index.generation & 1 == slot
                     && latest.is_none_or(|previous| index.generation > previous.generation)
@@ -203,27 +258,33 @@ impl Segment {
         let mut first = None;
         let mut len = 0;
         let mut next = 0;
-        loop {
-            if cancelled() {
-                return Err(io::ErrorKind::Interrupted.into());
-            }
-            let frame = match read_checked(&mut file, scratch) {
-                Ok(Some(frame)) => frame,
-                Ok(None) => break,
-                Err(error) if active && error.kind() == io::ErrorKind::UnexpectedEof => {
-                    // Only a partial final record is repairable.
-                    file.set_len(len)?;
-                    break;
+        let mut torn_tail = false;
+        {
+            let mut reader = BufReader::with_capacity(RECOVERY_BUFFER_BYTES, &mut file);
+            loop {
+                if cancelled() {
+                    return Err(io::ErrorKind::Interrupted.into());
                 }
-                Err(error) => return Err(error),
-            };
-            let sequence = decode(frame)?.sequence;
-            if first.is_some() && sequence != next {
-                return Err(io::ErrorKind::InvalidData.into());
+                let frame = match read_checked(&mut reader, scratch) {
+                    Ok(Some(frame)) => frame,
+                    Ok(None) => break,
+                    Err(error) if active && error.kind() == io::ErrorKind::UnexpectedEof => {
+                        torn_tail = true;
+                        break;
+                    }
+                    Err(error) => return Err(error),
+                };
+                let sequence = decode(frame)?.sequence;
+                if first.is_some() && sequence != next {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                first.get_or_insert(sequence);
+                next = sequence.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
+                len += frame.len() as u64 + CHECKSUM_BYTES;
             }
-            first.get_or_insert(sequence);
-            next = sequence.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
-            len += frame.len() as u64 + CHECKSUM_BYTES;
+        }
+        if torn_tail {
+            file.set_len(len)?;
         }
         if active {
             // A same-boot restart may see complete writes from a failed
@@ -275,6 +336,7 @@ fn import_legacy<const N: usize>(
         oldest_sequence: 0,
         active_sequence: 0,
         legacy: 0,
+        receipt: None,
     };
     for (number, name) in [(0, "OLD.NXL"), (1, "ACTIVE.NXL")] {
         let segment = match Segment::scan(
@@ -332,19 +394,13 @@ fn check_initial_path(directory: &Path, path: &Path) -> io::Result<()> {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct Cursor {
-    segment: Option<u32>,
-    next: u64,
-    offset: u64,
-}
-
 /// The active file and immutable numbered segments use the same NXL1 frame
 /// format. Retire only the oldest segments when the filesystem needs space.
 /// The active segment is the only data scanned on normal startup.
 pub struct Journal<const N: usize> {
     directory: PathBuf,
     index: Index,
+    receipt: Option<Receipt>,
     active: Segment,
     reader: Option<(u32, File, u64)>,
     limit: u64,
@@ -410,9 +466,17 @@ impl<const N: usize> Journal<N> {
                 (index, active)
             }
         };
+        if index.receipt.is_some_and(|receipt| {
+            receipt.cursor.next > active.next
+                || (receipt.cursor.segment == Some(index.active)
+                    && receipt.cursor.offset > active.len)
+        }) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let mut journal = Self {
             directory: directory.to_owned(),
             index,
+            receipt: index.receipt,
             durable: active.len,
             next: active.next,
             space_pending: active.len == 0,
@@ -453,6 +517,14 @@ impl<const N: usize> Journal<N> {
     }
 
     fn publish_index(&mut self, mut index: Index) -> io::Result<()> {
+        // Space reclamation may overtake a batch still in flight.
+        if self
+            .receipt
+            .is_some_and(|receipt| receipt.cursor.segment.unwrap() < index.oldest)
+        {
+            self.receipt = None;
+        }
+        index.receipt = self.receipt;
         index.generation = self
             .index
             .generation
@@ -460,6 +532,47 @@ impl<const N: usize> Journal<N> {
             .ok_or(io::ErrorKind::InvalidData)?;
         index.write(&self.directory)?;
         self.index = index;
+        Ok(())
+    }
+
+    pub(super) fn replay_cursor(&self, destination: [u8; 32]) -> Cursor {
+        self.receipt
+            .filter(|receipt| receipt.destination == destination)
+            .map_or_else(Cursor::default, |receipt| receipt.cursor)
+    }
+
+    /// Record a durable receipt returned by the transport owner. Checkpoint
+    /// across segment boundaries and on clean shutdown, avoiding a metadata
+    /// write for every network batch. An abrupt reset may repeat one segment.
+    pub(super) fn acknowledge(&mut self, destination: [u8; 32], cursor: Cursor) -> io::Result<()> {
+        let Some(segment) = cursor.segment else {
+            return Ok(());
+        };
+        if segment < self.index.oldest {
+            return Ok(());
+        }
+        let receipt = Receipt {
+            destination,
+            cursor,
+        };
+        if self.receipt.is_some_and(|previous| {
+            previous.destination == destination && previous.cursor.next >= cursor.next
+        }) {
+            return Ok(());
+        }
+        self.receipt = Some(receipt);
+        if self.index.receipt.is_none_or(|previous| {
+            previous.destination != destination || previous.cursor.segment != cursor.segment
+        }) {
+            self.checkpoint_receipt()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn checkpoint_receipt(&mut self) -> io::Result<()> {
+        if self.receipt != self.index.receipt {
+            self.publish_index(self.index)?;
+        }
         Ok(())
     }
 
@@ -787,6 +900,32 @@ mod tests {
             Journal::<128>::open(&path, 136).err().unwrap().kind(),
             io::ErrorKind::InvalidData
         );
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn upload_receipt_resumes_for_the_same_destination() {
+        let path = path();
+        let mut journal = Journal::<128>::open(&path, 136).unwrap();
+        append(&mut journal, 16);
+        let mut cursor = Cursor::default();
+        let mut scratch = [0; 128];
+        for _ in 0..9 {
+            journal.read(&mut cursor, &mut scratch).unwrap().unwrap();
+        }
+        journal.acknowledge([1; 32], cursor).unwrap();
+        for _ in 0..2 {
+            journal.read(&mut cursor, &mut scratch).unwrap().unwrap();
+        }
+        journal.acknowledge([1; 32], cursor).unwrap();
+        journal.checkpoint_receipt().unwrap();
+        drop(journal);
+        let mut journal = Journal::<128>::open(&path, 136).unwrap();
+        let mut same = journal.replay_cursor([1; 32]);
+        check_read(&mut journal, &mut same, 11, 16);
+        let mut replacement = journal.replay_cursor([2; 32]);
+        check_read(&mut journal, &mut replacement, 0, 16);
+        drop(journal);
         fs::remove_dir_all(path).unwrap();
     }
 

@@ -28,6 +28,7 @@ struct Batch {
     bytes: [u8; BATCH_BYTES],
     len: usize,
     last: u64,
+    end: Cursor,
 }
 
 impl Batch {
@@ -60,6 +61,7 @@ impl Batch {
         self.bytes[..4].copy_from_slice(BATCH_MAGIC);
         self.bytes[4..8].copy_from_slice(&((self.len - BATCH_HEADER) as u32).to_le_bytes());
         self.bytes[8..BATCH_HEADER].copy_from_slice(&self.last.to_le_bytes());
+        self.end = *cursor;
         Ok(true)
     }
 }
@@ -165,16 +167,19 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    /// Supply a stable durable-receiver identity to enable upload. Reusing
+    /// that identity resumes its checkpointed receipt after a restart.
     pub fn start<const N: usize>(
         directory: PathBuf,
         segment_bytes: u64,
-        upload: bool,
+        destination: Option<[u8; 32]>,
         prepare: impl FnOnce() -> io::Result<()> + Send + 'static,
         mut produce: impl FnMut(&mut Stream<N>, Instant, bool) -> io::Result<bool> + Send + 'static,
     ) -> io::Result<(Self, Option<Replay>)> {
         if N + BATCH_HEADER > BATCH_BYTES {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let upload = destination.is_some();
         let stop = Arc::new(AtomicBool::new(false));
         let cancel = stop.clone();
         let exchange = upload.then(|| Arc::new(Mutex::new(Exchange::default())));
@@ -184,6 +189,7 @@ impl Recorder {
                 bytes: [0; BATCH_BYTES],
                 len: 0,
                 last: 0,
+                end: Cursor::default(),
             })
         });
         let task = thread::Builder::new()
@@ -204,7 +210,9 @@ impl Recorder {
                     Err(error) => return Err(error),
                 };
                 let mut stream = Stream::<N>::starting_at(journal.next_sequence());
-                let mut cursor = Cursor::default();
+                let mut cursor = destination
+                    .map(|destination| journal.replay_cursor(destination))
+                    .unwrap_or_default();
                 let mut scratch = [0; N];
                 let mut next_commit = Instant::now() + COMMIT_INTERVAL;
                 while !cancel.load(Ordering::Acquire) {
@@ -227,10 +235,13 @@ impl Recorder {
                         journal.commit()?;
                         next_commit = Instant::now() + COMMIT_INTERVAL;
                     }
-                    if let Some(exchange) = &peer {
+                    if let (Some(exchange), Some(destination)) = (&peer, destination) {
                         if spare.is_none() {
                             if let Ok(mut shared) = exchange.try_lock() {
                                 spare = shared.returned.take();
+                            }
+                            if let Some(batch) = spare.as_ref() {
+                                journal.acknowledge(destination, batch.end)?;
                             }
                         }
                         if let Some(batch) = spare.as_mut() {
@@ -263,6 +274,16 @@ impl Recorder {
                     }
                 }
                 journal.commit()?;
+                if let (Some(exchange), Some(destination)) = (&peer, destination) {
+                    let returned = exchange
+                        .try_lock()
+                        .ok()
+                        .and_then(|mut shared| shared.returned.take());
+                    if let Some(batch) = returned {
+                        journal.acknowledge(destination, batch.end)?;
+                    }
+                    journal.checkpoint_receipt()?;
+                }
                 Ok(journal.rotated_records())
             })?;
         let replay = exchange.map(|exchange| Replay {
@@ -363,7 +384,7 @@ mod tests {
         let (mut recorder, _) = Recorder::start::<128>(
             path.clone(),
             1024,
-            false,
+            None,
             move || {
                 entered.send(()).unwrap();
                 released.recv().unwrap();
@@ -397,7 +418,7 @@ mod tests {
         let (mut recorder, replay) = Recorder::start::<128>(
             path.clone(),
             1024,
-            true,
+            Some([1; 32]),
             || Ok(()),
             move |stream, now, _rotated| {
                 if remaining == 0 {
@@ -450,6 +471,12 @@ mod tests {
         assert!(!replay.in_flight());
         assert_eq!(healthy.sent, lost.sent);
         assert_eq!(recorder.stop().unwrap(), 0);
+        let mut journal = Journal::<128>::open(&path, 1024).unwrap();
+        let mut cursor = journal.replay_cursor([1; 32]);
+        assert!(journal.read(&mut cursor, &mut [0; 128]).unwrap().is_none());
+        let mut other = journal.replay_cursor([2; 32]);
+        assert!(journal.read(&mut other, &mut [0; 128]).unwrap().is_some());
+        drop(journal);
         std::fs::remove_dir_all(path).unwrap();
     }
 }

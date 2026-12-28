@@ -365,7 +365,7 @@ pub(super) const USAGE: &[&str] = &[
     "  [--cellular-apn APN] [--wifi-ssid SSID (--wifi-open | --wifi-password-file PATH)]",
     "  [--collector IPv4:PORT --collector-pin SHA256]",
     "  [--collector-report-secs 1..86400] [--collector-log-format json|protobuf] | --collector-logs",
-    "  [--log-dir PATH [--log-segment-kib 4..4096]]",
+    "  [--log-dir PATH [--log-segment-kib 4..2048]]",
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
     "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18]",
@@ -419,7 +419,7 @@ struct StartedSensors<C> {
 struct ArchiveConfig {
     directory: PathBuf,
     segment_bytes: u64,
-    upload: bool,
+    upload: Option<[u8; 32]>,
 }
 
 // Release setup temporaries before drawing or servicing the event loop.
@@ -634,7 +634,10 @@ fn track(
         Some(ArchiveConfig {
             directory,
             segment_bytes: options.log_segment_bytes,
-            upload: archive_upload,
+            upload: options
+                .collector
+                .filter(|collector| collector.logs)
+                .map(|collector| collector.endpoint.pin),
         })
     });
     let gateway_logs =
