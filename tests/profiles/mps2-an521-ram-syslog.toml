@@ -1,0 +1,14 @@
+# Real NuttX logging with the product RAMLOG and native formatter buffer.
+extends = "mps2-an521-mock"
+overlays = ["syslog-qualification.overlay.toml"]
+hal = { syslog = "nuttx", execution = "nuttx" }
+
+[scheduling]
+background = 98
+normal = 99
+
+[kconfig.values]
+LIBC_FLOATINGPOINT = true
+
+[kconfig.require]
+LIBC_FLOATINGPOINT = true

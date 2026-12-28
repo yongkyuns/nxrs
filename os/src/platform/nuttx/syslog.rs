@@ -14,52 +14,15 @@ fn device_path() -> io::Result<&'static str> {
     Err(io::Error::from_raw_os_error(libc::EINVAL))
 }
 
-/// Stateless access to the admitted native diagnostic channel.
-#[derive(Clone, Copy, Debug)]
-pub struct Sink(());
-
-impl Sink {
-    /// Publish at most `MAX_WRITE_LEN` bytes in one native call.
-    ///
-    /// Success means the channel accepted the bytes. RAMLOG can overwrite
-    /// unread history and does not report that loss. This never retries a
-    /// partial or failed write and is not a panic or ISR API.
-    #[allow(unsafe_code)]
-    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
-        if bytes.len() > crate::syslog::MAX_WRITE_LEN {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        #[cfg(os_ramlog)]
-        {
-            // SAFETY: the native channel is admitted before constructing Sink;
-            // this synchronous call borrows one live, bounded byte span.
-            let written = unsafe { libc::syslog_write(bytes.as_ptr().cast(), bytes.len()) };
-            if written < 0 {
-                let errno = written
-                    .checked_neg()
-                    .and_then(|value| i32::try_from(value).ok())
-                    .unwrap_or(libc::EIO);
-                return Err(io::Error::from_raw_os_error(errno));
-            }
-            if written as usize != bytes.len() {
-                return Err(io::ErrorKind::WriteZero.into());
-            }
-            Ok(())
-        }
-        #[cfg(not(os_ramlog))]
-        Err(io::Error::from_raw_os_error(libc::EINVAL))
-    }
+/// Submit bounded text only with the admitted RAMLOG configuration.
+pub fn write(priority: crate::syslog::Priority, bytes: &[u8]) -> io::Result<()> {
+    device_path()?;
+    crate::unix_syslog::write(priority, bytes)
 }
 
-/// Admit the native channel and initialize its first-use storage during setup.
-///
-/// The short startup line is intentional: zero-length syslog writes do not
-/// enter RAMLOG, whose first real write may clear the entire native buffer.
-pub fn sink() -> io::Result<Sink> {
-    device_path()?;
-    let sink = Sink(());
-    sink.write(b"syslog: RAM log online\n")?;
-    Ok(sink)
+/// Initialize the RAM buffer during setup via a real native message.
+pub fn prepare() -> io::Result<()> {
+    write(crate::syslog::Priority::Info, b"syslog: RAM log online\n")
 }
 
 static READER_TAKEN: AtomicBool = AtomicBool::new(false);

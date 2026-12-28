@@ -19,7 +19,7 @@ unsigned 16-bit type used by the pinned Espressif GCC 16.2 toolchain and NuttX
 headers. The compiled gate checks its size, alignment and signedness; a native
 toolchain with a different wide-character model is rejected.
 
-The [NuttX POSIX/libc patch](../libc/patches/0008-nuttx-posix-clock-scheduler-syslog.patch) declares clock setting, scalar thread priority and raw system logging, and corrects the native `timeval.tv_usec` field on LP64. Rust std already uses that structure for socket timeout operations, so the corrected libc layout supplies its NuttX fix without extending the public std API. The ABI gate checks the compiled libc used by std and the direct OS caller.
+The [NuttX POSIX/libc patch](../libc/patches/0008-nuttx-posix-clock-scheduler-syslog.patch) declares clock setting and scalar thread priority, and corrects the native `timeval.tv_usec` field on LP64. Rust std already uses that structure for socket timeout operations, so the corrected libc layout supplies its NuttX fix without extending the public std API. The ABI gate checks the compiled libc used by std and the direct OS caller.
 
 Current SDK context patches are 0013–0019. The native channel and parker
 implementation bodies are unchanged. Explicit preparation of the older SDKs

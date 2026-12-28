@@ -1,60 +1,13 @@
 //! Product diagnostics use the selected system log and the existing link owner.
-use logging::system_log as syslog;
-use std::io::{self, Read, Write};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
 const DRAIN_INTERVAL: Duration = Duration::from_millis(100);
-// Flat NuttX builtins share the logger across successive task invocations.
-// The native callback owns no task descriptor, so our successful installation
-// remains usable after the tracker exits. Admit one installer without making
-// overlapping invocations wait in the logging facade's initialization loop.
-const INSTALLING: u8 = 1;
-const NATIVE_INSTALLED: u8 = 2;
-static LOGGER_STATE: AtomicU8 = AtomicU8::new(0);
-
-pub(super) fn install() -> io::Result<()> {
-    if let Err(state) =
-        LOGGER_STATE.compare_exchange(0, INSTALLING, Ordering::AcqRel, Ordering::Acquire)
-    {
-        return if state == NATIVE_INSTALLED {
-            Ok(())
-        } else {
-            Err(io::ErrorKind::WouldBlock.into())
-        };
-    }
-    let result = match syslog::sink() {
-        Ok(sink) => {
-            // A selected firmware sink must actually own the logger. Refuse
-            // an existing backend instead of silently retaining another route.
-            if logging::install(log::LevelFilter::Info, move |_, line| {
-                let _ = sink.write(line.as_bytes());
-            })
-            .is_err()
-            {
-                let _ = sink.write(b"syslog: tracker logger already installed\n");
-                Err(io::ErrorKind::AlreadyExists.into())
-            } else {
-                LOGGER_STATE.store(NATIVE_INSTALLED, Ordering::Release);
-                return Ok(());
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-            let _ = logging::install(log::LevelFilter::Info, |_, line| {
-                let _ = io::stderr().lock().write_all(line.as_bytes());
-            });
-            Ok(())
-        }
-        Err(error) => Err(error),
-    };
-    LOGGER_STATE.store(0, Ordering::Release);
-    result
-}
 
 /// One native reader and a rate allowance, moved with the telemetry endpoints.
 /// No payload is retained here: an admitted chunk enters the destination's
 /// existing frame slot. Sequence counts accepted chunks, not native records.
-pub(super) struct Logs<R = syslog::Reader> {
+pub(super) struct Logs<R = logging::SystemLogReader> {
     source: Option<R>,
     next: Instant,
     sequence: u64,
@@ -62,7 +15,7 @@ pub(super) struct Logs<R = syslog::Reader> {
 
 impl Logs {
     pub(super) fn open() -> io::Result<Self> {
-        let source = match syslog::open() {
+        let source = match logging::open_system_log() {
             Ok(reader) => Some(reader),
             Err(error) if error.kind() == io::ErrorKind::Unsupported => None,
             Err(error) => return Err(error),

@@ -16,7 +16,8 @@ from coexist import (HEAP_PEAK_BUDGET, HEAP_SAMPLE_COUNT, STACK_GUARD_ASSERTION,
                      check_capture_capacity, check_dashboard_gap, check_export_lag, check_heap_rows,
                      export_duration_met, export_rates, read_active_heap, stop_stack_monitor, validate_active_heaps,
                      validate_tracker_heap_cycles)
-from dashboard import BluetoothLink, Guest, GuestFaultError, H4Controller, Qmp, psram_arguments, resume_guest, retain_failure
+from dashboard import (BluetoothLink, Guest, GuestFaultError, H4Controller, Qmp,
+                       WIDTH, HEIGHT, psram_arguments, resume_guest, retain_failure)
 from qtest import QTestMemory, RamUart
 from run import TERMINATE_ID, control
 from sensors import NeoM9n
@@ -90,6 +91,34 @@ class HeapObservationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await read_active_heap(memory), {'Kmem': HeapRow(*k), 'Umem': HeapRow(*u)})
         memory.write_word_at.assert_awaited_once_with(0x100, 1)
         memory.read.assert_awaited_once_with('tracker_heap_rows', 56)
+
+
+class QTestMemoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reads_a_complete_rgb565_frame(self):
+        size = WIDTH * HEIGHT * 2
+        frame = bytes(range(256)) * (size // 256)
+        requests = []
+
+        async def reply(reader, writer):
+            try:
+                requests.append(await reader.readline())
+                writer.write(b'OK ' + base64.b64encode(frame) + b'\n')
+                await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'qtest'
+            server = await asyncio.start_unix_server(reply, path)
+            async with server:
+                memory = await QTestMemory.connect(path, {'tracker_panel_rgb565': 0x100}, size)
+                try:
+                    self.assertEqual(await memory.read('tracker_panel_rgb565', size), frame)
+                finally:
+                    memory.writer.close()
+                    await memory.writer.wait_closed()
+            self.assertEqual(requests, [f'b64read 0x100 {size}\n'.encode()])
 
 
 class RamUartTests(unittest.IsolatedAsyncioTestCase):

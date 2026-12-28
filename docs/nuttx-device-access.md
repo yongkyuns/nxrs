@@ -528,12 +528,11 @@ the WROOM and Pico 2 W BSP registrations and dedicated scratch partitions.
 
 ## Native system logging
 
-[`os::syslog`](../os/docs/syslog.md) sends already formatted, bounded bytes
-through NuttX `syslog_write`, so Rust and native C `syslog()` diagnostics share
-the selected RAMLOG channel. The Rust line retains its severity label and uses
-the Rust facade's filter; it is not formatted again by C `printf`. Private
-native glue obtains `CONFIG_SYSLOG_DEVPATH` from the actual target headers and
-rejects configurations that could add a blocking console or another sink.
+The [logging service](../os/docs/syslog.md) formats bounded Rust `log` records
+and calls the shared standard `libc::syslog()` with a fixed string format and
+mapped severity. Native Rust and C logging use the same RAMLOG channel. The
+verified effective Kconfig supplies `CONFIG_SYSLOG_DEVPATH` and admits the
+RAM-only routing and bounded native formatter buffer.
 
 The provider opens the registered RAMLOG endpoint with Rust `File` and clamps
 each read to 96 bytes. Native empty reads become `WouldBlock`, not permanent

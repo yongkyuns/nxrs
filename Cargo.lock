@@ -2899,6 +2899,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nxrs-syslog-qualification"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "log",
+ "nxrs-allocation-probe",
+ "nxrs-log-router",
+ "nxrs-os",
+ "nxrs-text",
+]
+
+[[package]]
 name = "nxrs-telemetry-service"
 version = "0.1.0"
 dependencies = [

@@ -306,20 +306,12 @@ watchdog-reset timing guarantee.
 ## System logs through telemetry
 
 The `m5stack-cores3-dual-imu`, `m5stack-cores3-stamp-catm` and inherited diagnostic
-profiles select [`os::syslog`](../../os/docs/syslog.md). Rust `log` records and
-native NuttX `syslog()` output share one native RAMLOG buffer. Rust lines retain
-their `[LEVEL target]` prefix and enter the native `syslog_write` channel once,
-without a second C formatting pass. Startup installs this sink before ordinary
-application diagnostics. A selected firmware sink refuses a previously
-installed unknown logger. A private ownership marker permits later invocations
-of the same flat NuttX builtin to reuse this app's installed RAM backend without
-another allocation; the callback owns no task descriptor. A single compare-and-exchange
-admits setup; an overlapping invocation returns `WouldBlock` before entering
-sink or logger initialization. Failed setup releases admission. The existing
-facade's first registration still allocates its backend and requires that no
-unrelated code concurrently install a global logger. Unbound desktop
-and qualification profiles retain the stderr fallback and may keep a logger
-installed by their caller.
+profiles select the [native system log](../../os/docs/syslog.md). At startup,
+`logging::init` installs a static logger. Rust `log` and native NuttX syslog
+share RAMLOG through standard `libc::syslog()`. The logger retains its bounded
+`[LEVEL target]` line, maps severity to the native priority and can be reused
+across flat NuttX task invocations. Desktop Unix uses its system log; unbound
+profiles retain the standard error or embedding caller's logger.
 
 The profile disables the native console/default/character/stream syslog sinks
 and dynamic channel registration. `/dev/console` remains available for explicit
@@ -331,7 +323,8 @@ fatal output are separate; this change does not redirect or qualify them.
 | --- | --- |
 | Native RAMLOG reservation | 4,104 static bytes: 8-byte native header and 4,096-byte payload |
 | Rust log line | At most 256 bytes, including its final newline |
-| Native log reader | One HAL-owned descriptor, opened during setup and retained across communications restarts |
+| Native formatter | 384-byte stack buffer for one bounded message and native prefixes |
+| Native log reader | One OS-owned descriptor, opened during setup and retained across communications restarts |
 | Drain turn | At most one 96-byte read; at most one admission attempt per 100 ms |
 | Diagnostic telemetry frame | At most 264 bytes of NDJSON, using the destination's existing frame storage |
 | Retained diagnostic work | Native ring plus the one existing in-flight telemetry frame; no additional log queue or worker |

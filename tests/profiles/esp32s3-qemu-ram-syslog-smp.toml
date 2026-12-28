@@ -1,0 +1,17 @@
+# Exercise native logger concurrency on the same MCU architecture as CoreS3.
+extends = "esp32s3-qemu-mock"
+overlays = ["syslog-qualification.overlay.toml"]
+hal = { syslog = "nuttx", execution = "nuttx" }
+cpus = 2
+
+[scheduling]
+background = 98
+normal = 99
+
+[kconfig.values]
+SMP = true
+LIBC_FLOATINGPOINT = true
+
+[kconfig.require]
+SMP = true
+LIBC_FLOATINGPOINT = true

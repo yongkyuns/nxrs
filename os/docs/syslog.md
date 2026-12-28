@@ -1,123 +1,91 @@
-# System diagnostic byte stream
+# System logging
 
-`nxrs-os` exposes the portable `os::syslog` interface. It publishes bounded
-task-context diagnostic bytes and acquires one nonblocking reader of the native
-system log. The NuttX provider uses the existing RAMLOG ring. It adds no Rust
-queue, worker, polling loop, producer mutex or native logging implementation.
-Normal logging format and level selection remain in the logging service.
+Applications and libraries use the Rust `log` facade. Call
+`logging::init(log::LevelFilter::Info)` once at application startup. Logs go to
+Unix `syslog()` on Linux, macOS, and admitted NuttX profiles. The operating
+system owns retention. On NuttX, native C diagnostics and Rust messages share
+RAMLOG; on Linux and macOS use the system's logging facilities. An unbound
+profile uses standard error, or an existing embedding caller's logger.
 
-## API and ownership
+## Publication and ownership
 
-`sink() -> io::Result<Sink>` validates the selected native configuration and
-writes `syslog: RAM log online\n` through the normal syslog dispatcher before
-returning. The startup line deliberately initializes RAMLOG: its first real
-write can clear all 4104 native bytes under a critical section. A zero-length
-dispatcher call would skip the channel and would not initialize it. Earlier
-native C diagnostics may have already initialized the ring. Each call to
-`sink()` emits the startup line; copying the returned stateless `Sink` does not.
+The logging service installs a static backend, formats a bounded 256-byte
+UTF-8 line, replaces embedded line breaks and NULs with spaces, and maps the
+Rust level to the standard Unix priority. The OS adapter makes one synchronous
+`libc::syslog(priority, "%.*s", length, bytes)` call. The fixed format treats
+percent signs in the message as text. Oversized or NUL-containing input at the
+OS boundary returns `InvalidInput` before the native call. Native syslog
+returns no delivery status. Native filtering, retention and transport loss
+remain operating-system behavior.
 
-`Sink::write(&self, bytes)` accepts at most `MAX_WRITE_LEN` (256) bytes and calls
-native `syslog_write` once. Oversized input returns `InvalidInput` before the
-native call. Negative native errors retain their errno; a short write returns
-`WriteZero`. Neither failure retries. The input is a byte span, not a C format
-string, and embedded NUL or non-UTF-8 bytes are preserved. Raw publication does
-not apply native printf formatting or severity filtering; the caller supplies
-already formatted text and its level policy.
+Initialization admits one installer, returns `WouldBlock` for an overlapping
+installation, and rejects a foreign logger on a selected system logging path.
+A successful initializer is reusable across flat NuttX builtin invocations;
+there is no task-owned callback, logger allocation, Rust queue or log worker.
+Level changes reuse the installed logger. Native RAMLOG initialization writes
+a startup message during setup, subject to the native priority mask.
 
-`open() -> io::Result<Reader>` opens the path supplied by the native
-`CONFIG_SYSLOG_DEVPATH`. There is no duplicate Rust device-path profile field.
-One atomic lease admits a single reader through this library; another open returns
-`AlreadyExists`. Failed acquisition releases the lease. The owned `File` closes
-before the lease becomes available again. Open during owner setup and retain
-the reader across network disconnects and reconnects.
+## Native NuttX retrieval
 
-`Reader` implements `Read`. Each call performs at most one native read and
-copies at most `MAX_READ_LEN` (96) bytes. An empty destination returns zero;
-native empty-stream zero becomes `WouldBlock`, because it is temporary absence
-of data rather than a terminal EOF. Other native errors, including `Interrupted`,
-are returned without retries. The caller controls service cadence and may not
-assume that repeatedly reading until empty has a bounded cost.
+`logging::open_system_log()` acquires one nonblocking `std::io::Read` reader
+of the native `CONFIG_SYSLOG_DEVPATH` endpoint. Non-NuttX providers return
+`Unsupported`. An invalid selected NuttX configuration returns `InvalidInput`.
+A second reader returns `AlreadyExists`; failed opens release admission.
+The `File` closes before another reader can acquire it.
 
-An unbound provider returns `Unsupported` from both factories. A bound NuttX
-provider whose configuration violates its contract returns `InvalidInput`.
-Callers must keep those outcomes distinct; invalid native routing is not a
-reason to silently use another output path.
+Each read copies at most 96 bytes. An empty destination returns zero; a native
+empty-stream zero becomes `WouldBlock`. Other native errors propagate without
+retries. Retain the reader across connections and let the existing
+communications owner decide when it can admit a chunk. RAMLOG overwrites old
+bytes and does not provide an exact loss count. A chunk may start or end in the
+middle of a message or UTF-8 sequence. The protocol reports native loss as
+unknown. Linux applications can consume their OS-managed journal independently.
 
-## Native configuration and framing
+The selected NuttX configuration uses flat builds, RAMLOG, nonblocking reads,
+one static syslog channel, 4,104 allocated bytes (8-byte native header plus
+4,096-byte payload), and a 384-byte native formatter buffer. A power-of-two
+payload preserves modulo addressing at the native counter wrap. The formatter
+buffer permits a bounded Rust message with ordinary native prefixes to fit in
+one ring write. Native long messages can still split and interleave. Admission
+rejects alternate console/file/stream/remote channels and dynamic channel
+registration; the ordinary console remains independent. Build support validates
+the effective target configuration and supplies the actual device path.
 
-The admitted implementation is flat NuttX (single-core or SMP) with `RAMLOG`,
-`RAMLOG_SYSLOG` and `RAMLOG_NONBLOCKING`, one static syslog channel, and exactly
-4104 allocated RAMLOG bytes. The pinned driver header contains two `uint32_t`
-fields, leaving a 4096-byte payload. Its uint32 head/tail counters use modulo
-the payload size: a power-of-two payload preserves the mapping across counter
-wrap. Configuring 4096 total bytes instead leaves 4088 payload bytes and does
-not preserve that mapping. The native-driver fixture exercises both cases.
+For embedded diagnostic logging, pass arguments directly to `log` macros.
+Preformatting with `format!` or building a `String` allocates before the logger
+sees the record. Primitive integer formatting has low measured overhead. Rust floating-point
+formatting with explicit precision can require several kilobytes of task
+stack, even for one short record. Where the measurement range and precision are
+known, the existing [`text::FixedDecimal`](../../shared/text/src/lib.rs) display type uses bounded fixed-point
+formatting (zero through seven fractional places). For example, Motion Tracker
+uses it for navigation diagnostics.
 
-Admission rejects dynamic channel registration, channel control, an interrupt
-buffer, and alternate console, file, stream, RPMSG, RTT, CDCACM, architecture
-or scheduler-note destinations. Normal `/dev/console` remains independent.
-Simply retaining the console channel with one channel slot would replace the
-initial RAMLOG channel during native initialization. The profile and native
-configuration checks enforce the routing, rather than adding runtime provider
-inspection to applications or services.
+```rust
+use text::FixedDecimal;
+log::info!("samples={samples} acceleration={:.3}", FixedDecimal(f64::from(acceleration)));
+```
 
-The verified effective Kconfig determines admission and the RAMLOG device path during the build. Rust submits the bounded byte span directly through `libc::syslog_write` and converts native negative errno values into Rust I/O errors. Standard `File` and `Read` own the reader.
+This type requires the scaled rounded magnitude to fit in `u64`. Use ordinary
+floating point formatting where its wider range or precision is required and
+qualify the calling task's stack. High-rate sensor data belongs in the existing
+binary telemetry path. The native formatting comparison is in the
+[qualification report](../../tests/nuttx-std/syslog/README.md).
 
-Each native `ramlog_addbuf` call copies its span under a native critical
-section. After task initialization, NuttX's SMP critical section excludes
-writers and readers on both cores; before that point only the boot CPU runs.
-The host native-driver witness exercises concurrent readers and writers, and
-the physical dual-core tracker replay exercised the bounded RAMLOG path under
-BLE and WPA2 load. The RAM channel
-disables syslog CRLF translation, so one accepted Rust span is one native ring
-write. Native C `syslog()` can flush a long message in multiple pieces;
-concurrent calls may interleave between pieces. Reads can begin or end inside
-a message or UTF-8 sequence. This API exposes an opaque byte stream, not
-complete records or lines.
+The native formatter's buffer is on the calling task's stack. The ring is
+static; opening a reader allocates native descriptor and reader state. Linux
+and macOS system logging may involve libc or daemon I/O, and the NuttX formatter
+has a different cost from a raw ring write. Ordinary log calls are task-context
+operations. Panic, OOM and ISR reporting have independent qualification.
 
-RAMLOG overwrites unread bytes. The pinned reader silently advances a lagging
-cursor and provides no exact dropped-byte count or discontinuity indication.
-`FIONREAD` is clamped to retained capacity and cannot recover that information.
-Successful writes mean channel acceptance, not durable delivery. Other native
-clients can also clear the ring or change its rate limit. Consumers must report
-native loss as unknown; they may separately count bytes they discard after
-reading them. Do not fabricate zero loss or infer native record boundaries.
-After a uint32 wrap, a newly opened native reader cannot reconstruct all prior
-retained history from the wrapped head alone. Keeping one reader for its owner
-lifetime avoids claiming that reopening is a recovery mechanism.
+## Verification
 
-## Costs and qualification
-
-The new Rust retained state is one atomic reader lease and one owned file
-handle. `Sink` is a zero-sized copyable handle. Native RAMLOG owns its 4104-byte
-static buffer and control structures. Opening allocates a native reader object
-and may allocate descriptor/VFS state; closing removes and frees that object.
-Those are setup and teardown costs, separate from steady reads and writes.
-
-The native producer also traverses the list of open native readers when
-notifying poll waiters. The adapter bounds its own reader count to one, but it
-cannot prevent independent NSH/native clients from opening readers. Such
-clients add native work. The read/write caps bound this library's copies; they do
-not establish interrupt latency, whole-system lock freedom, formatter bounds,
-or the costs of arbitrary other native producers. This is a normal task API,
-not a panic, OOM, early-boot or ISR reporting contract.
-
-The [provider test](../../tests/host/test_syslog_output.py) executes the
-actual Rust provider with only `libc::syslog_write` replaced. The build-support
-configuration tests exercise the native ring admission rules. The provider test
-covers startup publication, exact binary bytes, length limits, short writes,
-native errors, one-reader lifetime, failed open rollback, bounded reads and
-temporary empty reads. It uses the existing
-allocation probe around first/repeated Rust calls and error cases, with an
-allocating positive control. Temporary ordinary files establish Rust adapter
-behavior, not NuttX device semantics; native heap activity is not a Rust
-allocator measurement.
-
-The separate [native RAMLOG witness](../../tests/host/test_ramlog_buffer.py)
-executes the pinned driver with fake OS edges to qualify wrap, overwrite,
-allocation phases and mutual exclusion. Host critical-section emulation is
-not target interrupt or scheduling evidence. The normal product build, native
-ABI, full-image/static-memory comparison, target stack reservation and physical
-latency remain separate qualification gates. The ESP32-S3 QEMU RAMLOG test
-verified native and Rust logs over TLS, recovery after PPP loss, and rejection
-of uploads with an incorrect collector pin using the direct libc call.
+The host [syslog test](../../tests/host/test_syslog_output.py) substitutes only
+the native variadic call and exercises the actual shared publisher, priority
+mapping, bounded formatting, reader admission, logger restart, foreign logger
+rejection and allocation controls. The [RAMLOG test](../../tests/host/test_ramlog_buffer.py)
+executes the pinned native ring for wrap, overwrite and reader/writer contention.
+The [NuttX syslog measurement](../../tests/nuttx-std/syslog/README.md) compares
+publication costs and exercises concurrent messages using the complete native
+formatter and ring. The existing ESP32-S3 QEMU tracker test verifies native and
+Rust log delivery over TLS with PPP recovery. Host results and emulation are
+separate from physical CoreS3 timing and stack measurements.
