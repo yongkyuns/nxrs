@@ -186,7 +186,9 @@ injects one write failure before two successful renders.
 The default Motion Tracker profile shares SPI2 between the LCD and the
 microSD card. NuttX serializes transactions with a priority-inheriting mutex.
 The board switches GPIO35 between LCD D/C and SD MISO under that lock and
-leaves it as an input until the SD driver has sent the release clocks.
+leaves it as an input until the SD driver has sent the release clocks. If the
+MMCSD driver's bus lock is interrupted, it releases its slot lock and returns
+the original error before changing SPI configuration or pins.
 
 The effective configuration uses both CPUs, a 1 ms scheduler tick, 400 kHz
 card identification and 20 MHz SPI transfers in mode 0.
@@ -202,4 +204,11 @@ transfer length and clock, with a 50 ms interrupt-delivery allowance.
 The file owner batches small sequential writes and historical reads separately
 from live acquisition and BLE. A card can still have its own internal write
 latency or fail. The system keeps a bounded separate capture pool and reports
-errors and overflows explicitly.
+errors and overflows explicitly. Card-busy waits retain the SPI lock, so the
+LCD can wait for an entire card operation.
+
+The native lock regression exercises an interrupted acquisition while the LCD
+owns the bus, followed by a successful retry. In two 120-second CoreS3 runs
+with the card unavailable, the longest observed LCD lock hold was 3.3 ms.
+Concurrent SD/LCD lock-hold time and touch response still require qualification
+with a mounted card.
