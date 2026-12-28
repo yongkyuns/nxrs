@@ -7,6 +7,9 @@ use std::{
     process::{Command, Output},
 };
 
+#[path = "../../../tests/host/profile_applications.rs"]
+mod profile_applications;
+
 fn host_profile(root: &Path) -> std::path::PathBuf {
     root.join("platform").join(env::consts::OS).join("profile.toml")
 }
