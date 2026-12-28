@@ -235,4 +235,66 @@ struct TrackerQualificationView: View {
         }
     }
 }
+/// A one-use lab key exercises the production voice connection on a real
+/// phone without altering the user's saved pairing.
+@MainActor
+private final class VoiceQualification: ObservableObject {
+    @Published private(set) var status = "Waiting"
+    @Published private(set) var assistant = ""
+    private var started = false
+    private var connectionTrace: [String] = []
+    private let defaults = UserDefaults(suiteName: "org.nxrs.voice.qualification")!
+    private lazy var connection = TrackerConnection(voiceSession: VoiceSession(defaults: defaults), present: { [weak self] snapshot in
+        guard let self else { return }
+        if self.status != snapshot.status {
+            self.status = snapshot.status
+            let reason = snapshot.transport.lastRecovery ?? ""
+            self.connectionTrace.append("\(Date().timeIntervalSince1970) \(snapshot.status) \(reason)")
+            self.connectionTrace = Array(self.connectionTrace.suffix(32))
+            let target = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("voice-qualification-status.txt")
+            try? self.connectionTrace.joined(separator: "\n").write(to: target, atomically: true, encoding: .utf8)
+        }
+        if self.assistant != snapshot.voiceStatus { self.assistant = snapshot.voiceStatus }
+    })
+
+    func start() {
+        guard !started else { return }
+        started = true
+        defaults.removePersistentDomain(forName: "org.nxrs.voice.qualification")
+        let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("voice-qualification-key")
+        do {
+            let key = try String(contentsOf: path, encoding: .utf8)
+            try FileManager.default.removeItem(at: path)
+            connection.dispatch { $0.start(key: key) }
+        } catch { status = "Test pairing unavailable" }
+    }
+
+    func foreground(_ active: Bool) {
+        connection.dispatch { $0.setForeground(active) }
+    }
+
+    func stop() { connection.dispatch { $0.stop() } }
+}
+
+struct VoiceQualificationView: View {
+    @StateObject private var model = VoiceQualification()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Voice qualification").font(.headline)
+            Text(model.status)
+            Text(model.assistant)
+            Button("Disconnect") { model.stop() }
+        }
+        .task { model.start() }
+        .onChange(of: phase) { value in
+            if value == .background { model.foreground(false) }
+            else if value == .active { model.foreground(true) }
+        }
+    }
+}
+
 #endif

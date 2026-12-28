@@ -34,6 +34,7 @@ The optional voice-enabled Motion build uses
 [Needle 3](https://huggingface.co/Cactus-Compute/needle3) (Apache-2.0).
 `ci/prepare_voice.py` pins the exact upstream revisions and file hashes,
 including the runtime license copied into the application bundle. The
-prebuilt runtime is an external binary with an iOS 27.2 minimum. It is
+prebuilt runtime declares iOS 27.2. NXRS also links the archive for iOS 27.0
+and verified model inference on iOS 27.0.1; the linker warning remains visible. It is
 not linked into standard Motion builds. Parakeet v3 and Sherpa-ONNX are
 comparison-only dependencies.

@@ -9,6 +9,8 @@ import NxrsTrackerCore
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--tracker-qualification") {
                 TrackerQualificationView()
+            } else if ProcessInfo.processInfo.arguments.contains("--voice-qualification") {
+                VoiceQualificationView()
             } else {
                 MotionRoot()
             }

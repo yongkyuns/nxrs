@@ -52,14 +52,14 @@ def main():
     directory = args.output.resolve()
     for name, (url, checksum) in FILES.items():
         fetch(directory / name, url, checksum)
-    # The vendor archives declare iOS 27.2. Preserve the SDK's minimum OS
-    # contract and retain the normal app's deployment target in other builds.
+    # The archive declares iOS 27.2; NXRS also links it for the qualified
+    # iOS 27.0 baseline. Keep the linker deployment warning visible.
     config = directory / "Voice.xcconfig"
     config.write_text(
         f"NXRS_VOICE_MODELS = {directory}\n"
         "NXRS_VOICE_CONDITIONS = NXRS_CACTUS\n"
         'NXRS_VOICE_LDFLAGS = -lc++ "$(NXRS_VOICE_MODELS)/$(PLATFORM_NAME)/libcactus.a"\n'
-        "IPHONEOS_DEPLOYMENT_TARGET = 27.2\n"
+        "IPHONEOS_DEPLOYMENT_TARGET = 27.0\n"
         "ARCHS = arm64\n"
     )
     print(config)

@@ -7,10 +7,13 @@ import NxrsTrackerCore
 final class VoiceSession: @unchecked Sendable {
     private static let worker = DispatchQueue(label: "org.nxrs.voice.inference", qos: .userInitiated)
     private static let engine = VoiceEngine()
+    private let defaults: UserDefaults
     private var wire = VoiceWire()
     private var turn = UUID()
     private var busy = false
     private var preparationRequested = false
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     typealias Status = (String, String?) -> Void
 
@@ -83,17 +86,19 @@ final class VoiceSession: @unchecked Sendable {
         let reminder: Bool
     }
 
-    static var entries: [Entry] {
-        guard let data = UserDefaults.standard.data(forKey: "voice.entries"),
+    static var entries: [Entry] { readEntries(in: .standard) }
+
+    private static func readEntries(in defaults: UserDefaults) -> [Entry] {
+        guard let data = defaults.data(forKey: "voice.entries"),
               let entries = try? JSONDecoder().decode([Entry].self, from: data)
         else { return [] }
         return entries
     }
 
     func removeEntry(_ id: UInt64) -> Bool {
-        let entries = Self.entries.filter { $0.id != id }
+        let entries = Self.readEntries(in: defaults).filter { $0.id != id }
         guard let bytes = try? JSONEncoder().encode(entries) else { return false }
-        UserDefaults.standard.set(bytes, forKey: "voice.entries")
+        defaults.set(bytes, forKey: "voice.entries")
         return true
     }
 
@@ -120,16 +125,16 @@ final class VoiceSession: @unchecked Sendable {
                 }
             }
         case .note(let text), .reminder(let text):
-            var entries = Self.entries
-            let last = UserDefaults.standard.integer(forKey: "voice.last-entry")
+            var entries = Self.readEntries(in: defaults)
+            let last = defaults.integer(forKey: "voice.last-entry")
             let highest = max(UInt64(max(0, last)), entries.last?.id ?? 0)
             guard entries.count < 100, highest < UInt64(Int.max) else { complete(nil); return }
             let id = highest + 1
             let reminder = action == .reminder(text)
             entries.append(.init(id: id, text: text, reminder: reminder))
             guard let data = try? JSONEncoder().encode(entries) else { complete(nil); return }
-            UserDefaults.standard.set(Int(id), forKey: "voice.last-entry")
-            UserDefaults.standard.set(data, forKey: "voice.entries")
+            defaults.set(Int(id), forKey: "voice.last-entry")
+            defaults.set(data, forKey: "voice.entries")
             complete((reminder ? 3 : 1, id, reminder ? "Reminder saved" : "Note saved"))
         }
     }
