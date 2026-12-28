@@ -687,7 +687,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             page.keyboard.press('/')
             expect(page.locator('#search-dialog')).to_be_visible()
             for query, title in (('configure NuttX', 'Profiles and overlays'),
-                                 ('install Rust', 'Getting started')):
+                                 ('install Rust', 'Getting started'),
+                                 ('logging and telemetry', 'Logging and telemetry')):
                 page.locator('#search-input').fill(query)
                 expect(page.locator('#search-results a').first.locator('strong')).to_have_text(title)
             page.keyboard.press('Escape')
@@ -751,6 +752,9 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('h1')).to_have_text('Standard-library APIs')
             page.locator('#sidebar').get_by_role('link', name='Networking and storage', exact=True).click()
             expect(page.locator('h1')).to_have_text('Networking and storage')
+            page.locator('.page-navigation a[rel="next"]').click()
+            expect(page).to_have_url(url + 'guide/logging-telemetry/')
+            expect(page.locator('h1')).to_have_text('Logging and telemetry')
             page.locator('.page-navigation a[rel="next"]').click()
             expect(page).to_have_url(url + 'guide/build-system/')
             expect(page.locator('h1')).to_have_text('Build workflow')

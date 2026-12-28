@@ -187,6 +187,8 @@ See [Event communication](../../docs/concurrency-event-communication.md#dedicate
 
 A blocking operation belongs with the component responsible for it. Hardware acquisition produces application events; it does not call arbitrary service handlers from an interrupt. A network or storage worker can own its handles and report completion through typed messages.
 
+[Logging and telemetry](logging-telemetry.md) applies this pattern to structured measurements and system logs. The application connects typed endpoints during setup and the existing communications owner handles delivery.
+
 Use short, bounded interrupt notifications and defer parsing, allocation, and ordinary Rust channel operations to thread context. Keep registered callbacks and buffers alive until their producers have stopped.
 
 ## Shut down in order

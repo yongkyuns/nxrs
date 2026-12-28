@@ -145,12 +145,12 @@ function panel({ id, x, y, w, h = 88, title, lines = [], accent }) {
     ${lines.map((line, i) => `<text x="${x + w / 2}" y="${y + 59 + i * 25}" text-anchor="middle" class="subtitle">${xml(line)}</text>`).join('\n    ')}
   </g>`;
 }
-function guideFigure(p, title, description, height, body) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${height}" viewBox="0 0 800 ${height}" role="img" aria-labelledby="title description">
+function guideFigure(p, title, description, height, body, width = 800) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="title description">
   <title id="title">${xml(title)}</title>
   <desc id="description">${xml(description)}</desc>
 ${definitions(p, 18)}
-  <rect width="800" height="${height}" rx="24" fill="${p.canvas}"/>
+  <rect width="${width}" height="${height}" rx="24" fill="${p.canvas}"/>
 ${body}
 </svg>\n`;
 }
@@ -548,6 +548,39 @@ function ownerLifecycle(p) {
   ${panel({ id: 'release', x: 24, y: 704, w: 364, h: 108, title: 'Release resources', lines: ['No producer can access them', 'Shutdown is complete'], accent: p.blue })}
   ${panel({ id: 'retain', x: 412, y: 704, w: 364, h: 108, title: 'Retain ownership', lines: ['Keep the failure observable', 'Apply retry / quarantine policy'], accent: p.orange })}
 `);
+}
+
+function logComposition(p) {
+  return guideFigure(p, 'Connect a typed log source during application setup',
+    'The application selects the sources, rates and destination routes, then constructs bounded endpoints. The producer handle moves into a capability while the consumer handle moves into the communications owner. Both refer to the reserved storage.', 394, `
+  ${panel({ id: 'app', x: 40, y: 20, w: 480, title: 'Application setup', lines: ['Select sources, rates and routes'], accent: p.blue })}
+  ${edge('app', 'channel', 'M280 108 V138')}
+  ${panel({ id: 'channel', x: 40, y: 140, w: 480, title: 'Construct bounded endpoints', lines: ['Reserve storage and return both handles'] })}
+  ${edge('channel', 'producer', 'M190 228 V248 H144 V268')}
+  ${edge('channel', 'consumer', 'M370 228 V248 H416 V268')}
+  ${panel({ id: 'producer', x: 14, y: 270, w: 260, h: 104, title: 'Producer handle', lines: ['Sink<T>', 'Move into capability'], accent: p.blue })}
+  ${panel({ id: 'consumer', x: 286, y: 270, w: 260, h: 104, title: 'Consumer handle', lines: ['Source<T>', 'Move into comms owner'], accent: p.orange })}
+`, 560);
+}
+
+function logDataflow(p) {
+  return guideFigure(p, 'Structured records and system logs share delivery',
+    'A capability admits typed observations to a bounded source. Rust log and native syslog calls enter NuttX RAMLOG. The existing communications owner reads both sources and admits one frame into the generic telemetry stream. Connectivity supplies an admitted IP route and the receiver validates and archives both types at the gateway.', 690, `
+  ${panel({ id: 'capability', x: 14, y: 20, w: 260, title: 'Capability', lines: ['sink.record(value)'], accent: p.blue })}
+  ${panel({ id: 'diagnostics', x: 286, y: 20, w: 260, title: 'Any module', lines: ['log::info!() / syslog()'], accent: p.orange })}
+  ${edge('capability', 'source', 'M144 108 V138')}
+  ${edge('diagnostics', 'ramlog', 'M416 108 V138')}
+  ${panel({ id: 'source', x: 14, y: 140, w: 260, title: 'Bounded source', lines: ['Inbox or capture pool'] })}
+  ${panel({ id: 'ramlog', x: 286, y: 140, w: 260, title: 'NuttX RAMLOG', lines: ['Native byte ring'] })}
+  ${group(p, 'communications', 14, 270, 532, 286, 'Existing communications owner')}
+  ${edge('source', 'telemetry', 'M144 228 V248 H350 V320')}
+  ${edge('ramlog', 'telemetry', 'M416 228 V248 H450 V320')}
+  ${panel({ id: 'telemetry', x: 40, y: 322, w: 480, h: 112, title: 'Telemetry', lines: ['Encode Protobuf or read syslog bytes', 'One bounded frame · shared sequence'], accent: p.blue })}
+  ${edge('telemetry', 'connectivity', 'M280 434 V464')}
+  ${panel({ id: 'connectivity', x: 40, y: 466, w: 480, h: 80, title: 'Connectivity + TLS', lines: ['Admitted Wi-Fi or cellular route'] })}
+  ${edge('connectivity', 'gateway', 'M280 546 V580')}
+  ${panel({ id: 'gateway', x: 40, y: 582, w: 480, title: 'Gateway receiver', lines: ['Validate and archive both log types'], accent: p.orange })}
+`, 560);
 }
 
 function controllerCommand(p) {
@@ -1026,6 +1059,8 @@ const guideDiagrams = [
   ['nxrs-interface-boundaries', interfaceBoundaries],
   ['nxrs-owner-event-loop', ownerEventLoop],
   ['nxrs-owner-lifecycle', ownerLifecycle],
+  ['nxrs-log-composition', logComposition],
+  ['nxrs-log-dataflow', logDataflow],
   ['nxrs-controller-command', controllerCommand],
   ['nxrs-pulse-controller-command', pulseControllerCommand],
   ['nxrs-navigation-dataflow', navigationDataflow],

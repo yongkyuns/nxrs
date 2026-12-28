@@ -99,6 +99,11 @@ With suitable physical profiles, the same communications owner can also manage
 Wi-Fi or Cat-M connectivity and GNSS aiding. The app coordinates the lifecycle
 of these owners and joins their workers at shutdown.
 
+The full-rate gateway mode shares a bounded stream between Protobuf measurements
+and native system logs. [Logging and telemetry](logging-telemetry.md) explains how
+the application connects the producers and their consumers, and how this route
+uses the existing communications owner.
+
 ### Follow the profile
 
 The quick [browser qualification profile](../../tests/profiles/esp32s3-esp-emu-tracker.toml)

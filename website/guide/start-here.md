@@ -32,6 +32,7 @@ The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubun
 | Add a peripheral or use a device capability | [Drivers and HALs](hardware.md) |
 | Observe a PWM output through GPIO | [Observe a PWM output](pulse-controller.md) |
 | Send data or retain records | [Networking and storage](io.md) |
+| Collect diagnostics and structured measurements | [Logging and telemetry](logging-telemetry.md) |
 | Understand a firmware build and its outputs | [Build workflow](build-system.md) |
 | Select a board, change device wiring, or configure a variant | [Profiles and overlays](profiles.md) |
 

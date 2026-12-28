@@ -18,6 +18,7 @@
     ["controller", "Build a controller", "Switch a simulated LED and confirm the result of each command"],
     ["pulse-controller", "Observe a PWM output", "Configure PWM, receive GPIO notifications, and qualify the same app on two boards"],
     ["io", "Networking and storage", "Communication, files and I/O ownership"],
+    ["logging-telemetry", "Logging and telemetry", "Publish typed records and system logs through bounded, configurable delivery"],
     ["build-system", "Build workflow", "Understand planning, Cargo, native preparation and artifacts"],
     ["profiles", "Profiles and overlays", "Select devices, resources and target settings"],
     ["sensor-bus", "Switch an IMU from I²C to SPI", "Follow profile-selected Rust types and run four sensor and bus combinations in QEMU or the browser"],
@@ -35,7 +36,7 @@
   "sections": [
     {"title": "Getting started", "pages": ["start-here", "getting-started", "first-application", "firmware"]},
     {"title": "Understand NXRS", "pages": ["motivation", "overview", "interfaces"]},
-    {"title": "Develop firmware", "pages": ["standard-library", "hardware", "services", "designing-applications", "controller", "pulse-controller", "io"]},
+    {"title": "Develop firmware", "pages": ["standard-library", "hardware", "services", "designing-applications", "controller", "pulse-controller", "io", "logging-telemetry"]},
     {"title": "Configure and build", "pages": ["build-system", "profiles", "sensor-bus"]},
     {"title": "Test and debug", "pages": ["testing", "emulation", "performance", "troubleshooting"]},
     {"title": "Examples and status", "pages": ["examples", "motion-tracker", "home-cam", "smartwatch", "voice-wearable", "status"]}

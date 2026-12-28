@@ -20,8 +20,9 @@ without changing files and fails for missing or stale output. Commit the source
 and generated SVGs together. Website validation checks reproducibility.
 
 Each SVG has a scalable `viewBox`, a descriptive title, and an accessible text
-alternative. Guide figures use an 800-pixel design width; their text remains
-editable. Check the generated artwork visually when changing labels or routing,
+alternative. Guide figures generally use an 800-pixel design width, with a
+smaller canvas for compact figures. Their text remains editable.
+Check the generated artwork visually when changing labels or routing,
 including both themes and the website's narrower reading width. An SVG that
 parses correctly can still contain overlapping text or ambiguous connections.
 
@@ -47,6 +48,8 @@ parses correctly can still contain overlapping text or ambiguous connections.
 | [IMU profile and resource ownership](nxrs-imu-profile-ownership.svg) | The same IMU application with profile-selected chip, bus and wake resources |
 | [Owner event loop](nxrs-owner-event-loop.svg) | Bounded input, one wait, private state and synchronous handling |
 | [Owner lifecycle](nxrs-owner-lifecycle.svg) | Startup, cancellation, joined cleanup and retained failure ownership |
+| [Log endpoint composition](nxrs-log-composition.svg) | Application setup and the typed producer and consumer handles |
+| [Log delivery](nxrs-log-dataflow.svg) | Protobuf records and native RAMLOG sharing the communications owner and gateway stream |
 | [Controller commands and shutdown](nxrs-controller-command.svg) | Bounded admission, completion tickets, and closing, draining and joining one command owner |
 | [Acquisition boundary](nxrs-acquisition-boundary.svg) | Device acquisition and typed task-context admission |
 | [Independent inbox capacities](nxrs-priority-inboxes.svg) | Stop, important and ordinary queues feeding one selection point |
