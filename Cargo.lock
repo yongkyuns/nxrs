@@ -2905,6 +2905,7 @@ dependencies = [
  "libc",
  "log",
  "nxrs-allocation-probe",
+ "nxrs-build-support",
  "nxrs-log-router",
  "nxrs-os",
  "nxrs-text",

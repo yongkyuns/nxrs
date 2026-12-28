@@ -71,6 +71,38 @@ qualify the calling task's stack. High-rate sensor data belongs in the existing
 binary telemetry path. The native formatting comparison is in the
 [qualification report](../../tests/nuttx-std/syslog/README.md).
 
+
+### Embedded allocation and formatting contract
+
+The qualified NuttX logger installs a static backend and formats directly into
+its fixed line buffer. The Rust `log` macros construct borrowed formatting
+arguments. For literals, primitive integers, borrowed strings and bounded
+`FixedDecimal` values, the fixture checks first use and repeated publication
+through the native RAMLOG backend. The native allocation profile additionally
+counts allocation requests on each system heap, including failed and temporary
+requests. A deliberate direct C allocation and a kernel allocation establish
+that the counters are active before measurements begin. Timing uses a separate
+ordinary firmware build. See the [physical CoreS3 procedure](../../tests/nuttx-std/syslog/README.md#physical-cores3).
+
+Argument evaluation and user-defined `Display` and `Debug` run arbitrary Rust
+code. Keep their execution within the calling task's resource budget. A
+standard `log::info!` invocation cannot itself impose a no-allocation effect on
+that code. If an operation needs a compile-time restricted input contract, its
+arguments must be restricted to known bounded value types. A native allocation
+counter in qualification builds catches regressions in exercised paths without
+adding per-allocator checks to the deployed firmware.
+
+Core floating-point formatting is a separate optimization boundary. A future
+NuttX-specific fast path for common fixed precision could allow ordinary
+`{:.3}` and `{:.7}` calls to use small integer conversion storage. It must
+preserve the standard formatter's rounding, special values, signs, width and
+padding, with the full-range formatter available for other values. The build
+uses private target SDK sources, so a verified change can be scoped to NuttX
+without changing desktop toolchains. The bounded `FixedDecimal` contract
+remains useful for work whose stack budget excludes that fallback. Keep
+application-side explicit bounded formatting until target parity, linked size
+and physical stack and timing are qualified.
+
 The native formatter's buffer is on the calling task's stack. The ring is
 static; opening a reader allocates native descriptor and reader state. Linux
 and macOS system logging may involve libc or daemon I/O, and the NuttX formatter

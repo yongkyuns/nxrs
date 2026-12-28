@@ -45,12 +45,94 @@ or interleaved messages. The timing sequence intentionally overfills the ring.
 The integrity check drains between bounded bursts to measure message framing
 separately from expected overwrite.
 
+## Physical CoreS3
+
+The ordinary test profile inherits the dual-IMU CoreS3 product CPU, cache,
+heap, stack-coloration and RAMLOG settings. It runs the isolated syslog
+fixture, without the tracker sensor and communications workload. Build the
+ordinary timing image and the separate allocation-counting image. The latter
+uses the existing NuttX diagnostic configuration, including
+`MM_ALLOC_REQUEST_TRACE` and both native system heap counters.
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/syslog/Cargo.toml \
+  --profile cores3-syslog-qualification --out target/syslog-cores3
+cargo nxrs build --manifest-path tests/nuttx-std/syslog/Cargo.toml \
+  --profile cores3-syslog-allocations --out target/syslog-cores3-allocations
+```
+
+On the identified CoreS3, save and verify the flash sectors to be replaced.
+Load the ordinary image and run `syslog_probe` at the NuttShell prompt. Load
+the diagnostic image and run `syslog_probe allocations`. Retain the console
+logs and effective configurations. Restore and verify the original flash
+sectors when finished. A native configuration without request counters must
+reject the `allocations` command.
+
+The diagnostic mode requires zero observed user/kernel heap allocation
+requests during initialization, representative first-use operations and
+steady-state format windows, as well as zero Rust allocator calls. Both
+native heap counters are process-global. Other runnable allocating tasks
+would invalidate an isolated zero-count window. The fixture deliberately
+allocates and releases C and kernel memory before measuring, so an inactive
+counter cannot pass the positive control. Native heap request counters cover
+allocation and reallocation attempts. They do not count every native free.
+
+For an emulated regression check of the same native counter path, build the
+MPS2 allocation profile and require the instrumented output in the runner.
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/syslog/Cargo.toml \
+  --profile mps2-an521-syslog-allocations --out target/syslog-arm-allocations
+python3 tests/nuttx-std/syslog/run.py target/syslog-arm-allocations/nuttx/nuttx \
+  --allocations --log target/syslog-arm-allocations/console.log
+```
+
 ## Results
 
 December 27, 2026, pinned NuttX and Rust SDK, QEMU 11.1.2 (Cortex-M33) and
 Espressif QEMU 9.2.2 (two logical Xtensa cores). Both use instruction-counted
 guest time with shift 3. These are emulated timing comparisons. Physical MCU
 latency, CPU occupancy and full worker stack headroom remain to be measured.
+
+### Physical CoreS3
+
+December 28, 2026, CoreS3 (ESP32-S3, two cores, 240 MHz), pinned NuttX and
+Espressif Rust SDK. The ordinary image and the separately instrumented image
+both passed the 30 format cases, 10,000 calls each, and the concurrent
+160-record integrity check. The ordinary clock and stack-coloration results
+below use the product cache, RAMLOG and split-heap configuration. Mean time
+includes complete formatting and native publication; stack use includes the
+fixture task and resource probe.
+
+| Example | Native (µs) | Rust (µs) | FixedDecimal (µs) | Native stack (B) | Rust stack (B) | FixedDecimal stack (B) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Text, 32 bytes | 14.53 | 20.56 | — | 1,760 | 2,224 | — |
+| Text, 64 bytes | 16.04 | 24.10 | — | 1,760 | 2,224 | — |
+| Text, 128 bytes | 18.49 | 31.86 | — | 1,712 | 2,272 | — |
+| Text, 256 bytes | 24.07 | 46.22 | — | 1,760 | 2,272 | — |
+| Signed i32 | 23.34 | 22.19 | — | 1,744 | 2,272 | — |
+| Unsigned u32 | 24.30 | 22.26 | — | 1,744 | 2,272 | — |
+| Signed i64 | 37.48 | 32.96 | — | 1,776 | 2,240 | — |
+| Unsigned u64 | 38.93 | 33.77 | — | 1,776 | 2,288 | — |
+| Hex u32, padded | 22.14 | 22.81 | — | 1,776 | 2,272 | — |
+| f32, 3 decimals | 30.63 | 43.53 | 27.52 | 1,776 | 4,304 | 2,480 |
+| f64, 7 decimals | 36.84 | 26.28 | 30.11 | 1,776 | 4,144 | 2,512 |
+| IMU, six f32 + time | 103.15 | 127.78 | 74.76 | 1,952 | 4,496 | 2,688 |
+| GNSS, three f64 | 77.72 | 92.36 | 50.94 | 1,840 | 4,416 | 2,592 |
+
+The 3,584-byte reservation for the smallest tested worker had 3,360 bytes
+available and used 1,856 for bounded text. The instrumented image's positive
+controls detected one user-heap request and one kernel-heap request. All
+30 measured format windows reported zero native heap requests and zero Rust
+allocator calls, including initialization and representative first use.
+The physical board's original firmware sectors were restored and verified.
+These are isolated physical measurements. End-to-end worker stack headroom and
+latency tails under simultaneous sensor, display, cellular and BLE workloads
+remain separate qualification work.
+
+The instrumented Cortex-M33 QEMU 11.1.2 fixture also passed all 30 windows,
+with zero Rust allocator calls and zero native requests. That profile has a
+single system heap. The existing ARM CI job runs this native counter check.
 
 ### Native and Rust formatting
 

@@ -1,0 +1,8 @@
+# Physical board with the production RAMLOG, CPU, cache and heap settings.
+extends = "m5stack-cores3-dual-imu"
+
+[kconfig.values]
+LIBC_FLOATINGPOINT = true
+
+[kconfig.require]
+LIBC_FLOATINGPOINT = true

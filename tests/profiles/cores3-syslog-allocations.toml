@@ -1,0 +1,6 @@
+# Optional native heap-request counting; the ordinary timing image omits this.
+extends = "cores3-syslog-qualification"
+
+[build]
+diagnostics = true
+diagnostics-trace-bytes = 4096

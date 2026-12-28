@@ -19,3 +19,6 @@ log = "0.4"
 nxrs-log-router = { path = "../../../service/logging" }
 nxrs-os = { path = "../../../os", features = ["probe"] }
 nxrs-text = { path = "../../../shared/text" }
+
+[build-dependencies]
+nxrs-build-support = { path = "../../../tools/build-support" }
