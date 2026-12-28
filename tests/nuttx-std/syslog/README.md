@@ -94,7 +94,67 @@ Espressif QEMU 9.2.2 (two logical Xtensa cores). Both use instruction-counted
 guest time with shift 3. These are emulated timing comparisons. Physical MCU
 latency, CPU occupancy and full worker stack headroom remain to be measured.
 
-### Physical CoreS3
+### NuttX core fast path on CoreS3
+
+December 28, 2026, 240 MHz dual-core CoreS3, with the
+[fixed-precision core patch](../../../upstream/rust-std/README.md#fixed-precision-float-formatting).
+The standard Rust formatting call is identical on the desktop and NuttX.
+For small explicit precision and scaled magnitudes within `u64`, the NuttX
+call uses bounded conversion storage. The same fixture compares the prior
+standard formatter, the new standard formatter, and `FixedDecimal`.
+
+| Example | Previous standard µs | New standard µs | Previous stack B | New stack B |
+| --- | ---: | ---: | ---: | ---: |
+| Text, 32 bytes | 20.56 | 20.56 | 2,224 | 2,224 |
+| Text, 256 bytes | 46.22 | 45.30 | 2,272 | 2,224 |
+| Signed i32 | 22.19 | 22.20 | 2,272 | 2,272 |
+| f32, 3 decimals | 43.53 | 26.11 | 4,304 | 2,416 |
+| f64, 7 decimals | 26.28 | 28.19 | 4,144 | 2,512 |
+| IMU, six f32 + time | 127.78 | 62.16 | 4,496 | 2,672 |
+| GNSS, three f64 | 92.36 | 46.90 | 4,416 | 2,592 |
+
+Ordinary `log::info!` is now sufficient for these bounded values. The separate
+instrumented physical image observed zero Rust and native allocation requests
+in all 30 timing windows and the format parity test; positive controls counted
+one request on each system heap. Both the ordinary and instrumented images
+passed 160 concurrent record checks and the small-worker text check. The
+original firmware sectors were restored and verified.
+
+The [parity fixture](src/format_parity.rs) covers 32,500 output representations
+from 500 deterministic f32/f64 values, including exact decimal rounding ties,
+adjacent range-limit values, positive and negative zero, NaN, infinity,
+subnormal values, width, alignment, Unicode fill, sign-aware zero padding,
+precision-bearing Debug, shortest and exponential formatting, and the
+full-range fallback. Unmodified desktop Rust 1.100.0 and the pinned current
+nightly produced the same digest, `a3f71216f194e519`; actual NuttX Cortex-M33
+QEMU and both physical CoreS3 builds matched it. The fixture also verifies a
+writer error propagates without retrying the output.
+
+The final Cortex-M33 instrumented test measured 72.5 µs guest time and
+1,928 bytes of stack for six-axis standard formatting, with zero native and
+Rust allocator calls. Physical means are for the isolated logging workload.
+Full-range formatting still has its general stack requirement; qualify
+arbitrary magnitudes and the complete product calling task separately.
+
+The matched normal `motion_tracker-cores3` image builds with identical native
+configuration and compiler had these linked costs.
+
+| Resource | Baseline | With core patch and standard fusion logs | Change |
+| --- | ---: | ---: | ---: |
+| Flash code + read-only data | 1,317,473 B | 1,330,697 B | +13,224 B |
+| IRAM | 83,200 B | 83,200 B | 0 B |
+| Static DRAM | 97,768 B | 97,768 B | 0 B |
+| Packaged firmware | 1,440,780 B | 1,442,452 B | +1,672 B |
+
+The baseline used the explicit bounded formatter for its float logs, so the
+linker could remove the general float formatter. Using standard `Display`
+retains shortest and full-precision conversion for its runtime options.
+Sharing the numeric fast path between f32 and f64 removed 1,172 bytes of
+flash code and data compared with separate implementations. The linked
+windowed-stack instruction check also passed. The packaged image difference
+includes ESP image alignment.
+
+### Physical CoreS3 baseline
 
 December 28, 2026, CoreS3 (ESP32-S3, two cores, 240 MHz), pinned NuttX and
 Espressif Rust SDK. The ordinary image and the separately instrumented image

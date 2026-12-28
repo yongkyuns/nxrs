@@ -9,6 +9,7 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::Instant;
 
+mod format_parity;
 mod formats;
 
 const ITERATIONS: usize = 10_000;
@@ -262,6 +263,15 @@ fn main() {
         let after = ALLOCATOR.snapshot();
         assert!(after.alloc > before.alloc && after.dealloc > before.dealloc);
         formats::compare_all(&mut reader);
+        let native_before = native_requests();
+        let rust_before = ALLOCATOR.snapshot();
+        format_parity::check();
+        check_native_requests(native_before);
+        ALLOCATOR
+            .snapshot()
+            .no_allocator_calls_since(rust_before)
+            .unwrap();
+        println!("SYSLOG_FORMAT_PARITY PASS");
     }
     minimum_stack();
     concurrent(&mut reader);

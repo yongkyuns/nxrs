@@ -16,6 +16,12 @@ const BACKTRACE_PATCHED: &str = "444af64ad4e1d390093ca653cda58b0fc012c33b";
 const BACKTRACE_PATCH: &str = "std-trace-only-backtrace.patch";
 const BACKTRACE_DIFF: &[u8] =
     include_bytes!("../../../upstream/rust-std/patches/0018-trace-only-backtrace-no-cwd.patch");
+const FLOAT_FORMAT: &str = "core/src/fmt/float.rs";
+const FLOAT_FORMAT_ORIGINAL: &str = "bb70e59f960ede226def487fd4b4c8c7da8cacf0";
+const FLOAT_FORMAT_PATCHED: &str = "5ceae6e2cd0cc7cad41f6a22bc80ab5014b56f35";
+const FLOAT_FORMAT_PATCH: &str = "std-bounded-fixed-precision.patch";
+const FLOAT_FORMAT_DIFF: &[u8] =
+    include_bytes!("../../../upstream/rust-std/patches/0020-nuttx-bounded-fixed-precision.patch");
 const ALLOC_FAILURE: &str = "alloc/src/alloc.rs";
 const ALLOC_FAILURE_PATCH: &str = "std-immediate-allocation-failure.patch";
 const ALLOC_FAILURE_DIFF: &[u8] = include_bytes!(
@@ -176,6 +182,7 @@ fn inputs(sdk: &str) -> Result<SdkInputs> {
     if current {
         spec.files.push((BACKTRACE, BACKTRACE_ORIGINAL));
         spec.files.push((ALLOC_FAILURE, allocation_blobs(sdk).0));
+        spec.files.push((FLOAT_FORMAT, FLOAT_FORMAT_ORIGINAL));
     }
     Ok(spec)
 }
@@ -243,6 +250,7 @@ pub fn prepare(root: &Path, source: &Path, out: &Path, sdk: &str) -> Result<Path
         }
         let patches = match path {
             BACKTRACE => vec![("0018-trace-only-backtrace-no-cwd.patch", BACKTRACE_PATCH)],
+            FLOAT_FORMAT => vec![("0020-nuttx-bounded-fixed-precision.patch", FLOAT_FORMAT_PATCH)],
             ALLOC_FAILURE => vec![(
                 "0019-nuttx-immediate-allocation-failure.patch",
                 ALLOC_FAILURE_PATCH,
@@ -521,6 +529,14 @@ pub fn validate_application(
             ALLOC_FAILURE,
             allocation_blobs(sdk),
             (ALLOC_FAILURE_PATCH, ALLOC_FAILURE_DIFF),
+        )?;
+        validate_reviewed_patch(
+            sysroot,
+            receipt,
+            sdk,
+            FLOAT_FORMAT,
+            (FLOAT_FORMAT_ORIGINAL, FLOAT_FORMAT_PATCHED),
+            (FLOAT_FORMAT_PATCH, FLOAT_FORMAT_DIFF),
         )?;
         let expected = crate::hash_bytes(LIBC_POSIX_DIFF);
         let patch = receipt.parent().ok_or("SDK receipt parent")?.join(LIBC_POSIX_PATCH);
@@ -859,6 +875,12 @@ fn main() {
                     .files
                     .contains(&(BACKTRACE, BACKTRACE_ORIGINAL))
             );
+            assert!(
+                inputs(sdk)
+                    .unwrap()
+                    .files
+                    .contains(&(FLOAT_FORMAT, FLOAT_FORMAT_ORIGINAL))
+            );
             let ledger = json!({"sdk":sdk,"files":[record],"patchset_sha256":{BACKTRACE_PATCH:crate::hash_bytes(BACKTRACE_DIFF)}});
             write_json(&receipt, &ledger).unwrap();
             validate().unwrap();
@@ -921,7 +943,7 @@ fn main() {
                     .unwrap()
                     .files
                     .iter()
-                    .any(|(path, _)| *path == BACKTRACE)
+                    .any(|(path, _)| *path == BACKTRACE || *path == FLOAT_FORMAT)
             );
         }
     }

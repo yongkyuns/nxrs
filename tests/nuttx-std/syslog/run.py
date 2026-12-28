@@ -79,6 +79,8 @@ def main():
                     expected.update((case, "fixed") for case in ("f32", "f64", "imu", "gnss"))
                     if args.raw:
                         expected.clear()
+                    else:
+                        assert b"SYSLOG_FORMAT_PARITY PASS" in data, "missing standard float parity check"
                     actual = [(case.decode(), mode.decode()) for case, mode in re.findall(
                         rb"SYSLOG_FORMAT case=(\w+) mode=(\w+)", data)]
                     assert set(actual) == expected and len(actual) == len(expected), "missing or duplicate format comparison"

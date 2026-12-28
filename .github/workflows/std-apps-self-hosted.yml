@@ -432,6 +432,9 @@ jobs:
           set -euo pipefail
           output=target/firmware/std-demo/mps2-an521-syslog-allocations
           mkdir -p "$output"
+          rustc +1.100.0 --edition 2024 --test tests/nuttx-std/syslog/src/format_parity.rs \
+            -o "$output/format-parity-host"
+          "$output/format-parity-host"
           cargo +1.100.0 nxrs build --manifest-path tests/nuttx-std/syslog/Cargo.toml \
             --profile mps2-an521-syslog-allocations --out "$output" 2>&1 | tee "$output/build.log"
           python3 tests/nuttx-std/syslog/run.py "$output/nuttx/nuttx" \

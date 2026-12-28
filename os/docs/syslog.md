@@ -51,57 +51,54 @@ rejects alternate console/file/stream/remote channels and dynamic channel
 registration; the ordinary console remains independent. Build support validates
 the effective target configuration and supplies the actual device path.
 
-For embedded diagnostic logging, pass arguments directly to `log` macros.
-Preformatting with `format!` or building a `String` allocates before the logger
-sees the record. Primitive integer formatting has low measured overhead. Rust floating-point
-formatting with explicit precision can require several kilobytes of task
-stack, even for one short record. Where the measurement range and precision are
-known, the existing [`text::FixedDecimal`](../../shared/text/src/lib.rs) display type uses bounded fixed-point
-formatting (zero through seven fractional places). For example, Motion Tracker
-uses it for navigation diagnostics.
+### Embedded allocation and formatting
+
+Pass arguments directly to the `log` macros. They construct borrowed formatting
+arguments. Preformatting with `format!` or building a `String` allocates before
+the logger sees the record. The logger writes directly into its fixed line
+buffer.
+
+The [NuttX core formatting patch](../../upstream/rust-std/README.md#fixed-precision-float-formatting)
+optimizes ordinary floating-point formatting with zero through seven decimal
+places, when the rounded scaled magnitude fits in `u64`. It preserves standard
+rounding, special values, signs, width and padding. Motion Tracker's fusion
+logs use this path with standard Rust syntax.
 
 ```rust
-use text::FixedDecimal;
-log::info!("samples={samples} acceleration={:.3}", FixedDecimal(f64::from(acceleration)));
+log::info!("samples={samples} acceleration={:.3}", acceleration);
 ```
 
-This type requires the scaled rounded magnitude to fit in `u64`. Use ordinary
-floating point formatting where its wider range or precision is required and
-qualify the calling task's stack. High-rate sensor data belongs in the existing
-binary telemetry path. The native formatting comparison is in the
-[qualification report](../../tests/nuttx-std/syslog/README.md).
+Other precision and magnitudes use the full formatter, which requires more
+stack. Qualify the complete calling task for that case. `FixedDecimal` remains
+available for callers that require its explicit numeric range limit. Desktop
+Rust keeps its normal formatter.
 
+User-defined `Display` and `Debug` and argument evaluation can run arbitrary
+code, including allocations. For allocation-free operation, pass bounded
+values and borrowed strings and qualify custom formatters. The native heap
+request and Rust allocator probes check initialization, first use and repeated
+publication, including temporary and failed allocation attempts. They are
+enabled only for qualification. See the [physical CoreS3 benchmark](../../tests/nuttx-std/syslog/README.md#physical-cores3).
 
-### Embedded allocation and formatting contract
+### Text over the network
 
-The qualified NuttX logger installs a static backend and formats directly into
-its fixed line buffer. The Rust `log` macros construct borrowed formatting
-arguments. For literals, primitive integers, borrowed strings and bounded
-`FixedDecimal` values, the fixture checks first use and repeated publication
-through the native RAMLOG backend. The native allocation profile additionally
-counts allocation requests on each system heap, including failed and temporary
-requests. A deliberate direct C allocation and a kernel allocation establish
-that the counters are active before measurements begin. Timing uses a separate
-ordinary firmware build. See the [physical CoreS3 procedure](../../tests/nuttx-std/syslog/README.md#physical-cores3).
+Format text on the calling task with `log::info!` and borrowed strings.
+Use the existing bounded byte buffer and native RAMLOG retention. The receiver
+should join admitted chunks and handle incomplete UTF-8 and unknown native
+overwrite loss. Keep high-rate measurements in the typed sensor export
+stream so diagnostics cannot displace sensor samples.
 
-Argument evaluation and user-defined `Display` and `Debug` run arbitrary Rust
-code. Keep their execution within the calling task's resource budget. A
-standard `log::info!` invocation cannot itself impose a no-allocation effect on
-that code. If an operation needs a compile-time restricted input contract, its
-arguments must be restricted to known bounded value types. A native allocation
-counter in qualification builds catches regressions in exercised paths without
-adding per-allocator checks to the deployed firmware.
-
-Core floating-point formatting is a separate optimization boundary. A future
-NuttX-specific fast path for common fixed precision could allow ordinary
-`{:.3}` and `{:.7}` calls to use small integer conversion storage. It must
-preserve the standard formatter's rounding, special values, signs, width and
-padding, with the full-range formatter available for other values. The build
-uses private target SDK sources, so a verified change can be scoped to NuttX
-without changing desktop toolchains. The bounded `FixedDecimal` contract
-remains useful for work whose stack budget excludes that fallback. Keep
-application-side explicit bounded formatting until target parity, linked size
-and physical stack and timing are qualified.
+The current versioned JSON syslog frame uses hexadecimal to preserve arbitrary
+native bytes. A full 96-byte chunk occupies 245–264 bytes before transport
+framing, depending on the sequence number. Base64 would reduce that to
+181–200 bytes. For a future negotiated binary telemetry frame use the existing
+bounded Protobuf codecs and a `bytes` field for the RAMLOG payload, with the
+sequence and explicit unknown-loss semantics. A 96-byte payload plus a
+variable-length sequence and length framing would occupy about 101–112 bytes,
+depending on the envelope. This saves airtime without allocating, compressing
+or changing the rendered text. Keep the current JSON contract until both
+ends admit the binary version, and retain the existing communications owner
+and bounded read/admission policy.
 
 The native formatter's buffer is on the calling task's stack. The ring is
 static; opening a reader allocates native descriptor and reader state. Linux
