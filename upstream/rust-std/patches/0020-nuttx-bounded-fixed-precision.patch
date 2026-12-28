@@ -1,0 +1,109 @@
+diff --git a/lib/rustlib/src/rust/library/core/src/fmt/float.rs b/lib/rustlib/src/rust/library/core/src/fmt/float.rs
+--- a/lib/rustlib/src/rust/library/core/src/fmt/float.rs
++++ b/lib/rustlib/src/rust/library/core/src/fmt/float.rs
+@@ -30,10 +30,104 @@
+ impl_general_format! { f16 }
+ impl_general_format! { f32 f64 }
+ 
++// NuttX commonly prints sensor values at a small, explicit precision. Round
++// the exact binary significand before conversion to decimal, so ties, including
++// values close to a decimal midpoint, follow the ordinary formatter's rules.
++// Return None before writing anything if the full-range formatter is needed.
++#[cfg(target_os = "nuttx")]
++#[inline(never)]
++fn float_to_decimal_bounded(
++    fmt: &mut Formatter<'_>,
++    (negative, decoded): (bool, flt2dec::FullDecoded),
++    sign: flt2dec::Sign,
++    precision: u16,
++) -> Option<Result> {
++    use flt2dec::FullDecoded;
++    use numfmt::Part;
++
++    let places = usize::from(precision);
++    let scale = *[1_u64, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000]
++        .get(places)?;
++    let sign = if matches!(decoded, FullDecoded::Nan) {
++        ""
++    } else if negative {
++        "-"
++    } else if sign == flt2dec::Sign::MinusPlus {
++        "+"
++    } else {
++        ""
++    };
++    let magnitude = match decoded {
++        FullDecoded::Nan | FullDecoded::Infinite => {
++            let bytes = if matches!(decoded, FullDecoded::Nan) { b"NaN" } else { b"inf" };
++            let parts = [Part::Copy(bytes)];
++            // SAFETY: The literal parts contain only ASCII.
++            return Some(unsafe { fmt.pad_formatted_parts(&numfmt::Formatted { sign, parts: &parts }) });
++        }
++        FullDecoded::Zero => 0,
++        FullDecoded::Finite(value) => {
++            let scaled = u128::from(value.mant) * u128::from(scale);
++            let shift = -i32::from(value.exp);
++            let rounded = match shift {
++                128.. => 0,
++                1..=127 => {
++                    let half = 1_u128 << (shift - 1);
++                    let whole = scaled >> shift;
++                    let rest = scaled & ((half << 1) - 1);
++                    whole + u128::from(rest > half || (rest == half && whole & 1 != 0))
++                }
++                _ => {
++                    let left = (-shift) as u32;
++                    if left >= 64 || scaled > u128::from(u64::MAX >> left) {
++                        return None;
++                    }
++                    scaled << left
++                }
++            };
++            u64::try_from(rounded).ok()?
++        }
++    };
++    let mut storage = crate::fmt::NumBuffer::new();
++    let digits = magnitude.format_into(&mut storage).as_bytes();
++    // Split the scaled integer at the decimal point. The general padding
++    // implementation preserves alignment, fill, signs and zero padding.
++    if places == 0 {
++        let parts = [Part::Copy(digits)];
++        // SAFETY: Integer formatting produces only ASCII.
++        return Some(unsafe { fmt.pad_formatted_parts(&numfmt::Formatted { sign, parts: &parts }) });
++    }
++    let parts = if digits.len() <= places {
++        [Part::Copy(b"0."), Part::Zero(places - digits.len()), Part::Copy(digits)]
++    } else {
++        let (whole, fraction) = digits.split_at(digits.len() - places);
++        [Part::Copy(whole), Part::Copy(b"."), Part::Copy(fraction)]
++    };
++    // SAFETY: Integer formatting and the literals produce only ASCII.
++    Some(unsafe { fmt.pad_formatted_parts(&numfmt::Formatted { sign, parts: &parts }) })
++}
++
++fn float_to_decimal_common_exact<T>(
++    fmt: &mut Formatter<'_>,
++    num: &T,
++    sign: flt2dec::Sign,
++    precision: u16,
++) -> Result
++where
++    T: flt2dec::DecodableFloat,
++{
++    #[cfg(target_os = "nuttx")]
++    if precision <= 7 {
++        if let Some(result) = float_to_decimal_bounded(fmt, flt2dec::decode(*num), sign, precision) {
++            return result;
++        }
++    }
++    float_to_decimal_common_exact_full(fmt, num, sign, precision)
++}
++
+ // Don't inline this so callers don't use the stack space this function
+ // requires unless they have to.
+ #[inline(never)]
+-fn float_to_decimal_common_exact<T>(
++fn float_to_decimal_common_exact_full<T>(
+     fmt: &mut Formatter<'_>,
+     num: &T,
+     sign: flt2dec::Sign,

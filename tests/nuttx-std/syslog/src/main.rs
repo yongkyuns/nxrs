@@ -9,7 +9,9 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::Instant;
 
+mod format_parity;
 mod formats;
+mod wire_formats;
 
 const ITERATIONS: usize = 10_000;
 const STACK: usize = 16 * 1024;
@@ -21,6 +23,49 @@ static ALLOCATOR: Tracking<System> = Tracking::new(System);
 // message bytes and the same native RAMLOG channel.
 unsafe extern "C" {
     fn syslog_write(bytes: *const u8, len: usize) -> isize;
+    fn syslog_probe_heap_requests(counts: *mut u64) -> bool;
+    fn syslog_probe_kernel_control() -> bool;
+}
+
+fn native_requests() -> Option<[u64; 2]> {
+    let mut counts = [0; 2];
+    // SAFETY: the fixture supplies storage for both native counters.
+    unsafe { syslog_probe_heap_requests(counts.as_mut_ptr()) }.then_some(counts)
+}
+
+fn check_native_requests(before: Option<[u64; 2]>) {
+    assert_eq!(
+        before,
+        native_requests(),
+        "native heap request during logging"
+    );
+}
+
+fn native_positive_control() {
+    let Some(before) = native_requests() else {
+        return;
+    };
+    // SAFETY: this is a deliberately transient native allocation.
+    unsafe {
+        let pointer = libc::malloc(std::hint::black_box(37));
+        assert!(!pointer.is_null());
+        std::hint::black_box(pointer);
+        libc::free(pointer);
+    }
+    let after = native_requests().unwrap();
+    assert!(
+        after[0] > before[0],
+        "user allocation escaped native counting"
+    );
+    // SAFETY: the C fixture owns the complete kernel allocation lifetime.
+    assert!(unsafe { syslog_probe_kernel_control() });
+    let kernel_after = native_requests().unwrap();
+    assert!(kernel_after[0] > after[0] || kernel_after[1] > after[1]);
+    println!(
+        "SYSLOG_NATIVE_CONTROL user_requests={} kernel_requests={}",
+        after[0] - before[0],
+        kernel_after[1] - after[1]
+    );
 }
 
 fn drain(reader: &mut impl Read) -> Vec<u8> {
@@ -63,8 +108,13 @@ fn measure(label: &'static str, size: usize, write: impl Fn(&[u8]) + Send + 'sta
         .unwrap()
         .join()
         .unwrap();
-    println!("SYSLOG_BENCH mode={label} bytes={size} count={ITERATIONS} elapsed_us={} heap_used={} stack_used={} stack_reserved={}",
-        result.0.as_micros(), result.1, result.2.used_high_water_bytes, result.2.reserved_bytes);
+    println!(
+        "SYSLOG_BENCH mode={label} bytes={size} count={ITERATIONS} elapsed_us={} heap_used={} stack_used={} stack_reserved={}",
+        result.0.as_micros(),
+        result.1,
+        result.2.used_high_water_bytes,
+        result.2.reserved_bytes
+    );
 }
 
 fn minimum_stack() {
@@ -136,7 +186,15 @@ fn concurrent(reader: &mut impl Read) {
 }
 
 fn main() {
-    let raw = std::env::args().nth(1).as_deref() == Some("raw");
+    let argument = std::env::args().nth(1);
+    let raw = argument.as_deref() == Some("raw");
+    if argument.as_deref() == Some("allocations") {
+        assert!(
+            native_requests().is_some(),
+            "native request instrumentation required"
+        );
+    }
+    native_positive_control();
     if raw {
         os::syslog::prepare().unwrap();
         // The previous application used the same bounded formatter with a
@@ -150,7 +208,14 @@ fn main() {
         })
         .unwrap();
     } else {
+        let before = native_requests();
+        let rust_before = ALLOCATOR.snapshot();
         logging::init(LevelFilter::Info).unwrap();
+        check_native_requests(before);
+        ALLOCATOR
+            .snapshot()
+            .no_allocator_calls_since(rust_before)
+            .unwrap();
     }
     let mut reader = logging::open_system_log().unwrap();
     assert_eq!(
@@ -158,10 +223,19 @@ fn main() {
         io::ErrorKind::AlreadyExists
     );
     let startup = drain(&mut reader);
-    assert!(startup
-        .windows(b"syslog: RAM log online".len())
-        .any(|w| w == b"syslog: RAM log online"));
+    assert!(
+        startup
+            .windows(b"syslog: RAM log online".len())
+            .any(|w| w == b"syslog: RAM log online")
+    );
+    let before = native_requests();
+    let rust_before = ALLOCATOR.snapshot();
     log::warn!(target: "probe", "literal %n %s café");
+    check_native_requests(before);
+    ALLOCATOR
+        .snapshot()
+        .no_allocator_calls_since(rust_before)
+        .unwrap();
     let text = drain(&mut reader);
     let expected = "[WARN probe] literal %n %s café\n".as_bytes();
     assert!(text.windows(expected.len()).any(|w| w == expected));
@@ -190,6 +264,16 @@ fn main() {
         let after = ALLOCATOR.snapshot();
         assert!(after.alloc > before.alloc && after.dealloc > before.dealloc);
         formats::compare_all(&mut reader);
+        wire_formats::compare(&mut reader);
+        let native_before = native_requests();
+        let rust_before = ALLOCATOR.snapshot();
+        format_parity::check();
+        check_native_requests(native_before);
+        ALLOCATOR
+            .snapshot()
+            .no_allocator_calls_since(rust_before)
+            .unwrap();
+        println!("SYSLOG_FORMAT_PARITY PASS");
     }
     minimum_stack();
     concurrent(&mut reader);

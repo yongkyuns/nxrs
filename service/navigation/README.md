@@ -272,8 +272,8 @@ admission and retention policy.
 The same authenticated connections can carry bounded chunks from a caller-owned
 system-log reader. `radio::Output::offer_syslog` accepts the current time, a
 chunk sequence and a read closure. The collector uses the generic
-`Upload::offer_frame` or `Reports::offer_frame` with `logging::wire::syslog_frame` as
-the deferred encoder. A rejected offer does not call the reader.
+`Upload::offer_frame` or `Reports::offer_frame` with the selected
+`logging::wire` codec as the deferred encoder. A rejected offer does not call the reader.
 An admitted offer reads at most 96 bytes once, encodes them into the existing
 pending-frame storage and returns `true`. Empty, interrupted and would-block
 reads return `false`; another source error is preserved for the owner to handle.
@@ -283,10 +283,19 @@ increments its sequence only for accepted chunks. Reports independently rejects
 diagnostics while a summary is due. A pending frame prevents another read, so
 disconnected or stalled transports cannot consume the system log into an
 additional software queue. Diagnostics share the existing frame slot and do not
-add a worker, retained buffer or production dependency. Encoding uses 96 bytes
-of temporary input storage and the existing fixed text-frame capacity.
+add a worker or retained buffer. The binary codec uses the same bounded
+`micropb` infrastructure as sensor export. Encoding uses a 96-byte input
+buffer and the destination’s existing frame capacity.
 
-Each diagnostic frame is a bounded NDJSON object:
+Binary log frames use tag `0xa8`, version `1`, a two-byte little-endian payload
+length and the `LogChunk` message defined in
+[`service/logging/proto/log.proto`](../logging/proto/log.proto). The message
+contains a required `uint64 sequence`, required `bytes data` (1–96 bytes), and
+optional `uint64 lost_bytes`. RAMLOG leaves `lost_bytes` absent. The frame is
+9–113 bytes including the header. A full chunk is 104–113 bytes. A receiver
+must validate the version, length and required fields before accepting a chunk.
+
+Legacy diagnostic frames are bounded NDJSON objects:
 
 ```json
 {"v":1,"kind":"syslog","seq":7,"lost":null,"hex":"00ff0ac3"}
@@ -316,6 +325,13 @@ sensor batches plus syslog. This flag is independent of the sensor-batch version
 Requests 1, 2 and 3 retain their original behavior, and polling/dashboard-only peers
 receive no diagnostic frames. A new client sets the flag only after seeing the
 advertisement, so it also works with older firmware.
+When a summary also advertises `"syslog_protobuf":1`, select request base `7`
+(or `8` with phone relay), with the `0x80` flag set, to receive the existing
+version-5 sensor batches plus Protobuf logs. The position and temperature flags
+still apply. IP collectors explicitly opt in with `--collector-log-format protobuf`.
+The stream is mixed JSON summaries and length-framed Protobuf logs; decode by
+the leading byte. Generate a peer decoder from the schema using the normal
+Protobuf compiler.
 
 Notification summaries with `"export_version"` of at least 4 support full GNSS
 capture. Set request bit `0x20` on timed export (request 3, or 4 with relay)
@@ -367,9 +383,9 @@ one extra record per second per configured temperature-capable IMU. Older client
 temperature tags. On native CoreS3 profiles verify the matched firmware footprint
 and continuous motion delivery before deployment.
 
-Collector readers must dispatch `kind: "syslog"` separately from
-`kind: "summary"`. The physical bench collector validates and records the raw
-hex chunks. The iOS client decodes negotiated chunks without refreshing sensor
+Collector readers dispatch binary `0xa8` frames and legacy `kind:"syslog"`
+separately from `kind:"summary"`. The physical bench collector validates both
+formats and retains the same raw bytes as hex in its capture. The iOS client decodes negotiated chunks without refreshing sensor
 freshness or changing sensor data. While a recording is active, its existing
 bounded archive writer saves `type: "syslog"` rows with `chunk_sequence`, `hex`
 and `native_loss: "unknown"`. The recording's completeness field describes
@@ -393,10 +409,10 @@ writes, stream replacement, deadline expiry and legacy request compatibility.
 The isolated `syslog_allocation` test checks first and repeated codec,
 publication and error cases with the Rust global allocator. It excludes native
 RAMLOG/TLS heap activity, scheduling and physical timing.
-The existing QEMU tracker fixtures keep their explicit console diagnostic
-bindings; their stderr-based scenario checks do not qualify the production
-CoreS3 RAMLOG route. The HAL's native-source controls and the matched full
-production image build provide separate evidence for that route.
+The dedicated QEMU RAMLOG tracker test verifies binary chunks from the native
+ring over authenticated TLS with PPP recovery. The
+[CoreS3 log benchmark](../../tests/nuttx-std/syslog/README.md#protobuf-log-stream)
+measures device-side timing and allocation independently of the radio link.
 
 ## Compact position stream
 

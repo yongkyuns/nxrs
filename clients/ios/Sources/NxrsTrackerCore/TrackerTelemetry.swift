@@ -60,6 +60,7 @@ public struct TrackerTelemetry: Decodable, Sendable {
     public let relay: Int?
     public let imuScaleBits: [[UInt32]?]?
     public let syslogVersion: Int?
+    public let syslogProtobuf: Int?
     public let positionVersion: Int?
     public let temperatureVersion: Int?
 
@@ -90,7 +91,7 @@ public struct TrackerTelemetry: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case v, imu, gnss, position, tile, relay, exportVersion = "export_version", imuScaleBits = "imu_scale_bits"
-        case syslogVersion = "syslog_version", positionVersion = "position_version", temperatureVersion = "temperature_version"
+        case syslogVersion = "syslog_version", syslogProtobuf = "syslog_protobuf", positionVersion = "position_version", temperatureVersion = "temperature_version"
     }
 }
 
@@ -99,8 +100,17 @@ public struct TrackerTelemetry: Decodable, Sendable {
 /// A fragment may start/end inside a native record or a UTF-8 codepoint.
 public struct TrackerSyslog: Decodable, Sendable {
     public let sequence: UInt64
-    public let hex: String
     public let bytes: Data
+    public var hex: String {
+        let digits = Array("0123456789abcdef".utf8)
+        var encoded = [UInt8]()
+        encoded.reserveCapacity(bytes.count * 2)
+        for byte in bytes {
+            encoded.append(digits[Int(byte >> 4)])
+            encoded.append(digits[Int(byte & 15)])
+        }
+        return String(decoding: encoded, as: UTF8.self)
+    }
 
     private enum CodingKeys: String, CodingKey { case v, kind, seq, lost, hex }
 
@@ -112,7 +122,7 @@ public struct TrackerSyslog: Decodable, Sendable {
             throw TrackerFrames.FrameError.invalidRecord
         }
         sequence = try fields.decode(UInt64.self, forKey: .seq)
-        hex = try fields.decode(String.self, forKey: .hex)
+        let hex = try fields.decode(String.self, forKey: .hex)
         let encoded = Array(hex.utf8)
         guard !encoded.isEmpty, encoded.count <= 192, encoded.count.isMultiple(of: 2) else {
             throw TrackerFrames.FrameError.invalidRecord
@@ -129,6 +139,12 @@ public struct TrackerSyslog: Decodable, Sendable {
             try decoded.append(digit(encoded[index]) << 4 | digit(encoded[index + 1]))
         }
         bytes = decoded
+    }
+
+    init(sequence: UInt64, bytes: Data) throws {
+        guard (1...96).contains(bytes.count) else { throw TrackerFrames.FrameError.invalidRecord }
+        self.sequence = sequence
+        self.bytes = bytes
     }
 }
 
@@ -267,11 +283,16 @@ public struct TrackerExportFrames {
 
     public static let protobufRequest = Data([0x4e, 0x58, 0x52, 0x53, 5])
     public static let protobufRelayRequest = Data([0x4e, 0x58, 0x52, 0x53, 6])
+    public static let protobufLogRequest = Data([0x4e, 0x58, 0x52, 0x53, 7])
+    public static let protobufLogRelayRequest = Data([0x4e, 0x58, 0x52, 0x53, 8])
 
     public static func negotiatedRequest(telemetry: TrackerTelemetry, relay: Bool) -> Data {
         let version = telemetry.exportVersion ?? 0
         var request: Data
-        if version >= 5 {
+        if version >= 5, telemetry.syslogProtobuf == 1 {
+            request = relay ? protobufLogRelayRequest : protobufLogRequest
+            request = includingSyslog(request)
+        } else if version >= 5 {
             request = relay ? protobufRelayRequest : protobufRequest
         } else if relay {
             request = relayRequest
@@ -311,7 +332,7 @@ public struct TrackerExportFrames {
 
     public static func includingTemperature(_ request: Data) -> Data {
         var flagged = request
-        if flagged.count == 5, (3...6).contains(flagged[4] & 0x0f) { flagged[4] |= 0x10 }
+        if flagged.count == 5, (3...8).contains(flagged[4] & 0x0f) { flagged[4] |= 0x10 }
         return flagged
     }
 
@@ -335,6 +356,16 @@ public struct TrackerExportFrames {
             if pending[0] == TrackerRelayFrame.tag {
                 if let frame = try TrackerRelayFrame.decode(pending) {
                     relay(frame)
+                    pending.removeAll(keepingCapacity: true)
+                }
+            } else if pending[0] == 0xa8 {
+                guard pending.count >= 4 else { continue }
+                let count = Int(pending[2]) | (Int(pending[3]) << 8)
+                guard pending[1] == 1, (5...109).contains(count) else {
+                    throw TrackerFrames.FrameError.invalidRecord
+                }
+                if pending.count == count + 4 {
+                    syslog(try TrackerProtobuf.decodeLog(pending.dropFirst(4)))
                     pending.removeAll(keepingCapacity: true)
                 }
             } else if pending[0] == 0xa7 {

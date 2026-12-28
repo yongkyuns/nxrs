@@ -24,7 +24,7 @@ probe = ["nxrs-navigation-services/probe"]
 nxrs-telemetry-service = { path = "../../service/telemetry", features = ["collector-tls", "persistent-logs"] }
 nxrs-connectivity-service = { path = "../../service/connectivity" }
 log = "0.4"
-nxrs-log-router = { path = "../../service/logging" }
+nxrs-log-router = { path = "../../service/logging", features = ["telemetry"] }
 nxrs-device = { path = "../../platform", features = ["imu", "gnss", "battery", "display", "touch"] }
 nxrs-battery = { path = "../../hal/battery" }
 nxrs-display = { path = "../../hal/display" }

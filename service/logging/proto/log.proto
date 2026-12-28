@@ -1,0 +1,11 @@
+syntax = "proto2";
+package nxrs.logging.v1;
+
+// A best-effort native system log byte-stream chunk. Sequence wraps at u64.
+// A chunk may split a UTF-8 codepoint or a line. A missing lost_bytes means
+// the native ring's overwrite loss is unknown.
+message LogChunk {
+  required uint64 sequence = 1;
+  required bytes data = 2;
+  optional uint64 lost_bytes = 3;
+}

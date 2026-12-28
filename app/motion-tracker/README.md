@@ -468,7 +468,7 @@ fatal output are separate; this change does not redirect or qualify them.
 | Native formatter | 384-byte stack buffer for one bounded message and native prefixes |
 | Native log reader | One OS-owned descriptor, opened during setup and retained across communications restarts |
 | Drain turn | At most one 96-byte read; at most one admission attempt per 100 ms |
-| Diagnostic telemetry frame | At most 264 bytes of NDJSON for legacy routes, or one 112-byte NXL1 syslog frame in the selected 768-byte gateway slot |
+| Diagnostic telemetry frame | At most 113 bytes of framed Protobuf or 264 bytes of legacy NDJSON, or one 112-byte NXL1 syslog frame in the selected 768-byte gateway slot |
 | Retained diagnostic work | Native ring plus the one existing in-flight telemetry frame; no additional log queue or worker |
 | In-flight frame deadline | Three seconds; transport progress remains nonblocking |
 
@@ -488,22 +488,24 @@ frame expires and its connection is retired through the existing transport
 policy. The gateway log route admits a due syslog chunk before offering the next
 Protobuf batch; both use the same bounded slot.
 
-BLE advertises `syslog_version:1` when the optional field fits its existing
-summary frame, and requires an explicit request flag before
-sending logs. Existing BLE requests and polling clients continue to receive
-their established sensor protocol. The iOS client negotiates logs only when
-advertised and includes received chunks in its existing recording output.
-Legacy collector readers accept `kind:"syslog"` alongside `kind:"summary"`; see the
+BLE advertises `syslog_version:1` and, when space permits, `syslog_protobuf:1`.
+The iOS client negotiates binary log streaming on compatible firmware and saves
+the same native bytes in recordings. Legacy requests continue receiving JSON.
+For a compatible TLS collector over a configured IP route, add
+`--collector-log-format protobuf` to the existing collector arguments. JSON
+remains the default for older collectors. Sensor summaries keep their JSON
+format in both cases. The unified gateway route selected with `--collector-logs`
+uses its own NXL1 framing and does not require this option. See the
 [telemetry wire contract](../../service/navigation/README.md#diagnostic-byte-stream).
 Logs never update sensor timestamps, freshness or sample counts.
 
 RAMLOG retention is best effort. When producers outrun the reader, old **bytes**
 are overwritten; a chunk can start or end inside UTF-8 or a line, and native C
-messages can interleave between their buffered writes. The hex envelope
-preserves the bytes it reads. Its `seq` counts admitted chunks within this app
+messages can interleave between their buffered writes. Both encodings
+preserve the bytes they read. The sequence counts admitted chunks within this app
 invocation, survives joined communications restarts, and wraps as a `u64`.
-`lost:null` means native overwrite loss is unknown, not zero. A sequence gap can
-also arise from a failed transport or a change of destination. This is a
+An absent Protobuf `lost_bytes` field (JSON `lost:null`) means the native
+overwrite count is unknown. A sequence gap can also arise from a failed transport or a change of destination. This is a
 diagnostic stream, not an audit log or an acknowledgment of remote persistence.
 
 A configured reader that cannot open prevents normal startup. A hard read

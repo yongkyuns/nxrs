@@ -21,7 +21,7 @@ toolchain with a different wide-character model is rejected.
 
 The [NuttX POSIX/libc patch](../libc/patches/0008-nuttx-posix-clock-scheduler-syslog.patch) declares clock setting and scalar thread priority, and corrects the native `timeval.tv_usec` field on LP64. Rust std already uses that structure for socket timeout operations, so the corrected libc layout supplies its NuttX fix without extending the public std API. The ABI gate checks the compiled libc used by std and the direct OS caller.
 
-Current SDK context patches are 0013–0019. The native channel and parker
+Current SDK context patches are 0013–0020. The native channel and parker
 implementation bodies are unchanged. Explicit preparation of the older SDKs
 remains available for the frozen compiler/std proposals; it does not relabel
 those proposals or their measured results as current-toolchain qualification.
@@ -30,6 +30,26 @@ These are compatibility fixes for the selected NuttX ABI. The channel and
 parking implementations below make separate choices about RTOS scheduling and
 handoff costs. Upstream [bounded channels](https://doc.rust-lang.org/std/sync/mpsc/)
 already provide a preallocated buffer of fixed size.
+
+## Fixed-precision float formatting
+
+[Patch 0020](patches/0020-nuttx-bounded-fixed-precision.patch) adds a
+NuttX-only fast path in `core::fmt` for `Display` and precision-bearing
+`Debug`. For zero through seven fractional places, it rounds the exact binary
+significand to a scaled `u64`, generates digits with Rust's existing integer
+formatter and applies the existing sign and padding rules. The full formatter
+handles precision and magnitudes outside that range. The fallback has its
+own non-inlined stack frame so the normal path does not reserve its 1 KiB
+scratch buffer. Standard shortest and exponential formatting retain their
+original implementation.
+
+Both current pinned SDKs share the same checked input and output source blobs.
+Preparation records the patch and validates them when using a shared SDK.
+Desktop toolchains and the frozen legacy NuttX comparison SDKs do not receive
+this patch. The [syslog fixture](../../tests/nuttx-std/syslog/README.md) checks
+standard formatting against a digest produced by unmodified desktop Rust,
+including special values, rounding boundaries, padding, and fallback. It also
+checks physical timing, stack and native allocation requests.
 
 ## Immediate allocation failure
 

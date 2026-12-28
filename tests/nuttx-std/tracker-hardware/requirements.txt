@@ -3,3 +3,5 @@ esptool==5.0.2
 pyserial==3.5
 pillow==13.0.0
 zxing-cpp==3.0.0
+protobuf==6.33.6
+grpcio-tools==1.76.0

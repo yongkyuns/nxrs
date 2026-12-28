@@ -11,7 +11,7 @@ SDKs remain intact.
 | Dependency | Change and scope |
 | --- | --- |
 | [NuttX and NuttX Apps](#nuttx) | NuttX firmware builds apply the registered OS and Apps series for target integration and fixes such as driver lifetimes, networking, and clock behavior. |
-| [Rust `std` and `libc`](#rust-llvm-and-std) | NuttX firmware rebuilds the target standard library with changes to startup, synchronization, and I/O. The patched `libc` supplies layouts and constants that match the NuttX headers. |
+| [Rust `std` and `libc`](#rust-llvm-and-std) | NuttX firmware rebuilds the target standard library with changes to startup, synchronization, fixed-precision formatting, and I/O. The patched `libc` supplies layouts and constants that match the NuttX headers. |
 | [Xtensa LLVM](../upstream/rust-llvm/README.md) | Standard ESP32-S3 builds use the pinned Espressif Rust SDK. NXRS's opt-in compiler builds evaluate code-generation changes such as hardware loops and instruction scheduling. |
 | [Espressif HAL](#espressif-sdk-compatibility) and [MCUboot](#mcuboot-and-image-signing) | ESP32-S3 builds patch the SDK HAL selected by NuttX. Signed MCUboot profiles also apply bootloader-specific changes. |
 | [ESP-DL](../upstream/esp-dl/README.md), [MicroFlow](../upstream/microflow/README.md), and [`ppproto`](../upstream/ppproto/README.md) | Selected detector builds use the ESP-DL numerical port or local MicroFlow padding and convolution changes. Cellular builds use the HAL’s declared `ppproto` dependency for LCP echo handling and its updated `heapless` dependency. |
@@ -468,6 +468,9 @@ sanitization, startup `SIG_IGN` and the libc override. Rust 1.100 moved the
 main-thread identity publication before `sys::init`; the new context patch
 preserves that order while limiting identity publication to one call per image.
 Both SDKs use the same channel and parker implementation bodies.
+The [NuttX core fixed-precision patch](../upstream/rust-std/README.md#fixed-precision-float-formatting)
+uses bounded numeric conversion for ordinary float display while retaining
+standard semantics and the full-range fallback.
 
 The [independent runtime comparisons](../tests/nuttx-std/channels/README.md#independent-runtime-comparisons)
 reverse one change at a time in a private qualification SDK: the bounded queue,

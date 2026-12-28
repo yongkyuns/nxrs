@@ -97,6 +97,7 @@ impl Options {
         let mut pin = None;
         let mut report_interval = None;
         let mut collector_logs = false;
+        let mut collector_log_format = None;
         let mut tile_relay = None;
         let mut tile_pin = None;
         let mut time_relay = None;
@@ -133,6 +134,13 @@ impl Options {
                         .filter(|kib| (4..=1_048_576).contains(kib))
                         .ok_or(io::ErrorKind::InvalidInput)?;
                     options.log_segment_bytes = kib * 1024;
+                }
+                "--collector-log-format" => {
+                    collector_log_format = Some(match value(&mut args)?.as_str() {
+                        "json" => logging::wire::Encoding::Json,
+                        "protobuf" => logging::wire::Encoding::Protobuf,
+                        _ => return Err(io::ErrorKind::InvalidInput.into()),
+                    });
                 }
                 "--cellular-report-secs" | "--collector-report-secs" => {
                     let seconds = value(&mut args)?
@@ -189,24 +197,35 @@ impl Options {
             }
         }
         let collector = match (collector, pin) {
-            (None, None) if report_interval.is_none() && !collector_logs => None,
+            (None, None)
+                if report_interval.is_none()
+                    && !collector_logs
+                    && collector_log_format.is_none() =>
+            {
+                None
+            }
             (Some(address), Some(pin)) => Some(Collector {
                 endpoint: Endpoint::parse(&address, &pin)?,
                 interval: report_interval.unwrap_or(Duration::from_secs(60)),
                 logs: collector_logs,
+                log_format: collector_log_format.unwrap_or_default(),
             }),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--collector and --collector-pin require each other. Report intervals and --collector-logs require a collector",
+                    "--collector and --collector-pin require each other. Report intervals and log routes require a collector",
                 ));
             }
         };
         if collector_logs
-            && ((options.ble && options.log_dir.is_none()) || report_interval.is_some())
+            && ((options.ble && options.log_dir.is_none())
+                || report_interval.is_some()
+                || collector_log_format.is_some())
         {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput,
-                "--collector-logs with BLE requires a persistent log directory; summary report intervals are separate routes"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "--collector-logs with BLE requires a persistent log directory; summary report intervals and log formats are separate routes",
+            ));
         }
         options.relays.map = match (tile_relay, tile_pin) {
             (None, None) => None,
@@ -343,7 +362,8 @@ fn sensor_event(
 pub(super) const USAGE: &[&str] = &[
     "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble]",
     "  [--cellular-apn APN] [--wifi-ssid SSID (--wifi-open | --wifi-password-file PATH)]",
-    "  [--collector IPv4:PORT --collector-pin SHA256 [--collector-report-secs 1..86400 | --collector-logs]]",
+    "  [--collector IPv4:PORT --collector-pin SHA256]",
+    "  [--collector-report-secs 1..86400] [--collector-log-format json|protobuf] | --collector-logs",
     "  [--log-dir PATH [--log-segment-kib 4..1048576]]",
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
@@ -1277,6 +1297,40 @@ mod tests {
         let timed = |secs| parse(&[&args[..], &["--cellular-report-secs", secs]].concat());
         assert!(timed("0").is_err());
         assert!(timed("86401").is_err());
+        assert!(parse(&["--collector-log-format", "protobuf"]).is_err());
+        assert!(parse(&[&args[..], &["--collector-log-format", "bad"]].concat()).is_err());
+        let binary = parse(&[&args[..], &["--collector-log-format", "protobuf"]].concat()).unwrap();
+        assert!(
+            parse(
+                &[
+                    &args[..],
+                    &["--collector-logs", "--collector-log-format", "protobuf"]
+                ]
+                .concat()
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                &[
+                    &args[..],
+                    &["--collector-logs", "--ble", "--log-dir", "/mnt/NXRSLOG"]
+                ]
+                .concat()
+            )
+            .unwrap()
+            .collector
+            .unwrap()
+            .logs
+        );
+        assert_eq!(
+            binary.collector.unwrap().log_format,
+            logging::wire::Encoding::Protobuf
+        );
+        assert_eq!(
+            parse(&args).unwrap().collector.unwrap().log_format,
+            logging::wire::Encoding::Json
+        );
         assert_eq!(
             timed("5").unwrap().collector.unwrap().interval,
             Duration::from_secs(5)

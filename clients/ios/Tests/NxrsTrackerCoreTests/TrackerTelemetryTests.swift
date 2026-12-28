@@ -200,6 +200,30 @@ final class TrackerTelemetryTests: XCTestCase {
 }
 
 extension TrackerTelemetryTests {
+    func testProtobufSyslogNegotiationAndMixedStream() throws {
+        let dashboard = #"{"v":1,"export_version":5,"syslog_version":1,"syslog_protobuf":1,"temperature_version":1,"imu":[{"state":"waiting"},{"state":"waiting"}],"gnss":{"state":"waiting"}}"# + "\n"
+        let telemetry = try JSONDecoder().decode(TrackerTelemetry.self, from: Data(dashboard.utf8))
+        XCTAssertEqual(TrackerExportFrames.negotiatedRequest(telemetry: telemetry, relay: false).last, 0x97)
+        XCTAssertEqual(TrackerExportFrames.negotiatedRequest(telemetry: telemetry, relay: true).last, 0x98)
+        let legacy = try JSONDecoder().decode(TrackerTelemetry.self, from: Data(dashboard.replacingOccurrences(of: "\"syslog_protobuf\":1,", with: "").utf8))
+        XCTAssertEqual(TrackerExportFrames.negotiatedRequest(telemetry: legacy, relay: false).last, 0x95)
+        let binary = Data([0xa8, 1, 8, 0, 8, 0, 18, 4, 0, 0xff, 10, 0xc3])
+        let json = Data((#"{"v":1,"kind":"syslog","seq":1,"lost":null,"hex":"00ff0ac3"}"# + "\n").utf8)
+        var parser = TrackerExportFrames()
+        var chunks: [TrackerSyslog] = []
+        var snapshots = 0
+        for byte in binary + Data(dashboard.utf8) + json {
+            try parser.receive(Data([byte]), snapshot: { _ in snapshots += 1 }, measurement: { _ in XCTFail("log became a sensor sample") }, syslog: { chunks.append($0) })
+        }
+        XCTAssertEqual(snapshots, 1)
+        XCTAssertEqual(chunks.map(\.sequence), [0, 1])
+        XCTAssertEqual(chunks.map(\.hex), ["00ff0ac3", "00ff0ac3"])
+        for malformed in [Data([0xa8, 2, 8, 0]), Data([0xa8, 1, 110, 0]), Data([0xa8, 1, 5, 0, 18, 3, 0, 1, 2]), Data([0xa8, 1, 7, 0, 8, 0, 18, 1, 0, 24, 0])] {
+            var rejected = TrackerExportFrames()
+            XCTAssertThrowsError(try rejected.receive(malformed, snapshot: { _ in XCTFail() }, measurement: { _ in XCTFail() }, syslog: { _ in XCTFail() }))
+        }
+    }
+
     func testNegotiatedSyslogChunksPreserveArbitraryBytesWithoutBecomingSensorUpdates() throws {
         XCTAssertEqual(TrackerExportFrames.includingSyslog(TrackerExportFrames.timedRequest),
                        Data([0x4e, 0x58, 0x52, 0x53, 0x83]))

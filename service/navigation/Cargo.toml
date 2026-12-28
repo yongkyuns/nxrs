@@ -31,7 +31,7 @@ nxrs-connectivity-service = { path = "../connectivity", default-features = false
 nxrs-tls = { path = "../../shared/tls", optional = true }
 nxrs-map-service = { path = "../../shared/map", optional = true }
 nxrs-text = { path = "../../shared/text", optional = true }
-nxrs-log-router = { path = "../logging", optional = true }
+nxrs-log-router = { path = "../logging", optional = true, features = ["telemetry"] }
 ryu = { version = "1", features = ["small"], optional = true }
 
 [build-dependencies]
@@ -39,7 +39,7 @@ nxrs-protobuf-codegen = { path = "../../tools/protobuf-codegen", optional = true
 
 [dev-dependencies]
 nxrs-messaging = { path = "../../shared/messaging", features = ["probe"] }
-nxrs-log-router = { path = "../logging" }
+nxrs-log-router = { path = "../logging", features = ["telemetry"] }
 nxrs-device = { path = "../../platform", features = ["imu", "gnss"] }
 nxrs-simulation = { path = "../../shared/simulation" }
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }

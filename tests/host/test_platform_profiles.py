@@ -240,6 +240,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **expected["esp32s3-camera-stream-startup"], "audio": "nuttx",
                 }
                 expected["m5stack-cores3-tracker"] = expected["m5stack-cores3-dual-imu"]
+                expected["cores3-syslog-qualification"] = expected["m5stack-cores3-dual-imu"]
+                expected["cores3-syslog-allocations"] = expected["cores3-syslog-qualification"]
                 expected["cores3-main-radio-replay"] = expected["m5stack-cores3-dual-imu"]
                 expected["cores3-tracker-development-pairing"] = expected["m5stack-cores3-dual-imu"]
                 expected["cores3-radio-rapid-replay"] = expected["cores3-main-radio-replay"]
@@ -256,7 +258,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-ram-syslog"] = {
                     **expected["esp32s3-qemu-tracker-upload"], "syslog": "nuttx",
                 }
-                for name in ("mps2-an521-ram-syslog", "esp32s3-qemu-ram-syslog-smp"):
+                for name in ("mps2-an521-ram-syslog", "mps2-an521-syslog-allocations",
+                             "esp32s3-qemu-ram-syslog-smp"):
                     expected[name] = {"imu": "mock", "gnss": "mock", "syslog": "nuttx", "execution": "nuttx"}
                 expected["esp32s3-qemu-tracker-coexist"] = {
                     **expected["esp32s3-qemu-tracker-upload"], "ble": "nuttx", "execution": "nuttx",

@@ -1,8 +1,9 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
 use super::Endpoint;
 use connectivity::AdmittedRoute;
+use logging::wire::Encoding as LogEncoding;
 use navigation::telemetry::export::CaptureLog;
-use navigation::telemetry::{collector::Reports, Capture, Snapshot};
+use navigation::telemetry::{Capture, Snapshot, collector::Reports, wire::Frame};
 use std::io;
 use std::time::{Duration, Instant};
 use telemetry::collector::{Upload, UploadError};
@@ -19,6 +20,7 @@ pub struct Collector {
     pub endpoint: Endpoint,
     pub interval: Duration,
     pub logs: bool,
+    pub log_format: LogEncoding,
 }
 
 struct Retry {
@@ -95,6 +97,7 @@ impl Delivery<'_> {
 pub(super) struct Output<'a> {
     endpoint: Endpoint,
     delivery: Delivery<'a>,
+    log_format: LogEncoding,
     route: Option<AdmittedRoute>,
     dial: Option<TcpDial>,
     upload: Option<Upload<'a>>,
@@ -126,6 +129,7 @@ impl<'a> Output<'a> {
                         .expect("report interval validated before spawn"),
                 )
             },
+            log_format: config.log_format,
             route: None,
             dial: None,
             upload: None,
@@ -231,7 +235,12 @@ impl<'a> Output<'a> {
         }
         let admitted = match &mut self.delivery {
             Delivery::Summary(reports) => {
-                upload.offer_frame(reports, now, || logging::wire::syslog_frame(sequence, read))
+                upload.offer_frame(reports, now, || match self.log_format {
+                    LogEncoding::Json => logging::wire::syslog_frame(sequence, read)
+                        .map(|frame| frame.map(Frame::Text)),
+                    LogEncoding::Protobuf => logging::wire::protobuf_frame(sequence, read)
+                        .map(|frame| frame.map(Frame::Binary)),
+                })
             }
             Delivery::Logs(logs) => logs.stream.offer_syslog(now, read),
             Delivery::Persistent(_) => Ok(false),

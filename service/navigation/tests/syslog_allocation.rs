@@ -45,6 +45,19 @@ impl Write for Peer {
     }
 }
 
+fn log_frame(
+    encoding: logging::wire::Encoding,
+    sequence: u64,
+    read: impl FnOnce(&mut [u8]) -> std::io::Result<usize>,
+) -> std::io::Result<Option<navigation::telemetry::wire::Frame<288>>> {
+    use logging::wire::{protobuf_frame, syslog_frame, Encoding};
+    use navigation::telemetry::wire::Frame;
+    match encoding {
+        Encoding::Json => syslog_frame(sequence, read).map(|frame| frame.map(Frame::Text)),
+        Encoding::Protobuf => protobuf_frame(sequence, read).map(|frame| frame.map(Frame::Binary)),
+    }
+}
+
 fn sample() -> Snapshot {
     Snapshot {
         imu: [Reading::Waiting; 2],
@@ -53,30 +66,25 @@ fn sample() -> Snapshot {
     }
 }
 
-fn path() {
+fn path(encoding: logging::wire::Encoding) {
     let now = Instant::now();
     let mut reports = Reports::new(Duration::from_secs(60), now).unwrap();
     assert!(!reports
-        .offer_frame(now, || logging::wire::syslog_frame(
-            0,
-            |_| panic!("due summary has priority")
-        ))
+        .offer_frame(now, || log_frame(encoding, 0, |_| panic!(
+            "due summary has priority"
+        )))
         .unwrap());
     reports.service(&mut Peer::new(288), now, sample).unwrap();
     assert!(reports
-        .offer_frame(now, || logging::wire::syslog_frame(
-            u64::MAX,
-            |bytes| {
-                bytes.fill(0xff);
-                Ok(bytes.len())
-            }
-        ))
+        .offer_frame(now, || log_frame(encoding, u64::MAX, |bytes| {
+            bytes.fill(0xff);
+            Ok(bytes.len())
+        }))
         .unwrap());
     assert!(!reports
-        .offer_frame(now, || logging::wire::syslog_frame(
-            1,
-            |_| panic!("only one retained frame")
-        ))
+        .offer_frame(now, || log_frame(encoding, 1, |_| panic!(
+            "only one retained frame"
+        )))
         .unwrap());
     let mut peer = Peer::new(7);
     assert!(!reports
@@ -92,42 +100,42 @@ fn path() {
             .service(&mut peer, now, || panic!("no summary due"))
             .unwrap();
     }
-    assert!(peer.bytes[..peer.len].starts_with(
-        b"{\"v\":1,\"kind\":\"syslog\",\"seq\":18446744073709551615,\"lost\":null,\"hex\":\""
-    ));
-    assert!(peer.bytes[..peer.len].ends_with(b"\"}\n"));
+    match encoding {
+        logging::wire::Encoding::Json => {
+            assert!(peer.bytes[..peer.len].starts_with(
+                b"{\"v\":1,\"kind\":\"syslog\",\"seq\":18446744073709551615,\"lost\":null,\"hex\":\""
+            ));
+            assert!(peer.bytes[..peer.len].ends_with(b"\"}\n"));
+        }
+        logging::wire::Encoding::Protobuf => {
+            assert_eq!(peer.len, 113);
+            assert_eq!(&peer.bytes[..4], &[0xa8, 1, 109, 0]);
+            assert_eq!(&peer.bytes[17..peer.len], &[0xff; 96]);
+        }
+    }
 
     assert!(!reports
-        .offer_frame(now, || logging::wire::syslog_frame(1, |_| Ok(
-            0
-        )))
+        .offer_frame(now, || log_frame(encoding, 1, |_| Ok(0)))
         .unwrap());
     for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::Interrupted] {
         assert!(!reports
-            .offer_frame(now, || logging::wire::syslog_frame(
-                1,
-                |_| Err(kind.into())
-            ))
+            .offer_frame(now, || log_frame(encoding, 1, |_| Err(kind.into())))
             .unwrap());
     }
     assert_eq!(
         reports
-            .offer_frame(now, || logging::wire::syslog_frame(
-                1,
-                |_| Err(io::Error::from_raw_os_error(5))
-            ))
+            .offer_frame(now, || log_frame(encoding, 1, |_| Err(
+                io::Error::from_raw_os_error(5)
+            )))
             .unwrap_err()
             .raw_os_error(),
         Some(5)
     );
     assert!(reports
-        .offer_frame(now, || logging::wire::syslog_frame(
-            1,
-            |bytes| {
-                bytes[0] = b'a';
-                Ok(1)
-            }
-        ))
+        .offer_frame(now, || log_frame(encoding, 1, |bytes| {
+            bytes[0] = b'a';
+            Ok(1)
+        }))
         .unwrap());
     assert_eq!(
         reports
@@ -142,12 +150,18 @@ fn path() {
 
 fn main() {
     begin_measurement();
-    for phase in ["first", "repeated"] {
-        let before = ALLOCATOR.snapshot();
-        path();
-        let after = ALLOCATOR.snapshot();
-        after.no_allocator_calls_since(before).unwrap();
-        after.report(before, "telemetry", "syslog-chunk", phase);
+    use logging::wire::Encoding;
+    for (encoding, case) in [
+        (Encoding::Json, "syslog-chunk"),
+        (Encoding::Protobuf, "syslog-protobuf"),
+    ] {
+        for phase in ["first", "repeated"] {
+            let before = ALLOCATOR.snapshot();
+            path(encoding);
+            let after = ALLOCATOR.snapshot();
+            after.no_allocator_calls_since(before).unwrap();
+            after.report(before, "telemetry", case, phase);
+        }
     }
     let before = ALLOCATOR.snapshot();
     let owned = std::hint::black_box(String::from("allocated diagnostic control"));

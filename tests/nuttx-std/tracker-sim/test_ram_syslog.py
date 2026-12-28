@@ -97,6 +97,29 @@ class CollectorTests(unittest.TestCase):
                 connection, event, _ = server.events.get_nowait()
                 self.assertEqual((connection, event), (1, 'invalid'))
 
+    def test_mixed_binary_and_json_logs_use_existing_byte_record(self):
+        # Independent standard Protobuf bytes: sequence 0, four arbitrary bytes.
+        binary = bytes.fromhex('a80108000800120400ff0ac3')
+        legacy = b'{"v":1,"kind":"syslog","seq":1,"lost":null,"hex":"6162"}\n'
+        handler, server = receiver(binary + legacy + binary[:7])
+        handler.handle()
+        self.assertEqual(server.events.get_nowait()[1], 'secure')
+        self.assertEqual(server.events.get_nowait(), (1, 'syslog', (binary,
+            {'v': 1, 'kind': 'syslog', 'seq': 0, 'lost': None, 'hex': '00ff0ac3'})))
+        self.assertEqual(server.events.get_nowait()[2][0], legacy)
+        self.assertEqual(server.events.get_nowait(), (1, 'partial', 7))
+
+    def test_invalid_protobuf_never_reaches_log_owner(self):
+        for raw in (bytes.fromhex('a80205000800120161'),
+                    bytes.fromhex('a801070008001201611800'),
+                    bytes.fromhex('a80105000800180000')):
+            with self.subTest(raw=raw):
+                handler, server = receiver(raw)
+                with self.assertRaises(ValueError):
+                    handler.handle()
+                self.assertEqual(server.events.get_nowait()[1], 'secure')
+                self.assertEqual(server.events.get_nowait()[1], 'invalid')
+
     def test_wrong_pin_rejects_partial_application_bytes(self):
         handler, server = receiver(b'{"v":1')
         handler.handle()
