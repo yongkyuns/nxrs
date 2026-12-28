@@ -456,7 +456,12 @@ a separate qualification step.
 
 With bounded native TCP send buffers and the measured communications stack
 adjustment, the matched production build added 2,224 linked text bytes,
-728 static DRAM bytes and 2 KiB of worker stack reservation. The packed
+728 static DRAM bytes and 2 KiB of worker stack reservation for the full-rate
+gateway and archive upload paths. Ordinary BLE and summary delivery reserve
+the existing 19 KiB stack; the extended paths reserve 21 KiB. The matched
+SIL coexistence test retained the original 292 KiB PSRAM peak limit with a
+measured 298,584-byte peak and 19.4% minimum communications stack headroom.
+The packed
 firmware image grew by eight bytes because of section alignment.
 
 ## System logs through telemetry
