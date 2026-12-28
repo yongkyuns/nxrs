@@ -44,6 +44,7 @@
           "binding": {"type": "string", "description": "Board resource binding. The BSP supplies its controller kind and registered path.", "minLength": 1},
           "frequency": {"type": "integer", "description": "I²C or SPI bus frequency in Hz. The connected device driver constrains allowed values.", "minimum": 1, "maximum": 4294967295},
           "baud": {"type": "integer", "description": "UART line speed in bits per second. Device bindings constrain the allowed values.", "minimum": 1, "maximum": 4294967295},
+          "readback-of": {"type": "string", "description": "PWM resource ID observed by a GPIO interrupt on the same pad. The BSP must support readback.", "minLength": 1},
           "kconfig": {
             "type": "object",
             "description": "Native pin symbol values, in the BSP pin numbering namespace. A changed table replaces the entire inherited pin assignment.",
@@ -178,17 +179,11 @@
     },
     "kconfig": {
       "type": "object",
-      "description": "Native Kconfig requests and assertions. Symbols omit the CONFIG_ prefix.",
+      "description": "Native Kconfig requests. Symbols omit the CONFIG_ prefix.",
       "properties": {
         "values": {
           "type": "object",
           "description": "Request a native symbol value.",
-          "additionalProperties": {"type": ["boolean", "integer", "string"], "description": "Native Kconfig literal or \"default\" to release the inherited setting."},
-          "propertyNames": {"pattern": "^[A-Z][A-Za-z0-9_]*$"}
-        },
-        "require": {
-          "type": "object",
-          "description": "Assert the effective native symbol value.",
           "additionalProperties": {"type": ["boolean", "integer", "string"], "description": "Native Kconfig literal or \"default\" to release the inherited setting."},
           "propertyNames": {"pattern": "^[A-Z][A-Za-z0-9_]*$"}
         }
@@ -332,11 +327,11 @@
       "type": "object",
       "description": "PWM output and GPIO input observation.",
       "properties": {
-        "pwm-device": {"type": "string", "description": "PWM device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
-        "input-device": {"type": "string", "description": "GPIO input device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"}
+        "pwm": {"type": "string", "description": "ID of the PWM output resource.", "minLength": 1},
+        "input": {"type": "string", "description": "ID of the rising-edge GPIO interrupt resource.", "minLength": 1}
       },
       "additionalProperties": false,
-      "required": ["pwm-device", "input-device"]
+      "required": ["pwm", "input"]
     },
     "console": {
       "type": "object",

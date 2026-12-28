@@ -28,13 +28,7 @@ ESP32S3_USBSERIAL = true
 OTHER_SERIAL_CONSOLE = true
 BOARDCTL = true
 BOARDCTL_RESET_CAUSE = true
-DEV_GPIO = true
-ESPRESSIF_GPIO_IRQ = true
-ESP32S3_DEVKIT_GPIO_IRQ_RISING = true
 PIPES = true
-ESPRESSIF_LEDC = true
-ESPRESSIF_LEDC_TIMER0 = true
-ESPRESSIF_LEDC_GPIO_READBACK = true
 ESPRESSIF_ADC = true
 ESPRESSIF_ADC_1 = true
 ESPRESSIF_ADC_1_MODE_ONE_SHOT = true
@@ -48,7 +42,6 @@ ESP32S3_SPIFLASH_AUTO_BRINGUP = false
 LIBC_LOCALTIME = false
 WATCHDOG_AUTOMONITOR = false
 WATCHDOG_PANIC_NOTIFIER = false
-GPIO_LOWER_HALF = false
 NSH_PIPELINE = false
 ESPRESSIF_ADC_1_CH2 = false
 ESPRESSIF_ADC_1_CH3 = false
@@ -56,44 +49,9 @@ PTHREAD_STACK_DEFAULT = 16384
 ARCH_INTERRUPTSTACK = 4096
 ESP32S3_STORAGE_MTD_OFFSET = "0xf00000"
 ESP32S3_STORAGE_MTD_SIZE = "0x10000"
-# GPIO14 senses the LEDC waveform on the same pad.
-ESP32S3_DEVKIT_GPIO_IRQ_PIN = 14
-DEV_GPIO_NPOLLWAITERS = 1
-DEV_GPIO_NSIGNALS = 0
-ESPRESSIF_LEDC_CHANNEL0_PIN = 14
-PWM_NCHANNELS = 1
 USEC_PER_TICK = 1000
-
-[kconfig.require]
-ESPRESSIF_SIMPLE_BOOT = true
-ESP32S3_FLASH_16M = true
-RTC = true
-RTC_DRIVER = true
-WATCHDOG = true
-ESP32S3_MWDT0 = true
-ESP32S3_MTD = true
 MTD_PARTITION = true
-BCH = true
-ESP32S3_USBSERIAL = true
-BOARDCTL_RESET_CAUSE = true
-PIPES = true
-DEV_GPIO = true
-ESP32S3_DEVKIT_GPIO_IRQ_PIN = 14
-ESP32S3_DEVKIT_GPIO_IRQ_RISING = true
-DEV_GPIO_NPOLLWAITERS = 1
-PWM_NCHANNELS = 1
-ESPRESSIF_LEDC_CHANNEL0_PIN = 14
-ESPRESSIF_LEDC_GPIO_READBACK = true
-ESPRESSIF_ADC_1_CH0 = true
-ESPRESSIF_ADC_1_CH1 = true
-ESPRESSIF_ADC_1_MODE_ONE_SHOT = true
-ESP32S3_STORAGE_MTD_OFFSET = "0xf00000"
-ESP32S3_STORAGE_MTD_SIZE = "0x10000"
-ESP32S3_SPIFLASH_AUTO_BRINGUP = false
 ESPRESSIF_SECURE_FLASH_ENC_ENABLED = false
-LIBC_LOCALTIME = false
-WATCHDOG_AUTOMONITOR = false
-WATCHDOG_PANIC_NOTIFIER = false
 
 [rtc]
 device = "/dev/rtc0"
@@ -107,12 +65,20 @@ device = "/dev/mtdblock0"
 
 # The PWM and GPIO registrations observe the same GPIO14 pad without a jumper.
 [pulse]
-pwm-device = "/dev/pwm0"
-input-device = "/dev/gpio2"
+pwm = "pwm"
+input = "gpio"
 
 [composition]
 version = 1
 mode = "qualification"
 
-[resources]
+[resources.pwm]
+binding = "pwm0"
+kconfig = { ESPRESSIF_LEDC_CHANNEL0_PIN = 14 }
+
+[resources.gpio]
+binding = "gpio_irq"
+readback-of = "pwm"
+kconfig = { ESP32S3_DEVKIT_GPIO_IRQ_PIN = 14 }
+
 [devices]

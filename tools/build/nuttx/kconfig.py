@@ -179,23 +179,6 @@ def check_requests(model, requests, superseded=()):
     return problems
 
 
-def check_requirements(model, requirements):
-    problems = []
-    for name, value in requirements.items():
-        symbol = model.syms.get(name)
-        if not symbol or not symbol.nodes:
-            problems.append(f"kconfig.require.{name}: unknown symbol")
-        elif decode(symbol, value) is None:
-            problems.append(f"kconfig.require.{name}: invalid {kc.TYPE_TO_STR[symbol.type]} value")
-        else:
-            current = symbol.str_value
-            if symbol.orig_type == kc.STRING:
-                current = '"' + kc.escape(current) + '"'
-            if decode(symbol, value) != decode(symbol, current):
-                problems.append(f"kconfig.require.{name}: expected {value!r}, effective {current!r}")
-    return problems
-
-
 def report(descriptions, problems, board=None):
     for name, history in (board or {}).get("requests", {}).items():
         if name in descriptions:
@@ -276,7 +259,6 @@ def one_shot(request_path):
     warnings = [line for line in native.stderr.splitlines()
                 if line and "set more than once" not in line]
     warnings.extend(check_requests(model, requests))
-    warnings.extend(check_requirements(model, query.get("requirements", {})))
     board = query.get("board")
     warnings.extend(check_board_defaults(model, board))
     report(descriptions, warnings, board)
@@ -327,7 +309,7 @@ class LiveCatalog:
             return entry.tri_value, entry.selection
         return entry.str_value, entry.type, entry.visibility, entry.assignable
 
-    def resolve(self, requests, requirements=None, board=None):
+    def resolve(self, requests, board=None):
         if self.board_problems is None:
             self.board_problems = check_board_defaults(self.model, board)
             self.model.warnings.clear()
@@ -349,7 +331,7 @@ class LiveCatalog:
                         for symbol in changed}
         self.model.warnings.clear()
         report(descriptions, warnings + check_requests(self.model, requests)
-               + check_requirements(self.model, requirements or {}) + self.board_problems, board)
+               + self.board_problems, board)
 
 
 def main():
@@ -362,7 +344,7 @@ def main():
     live = LiveCatalog(new_model())
     for _ in sys.stdin:
         query = json.loads(request_path.read_text())
-        live.resolve(query["requests"], query.get("requirements", {}), query.get("board"))
+        live.resolve(query["requests"], query.get("board"))
         # Make may print progress on stdout before the first response.
         print("nxrs-kconfig-report", flush=True)
 

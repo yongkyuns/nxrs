@@ -279,7 +279,6 @@ int main(void) {
             "SYSTEM_NXRECORDER": True, "ESPRESSIF_I2S0_TX": False,
         }.items():
             self.assertEqual(config["values"].get(key), value, key)
-            self.assertEqual(config["require"].get(key), value, key)
 
 
 

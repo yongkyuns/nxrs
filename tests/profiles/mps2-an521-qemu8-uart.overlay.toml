@@ -4,7 +4,3 @@
 [kconfig.values]
 CMSDK_UART0_RX_IRQ = 49
 CMSDK_UART0_TX_IRQ = 48
-
-[kconfig.require]
-CMSDK_UART0_RX_IRQ = 49
-CMSDK_UART0_TX_IRQ = 48

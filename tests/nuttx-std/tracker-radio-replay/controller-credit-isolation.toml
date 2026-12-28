@@ -2,6 +2,3 @@
 # This is a diagnostic setting, pending independent receive-overload qualification.
 [kconfig.values]
 BLUETOOTH_CNTRL_HOST_FLOW_DISABLE = true
-
-[kconfig.require]
-BLUETOOTH_CNTRL_HOST_FLOW_DISABLE = true

@@ -377,6 +377,7 @@ mod tests {
             Resource::GpioInterrupt {
                 device: "/dev/gpioirq0".into(),
                 trigger: Trigger::Rising,
+                readback_of: None,
             },
         );
         for device in invalid.devices.values_mut() {

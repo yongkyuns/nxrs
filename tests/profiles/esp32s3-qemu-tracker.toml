@@ -40,11 +40,3 @@ NET_MAX_SEND_BUFSIZE = 4096
 # Clear inherited settings that do not apply to this product.
 ESP32S3_SPIRAM = "default"
 SMP = "default"
-
-[kconfig.require]
-NET_IPv4 = true
-NET_UDP = true
-
-# Clear inherited settings that do not apply to this product.
-ESP32S3_SPIRAM = "default"
-SMP = "default"

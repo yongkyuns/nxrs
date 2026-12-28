@@ -133,6 +133,8 @@ shared tooling emits typed resource bindings and a selected factory implementati
 For composed NuttX peripherals, BSP mappings derive required Kconfig and endpoint
 paths from the same profile resource selection. Resource `kconfig` tables name
 native pin symbols, with conflicts checked in the BSP's declared native namespace.
+A GPIO interrupt may declare `readback-of` for a PWM output on the same pin when
+the BSP supports readback. Both resources are available independently.
 NuttX owns port/mux encodings, electrical setup and numeric constraints.
 Explicit Kconfig cannot contradict
 those selections, and the effective NuttX configuration is checked after resolution.
@@ -570,8 +572,8 @@ core or platform knowledge.
 Bindings merge by capability; a TOML overlay may add a capability the base
 leaves unbound, while `"none"` explicitly removes an inherited binding in a
 named child. Other fields and tables replace the parent's value except for
-explicitly documented merge rules. `[kconfig.values]` and `[kconfig.require]`
-merge by native symbol, with `"default"` releasing an inherited entry. Git
+explicitly documented merge rules. `[kconfig.values]`
+merges by native symbol, with `"default"` releasing an inherited entry. Git
 records platform history; named variants represent actual board/product/test
 differences.
 

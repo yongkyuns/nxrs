@@ -19,6 +19,7 @@ compute-core = 1
 [kconfig.values]
 # Capture timestamps use the hardware-backed monotonic clock.
 ESP32S3_SYSTIMER_CLOCK = true
+ESP32S3_TICKLESS = false
 # The combined camera/Wi-Fi code thrashes the 16 KiB instruction cache.
 ESP32S3_INSTRUCTION_CACHE_32KB = true
 # PICO's working tensors need the SDK's PSRAM/cache layout. Keep the flash
@@ -50,6 +51,7 @@ NETUTILS_NETLIB = true
 NETUTILS_DHCPC = true
 NET_BROADCAST = true
 NET_SOCKOPTS = true
+NET_BINDTODEVICE = true
 NETDB_DNSCLIENT = true
 SCHED_CRITMONITOR = true
 WIRELESS_WAPI = false
@@ -99,31 +101,6 @@ NET_ALLOC_DEVIF_CALLBACKS = 0
 SCHED_CRITMONITOR_MAXTIME_THREAD = 0
 
 # Clear inherited settings that do not apply to this product.
-SMP = "default"
-
-[kconfig.require]
-ESP32S3_CAM_XCLK_DRIVE_STRENGTH = 0
-ESP32S3_CAM_DMA_BUFSIZE = 614400
-ESP32S3_INSTRUCTION_CACHE_SIZE = "0x8000"
-ESP32S3_SPIRAM_SPEED_80M = true
-ESP32S3_SPIRAM_SPEED = 80
-ESP32S3_DATA_CACHE_SIZE = "0x10000"
-ESP32S3_DATA_CACHE_LINE_SIZE = 64
-ESP32S3_SPIRAM_MEMTEST = true
-SERIAL_TERMIOS = true
-ESPRESSIF_WIFI = true
-ESPRESSIF_WIFI_STATION = true
-NET_TCP = true
-NET_UDP = true
-NET_BINDTODEVICE = true
-USEC_PER_TICK = 1000
-ESP32S3_SYSTIMER_CLOCK = true
-ESP32S3_TICKLESS = false
-NETINIT_DHCPC = false
-WIRELESS_WAPI = false
-
-# Clear inherited settings that do not apply to this product.
-ESP32S3_SPIRAM = "default"
 SMP = "default"
 
 [wifi]

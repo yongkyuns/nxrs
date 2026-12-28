@@ -23,11 +23,3 @@ BLUETOOTH_TXCONN_STACKSIZE = 3072
 STACK_COLORATION = true
 # Clear inherited settings that do not apply to this product.
 SMP = "default"
-
-[kconfig.require]
-ESP32S3_FLASH_8M = true
-ESP32S3_SPIRAM = true
-ESP32S3_SPIRAM_USER_HEAP = true
-XTENSA_EXTMEM_BSS = true
-# Clear inherited settings that do not apply to this product.
-SMP = "default"

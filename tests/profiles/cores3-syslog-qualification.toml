@@ -3,6 +3,3 @@ extends = "m5stack-cores3-dual-imu"
 
 [kconfig.values]
 LIBC_FLOATINGPOINT = true
-
-[kconfig.require]
-LIBC_FLOATINGPOINT = true

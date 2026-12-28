@@ -35,11 +35,7 @@ MTD_PARTITION = true
 BCH = true
 RP23XX_FLASH_MTD = true
 RP23XX_FLASH_MTD_SAFE_XIP = true
-DEV_GPIO = true
-RASPBERRYPI_PICO_2_GPIO_IRQ_RISING = true
 PIPES = true
-RP23XX_PWM = true
-RP23XX_PWM7 = true
 ANALOG = true
 ADC = true
 RP23XX_ADC = true
@@ -58,8 +54,6 @@ FS_XIPFS = false
 WATCHDOG_AUTOMONITOR = false
 WATCHDOG_PANIC_NOTIFIER = false
 RP23XX_PWM0 = false
-RP23XX_PWM_MULTICHAN = false
-GPIO_LOWER_HALF = false
 RTC_ALARM = false
 LIBC_LOCALTIME = false
 NSH_PIPELINE = false
@@ -69,38 +63,6 @@ RAMLOG_BUFSIZE = 4096
 RP23XX_FLASH_MTD_OFFSET = "0x3f0000"
 RP23XX_FLASH_MTD_SIZE = "0x10000"
 RASPBERRYPI_PICO_2_GPIO_OUTPUT_PIN = 6
-DEV_GPIO_NPOLLWAITERS = 1
-DEV_GPIO_NSIGNALS = 0
-# PWM drives the IRQ pad. RP2350 can sense pad input while PWM owns the mux.
-RP23XX_PWM7A_GPIO = 14
-PWM_NCHANNELS = 1
-
-[kconfig.require]
-BOOT_RUNFROMFLASH = true
-BOARDCTL_RESET_CAUSE = true
-RP23XX_RTC = true
-RTC_DRIVER = true
-WATCHDOG = true
-PIPES = true
-BCH = true
-RP23XX_FLASH_MTD = true
-RP23XX_FLASH_MTD_OFFSET = "0x3f0000"
-RP23XX_FLASH_MTD_SIZE = "0x10000"
-CDCACM_1200BPS_BOOTLOADER = true
-BOARD_USBDEV_BOOTLOADER = true
-RASPBERRYPI_PICO_2_GPIO_OUTPUT_PIN = 6
-RASPBERRYPI_PICO_2_GPIO_IRQ_RISING = true
-DEV_GPIO_NPOLLWAITERS = 1
-RP23XX_PWM7A_GPIO = 14
-PWM_NCHANNELS = 1
-RP23XX_ADC_TEMPERATURE = true
-SMP = false
-BOOT_COPYTORAM = false
-RTC_ALARM = false
-FS_XIPFS = false
-GPIO_LOWER_HALF = false
-WATCHDOG_AUTOMONITOR = false
-WATCHDOG_PANIC_NOTIFIER = false
 
 [rtc]
 device = "/dev/rtc0"
@@ -115,12 +77,19 @@ device = "/dev/rpflash"
 # Match the existing acquisition stack request; measure headroom on the board.
 # PWM7 and GPIO input sense the same GP14 pad without a jumper.
 [pulse]
-pwm-device = "/dev/pwm7"
-input-device = "/dev/gpio14"
+pwm = "pwm"
+input = "gpio"
 
 [composition]
 version = 1
 mode = "qualification"
 
-[resources]
+[resources.pwm]
+binding = "pwm7"
+kconfig = { RP23XX_PWM7A_GPIO = 14 }
+
+[resources.gpio]
+binding = "gpio14"
+readback-of = "pwm"
+
 [devices]

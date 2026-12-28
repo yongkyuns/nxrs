@@ -34,8 +34,8 @@ validates the full range and alignment. Allocation and copying belong in
 session setup, outside deadline-sensitive work.
 
 The NuttX profile must declare the kernel heap as internal and the user heap
-as external in `[memory]`. It must require a flat build and a separate kernel
-heap. The board establishes the physical mapping. The adapter uses common NuttX
+as external in `[memory]`. The build checks for flat execution and a separate
+kernel heap. The board establishes the physical mapping. The adapter uses common NuttX
 allocator and heap-membership APIs. Profiles without a declared mapping
 return `Unsupported`.
 

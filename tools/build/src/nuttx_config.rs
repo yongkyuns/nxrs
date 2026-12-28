@@ -430,6 +430,35 @@ fn cpu_requirements(
     Ok(requirements)
 }
 
+// NuttX derives ARCH_BOARD from its native board choice. The configured
+// identity must still match the profile used to prepare the source tree.
+fn board_requirement(profile: &Profile) -> Option<String> {
+    if profile.native_board().is_some() {
+        return None;
+    }
+    let (board, _) = profile.data["board"].as_str()?.split_once(':')?;
+    Some(format!("\"{board}\""))
+}
+
+fn capability_requirements(profile: &Profile) -> Result<Vec<(&'static str, &'static str)>> {
+    let mut settings = Vec::new();
+    if profile.binding("display") == "nuttx" {
+        let symbols: &[&str] = match profile.display_interface() {
+            "lcddev" => &["LCD", "LCD_DEV"],
+            "ili9342c-spi" => &["SPI_DRIVER", "SPI_EXCHANGE", "SPI_CMDDATA"],
+            interface => return Err(format!("unknown display interface: {interface}")),
+        };
+        settings.extend(symbols.iter().map(|&name| (name, "display")));
+    }
+    if profile.data.pointer("/settings/write-quiescence") == Some(&json!("none")) {
+        settings.push(("RP23XX_FLASH_MTD_SAFE_XIP", "settings.write-quiescence"));
+    }
+    if profile.data.get("memory").is_some() {
+        settings.push(("MM_KERNEL_HEAP", "memory"));
+    }
+    Ok(settings)
+}
+
 fn check_ownership(
     profile: &Profile,
     app: &App,
@@ -525,8 +554,11 @@ fn check_ownership(
     for (key, value) in cpu_requirements(profile, requested)? {
         check(&key, &value, "cpus")?;
     }
-    for (key, value) in profile.data["kconfig"]["require"].as_object().into_iter().flatten() {
-        check(key, value.as_str().ok_or("invalid Kconfig requirement")?, "profile")?;
+    if let Some(board) = board_requirement(profile) {
+        check("ARCH_BOARD", &board, "board")?;
+    }
+    for (key, owner) in capability_requirements(profile)? {
+        check(key, "y", owner)?;
     }
     Ok(())
 }
@@ -536,7 +568,6 @@ pub(crate) struct Configuration {
     requests: BTreeMap<String, Vec<Request>>,
     board_defconfig: Option<PathBuf>,
     requirements: Vec<String>,
-    profile_requirements: BTreeMap<String, String>,
     protected: bool,
     pub mutex_policy: MutexPolicy,
 }
@@ -556,22 +587,10 @@ impl Configuration {
         ] {
             values.insert(key.into(), "n".into());
         }
-        let profile_requirements = p.data["kconfig"]["require"].as_object()
-            .into_iter()
-            .flatten()
-            .map(|(key, value)| {
-                let literal = value.as_str().ok_or("invalid Kconfig requirement")?;
-                Ok((key.clone(), literal.to_owned()))
-            })
-            .collect::<Result<BTreeMap<_, _>>>()?;
-        let mut requirements: Vec<_> = profile_requirements.iter().map(|(key, value)| line(key, value)).collect();
-        if p.binding("display") == "nuttx" {
-            let symbols: &[&str] = match p.display_interface() {
-                "lcddev" => &["LCD", "LCD_DEV"],
-                "ili9342c-spi" => &["SPI_DRIVER", "SPI_EXCHANGE", "SPI_CMDDATA"],
-                interface => return Err(format!("unknown display interface: {interface}")),
-            };
-            requirements.extend(symbols.iter().map(|symbol| line(symbol, "y")));
+        let mut requirements: Vec<_> = capability_requirements(p)?
+            .into_iter().map(|(key, _)| line(key, "y")).collect();
+        if let Some(board) = board_requirement(p) {
+            requirements.push(line("ARCH_BOARD", &board));
         }
         if let Some(settings) = p.data.pointer("/resolved-nuttx-resources/kconfig").and_then(Value::as_object) {
             for (key, value) in settings {
@@ -636,7 +655,6 @@ impl Configuration {
                 board.directory.join("configs").join(&board.configuration).join("defconfig")
             }),
             requirements,
-            profile_requirements,
             protected,
             mutex_policy,
         })
@@ -646,6 +664,7 @@ impl Configuration {
         report["mutex_policy"] = self.mutex_policy.evidence();
         let policy_values = self.mutex_policy.values();
         let cpu = cpu_requirements(profile, &self.requests)?;
+        let capabilities = capability_requirements(profile)?.into_iter().collect::<BTreeMap<_, _>>();
         let symbols = report["symbols"]
             .as_object_mut()
             .ok_or("missing Kconfig catalog")?;
@@ -716,15 +735,15 @@ impl Configuration {
                     },
                 );
                 symbol["ownership"] = json!({"owner":owner,"source":source});
+            } else if name == "ARCH_BOARD" && requirement.is_some() {
+                symbol["ownership"] = json!({"owner":"board", "source":profile.source_of("board"), "value":requirement});
+            } else if let Some(owner) = capabilities.get(name) {
+                symbol["ownership"] = json!({"owner":owner, "source":profile.source_of(owner), "value":"y"});
             } else if requirement.is_some()
                 || name == "SIG_DEFAULT"
                 || (self.protected && name == "TLS_GLOBAL_KEYS")
             {
-                let source = profile.source_of(&format!("kconfig.require.{name}"));
-                symbol["ownership"] = json!({
-                    "owner":if source.is_some() {"profile requirement"} else {"build contract"},
-                    "source":source, "value":requirement
-                });
+                symbol["ownership"] = json!({"owner":"build contract", "value":requirement});
             }
             if !provenance.is_empty() {
                 symbol["provenance"] = json!(provenance);
@@ -880,7 +899,7 @@ fn write_request(
     catalog: bool,
 ) -> Result<()> {
     let requests = requests_json(&configuration.requests);
-    let mut request = json!({"requests": requests, "requirements": configuration.profile_requirements, "catalog": catalog});
+    let mut request = json!({"requests": requests, "catalog": catalog});
     if let Some(source) = &configuration.board_defconfig {
         let defaults = board_defaults(nuttx, source)?;
         let board_config = query.with_file_name("board.config");
@@ -1082,6 +1101,68 @@ mod tests {
             for requirement in expected {
                 assert!(configuration.requirements.iter().any(|value| value == requirement));
             }
+        }
+    }
+
+    #[test]
+    fn resolved_native_board_must_match_profile_selection() {
+        let app = App {
+            manifest: Default::default(),
+            package: "fixture".into(),
+            bin: "fixture".into(),
+            command: "fixture".into(),
+            priority: 100,
+            stack: 8192,
+        };
+        let profile = Profile::from_data(json!({
+            "board":"nrf5340-dk:nsh_cpuapp", "target":"thumbv8m.main-nuttx-eabihf",
+            "math":{"library":"toolchain","f32":"hardware","f64":"software","software-reason":"test input"}
+        }), vec![]);
+        let config = Configuration::assemble(&profile, &app, false, &Options::default()).unwrap();
+        let mut effective = config.values.iter().map(|(k, v)| line(k, v) + "\n").collect::<String>();
+        effective += "CONFIG_BUILD_FLAT=y\nCONFIG_ARCH_BOARD=\"nrf5340-dk\"\n";
+        config.validate(&profile, &effective).unwrap();
+        assert!(config.validate(&profile, &effective.replace("nrf5340-dk", "nrf52840-dk"))
+            .unwrap_err().contains("CONFIG_ARCH_BOARD"));
+    }
+
+    #[test]
+    fn selected_memory_and_settings_require_native_safety_after_resolution() {
+        let app = App {
+            manifest: Default::default(),
+            package: "fixture".into(),
+            bin: "fixture".into(),
+            command: "fixture".into(),
+            priority: 100,
+            stack: 8192,
+        };
+        for (target, policy, symbol, owner) in [
+            ("xtensa-esp32s3-nuttx", json!({"memory":{"kernel":"internal","user":"external"}}),
+             "MM_KERNEL_HEAP", "memory"),
+            ("thumbv8m.main-nuttx-eabihf", json!({"settings":{"write-quiescence":"none"}}),
+             "RP23XX_FLASH_MTD_SAFE_XIP", "settings.write-quiescence"),
+        ] {
+            let mut data = policy;
+            data["target"] = json!(target);
+            data["math"] = json!({"library":"toolchain","f32":"hardware","f64":"software",
+                                  "software-reason":"test input"});
+            let profile = Profile::from_data(data, vec![]);
+            let config = Configuration::assemble(&profile, &app, false, &Options::default()).unwrap();
+            let valid = config.values.iter().map(|(k, v)| line(k, v) + "\n").collect::<String>()
+                + "CONFIG_BUILD_FLAT=y\n" + &line(symbol, "y");
+            config.validate(&profile, &valid).unwrap();
+            let rejected = valid.replace(&line(symbol, "y"), &line(symbol, "n"));
+            assert!(config.validate(&profile, &rejected).unwrap_err().contains(symbol));
+
+            let requests = BTreeMap::from([(symbol.into(), vec![Request {
+                value: "n".into(), source: "overlay".into(), command_line: false, fragment_order: 1,
+            }])]);
+            let error = check_ownership(&profile, &app, &requests, &config.mutex_policy).unwrap_err();
+            assert!(error.contains(owner), "{error}");
+
+            let mut report = json!({"symbols":{(symbol):{}}});
+            config.add_provenance(&profile, &mut report).unwrap();
+            assert_eq!(report["symbols"][symbol]["ownership"]["owner"], owner);
         }
     }
 

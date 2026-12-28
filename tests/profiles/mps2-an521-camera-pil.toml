@@ -46,22 +46,4 @@ MM_BACKTRACE = "default"
 MM_BACKTRACE_DEFAULT = "default"
 SCHED_BACKTRACE = "default"
 UNWINDER_ARM = "default"
-
-[kconfig.require]
-ARCH_ARM = true
-ARCH_BOARD_MPS2_AN521 = true
-NET_TCP = true
-NET_TCPPROTO_OPTIONS = true
-NET_TCP_WRITE_BUFFERS = true
-NET_LOOPBACK = true
-RAM_SIZE = 532480
-STACK_COLORATION = true
-ARCH_FPU = false
-SMP = false
-DISABLE_PTHREAD = false
-DEBUG_SCHED = false
-DEBUG_SCHED_ERROR = false
-NET = true
 UNWINDER_FRAME_POINTER = "default"
-FS_PROCFS_EXCLUDE_MEMINFO = "default"
-FS_PROCFS_EXCLUDE_PROCESS = "default"

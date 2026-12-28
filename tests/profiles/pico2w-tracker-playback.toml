@@ -61,6 +61,3 @@ SYSLOG_BUFFER = true
 SYSLOG_BUFSIZE = 384
 SYSLOG_DEVPATH = '"/dev/kmsg"'
 SYSLOG_CRLF = false
-
-[kconfig.require]
-ARMV8M_STACKCHECK_HARDWARE = true

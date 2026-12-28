@@ -29,7 +29,7 @@ impl FieldKey {
     pub fn native_symbol(&self) -> Option<String> {
         let path: Vec<_> = self.path.iter().map(String::as_str).collect();
         let symbol = match path.as_slice() {
-            ["kconfig", "values" | "require", name] => name,
+            ["kconfig", "values", name] => name,
             ["resources", _, "kconfig", name] => name,
             _ => return None,
         };

@@ -12,8 +12,3 @@ CLOCK_ADJTIME = true
 RTC = false
 RTC_HIRES = false
 USEC_PER_TICK = 100
-
-[kconfig.require]
-USEC_PER_TICK = 100
-RTC = false
-RTC_HIRES = false

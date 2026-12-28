@@ -266,11 +266,7 @@ impl Browser {
                 source_path(root, &field.key.source)
             ));
             if let Some(symbol) = field.key.native_symbol() {
-                let kind = match field.key.path.as_slice() {
-                    [section, table, _] if section == "kconfig" && table == "require" => "requirement",
-                    _ => "request",
-                };
-                lines.push(format!("Native {kind} · {symbol}"));
+                lines.push(format!("Native request · {symbol}"));
             }
             let path = field.key.path.join(".");
             let contextual = self.discovery.as_ref().and_then(|(schema, options)|

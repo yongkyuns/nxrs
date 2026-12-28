@@ -57,11 +57,9 @@ impl Policy {
         }
         let policy = Self { f32_hardware, arm: target.starts_with("thumb"), settings: settings.clone() };
         for (name, expected) in policy.native_settings() {
-            for field in ["values", "require"] {
-                if let Some(value) = profile.data["kconfig"][field].get(&name) {
-                    if value.as_str() != Some(&expected) {
-                        return Err(format!("kconfig.{field}.{name} contradicts the explicit math requirements"));
-                    }
+            if let Some(value) = profile.data["kconfig"]["values"].get(&name) {
+                if value.as_str() != Some(&expected) {
+                    return Err(format!("kconfig.values.{name} contradicts the explicit math requirements"));
                 }
             }
         }

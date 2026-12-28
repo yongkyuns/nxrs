@@ -14,14 +14,13 @@ ADAPTER = ROOT / "tools/build/nuttx/kconfig.py"
 
 
 class NativeModelTest(unittest.TestCase):
-    def resolve(self, seed, requests, cli=(), fragment_order=None, requirements=None, board=None):
+    def resolve(self, seed, requests, cli=(), fragment_order=None, board=None):
         with tempfile.TemporaryDirectory() as name:
             stage = Path(name)
             shutil.copyfile(FIXTURE, stage / "Kconfig")
             (stage / ".config").write_text(seed)
             query = {
                 "catalog": True,
-                "requirements": requirements or {},
                 "requests": {name: [{"value": value, "source": "fixture:1",
                                     "command_line": name in cli,
                                     "fragment_order": (fragment_order or {}).get(name, 1)}]
@@ -68,17 +67,6 @@ class NativeModelTest(unittest.TestCase):
         ))
         self.assertTrue(any("defconfig:" in problem and "being y-selected" in problem
                             for problem in report["problems"]))
-
-    def test_assertions_check_types_and_effective_values_without_assigning(self):
-        report, native = self.resolve("", {}, requirements={"ADDRESS": "0x010", "SELECTED": "n"})
-        self.assertFalse(report["problems"])
-        report, changed = self.resolve("", {}, requirements={
-            "ADDRESS": "0x11", "NONEXISTENT": "n", "LIMIT": '"bad"',
-        })
-        self.assertEqual(changed, native)
-        self.assertIn("kconfig.require.ADDRESS: expected '0x11', effective '0x10'", report["problems"])
-        self.assertIn("kconfig.require.NONEXISTENT: unknown symbol", report["problems"])
-        self.assertIn("kconfig.require.LIMIT: invalid int value", report["problems"])
 
     def test_conditions_choices_and_reverse_dependencies(self):
         report, native = self.resolve(
@@ -178,10 +166,9 @@ class NativeModelTest(unittest.TestCase):
                      "NXRS_KCONFIG_REQUESTS": str(query)},
             ) as worker:
                 for requests in edits:
-                    requirements = {"ADDRESS": "0x010", "FEATURE": "n"}
                     seed = "".join(f"CONFIG_{key}={value}\n" for key, value in requests.items())
                     (stage / ".config").write_text(seed)
-                    query.write_text(json.dumps({"requirements": requirements, "board": board, "requests": {
+                    query.write_text(json.dumps({"board": board, "requests": {
                         key: [{"source": "fixture:1", "value": value, "fragment_order": 1}]
                         for key, value in requests.items()
                     }}))
@@ -190,7 +177,7 @@ class NativeModelTest(unittest.TestCase):
                     self.assertEqual(worker.stdout.readline().strip(), "nxrs-kconfig-report")
                     resolved = json.loads(report.read_text())
                     catalog.update(resolved["symbols"])
-                    expected, config = self.resolve(seed, requests, requirements=requirements,
+                    expected, config = self.resolve(seed, requests,
                                                     board=(board_seed, defaults))
                     self.assertEqual(catalog, expected["symbols"])
                     self.assertEqual(resolved["problems"], expected["problems"])
@@ -217,6 +204,14 @@ class CoreS3Test(unittest.TestCase):
                          "resources.sensor_bus.kconfig.ESP32S3_I2C0_SDAPIN")
         self.assertTrue(any(row["kind"] == "board default" and "/board/configs/nsh/defconfig:" in row["source"]
                             for row in symbols["RAW_BINARY"]["provenance"]))
+        # The BSP and native cache choices supply these derived values.
+        for name, value in {
+            "ESP32S3_FLASH_16M": "y",
+            "ESP32S3_SPIRAM_SIZE": "8388608",
+            "ESP32S3_INSTRUCTION_CACHE_LINE_SIZE": "32",
+            "ESP32S3_DATA_CACHE_LINE_SIZE": "32",
+        }.items():
+            self.assertEqual(symbols[name]["effective"], value, name)
         choice = subprocess.run(args + ["--kconfig-enable", "ESP32S3_DEFAULT_CPU_FREQ_160"],
                                 cwd=ROOT, check=True, capture_output=True, text=True)
         symbols = json.loads(choice.stdout)["symbols"]
@@ -233,6 +228,7 @@ class CoreS3Test(unittest.TestCase):
         self.assertTrue({
             "CONFIG_SMP=y", "CONFIG_SMP_NCPUS=2", "CONFIG_ARCH_PERF_EVENTS=y",
             "CONFIG_ESP32S3_SYSTIMER_CLOCK=y", "CONFIG_ESP32S3_SYSTIMER_PERF=y",
+            "CONFIG_ESP32S3_SPIRAM_SPEED=40", "CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE=32",
             "# CONFIG_PERF_OVERFLOW_CORRECTION is not set",
         }.issubset(settings))
 

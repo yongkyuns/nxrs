@@ -27,15 +27,3 @@ ESPRESSIF_WIFI = false
 ESPRESSIF_BLE = false
 NSH_PIPELINE = false
 USEC_PER_TICK = 1000
-
-[kconfig.require]
-NET = true
-NET_IPv4 = true
-NET_TCP = true
-NET_TCPPROTO_OPTIONS = true
-NET_TCP_WRITE_BUFFERS = true
-NET_LOOPBACK = true
-NET_SOCKOPTS = true
-ESPRESSIF_WIFI = false
-ESPRESSIF_BLE = false
-USEC_PER_TICK = 1000

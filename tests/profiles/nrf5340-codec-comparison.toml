@@ -9,8 +9,3 @@ console = "uart0"
 SYSTEM_NSH = false
 NSH_BUILTIN_APPS = false
 EXAMPLES_HELLO = false
-
-[kconfig.require]
-SYSTEM_NSH = false
-NSH_BUILTIN_APPS = false
-EXAMPLES_HELLO = false

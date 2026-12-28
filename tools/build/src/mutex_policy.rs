@@ -118,16 +118,14 @@ impl MutexPolicy {
         Ok(())
     }
 
-    /// Authored values and requirements cannot contradict the native policy.
+    /// Authored values cannot contradict the native policy.
     pub fn check_profile(&self, profile: &Profile) -> Result<()> {
-        for field in ["values", "require"] {
-            for (key, value) in profile.data["kconfig"][field].as_object().into_iter().flatten() {
-                self.check_request(
-                    key,
-                    value.as_str().ok_or("invalid Kconfig literal")?,
-                    &format!("profile kconfig.{field}.{key}"),
-                )?;
-            }
+        for (key, value) in profile.data["kconfig"]["values"].as_object().into_iter().flatten() {
+            self.check_request(
+                key,
+                value.as_str().ok_or("invalid Kconfig literal")?,
+                &format!("profile kconfig.values.{key}"),
+            )?;
         }
         Ok(())
     }
@@ -274,15 +272,14 @@ mod tests {
     }
 
     #[test]
-    fn typed_values_and_requirements_cannot_hide_a_conflict() {
+    fn typed_values_cannot_hide_a_conflict() {
         let (_temp, app) = entry(false);
         let policy = MutexPolicy::resolve(&app, &Options::default()).unwrap();
         for settings in [
             json!({"values":{"PRIORITY_INHERITANCE":"n"}}),
             json!({"values":{"PTHREAD_MUTEX_DEFAULT_PRIO_NONE":"y"}}),
             json!({"values":{"SEM_PREALLOCHOLDERS":"8"}}),
-            json!({"require":{"PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT":"n"}}),
-            json!({"require":{"PRIORITY_INHERITANCE":"n"}}),
+            json!({"values":{"PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT":"n"}}),
         ] {
             let profile = Profile::from_data(json!({"kconfig":settings}), vec![]);
             assert!(policy
@@ -292,8 +289,8 @@ mod tests {
         }
         let profile = Profile::from_data(
             json!({"kconfig":{
-                "values":{"PRIORITY_INHERITANCE":"y","SEM_PREALLOCHOLDERS":"0"},
-                "require":{"PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT":"y", "SMP":"n"}
+                "values":{"PRIORITY_INHERITANCE":"y","SEM_PREALLOCHOLDERS":"0",
+                          "PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT":"y", "SMP":"n"}
             }}),
             vec![],
         );

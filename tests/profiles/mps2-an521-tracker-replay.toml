@@ -27,9 +27,3 @@ SCHED_BACKTRACE = false
 MM_BACKTRACE = "default"
 MM_BACKTRACE_DEFAULT = "default"
 UNWINDER_ARM = "default"
-
-[kconfig.require]
-ARCH_FPU = false
-ARMV8M_STACKCHECK_HARDWARE = true
-RAM_SIZE = 532480
-USEC_PER_TICK = 10000

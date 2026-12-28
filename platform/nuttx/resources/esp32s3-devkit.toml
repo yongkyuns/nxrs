@@ -114,3 +114,15 @@ ESP32S3_UART0 = "y"
 ESP32S3_UART1 = "y"
 UART0_SERIAL_CONSOLE = "y"
 SERIAL_TERMIOS = "y"
+
+# One configurable PWM output. Native LEDC can also keep the pad input enabled.
+[resources.pwm0]
+kind = "pwm"
+device = "/dev/pwm0"
+pin-settings = ["ESPRESSIF_LEDC_CHANNEL0_PIN"]
+[resources.pwm0.kconfig]
+ESPRESSIF_LEDC = "y"
+ESPRESSIF_LEDC_TIMER0 = "y"
+PWM_NCHANNELS = "1"
+[resources.pwm0.readback]
+ESPRESSIF_LEDC_GPIO_READBACK = "y"

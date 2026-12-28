@@ -32,7 +32,7 @@ pub(crate) fn report(
                     }
                 }
             }
-            if matches!(resource, Resource::GpioInterrupt { .. }) {
+            if matches!(resource, Resource::GpioInterrupt { .. } | Resource::Pwm { .. }) {
                 signals.insert(id, settings);
                 continue;
             }

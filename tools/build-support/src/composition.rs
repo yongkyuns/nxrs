@@ -115,6 +115,32 @@ pub struct GnssBinding<'a> {
 }
 
 impl Composition {
+    /// Check an interrupt endpoint acquired by a capability in addition to
+    /// the sensor instances in this graph.
+    pub(crate) fn validate_interrupt_available(
+        &self,
+        resource: &str,
+        field: &str,
+        origins: &BTreeMap<String, PathBuf>,
+    ) -> Result<()> {
+        let Some(Resource::GpioInterrupt { device, .. }) = self.resources.get(resource) else {
+            return Err(diagnostic(origins, field, "requires a GPIO interrupt resource"));
+        };
+        for (id, sensor) in &self.devices {
+            for (signal, irq) in device_interrupts(sensor) {
+                if self.resources.get(irq).is_some_and(|irq| irq.path() == device) {
+                    return Err(diagnostic_related(
+                        origins,
+                        field,
+                        &[&format!("devices.{id}.{signal}")],
+                        "conflicting exclusive IRQ resource claim",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Identity and aliases are independent of a capability's acquisition API.
     /// Keep these checks shared by profile resolution and static generation.
     pub(crate) fn validate_instances(
@@ -280,7 +306,7 @@ impl Composition {
             Wake::Periodic {} => None,
             Wake::Interrupt { resource } => match self.resources.get(resource)? {
                 Resource::GpioInterrupt { device, .. } => Some(device.as_str()),
-                Resource::I2c { .. } | Resource::Spi { .. } | Resource::Uart { .. } => return None,
+                Resource::I2c { .. } | Resource::Spi { .. } | Resource::Uart { .. } | Resource::Pwm { .. } => return None,
             },
         };
         Some(ImuBinding {
@@ -319,7 +345,13 @@ impl Composition {
 pub(crate) enum Resource {
     I2c { device: String, frequency: u32 },
     Spi { device: String, frequency: u32 },
-    GpioInterrupt { device: String, trigger: Trigger },
+    GpioInterrupt {
+        device: String,
+        trigger: Trigger,
+        #[serde(rename = "readback-of", default, skip_serializing_if = "Option::is_none")]
+        readback_of: Option<String>,
+    },
+    Pwm { device: String },
     Uart { device: String, baud: u32 },
 }
 
@@ -329,6 +361,7 @@ impl Resource {
             Self::I2c { device, .. }
             | Self::Spi { device, .. }
             | Self::GpioInterrupt { device, .. }
+            | Self::Pwm { device }
             | Self::Uart { device, .. } => device,
         }
     }
@@ -338,6 +371,7 @@ impl Resource {
             Self::I2c { .. } => "i2c",
             Self::Spi { .. } => "spi",
             Self::GpioInterrupt { .. } => "gpio-interrupt",
+            Self::Pwm { .. } => "pwm",
             Self::Uart { .. } => "uart",
         }
     }
@@ -823,6 +857,14 @@ pub(crate) fn resolve_with_providers_and_origins(
     Ok(Some(graph))
 }
 
+fn device_interrupts(device: &Device) -> impl Iterator<Item = (&'static str, &String)> {
+    let wake = match &device.wake {
+        Some(Wake::Interrupt { resource }) => Some(("wake.resource", resource)),
+        _ => None,
+    };
+    wake.into_iter().chain(device.pps.as_ref().map(|id| ("pps", id)))
+}
+
 /// Claim physical endpoints once across all capability owners. A shared bus is
 /// reusable; a device address, chip select, UART or IRQ cannot have two owners.
 fn validate_resource_claims(
@@ -833,6 +875,12 @@ fn validate_resource_claims(
 ) -> Result<()> {
     let mut endpoints: BTreeMap<&str, (&str, &Resource)> = BTreeMap::new();
     for (id, resource) in resources {
+        if let Resource::GpioInterrupt { readback_of: Some(output), .. } = resource {
+            if !matches!(resources.get(output), Some(Resource::Pwm { .. })) {
+                return Err(diagnostic(origins, &format!("resources.{id}.readback-of"),
+                    "readback requires a PWM resource"));
+            }
+        }
         let path = match resource {
             Resource::I2c { device, frequency } | Resource::Spi { device, frequency } => {
                 // Resource validity is independent of the declared device
@@ -846,7 +894,7 @@ fn validate_resource_claims(
                 }
                 device
             }
-            Resource::GpioInterrupt { device, .. } | Resource::Uart { device, .. } => device,
+            Resource::GpioInterrupt { device, .. } | Resource::Pwm { device } | Resource::Uart { device, .. } => device,
         };
         if let Some((previous_id, previous)) = endpoints.insert(path, (id, resource)) {
             if (previous != resource
@@ -854,8 +902,8 @@ fn validate_resource_claims(
                     (previous, resource),
                     (Resource::Spi { .. }, Resource::Spi { .. })
                 ))
-                || matches!(previous, Resource::Uart { .. })
-                || matches!(resource, Resource::Uart { .. })
+                || matches!(previous, Resource::Uart { .. } | Resource::Pwm { .. })
+                || matches!(resource, Resource::Uart { .. } | Resource::Pwm { .. })
             {
                 let (related, message) = match (previous, resource) {
                     (Resource::I2c { .. }, Resource::I2c { .. }) => (
@@ -865,6 +913,10 @@ fn validate_resource_claims(
                     (Resource::Uart { .. }, _) | (_, Resource::Uart { .. }) => (
                         format!("resources.{previous_id}.kind"),
                         format!("exclusive UART endpoint {path} is claimed more than once"),
+                    ),
+                    (Resource::Pwm { .. }, _) | (_, Resource::Pwm { .. }) => (
+                        format!("resources.{previous_id}.kind"),
+                        format!("exclusive PWM endpoint {path} is claimed more than once"),
                     ),
                     _ => (
                         format!("resources.{previous_id}.kind"),
@@ -946,7 +998,7 @@ fn validate_resource_claims(
                 "chip-select",
             ),
             Resource::Uart { device: path, .. } => (path, Endpoint::Uart, "bus"),
-            Resource::GpioInterrupt { .. } => {
+            Resource::GpioInterrupt { .. } | Resource::Pwm { .. } => {
                 return Err(diagnostic(
                     origins,
                     &format!("devices.{id}.bus"),
@@ -974,11 +1026,7 @@ fn validate_resource_claims(
                 },
             ));
         }
-        let wake_irq = match &device.wake {
-            Some(Wake::Interrupt { resource }) => Some(("wake.resource", resource)),
-            _ => None,
-        };
-        for (field, resource) in wake_irq.into_iter().chain(device.pps.as_ref().map(|id| ("pps", id))) {
+        for (field, resource) in device_interrupts(device) {
             let irq = resources.get(resource).ok_or_else(|| {
                 diagnostic_related(
                     origins,
@@ -987,7 +1035,7 @@ fn validate_resource_claims(
                     &format!("references unknown IRQ resource {resource}"),
                 )
             })?;
-            let Resource::GpioInterrupt { device: path, trigger } = irq else {
+            let Resource::GpioInterrupt { device: path, trigger, .. } = irq else {
                 return Err(diagnostic_related(
                     origins,
                     &format!("devices.{id}.{field}"),
@@ -1355,6 +1403,7 @@ fn normalize_resources(
             Resource::I2c { device, .. }
             | Resource::Spi { device, .. }
             | Resource::GpioInterrupt { device, .. }
+            | Resource::Pwm { device }
             | Resource::Uart { device, .. } => {
                 *device = normalized_path(device).map_err(|error| {
                     diagnostic(origins, &format!("resources.{id}.device"), &error)

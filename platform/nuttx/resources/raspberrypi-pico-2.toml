@@ -19,3 +19,28 @@ values = { baud = "RP23XX_UART0_BAUD" }
 [resources.uart0.kconfig]
 RP23XX_UART0 = "y"
 SERIAL_TERMIOS = "y"
+
+# The native board registers the fixed GP14 interrupt input.
+[resources.gpio14]
+kind = "gpio-interrupt"
+device = "/dev/gpio14"
+fixed-pin = 14
+properties = { trigger = "rising" }
+[resources.gpio14.kconfig]
+DEV_GPIO = "y"
+GPIO_LOWER_HALF = "n"
+RASPBERRYPI_PICO_2_GPIO_IRQ_RISING = "y"
+DEV_GPIO_NPOLLWAITERS = "1"
+DEV_GPIO_NSIGNALS = "0"
+
+[resources.pwm7]
+kind = "pwm"
+device = "/dev/pwm7"
+pin-settings = ["RP23XX_PWM7A_GPIO"]
+[resources.pwm7.kconfig]
+RP23XX_PWM = "y"
+RP23XX_PWM7 = "y"
+RP23XX_PWM_MULTICHAN = "n"
+PWM_NCHANNELS = "1"
+# RP2350 can sense the pad while PWM owns the mux.
+[resources.pwm7.readback]

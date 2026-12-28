@@ -1593,7 +1593,7 @@ fn native_dry_run_reports_literal_requests_and_preserves_required_configuration(
     fs::write(
         root.0.join("tests/profiles/native-test.toml"),
         "execution = \"nuttx\"\nboard = \"fixture:board\"\ntarget = \"thumbv8m.main-nuttx-eabi\"\n\
-         [math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[kconfig.require]\nREQUIRED_SIZE = 4096\nFORBIDDEN = false\n",
+         [math]\nlibrary='toolchain'\nf32='software'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[hal]\n[kconfig.values]\nBUFFER_SIZE = 4096\n",
     )
     .unwrap();
     let base = [
@@ -1606,14 +1606,19 @@ fn native_dry_run_reports_literal_requests_and_preserves_required_configuration(
         "artifacts",
         "--dry-run",
     ];
-    fs::write(root.0.join("trace.conf"), "CONFIG_REQUIRED_SIZE=8192\n").unwrap();
+    fs::write(root.0.join("trace.conf"), "CONFIG_TLS_NELEM=1\n").unwrap();
     let args: Vec<_> = base.into_iter().chain(["--overlay", "trace.conf"]).collect();
     let error = failure(frontend(&root.0, &root.0, &args));
-    assert!(error.contains("profile requirement") && error.contains("trace.conf:1"), "{error}");
-    fs::write(root.0.join("trace.overlay.toml"), "[kconfig.values]\nREQUIRED_SIZE=8192\n").unwrap();
+    assert!(error.contains("builder requirement") && error.contains("trace.conf:1"), "{error}");
+    fs::write(root.0.join("trace.overlay.toml"), "[kconfig.values]\nTLS_NELEM=1\n").unwrap();
     let args: Vec<_> = base.into_iter().chain(["--overlay", "trace.overlay.toml"]).collect();
     let error = failure(frontend(&root.0, &root.0, &args));
-    assert!(error.contains("profile requirement") && error.contains("kconfig.values.REQUIRED_SIZE"), "{error}");
+    assert!(error.contains("builder requirement") && error.contains("kconfig.values.TLS_NELEM"), "{error}");
+    fs::write(root.0.join("trace.overlay.toml"), "[kconfig.require]\nBUFFER_SIZE=8192\n").unwrap();
+    let error = failure(frontend(&root.0, &root.0, &args));
+    assert!(error.contains("kconfig.require"), "{error}");
+    fs::write(root.0.join("trace.overlay.toml"), "[kconfig.values]\nBUFFER_SIZE=8192\n").unwrap();
+    success(frontend(&root.0, &root.0, &args));
     let error = failure(frontend(
         &root.0,
         &root.0,
@@ -1657,9 +1662,8 @@ fn native_dry_run_reports_literal_requests_and_preserves_required_configuration(
         ("--kconfig-set", "TLS_NELEM=1", "builder requirement"),
         ("--kconfig-set", "NSH_DISABLEBG=n", "builder requirement"),
         ("--kconfig-disable", "DEV_URANDOM", "builder requirement"),
+        ("--kconfig-disable", "FS_LARGEFILE", "builder requirement"),
         ("--kconfig-set", "SIG_DEFAULT=y", "builder requirement"),
-        ("--kconfig-set", "REQUIRED_SIZE=8192", "profile requirement"),
-        ("--kconfig-set", "FORBIDDEN=y", "profile requirement"),
     ] {
         let args: Vec<_> = base.into_iter().chain([option, assignment]).collect();
         let output = frontend(&root.0, &root.0, &args);
