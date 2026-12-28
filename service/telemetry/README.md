@@ -87,8 +87,9 @@ and stored data. The live route's buffers and progress remain independent.
 
 The journal keeps numbered files under `SEGMENTS/`, each at most the selected
 byte limit (maximum 2 MiB). The mounted filesystem determines total retention.
-At each new segment, the worker queries available space through `os::storage`
-and retires whole oldest segments until the next segment fits, leaving 1% of
+At startup and each new segment, the worker queries available space through
+`os::storage` and retires whole oldest segments until the remaining active
+segment fits, leaving 1% of
 the volume free (at least 64 KiB and at most 64 MiB). Each NXL1 frame is
 followed by a little-endian CRC32. The storage owner
 synchronizes writes every second and before rotation; only synchronized frames
@@ -107,7 +108,9 @@ Sealed files are validated as replay reaches them. A legacy `OLD.NXL` and
 the one-time migration can take longer. Invalid checksums, missing files or
 unrecoverable index damage stop the recorder and preserve the affected files.
 Retired unuploaded records remain visible as sequence gaps. Filesystem capacity
-discovery may itself take longer when FAT has invalid free-cluster hints.
+discovery may itself take longer when FAT has invalid free-cluster hints. The
+initial check completes before the storage capture starts, so this work does
+not interrupt an active recording or block the independent live capture.
 
 When upload is selected, the current communications owner takes one 4,096-byte
 batch (16-byte `NXP1` header containing length and last sequence, then complete

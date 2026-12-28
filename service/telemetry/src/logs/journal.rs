@@ -479,7 +479,9 @@ impl<const N: usize> Journal<N> {
             receipt: index.receipt,
             durable: active.len,
             next: active.next,
-            space_pending: active.len == 0,
+            // Resolve cold FAT free-cluster hints before the recorder enables
+            // capture, even if reopening a partially filled segment.
+            space_pending: true,
             active,
             reader: None,
             limit,
@@ -641,7 +643,10 @@ impl<const N: usize> Journal<N> {
             // Reserve filesystem metadata and room for other card users. The
             // reserve grows with the volume, capped at 64 MiB.
             let reserve = (info.total / 100).clamp(64 * 1024, 64 * 1024 * 1024);
-            let required = self.limit.saturating_add(reserve);
+            let required = self
+                .limit
+                .saturating_sub(self.active.len)
+                .saturating_add(reserve);
             if info.total < required {
                 return Err(io::ErrorKind::StorageFull.into());
             }
