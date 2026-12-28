@@ -1631,6 +1631,14 @@ impl Profile {
             }
         }
         let graph = self.composition()?;
+        if self.binding("pulse") == "nuttx" {
+            graph.as_ref().ok_or("pulse requires composition resources")?
+                .validate_interrupt_available(
+                    self.data["pulse"]["input"].as_str().expect("validated pulse input"),
+                    "pulse.input",
+                    &self.origins,
+                )?;
+        }
         if self.binding("gnss") == "nuttx" && graph.as_ref().and_then(Composition::gnss).is_none() {
             return Err("gnss requires device configuration".into());
         }
@@ -2656,6 +2664,33 @@ mod tests {
                 .iter()
                 .any(|line| line.starts_with("cargo:rustc-env=")));
         }
+    }
+
+    #[test]
+    fn pulse_input_cannot_also_be_claimed_as_sensor_readiness() {
+        let temp = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let overlay = temp.0.join("sensor.toml");
+        fs::write(&overlay, r#"
+[hal]
+imu = "nuttx"
+
+[resources.sensor_bus]
+binding = "i2c0"
+frequency = 400000
+kconfig = { ESP32S3_I2C0_SDAPIN = 8, ESP32S3_I2C0_SCLPIN = 9 }
+
+[devices.imu]
+compatible = "bosch,bmi270"
+bus = "sensor_bus"
+address = 0x68
+
+[devices.imu.wake]
+kind = "interrupt"
+resource = "gpio"
+"#).unwrap();
+        let result = Profile::resolve_with_overlays(&root(), "wroom-pulse", &[overlay]);
+        let error = result.err().expect("the shared interrupt claim must fail");
+        assert!(error.contains("pulse.input") && error.contains("exclusive IRQ"), "{error}");
     }
 
     #[test]

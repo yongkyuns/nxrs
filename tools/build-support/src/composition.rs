@@ -115,6 +115,32 @@ pub struct GnssBinding<'a> {
 }
 
 impl Composition {
+    /// Check an interrupt endpoint acquired by a capability in addition to
+    /// the sensor instances in this graph.
+    pub(crate) fn validate_interrupt_available(
+        &self,
+        resource: &str,
+        field: &str,
+        origins: &BTreeMap<String, PathBuf>,
+    ) -> Result<()> {
+        let Some(Resource::GpioInterrupt { device, .. }) = self.resources.get(resource) else {
+            return Err(diagnostic(origins, field, "requires a GPIO interrupt resource"));
+        };
+        for (id, sensor) in &self.devices {
+            for (signal, irq) in device_interrupts(sensor) {
+                if self.resources.get(irq).is_some_and(|irq| irq.path() == device) {
+                    return Err(diagnostic_related(
+                        origins,
+                        field,
+                        &[&format!("devices.{id}.{signal}")],
+                        "conflicting exclusive IRQ resource claim",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Identity and aliases are independent of a capability's acquisition API.
     /// Keep these checks shared by profile resolution and static generation.
     pub(crate) fn validate_instances(
@@ -831,6 +857,14 @@ pub(crate) fn resolve_with_providers_and_origins(
     Ok(Some(graph))
 }
 
+fn device_interrupts(device: &Device) -> impl Iterator<Item = (&'static str, &String)> {
+    let wake = match &device.wake {
+        Some(Wake::Interrupt { resource }) => Some(("wake.resource", resource)),
+        _ => None,
+    };
+    wake.into_iter().chain(device.pps.as_ref().map(|id| ("pps", id)))
+}
+
 /// Claim physical endpoints once across all capability owners. A shared bus is
 /// reusable; a device address, chip select, UART or IRQ cannot have two owners.
 fn validate_resource_claims(
@@ -992,11 +1026,7 @@ fn validate_resource_claims(
                 },
             ));
         }
-        let wake_irq = match &device.wake {
-            Some(Wake::Interrupt { resource }) => Some(("wake.resource", resource)),
-            _ => None,
-        };
-        for (field, resource) in wake_irq.into_iter().chain(device.pps.as_ref().map(|id| ("pps", id))) {
+        for (field, resource) in device_interrupts(device) {
             let irq = resources.get(resource).ok_or_else(|| {
                 diagnostic_related(
                     origins,
