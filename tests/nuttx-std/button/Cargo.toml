@@ -14,7 +14,7 @@ stack-size = 8192
 
 [dependencies]
 nxrs-button = { path = "../../../hal/button" }
-nxrs-device = { path = "../../../platform", features = ["button", "led"] }
+nxrs-device = { path = "../../../platform/device", features = ["button", "led"] }
 nxrs-led = { path = "../../../hal/led" }
 nxrs-messaging = { path = "../../../shared/messaging" }
 

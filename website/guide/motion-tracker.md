@@ -174,7 +174,7 @@ imu = "onboard"
 imu_secondary = "module"
 ```
 
-The [BSP mapping](../../platform/nuttx/resources/esp32s3-devkit.toml) translates
+The [BSP mapping](../../platform/nuttx/esp32s3/wroom/resources/esp32s3-devkit.toml) translates
 `qemu_i2c` to `/dev/i2c0` and native `CONFIG_I2C_DRIVER`. The UART binding
 selects `/dev/ttyS1` for GNSS, and the dashboard profile enables the
 `CONFIG_BLUETOOTH_UART_SHIM` H4 controller on UART2. The profile also selects
@@ -192,9 +192,9 @@ let secondary = device::imu::secondary();
 The sensor composition opens these references through the IMU HAL, wiring the
 portable endpoints shown above.
 
-On the [physical CoreS3 profile](../../platform/cores3/profiles/m5stack-cores3-dual-imu.toml),
+On the [physical CoreS3 profile](../../platform/nuttx/esp32s3/cores3/profiles/m5stack-cores3-dual-imu.toml),
 the default and secondary logical devices still select addresses `0x69` and `0x68`.
-The [board baseline](../../platform/cores3/profile.toml) selects the actual I²C0
+The [board baseline](../../platform/nuttx/esp32s3/cores3/profile.toml) selects the actual I²C0
 controller and its SDA/SCL pins. The NuttX BSP initializes the hardware and
 registers the endpoint. The browser fixture uses a modeled `i2c_master_s` lower
 half, and the BLE connection uses UART2 rather than the physical radio.

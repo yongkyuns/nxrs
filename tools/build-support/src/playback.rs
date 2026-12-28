@@ -191,7 +191,7 @@ mod tests {
         let output = temp.0.join("generated");
         for capability in ["imu", "gnss"] {
             preparation::prepare_package(
-                &root.join("platform"),
+                &root.join("platform/device"),
                 capability,
                 &profile,
                 "nuttx",
@@ -227,7 +227,7 @@ mod tests {
         let target = "xtensa-esp32s3-nuttx";
         resolved::write(&receipt, &root, &profile, target, "nuttx").unwrap();
         let features = BTreeSet::from(["imu".into(), "gnss".into(), "playback".into()]);
-        let directory = root.join("platform");
+        let directory = root.join("platform/device");
         let handoff = preparation::prepare_consumers(
             [(directory.as_path(), &features)],
             &profile,
@@ -282,7 +282,7 @@ mod tests {
         let profile =
             Profile::resolve_with_overlays(&root, "m5stack-cores3-gnss", &[overlay]).unwrap();
         assert_eq!(profile.playback().unwrap().imu_count, 1);
-        let directory = root.join("platform");
+        let directory = root.join("platform/device");
         let output = temp.0.join("generated");
         preparation::prepare_package(&directory, "imu", &profile, "nuttx", &output).unwrap();
         let imu = fs::read_to_string(output.join("imu_config.rs")).unwrap();

@@ -393,19 +393,74 @@ fn entries(directory: &Path) -> Result<Vec<PathBuf>> {
     }
 }
 
+/// Discover the platform leaves. OS and MCU family directories may be nested;
+/// the catalogue and each leaf's board sources are separate from discovery.
+fn platform_directories(root: &Path) -> Result<Vec<PathBuf>> {
+    let platform = root.join("platform");
+    let mut pending = entries(&platform)?;
+    let mut directories = Vec::new();
+    while let Some(directory) = pending.pop() {
+        if directory == platform.join("device") || !directory.is_dir() {
+            continue;
+        }
+        if directory.join("profile.toml").is_file() {
+            directories.push(directory);
+            continue;
+        }
+        if directory.join("resources").is_dir() {
+            directories.push(directory.clone());
+        }
+        if !directory.is_symlink() {
+            pending.extend(entries(&directory)?.into_iter().filter(|path| {
+                path.file_name().is_some_and(|name| name != "resources" && name != "linker")
+            }));
+        }
+    }
+    directories.sort();
+    Ok(directories)
+}
+
 pub(crate) fn has_profiles(root: &Path) -> bool {
     root.join("tests/profiles").is_dir()
-        || entries(&root.join("platform")).is_ok_and(|directories| {
+        || platform_directories(root).is_ok_and(|directories| {
             directories
                 .iter()
                 .any(|dir| dir.join("profile.toml").is_file())
         })
 }
 
+/// Board resource mappings retain the native NuttX board ID as their filename.
+/// This lets independent product and qualification profiles share a mapping.
+pub(crate) fn board_resources(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
+    let mut boards = BTreeMap::new();
+    let nuttx = root.join("platform/nuttx");
+    for directory in platform_directories(root)? {
+        if !directory.starts_with(&nuttx) {
+            continue;
+        }
+        for path in entries(&directory.join("resources"))? {
+            if !path.is_file() || path.extension().is_none_or(|ext| ext != "toml") {
+                continue;
+            }
+            let board = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .ok_or("invalid board mapping filename")?;
+            if !matches(board, r"^[a-z0-9][a-z0-9-]*$") {
+                return Err(format!("invalid NuttX board resource name: {board}"));
+            }
+            if boards.insert(board.to_owned(), path.clone()).is_some() {
+                return Err(format!("ambiguous BSP resource mapping for {board}"));
+            }
+        }
+    }
+    Ok(boards)
+}
+
 impl ProfileFiles {
     fn read(root: &Path) -> Result<Self> {
         let mut profiles = Self::default();
-        for directory in entries(&root.join("platform"))? {
+        for directory in platform_directories(root)? {
             let default = directory.join("profile.toml");
             if !default.is_file() {
                 continue;
@@ -430,7 +485,9 @@ impl ProfileFiles {
                     .or_default()
                     .push(default);
             }
-            profiles.defaults.insert(platform.to_owned(), name);
+            if profiles.defaults.insert(platform.to_owned(), name).is_some() {
+                return Err(format!("ambiguous platform directory name: {platform}"));
+            }
             profiles.read_variants(&directory.join("profiles"))?;
         }
         profiles.read_variants(&root.join("tests/profiles"))?;
@@ -1082,9 +1139,9 @@ impl Profile {
         if !matches(board, r"^[a-z0-9][a-z0-9-]*$") {
             return Err("invalid NuttX board resource name".into());
         }
-        let path = root
-            .join("platform/nuttx/resources")
-            .join(format!("{board}.toml"))
+        let path = board_resources(root)?
+            .remove(board)
+            .ok_or_else(|| format!("BSP resource mapping for {board}: board is not registered"))?
             .canonicalize()
             .map_err(|e| format!("BSP resource mapping for {board}: {e}"))?;
         let (_, input) = read_input(path, InputKind::BspResources, &SourceEdits::new())?;
@@ -2082,11 +2139,47 @@ mod tests {
     }
 
     #[test]
+    fn nested_platform_leaves_preserve_unique_board_and_profile_names() {
+        let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
+        let root = &temporary.0;
+        let board = root.join("platform/nuttx/esp32s3/board");
+        fs::create_dir_all(board.join("profiles")).unwrap();
+        fs::create_dir_all(board.join("resources")).unwrap();
+        fs::write(
+            board.join("profile.toml"),
+            "name='product'\nboard='native-board:nsh'\n",
+        )
+        .unwrap();
+        fs::write(board.join("profiles/variant.toml"), "extends='product'\n").unwrap();
+        let mapping = board.join("resources/native-board.toml");
+        fs::write(&mapping, "[resources]\n").unwrap();
+        let shared = board.parent().unwrap().join("resources");
+        fs::create_dir_all(&shared).unwrap();
+        fs::write(shared.join("family-board.toml"), "[resources]\n").unwrap();
+
+        assert_eq!(platform_default(root, "board").unwrap(), "product");
+        assert_eq!(profile_names(root).unwrap(), ["product", "variant"]);
+        assert_eq!(board_resources(root).unwrap()["native-board"], mapping);
+        assert_eq!(board_resources(root).unwrap()["family-board"], shared.join("family-board.toml"));
+
+        let other = root.join("platform/nuttx/rp2350/board");
+        fs::create_dir_all(other.join("resources")).unwrap();
+        fs::write(other.join("profile.toml"), "name='other'\n").unwrap();
+        fs::write(other.join("resources/native-board.toml"), "[resources]\n").unwrap();
+        assert!(platform_defaults(root)
+            .unwrap_err()
+            .contains("ambiguous platform directory name"));
+        assert!(board_resources(root)
+            .unwrap_err()
+            .contains("ambiguous BSP resource mapping"));
+    }
+
+    #[test]
     fn native_config_reference_is_relative_to_its_declaring_profile() {
         let temporary = crate::TempDir::new(&std::env::temp_dir()).unwrap();
         let root = temporary.0.canonicalize().unwrap();
         fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
-        let platform = root.join("platform/board");
+        let platform = root.join("platform/nuttx/esp32s3/board");
         let variants = platform.join("profiles");
         fs::create_dir_all(&variants).unwrap();
         let parent = platform.join("profile.toml");

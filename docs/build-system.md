@@ -60,7 +60,7 @@ the Emscripten thread qualification; hardware HALs are unbound. Stock
 
 ## Nordic application-core link qualification
 
-The [nRF5340 DK profile](../platform/nrf5340/profile.toml) uses the pinned
+The [nRF5340 DK profile](../platform/nuttx/nrf53/nrf5340/profile.toml) uses the pinned
 NuttX `nrf5340-dk:nsh_cpuapp` board and the existing Cortex-M33 hard-float
 Rust std toolchain. Use the ordinary ARM build path:
 
@@ -98,7 +98,7 @@ operation remain unqualified on Nordic hardware. Track further work in
 [#675](https://github.com/yongkyuns/nxrs/issues/675) and its
 [parent](https://github.com/yongkyuns/nxrs/issues/674).
 
-The [nRF52840 DK profile](../platform/nrf52840/profile.toml) uses the same
+The [nRF52840 DK profile](../platform/nuttx/nrf52/nrf52840/profile.toml) uses the same
 ordinary ARM build and ABI checks with the existing `thumbv7em-nuttx-eabihf`
 target and Cortex-M4F. It sets the native NSH configuration's RAM size to
 256 KiB to match its linker window, and enables the single-precision FPU to
@@ -276,7 +276,7 @@ A NuttX profile can select a project-owned board with `board-dir = "board"`.
 The directory is relative to the profile that declares it, including through
 inheritance, and must remain inside the selected profile workspace. The existing
 `board = "esp32s3-m5-cores3:nsh"` value supplies the board identity and configuration.
-CoreS3 uses this mechanism for its source under `platform/cores3/board/`.
+CoreS3 uses this mechanism for its source under `platform/nuttx/esp32s3/cores3/board/`.
 The builder copies those files to the owned output's `board/` directory and
 configures NuttX through its native custom-board interface. It does not insert
 the board into the upstream source tree.
@@ -1028,7 +1028,7 @@ NuttX path dependencies and Cargo-normalized workspace inheritance. Receipt
 revalidation retains the selected product manifest and workspace metadata, so
 all adapters resolve the same catalogue. Its manifest, inherited declarations,
 driver manifests and binding files are tracked inputs. See the
-[composition guide](../platform/README.md#own-the-catalogue-in-an-external-product)
+[composition guide](../platform/device/README.md#own-the-catalogue-in-an-external-product)
 for the declaration and normal build command. Catalogue sources remain local
 path packages; remote driver sources need a future resolved-package integration,
 not a second Cargo resolver.

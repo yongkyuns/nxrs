@@ -34,7 +34,7 @@ fn iram_layout_source(root: &Path, profile: &Profile) -> Result<Option<PathBuf>>
         .as_str()
         .ok_or("iram-layout must name a linker fragment")?;
     let directory = root
-        .join("platform/nuttx/linker")
+        .join("platform/nuttx/esp32s3/linker")
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let source = root
@@ -42,7 +42,7 @@ fn iram_layout_source(root: &Path, profile: &Profile) -> Result<Option<PathBuf>>
         .canonicalize()
         .map_err(|e| e.to_string())?;
     if !source.starts_with(&directory) || source.extension().is_none_or(|x| x != "ld") {
-        return Err("iram-layout must stay under platform/nuttx/linker".into());
+        return Err("iram-layout must stay under platform/nuttx/esp32s3/linker".into());
     }
     Ok(Some(source))
 }
@@ -2363,7 +2363,7 @@ mod tests {
     #[test]
     fn product_iram_layout_is_staged_and_recorded_without_app_wiring() {
         let temp = crate::TempDir::new(&env::temp_dir()).unwrap();
-        let layouts = temp.0.join("platform/nuttx/linker");
+        let layouts = temp.0.join("platform/nuttx/esp32s3/linker");
         let native = temp.0.join("nuttx");
         let staged = native.join("boards/xtensa/esp32s3/common/scripts/product_iram.ld");
         fs::create_dir_all(&layouts).unwrap();
@@ -2373,7 +2373,7 @@ mod tests {
         fs::write(&source, "*(.text.sync .literal.sync)\n").unwrap();
         let mut profile = Profile::from_data(json!({"target":"xtensa-esp32s3-nuttx"}), vec![]);
         assert!(iram_layout_source(&temp.0, &profile).unwrap().is_none());
-        profile.data["iram-layout"] = json!("platform/nuttx/linker/sync.ld");
+        profile.data["iram-layout"] = json!("platform/nuttx/esp32s3/linker/sync.ld");
         let selected = iram_layout_source(&temp.0, &profile).unwrap().unwrap();
         let inputs = stage_iram_layout(&selected, &native).unwrap();
         assert_eq!(inputs, [source.canonicalize().unwrap(), staged.clone()]);

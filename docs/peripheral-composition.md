@@ -47,7 +47,7 @@ Rust std operations on NuttX POSIX endpoints before introducing custom access.
 | Peripheral driver | Supported chip settings and resource bindings, initialization, register/FIFO protocol and direct implementation of a shared device contract where applicable |
 | Shared peripheral contract | Synchronous device configuration, physical measurements, buffering semantics and errors; no runtime or resource construction |
 | Capability HAL | Stream metadata, readiness, acquisition, delivery, cancellation and recovery |
-| Platform device catalogue | Named portable accessors and concrete driver/resource construction; no acquisition policy |
+| Device catalogue | Named portable accessors and concrete driver/resource construction; no acquisition policy |
 | Profile resolver | Resolve BSP resources into NuttX configuration and Rust endpoint bindings, validate devices and aliases, then select construction code |
 
 Reusable chip drivers belong in ordinary Cargo packages under `driver/`. They
@@ -61,7 +61,7 @@ unit-based requirements using their supported settings, decode measurements into
 SI units and report device errors. The HAL reexports the configuration types,
 adds reception timestamps and sequence numbers, and maps device failures into its
 own lifecycle error vocabulary. Constructors and optional chip qualification
-controls stay in the platform catalogue’s NuttX factory. Shared acquisition accepts a
+controls stay in the device catalogue’s NuttX factory. Shared acquisition accepts a
 constructed `peripheral::imu::Imu`, without a chip-construction trait or wrapper.
 
 Buffering is explicit: FIFO retains ordered hardware measurements; latest-value
@@ -93,15 +93,15 @@ only when multiple implementations actually need the same operations.
 | `hal/imu/src/platform/mod.rs` | Selected acquisition exports |
 | `hal/imu/src/platform/nuttx/mod.rs` | Normalized acquisition and construction API |
 | `hal/imu/src/platform/nuttx/device.rs` | Ownership, stream metadata and acquisition |
-| `platform/src/nuttx/imu.rs` | Concrete IMU construction |
+| `platform/device/src/nuttx/imu.rs` | Concrete IMU construction |
 | `driver/i2c/`, `driver/spi/` | NuttX-only embedded-hal resource adapters |
 | `driver/gpio/` | NuttX GPIO interrupt owner and embedded-hal input |
 | `shared/acquisition/` | Shared worker lifetimes, cancellation and native readiness |
 | `shared/acquisition/src/probe/` | Optional acquisition and I²C/SPI timing |
-| `platform/src/nuttx/gnss.rs` | Concrete GNSS construction |
+| `platform/device/src/nuttx/gnss.rs` | Concrete GNSS construction |
 | `hal/gnss/` | UART acquisition, stream metadata and simulation adapter |
 | `shared/simulation/` | Seeded scenario and logical clock |
-| `platform/<platform>/profile.toml` | Platform default device and resource data |
+| Platform leaf `profile.toml` | Platform default device and resource data |
 | `tests/profiles/` | Mock, simulation and qualification inputs |
 | `tools/build-support/` | Shared resolution and generic typed generation |
 | `tools/build/` | Build CLI and Cargo orchestration |
@@ -119,8 +119,8 @@ on failed setup and Drop. `nxrs-acquisition` owns shared worker/cancellation hel
 and one NuttX poll/pipe binding for IMU and GNSS. Catalogues supply resolved resources; HALs own acquisition policy; chip drivers consume embedded-hal traits without
 depending on the concrete bus adapter. No macOS or
 Linux I²C backend is required. Host witnesses inject test-only bus operations.
-The root `platform/` directory owns build/configuration and device catalogues;
-acquisition policy stays in the HAL. Apps may use the portable catalogue; services
+The root `platform/` directory owns profiles and BSP inputs. The SDK device
+catalogue lives in `platform/device/`. Acquisition policy stays in the HAL. Apps may use the portable catalogue; services
 receive device references and never depend on it.
 
 ## Use existing Rust resource interfaces
@@ -165,7 +165,7 @@ future schema work.
 Retain the existing TOML profiles and NuttX BSP selection. Add a versioned
 composition section to describe Nxrs-managed peripherals above NuttX resources.
 The profile is the single product input for resource selection and wiring.
-`platform/nuttx/resources/<board>.toml` maps supported BSP bindings to registered
+Each NuttX board directory contains `resources/<native-board-id>.toml`, which maps supported BSP bindings to registered
 paths, required Kconfig and native pin-setting symbols. After inheritance and overlays,
 the resolver derives both NuttX configuration and typed Rust endpoint bindings.
 The mapping and every input are hashed for Cargo freshness and build receipts.
@@ -337,7 +337,7 @@ and their capability in `package.metadata.nxrs.device`. The composition crate
 registers each driver as a renamed optional NuttX path dependency. The
 loader records the declared manifests and binding files and rejects ambiguous
 matches. Product builds enable the dependency alias's Cargo feature for
-consumed devices. See the [driver registration example](../platform/README.md).
+consumed devices. See the [driver registration example](../platform/device/README.md).
 
 Build-only resolution selects a checked-in constructor. Profiles cannot supply
 Rust paths or executable code. Unknown models and unsupported buses fail.
@@ -497,7 +497,7 @@ dependency diagnostic. Measure build cost separately from linked firmware size.
 A product workspace can select its own catalogue with
 `workspace.metadata.nxrs.device-catalogue`. Local path driver packages and
 workspace-inherited paths use the same discovery, generation and receipt
-validation as SDK packages. See the [composition guide](../platform/README.md).
+validation as SDK packages. See the [composition guide](../platform/device/README.md).
 
 Retain `NXRS_PLATFORM` for explicit host Cargo fixtures and `NXRS_SDK_ROOT` for
 detached consumers. NuttX products use `cargo nxrs build` with their manifest. Ad hoc CLI

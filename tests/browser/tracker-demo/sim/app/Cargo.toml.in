@@ -8,7 +8,7 @@ crate-type = ["staticlib"]
 panic = "abort"
 [dependencies]
 nxrs-motion-tracker = { path = "@ROOT@/app/motion-tracker" }
-nxrs-device = { path = "@ROOT@/platform", features = ["imu", "gnss", "battery", "display", "touch", "playback", "i2c", "axp2101"] }
+nxrs-device = { path = "@ROOT@/platform/device", features = ["imu", "gnss", "battery", "display", "touch", "playback", "i2c", "axp2101"] }
 
 [workspace]
 resolver = "3"

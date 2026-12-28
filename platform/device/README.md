@@ -7,21 +7,20 @@ for the capabilities the application consumes. The build resolves compatible
 drivers, resources and aliases from the profile. Each selected physical endpoint
 has one static object; aliases share its ownership state.
 
-The shared `src/` catalogue binds those objects and their resources at build time.
-Board-specific configuration and native setup live in the corresponding board
-directory. Reusable resource operations live under `driver/`, sensor lifecycle
+The catalogue binds those objects and their resources at build time.
+Product profiles and native board inputs live under
+[`platform/`](../../docs/architecture.md#platform-directory). Reusable resource operations live under `driver/`, sensor lifecycle
 and acquisition under `hal/`, and product behavior under `service/` and `app/`.
 
 Obtaining a reference identifies the device. Exclusive acquisition checks its
 state at runtime and can return `Busy`; Rust's type rules then govern the acquired
 handle. Battery instead protects each status query. These guarantees apply to
 the configured objects, with limits for public construction and direct native
-access. See the [ownership contract](../docs/static-device-composition.md#permanent-device-objects-and-temporary-sessions)
-and [NuttX path comparison](../docs/nuttx-device-access.md#paths-and-device-ownership).
+access. See the [ownership contract](../../docs/static-device-composition.md#permanent-device-objects-and-temporary-sessions)
+and [NuttX path comparison](../../docs/nuttx-device-access.md#paths-and-device-ownership).
 
-To migrate existing callers, replace the `nxrs-composition` dependency with
-`nxrs-device` and change `composition::` paths to `device::`; profile fields and
-catalogue paths are unchanged.
+The SDK catalogue package lives in `platform/device/`. Applications declare
+`nxrs-device` as a Cargo dependency and use its `device::` modules.
 
 ```rust,ignore
 let session = imu::stream::start(device::imu(), sink)?;
@@ -38,13 +37,13 @@ leds.set(0, true)?;
 ```
 
 LED access refers to the HAL's existing object, so named access and `led::open()`
-share one owner. The [profile guide](../website/guide/profiles.md#named-led-access)
+share one owner. The [profile guide](../../website/guide/profiles.md#named-led-access)
 shows how to add an alias for the one configured LED set.
 
 Named display access uses the `display` feature and a direct `nxrs-display`
 dependency for its `Device` and `Display` traits.
 `device::display::primary_display().open()` acquires the same display as
-`display::open()`. The [display profile example](../website/guide/profiles.md#named-display-access)
+`display::open()`. The [display profile example](../../website/guide/profiles.md#named-display-access)
 shows its required endpoint setting and aliases for the one configured panel.
 
 Named touch access uses the `touch` feature and a direct `nxrs-touch` dependency
@@ -52,14 +51,14 @@ for its `Device` and `Session` traits.
 `device::touch::primary_touch().open(sink)` shares acquisition with
 `touch::open(sink)`. Other opens stay `Busy` until the worker has retired its
 sink and descriptor. Dropping the session requests cancellation; `join()` waits
-for cleanup. See the [touch profile example](../website/guide/profiles.md#named-touch-access)
+for cleanup. See the [touch profile example](../../website/guide/profiles.md#named-touch-access)
 for its required endpoint and aliases.
 
 Named microphone access uses the `audio` feature and a direct `nxrs-audio`
 dependency for its `Device`, `Capture` and `Stream` traits.
 `device::audio::primary_audio().open()` and `.stream()` share admission
 with the default audio functions. Streaming acquires inside its worker and
-reports startup errors through the stream. The [audio guide](../hal/audio/README.md)
+reports startup errors through the stream. The [audio guide](../../hal/audio/README.md)
 describes aliases, slot selection and retained ownership after failed cleanup.
 
 Named camera access uses the `camera` feature and a direct `nxrs-camera`
@@ -68,7 +67,7 @@ dependency for its `Device` and `Camera` traits.
 Stopping capture retains the handle's reservation for another start. Dropping
 the handle releases ownership after safe cleanup; if DMA cannot be stopped,
 ownership and buffers remain reserved until reboot. The
-[camera profile example](../website/guide/profiles.md#named-camera-access)
+[camera profile example](../../website/guide/profiles.md#named-camera-access)
 shows its endpoint and aliases.
 
 ## Register a driver
@@ -82,7 +81,7 @@ profile.
 
 ```toml
 [target.'cfg(target_os = "nuttx")'.dependencies]
-sensor = { package = "nxrs-sensor", path = "../driver/sensor", optional = true }
+sensor = { package = "nxrs-sensor", path = "../../driver/sensor", optional = true }
 ```
 
 The exported type takes the bus adapter as its first type parameter. IMU drivers

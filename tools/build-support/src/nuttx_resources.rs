@@ -332,7 +332,7 @@ mod tests {
     fn resolve_devkit(value: &mut Value) -> Result<()> {
         resolve(
             value,
-            &root().join("platform/nuttx/resources/esp32s3-devkit.toml"),
+            &root().join("platform/nuttx/esp32s3/wroom/resources/esp32s3-devkit.toml"),
         )
     }
 
@@ -383,7 +383,7 @@ mod tests {
         });
         assert!(resolve_devkit(&mut conflict).unwrap_err().contains("assigned to both"));
 
-        let mut unsupported = read_board(&root().join("platform/nuttx/resources/esp32s3-devkit.toml")).unwrap();
+        let mut unsupported = read_board(&root().join("platform/nuttx/esp32s3/wroom/resources/esp32s3-devkit.toml")).unwrap();
         unsupported.resources.get_mut("pwm0").unwrap().readback = None;
         assert!(readback_claims(profile["resources"].as_object().unwrap(),
             &unsupported.resources, &mut BTreeMap::new()).unwrap_err().contains("does not support pad readback"));
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn fixed_gpio_input_uses_the_pwm_pad_selected_by_the_profile() {
-        let path = root().join("platform/nuttx/resources/raspberrypi-pico-2.toml");
+        let path = root().join("platform/nuttx/rp2350/pico2w/resources/raspberrypi-pico-2.toml");
         let profile = manifest(&root().join("tests/profiles/pico2w-peripherals.toml")).unwrap();
         let mut paired = profile.clone();
         resolve(&mut paired, &path).unwrap();
@@ -572,7 +572,7 @@ mod tests {
 
         let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
         let path = tmp.0.join("missing-namespace.toml");
-        let bsp = read(&root().join("platform/nuttx/resources/esp32s3-devkit.toml")).unwrap();
+        let bsp = read(&root().join("platform/nuttx/esp32s3/wroom/resources/esp32s3-devkit.toml")).unwrap();
         fs::write(&path, bsp.replace("pin-namespace = \"esp32s3-gpio\"", "")).unwrap();
         assert!(resolve(&mut raw(), &path)
             .unwrap_err()
@@ -608,11 +608,11 @@ mod tests {
     #[test]
     fn uart_numbering_and_baud_follow_the_same_bsp_contract() {
         let mut data =
-            manifest(&root().join("platform/cores3/profile.toml")).unwrap();
+            manifest(&root().join("platform/nuttx/esp32s3/cores3/profile.toml")).unwrap();
         data["resources"]["receiver_uart"]["baud"] = json!(115200);
         resolve(
             &mut data,
-            &root().join("platform/nuttx/resources/esp32s3-m5-cores3.toml"),
+            &root().join("platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml"),
         )
         .unwrap();
         assert_eq!(data["resources"]["receiver_uart"]["device"], "/dev/ttyS1");

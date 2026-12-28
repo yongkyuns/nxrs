@@ -23,7 +23,7 @@ nxrs-audio = { path = "../../hal/audio" }
 nxrs-flash = { path = "../../hal/flash" }
 nxrs-recording-service = { path = "../../service/recording" }
 nxrs-battery = { path = "../../hal/battery" }
-nxrs-device = { path = "../../platform", features = ["audio", "button", "led", "battery"] }
+nxrs-device = { path = "../../platform/device", features = ["audio", "button", "led", "battery"] }
 nxrs-settings = { path = "../../hal/settings" }
 nxrs-button = { path = "../../hal/button" }
 nxrs-led = { path = "../../hal/led" }

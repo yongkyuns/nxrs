@@ -15,7 +15,7 @@ members = [
     "tools/protobuf-codegen",
     "tools/memory-explorer",
     "tools/build-support",
-    "platform",
+    "platform/device",
     "tools/detector-build-support",
     "driver/axp2101",
     "driver/npm1300",
@@ -129,7 +129,7 @@ members = [
 ]
 default-members = [
     "os",
-    "platform",
+    "platform/device",
     "app/std-demo",
     "app/ao-stress",
     "app/home-cam",
@@ -158,7 +158,7 @@ default-members = [
 ]
 
 [workspace.metadata.nxrs]
-device-catalogue = "platform"
+device-catalogue = "platform/device"
 
 [workspace.package]
 edition = "2021"

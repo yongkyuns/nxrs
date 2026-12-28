@@ -15,7 +15,7 @@ voice = ["dep:nxrs-voice-wearable", "nxrs-device/audio", "nxrs-device/button", "
 watch = ["dep:nxrs-smartwatch", "nxrs-device/display", "nxrs-device/touch", "nxrs-device/imu", "nxrs-device/ppg", "nxrs-device/temperature", "nxrs-device/battery"]
 
 [dependencies]
-nxrs-device = { path = "../../../../platform" }
+nxrs-device = { path = "../../../../platform/device" }
 nxrs-voice-wearable = { path = "../../../../app/voice-wearable", optional = true }
 nxrs-smartwatch = { path = "../../../../app/smartwatch", optional = true }
 nxrs-settings = { path = "../../../../hal/settings" }

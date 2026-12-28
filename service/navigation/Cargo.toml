@@ -40,7 +40,7 @@ nxrs-protobuf-codegen = { path = "../../tools/protobuf-codegen", optional = true
 [dev-dependencies]
 nxrs-messaging = { path = "../../shared/messaging", features = ["probe"] }
 nxrs-log-router = { path = "../logging", features = ["telemetry"] }
-nxrs-device = { path = "../../platform", features = ["imu", "gnss"] }
+nxrs-device = { path = "../../platform/device", features = ["imu", "gnss"] }
 nxrs-simulation = { path = "../../shared/simulation" }
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
 

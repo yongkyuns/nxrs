@@ -17,7 +17,7 @@ ble = ["dep:bluetooth"]
 radios = ["wifi", "ble"]
 
 [dependencies]
-nxrs-device = { path = "deps/platform", features = ["imu", "gnss"] }
+nxrs-device = { path = "deps/platform/device", features = ["imu", "gnss"] }
 frames = { package = "nxrs-camera", path = "deps/hal/camera", features = ["replay"] }
 archive = { package = "nxrs-media-recording", path = "deps/service/media-recording", features = ["recording"] }
 motion = { package = "nxrs-imu", path = "deps/hal/imu" }

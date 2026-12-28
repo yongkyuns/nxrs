@@ -219,19 +219,10 @@ pub fn discover(root: &Path, selected: Option<&Profile>, manifest: Option<&Path>
     let board = selected
         .and_then(|p| p.data["board"].as_str())
         .and_then(|board| board.split_once(':').map(|(name, _)| name));
-    let directory = root.join("platform/nuttx/resources");
     let mut boards = BTreeMap::new();
-    for entry in std::fs::read_dir(&directory).map_err(|e| e.to_string())? {
-        let path = entry.map_err(|e| e.to_string())?.path();
-        if path.extension().is_none_or(|ext| ext != "toml") {
-            continue;
-        }
-        let name = path
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .ok_or("invalid board mapping filename")?;
-        if selected.is_none() || board == Some(name) {
-            boards.insert(name.to_owned(), crate::nuttx_resources::describe(&path)?);
+    for (name, path) in profile::board_resources(root)? {
+        if selected.is_none() || board == Some(name.as_str()) {
+            boards.insert(name, crate::nuttx_resources::describe(&path)?);
         }
     }
     let mut result = json!({"providers": providers, "drivers": drivers, "boards": boards});

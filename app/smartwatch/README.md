@@ -102,7 +102,7 @@ input and charger state but does not provide a battery percentage. The
 MAX30208 shares I2C1 at the stable even address 0x50, using the cooperative
 conversion deadline without an extra worker.
 The [display wiring](../../hal/display/README.md#nrf5340-dk-physical-panel-qualification)
-and [DK bus bindings](../../platform/nuttx/resources/nrf5340-dk.toml) specify
+and [DK bus bindings](../../platform/nuttx/nrf53/nrf5340/resources/nrf5340-dk.toml) specify
 the connections. IMU and optical acquisition use periodic FIFO readiness
 because no sensor interrupt pins are selected. Touch and BLE are optional and unbound in this reference.
 The selected onboard QSPI NOR overlay shares an 8 KiB NVS partition and

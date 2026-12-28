@@ -362,20 +362,20 @@ fn write_imu_fixture(root: &Path) {
             .append(true)
             .open(root.join("Cargo.toml"))
             .unwrap(),
-        "\n[workspace.metadata.nxrs]\ndevice-catalogue = 'platform'"
+        "\n[workspace.metadata.nxrs]\ndevice-catalogue = 'platform/device'"
     )
     .unwrap();
     let sdk = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
         .unwrap();
-    fs::create_dir_all(root.join("platform/nuttx/resources")).unwrap();
+    fs::create_dir_all(root.join("platform/nuttx/fixture/resources")).unwrap();
     fs::write(
-        root.join("platform/nuttx/resources/fixture.toml"),
+        root.join("platform/nuttx/fixture/resources/fixture.toml"),
         "[resources.i2c0]\nkind = \"i2c\"\ndevice = \"/dev/i2c0\"\n",
     )
     .unwrap();
-    for package in ["hal/imu", "platform"] {
+    for package in ["hal/imu", "platform/device"] {
         let directory = root.join(package);
         fs::create_dir_all(&directory).unwrap();
         fs::copy(
@@ -387,7 +387,7 @@ fn write_imu_fixture(root: &Path) {
 
     // The catalogue discovers registered drivers, including capabilities this
     // fixture does not consume. Copy their declared inputs from its manifest.
-    let catalogue = fs::read_to_string(sdk.join("platform/Cargo.toml"))
+    let catalogue = fs::read_to_string(sdk.join("platform/device/Cargo.toml"))
         .unwrap()
         .parse::<toml_edit::DocumentMut>()
         .unwrap();
@@ -403,7 +403,7 @@ fn write_imu_fixture(root: &Path) {
         let Some(path) = dependency.get("path").and_then(toml_edit::Item::as_str) else {
             continue;
         };
-        let package = nxrs_build_support::bindings::Package::load(&sdk.join("platform").join(path))
+        let package = nxrs_build_support::bindings::Package::load(&sdk.join("platform/device").join(path))
             .unwrap();
         for input in std::iter::once(package.manifest)
             .chain(package.catalogs)
@@ -861,7 +861,7 @@ fn profile_applies_declared_and_cli_overlays_in_order_with_raw_and_semantic_iden
         ("overlays/first.toml", "command-line-overlay"),
         ("overlays/extra.conf", "command-line-overlay"),
         ("overlays/last.toml", "command-line-overlay"),
-        ("platform/nuttx/resources/fixture.toml", "bsp-resources"),
+        ("platform/nuttx/fixture/resources/fixture.toml", "bsp-resources"),
     ];
     assert_eq!(hashes.len(), expected.len());
     for (source, (suffix, kind)) in hashes.iter().zip(expected) {
@@ -1232,6 +1232,22 @@ fn build_paths_are_relative_to_the_selected_root() {
     );
     assert!(!root.0.join("artifacts").exists());
     assert!(!outside.0.join("artifacts").exists());
+
+    let error = failure(frontend(
+        &root.0,
+        &outside.0,
+        &[
+            "build",
+            "--manifest-path",
+            "app/probe/Cargo.toml",
+            "--profile",
+            "host",
+            "--out",
+            "platform/device/artifacts",
+        ],
+    ));
+    assert!(error.contains("output overlaps source or repository metadata"));
+    assert!(!root.0.join("platform/device").exists());
 }
 
 #[test]

@@ -127,7 +127,7 @@ in `shared/acquisition` and own their own sampling and delivery decisions.
 NuttX SPI character ABI. Chip drivers depend on bus traits, not these concrete adapters. There are no
 host bus backends, unavailable stubs or additional logical profile aliases.
 IMU drivers own version 2 `bindings.toml` declarations for supported resource
-combinations and checked-in implementation IDs. Platform device catalogues import them through
+combinations and checked-in implementation IDs. Device catalogues import them through
 declared normal Cargo path dependencies; IMU runtime has no concrete sensor dependency. Product profiles select actual wiring;
 shared tooling emits typed resource bindings and a selected factory implementation.
 For composed NuttX peripherals, BSP mappings derive required Kconfig and endpoint
@@ -385,15 +385,14 @@ implement it directly alongside their chip APIs. HAL IMU reuses its configuratio
 types and adds sequence/reception metadata, readiness,
 acquisition and lifecycle errors. Its acquisition loop accepts a constructed
 `peripheral::imu::Imu`; chip constructors and qualification controls stay at the
-platform catalogue boundary. Resolve requests before acquiring resources;
+device catalogue boundary. Resolve requests before acquiring resources;
 do not duplicate supported-mode tables or normalization wrappers in the HAL.
 Drivers have no dependency on the capability HAL. Reusable OS resource adapters
 live in `driver/<bus>`, with native glue beside the actual OS implementation.
 The I²C adapter supports NuttX; host tests inject fake bus operations rather than
 selecting another production backend. Product profiles supply concrete resource bindings.
-The root `platform/` tree supplies product profiles, board setup and concrete
-device construction. Its shared `src/` catalogue binds the selected devices
-and resources. Reusable device access belongs to `driver/`. The portable
+The root `platform/` tree supplies product profiles and board setup. The
+`platform/device/` crate binds the selected devices and resources. Reusable device access belongs to `driver/`. The portable
 `shared/delay` adapter implements embedded-hal timing using Rust thread sleep.
 Shared acquisition readiness lives in `shared/acquisition`, and acquisition
 lifecycle belongs to the HAL.
@@ -556,7 +555,8 @@ identifiers and environment variables retain their external namespacing.
 
 ## Platform variants and validation
 
-Platform defaults live in `platform/<platform>/profile.toml`. Test profiles live in
+Platform defaults live in the leaf platform directory
+(`platform/<os>/` for hosts, `platform/nuttx/<mcu-family>/<board>/` for NuttX). Test profiles live in
 `tests/profiles`. Names are unique across both locations. A product variant may
 extend an actual OS or board profile and override
 selected `[hal]` bindings. `simulation` runs coordinated IMU and GNSS.
@@ -937,7 +937,7 @@ A product workspace may select its own composition package with
 remain ordinary path dependencies, including Cargo workspace inheritance.
 Receipts record the selected workspace, catalogue and driver inputs so package
 adapters revalidate the same construction. The SDK catalogue remains the default.
-See the [composition guide](../platform/README.md) for the declaration contract
+See the [composition guide](../platform/device/README.md) for the declaration contract
 and current source limitations.
 
 NuttX profiles explicitly supply `[camera].device`, `[display].device`,

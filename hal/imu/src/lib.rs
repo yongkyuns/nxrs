@@ -26,5 +26,5 @@ pub use api::{
     AppliedConfig, Config, Device, DeviceError, Event, ImuSample, Session, TemperatureReading,
 };
 pub use messaging::{DeliveryError, Rejected};
-/// Construction for platform catalogues; applications use their named device accessors.
+/// Construction for device catalogues; applications use their named device accessors.
 pub use platform::construction;

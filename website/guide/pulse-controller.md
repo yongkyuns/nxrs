@@ -188,8 +188,8 @@ sudo apt-get install -y gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-n
 
 | Board | Profile | PWM endpoint | Rising-edge input | Shared pad | Source stack request |
 | --- | --- | --- | --- | --- | --- |
-| ESP32-S3 WROOM | [`wroom-pulse`](../../platform/wroom/profiles/wroom-pulse.toml) | `/dev/pwm0` | `/dev/gpio2` | GPIO14 | 2048 bytes |
-| Raspberry Pi Pico 2 W | [`pico2w-pulse`](../../platform/pico2w/profiles/pico2w-pulse.toml) | `/dev/pwm7` | `/dev/gpio14` | GP14 | 2048 bytes |
+| ESP32-S3 WROOM | [`wroom-pulse`](../../platform/nuttx/esp32s3/wroom/profiles/wroom-pulse.toml) | `/dev/pwm0` | `/dev/gpio2` | GPIO14 | 2048 bytes |
+| Raspberry Pi Pico 2 W | [`pico2w-pulse`](../../platform/nuttx/rp2350/pico2w/profiles/pico2w-pulse.toml) | `/dev/pwm7` | `/dev/gpio14` | GP14 | 2048 bytes |
 
 The profile selects the PWM output and GPIO interrupt independently. On WROOM,
 the input explicitly observes the PWM output on the same pad. The BSP derives

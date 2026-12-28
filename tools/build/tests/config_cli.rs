@@ -48,7 +48,7 @@ fn fixture() -> TempDir {
     );
     write(
         &root.0,
-        "platform/wroom/profile.toml",
+        "platform/nuttx/esp32s3/wroom/profile.toml",
         "name = \"inherited\"\nextends = \"base\"\n",
     );
     write(

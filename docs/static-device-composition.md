@@ -17,7 +17,7 @@ application-facing distinction.
 
 ## Decision
 
-HAL packages own runtime contracts and acquisition. The platform composition crate owns
+HAL packages own runtime contracts and acquisition. The device catalogue crate owns
 concrete sensor construction and imports driver-owned supported binding declarations.
 Native LED, display, touch, audio and camera access refer to their HALs' existing static objects so default opens and
 generated aliases share ownership. The shared build system resolves profiles and generates
@@ -229,7 +229,7 @@ that both drivers remain in the linked firmware.
 | Owner | Responsibilities |
 | --- | --- |
 | `hal/<capability>` | Managed public contract, acquisition/lifecycle policy and OS resource integration; static LED, display, touch, audio and camera objects for named and default opens |
-| `platform/` composition crate | Portable named accessors, concrete sensor/resource wiring, sensor static declarations and their Cargo dependencies |
+| `platform/device/` composition crate | Portable named accessors, concrete sensor/resource wiring, sensor static declarations and their Cargo dependencies |
 | `driver/<device>` | Reusable chip protocol, supported settings/resource bindings, chip-specific API and direct implementation of shared device contracts; no dependency on HALs, services or profile resolution |
 | `driver/peripheral` | Synchronous per-peripheral contracts; no resource construction or acquisition runtime |
 | Provider-local `ffi/` | Mechanical ABI source for the consuming provider |
@@ -242,7 +242,7 @@ that both drivers remain in the linked firmware.
 Remove custom HAL-local host emitters, `build/` generation modules and local
 `build.rs` orchestration as capabilities migrate. Runtime implementations and
 native ABI source remain with their owners. Moving C/Objective-C compilation
-does not move the source or device policy into `platform/`.
+does not move the source or device policy into the catalogue.
 
 Extend the existing pre-Cargo `configure_profile` path in the build controller.
 Do not add a second deployment graph, generated application manifest, launcher,
@@ -275,7 +275,7 @@ Cargo features. A key such as `gnss/gpio-interrupt` takes precedence over the
 unqualified resource key for that capability. Required chip and resource
 features are additive and are
 requested only for capabilities consumed in the target graph. The
-[composition README](../platform/README.md) shows registration and detached
+[composition README](../platform/device/README.md) shows registration and detached
 product configuration, including the current path-source requirement.
 The production dependency closure must contain its declared inputs. Shared support must not
 embed another package's catalog using a hardcoded sibling `include_str!` path.

@@ -7,7 +7,7 @@ default-run = "nxrs-smartwatch-qualification"
 
 [dependencies]
 nxrs-smartwatch = { path = "../../../app/smartwatch" }
-nxrs-device = { path = "../../../platform", features = ["imu"] }
+nxrs-device = { path = "../../../platform/device", features = ["imu"] }
 nxrs-display = { path = "../../../hal/display" }
 nxrs-touch = { path = "../../../hal/touch" }
 

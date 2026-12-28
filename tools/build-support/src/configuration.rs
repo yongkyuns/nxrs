@@ -393,7 +393,7 @@ mod tests {
         mixed
             .insert(
                 "imu",
-                Package::load_capability(&sdk.join("platform"), "imu").unwrap(),
+                Package::load_capability(&sdk.join("platform/device"), "imu").unwrap(),
             )
             .unwrap();
         invalid = graph.clone();
@@ -471,7 +471,7 @@ mod tests {
         catalogs
             .insert(
                 "gnss",
-                crate::bindings::Package::load_capability(&source.join("platform"), "gnss")
+                crate::bindings::Package::load_capability(&source.join("platform/device"), "gnss")
                     .unwrap(),
             )
             .unwrap();

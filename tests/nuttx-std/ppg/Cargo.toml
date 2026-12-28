@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 nxrs-ppg = { path = "../../../hal/ppg" }
-nxrs-device = { path = "../../../platform", features = ["ppg"] }
+nxrs-device = { path = "../../../platform/device", features = ["ppg"] }
 nxrs-messaging = { path = "../../../shared/messaging" }
 
 [package.metadata.nxrs]

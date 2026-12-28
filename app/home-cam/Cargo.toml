@@ -19,7 +19,7 @@ nxrs-detector = { path = "../../hal/detector" }
 nxrs-enrollment = { path = "../../shared/enrollment" }
 nxrs-settings = { path = "../../hal/settings" }
 nxrs-camera = { path = "../../hal/camera" }
-nxrs-device = { path = "../../platform", features = ["audio", "camera"] }
+nxrs-device = { path = "../../platform/device", features = ["audio", "camera"] }
 nxrs-audio = { path = "../../hal/audio" }
 nxrs-media-stream-service = { path = "../../service/media-stream" }
 nxrs-firmware-update = { path = "../../shared/firmware-update" }

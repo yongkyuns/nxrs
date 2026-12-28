@@ -97,7 +97,7 @@ def layer(path: Path) -> str:
         return 'build' if parts == ('tools', 'build') else 'build-support'
     if parts == ('os',):
         return 'os'
-    if parts == ('platform',):
+    if parts == ('platform', 'device'):
         return 'devices'
     if parts == ('shared', 'acquisition'):
         return 'support'
@@ -512,7 +512,7 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
     relative = lambda path: path.relative_to(root).as_posix()
     for capability in ('imu', 'gnss', 'battery'):
         hal = root / 'hal' / capability
-        owner = root / 'platform'
+        owner = root / 'platform/device'
         nuttx = owner / 'src/nuttx' / f'{capability}.rs'
         if not nuttx.is_file():
             continue
@@ -588,7 +588,7 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
             if hal_manifest.is_file():
                 data = tomllib.loads(hal_manifest.read_text())
                 if data.get('package', {}).get('metadata', {}).get('nxrs', {}).get('bindings'):
-                    errors.append(f'{relative(hal_manifest)}: concrete bindings belong to the platform device catalogue')
+                    errors.append(f'{relative(hal_manifest)}: concrete bindings belong to the device catalogue')
                 for table in [data, *data.get('target', {}).values()]:
                     for alias, dependency in table.get('dependencies', {}).items():
                         if isinstance(dependency, dict) and dependency.get('path'):
@@ -600,7 +600,7 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
                 if path.name.endswith('_tests.rs'):
                     continue
                 if any(re.search(r'\b' + re.escape(name) + r'\b', path.read_text()) for name in implementations):
-                    errors.append(f'{relative(path)}: concrete sensor wiring belongs in the platform device catalogue')
+                    errors.append(f'{relative(path)}: concrete sensor wiring belongs in the device catalogue')
         elif capability == 'gnss':
             runtime = (hal / 'src/platform/nuttx/mod.rs').read_text()
             compact = re.sub(r'\s+', '', source)
@@ -614,7 +614,7 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
             manifest_data = tomllib.loads((hal / 'Cargo.toml').read_text())
             for table in [manifest_data, *manifest_data.get('target', {}).values()]:
                 if 'nxrs-ubx-driver' in table.get('dependencies', {}):
-                    errors.append('hal/gnss: concrete receiver construction belongs in the platform catalogue')
+                    errors.append('hal/gnss: concrete receiver construction belongs in the device catalogue')
 
     return errors
 

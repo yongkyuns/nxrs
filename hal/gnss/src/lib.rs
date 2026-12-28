@@ -35,7 +35,7 @@ mod receiver;
     platform = "simulation"
 ))]
 mod session;
-/// Construction is reserved for platform catalogues and qualification.
+/// Construction is reserved for device catalogues and qualification.
 pub use platform::construction;
 
 #[cfg(test)]

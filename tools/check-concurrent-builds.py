@@ -22,7 +22,7 @@ CASES = ("bmi270", "lsm6dso")
 TARGET = "xtensa-esp32s3-nuttx"
 PROFILE = "m5stack-cores3-gnss"
 OVERLAY = "tests/host/fixtures/lsm6dso-overlay.toml"
-BSP = "platform/nuttx/resources/esp32s3-m5-cores3.toml"
+BSP = "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml"
 NATIVE = {"nxrs-acquisition": "shared/acquisition", "nxrs-gnss": "hal/gnss",
           "nxrs-gpio": "driver/gpio", "nxrs-i2c": "driver/i2c"}
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
@@ -150,7 +150,7 @@ SOURCE_INPUTS = (
       ("main", "build", "targets", "nuttx", "cargo_graph", "deployment", "sdk", "source")),
     *(f"tools/build-support/src/{name}.rs" for name in
       ("preparation", "resolved", "configuration", "prepared_resource")),
-    "platform/cores3/profile.toml", *BOARD_SOURCES, BSP, OVERLAY,
+    "platform/nuttx/esp32s3/cores3/profile.toml", *BOARD_SOURCES, BSP, OVERLAY,
 )
 
 
@@ -190,7 +190,7 @@ def _prepared(case: str, ctx: Context) -> tuple[dict[str, str], dict]:
         require(item["path"] not in seen and sha(item["sha256"])
                 and digest(source) == item["sha256"], "changed/duplicate profile source")
         seen.add(item["path"])
-    require(str(ctx.original_source / "platform/cores3/profile.toml") in seen
+    require(str(ctx.original_source / "platform/nuttx/esp32s3/cores3/profile.toml") in seen
             and all(path in seen for path in overlays), "missing profile/overlay source")
     require(selected["app_manifest"] == str(ctx.original_source / "app/event-demo/Cargo.toml")
             and selected["app_package"] == "nxrs-event-demo"
@@ -202,7 +202,7 @@ def _prepared(case: str, ctx: Context) -> tuple[dict[str, str], dict]:
             and composition["input-fingerprint"] == receipt["raw_fingerprint"],
             "selection and profile receipt disagree")
     sources = [str(ctx.original_source / name)
-               for name in ("platform/cores3/profile.toml", *BOARD_SOURCES)]
+               for name in ("platform/nuttx/esp32s3/cores3/profile.toml", *BOARD_SOURCES)]
     sources += [*overlays,
                str(ctx.original_source / BSP)]
     require(all(path in seen for path in sources), "missing profile/BSP source dependency")
@@ -219,8 +219,8 @@ def _prepared(case: str, ctx: Context) -> tuple[dict[str, str], dict]:
     require(handoff.name == hashes[handoff.relative_to(ctx.out).as_posix()] + ".json",
             "prepared handoff identity mismatch")
     prepared = json_file(handoff)
-    require(set(prepared) == {str(ctx.original_source / "platform")}, "wrong prepared catalogue")
-    capabilities = prepared[str(ctx.original_source / "platform")]
+    require(set(prepared) == {str(ctx.original_source / "platform/device")}, "wrong prepared catalogue")
+    capabilities = prepared[str(ctx.original_source / "platform/device")]
     require(set(capabilities) == {"imu", "gnss"}, "wrong prepared capabilities")
     for capability, record in capabilities.items():
         require(sha(record["identity"]) and record["output"]["file"] == f"{capability}_config.rs",
@@ -404,7 +404,7 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
     require(not any(row.get("reason") == "build-finished" and row.get("success") is not True
                     for row in messages), "failed target Cargo completion")
     target_packages = set()
-    selected_libraries = {"nxrs-" + case: "driver/" + case, "nxrs-device": "platform",
+    selected_libraries = {"nxrs-" + case: "driver/" + case, "nxrs-device": "platform/device",
                           "nxrs-imu": "hal/imu", "nxrs-gnss": "hal/gnss", "nxrs-ubx-driver": "driver/ubx"}
     retained_libraries = set()
     consumed = {}

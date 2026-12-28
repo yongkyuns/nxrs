@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 nxrs-temperature = { path = "../../../hal/temperature" }
-nxrs-device = { path = "../../../platform", features = ["temperature"] }
+nxrs-device = { path = "../../../platform/device", features = ["temperature"] }
 
 [package.metadata.nxrs]
 required-capabilities = ["temperature"]

@@ -1,57 +1,22 @@
-# NuttX platform integration
+# NuttX platforms
 
-Nxrs separates **product platforms** from reusable NuttX build mechanics.
+NuttX platforms are grouped by MCU family and board. For example,
+`esp32s3/cores3/` contains the CoreS3 default profile, product variants,
+custom native board files, and resource mappings.
 
-## Product platforms
+- A board's `profile.toml` defines its default configuration. Its `profiles/`
+  directory contains named variants. The board directory name is the platform
+  selector, so the build command is independent of the family directory.
+- `resources/<native-board-id>.toml` describes NuttX registrations, device
+  paths and the Kconfig settings needed to enable them. The resolver discovers
+  mappings by the native board ID in the profile's `board` field. Product and
+  qualification profiles can use the same mapping.
+- MCU family directories hold shared target inputs such as
+  `esp32s3/linker/` for the instruction-RAM layouts.
+- `sim/` holds the shared native NuttX simulator mapping used by qualification
+  profiles in `tests/profiles/`.
 
-`platforms/` contains checked-in product/qualification descriptions. One
-selected platform owns:
-
-- the NuttX board;
-- Rust target/toolchain facts;
-- Kconfig deltas and required/forbidden settings;
-- concrete HAL provider bindings.
-
-Applications and services do not know the selected board or provider identity.
-Developers select a platform through Cargo:
-
-~~~sh
-cargo nxrs build event_demo-pico2_mock
-~~~
-
-The [CoreS3 navigation profile](../../docs/m5stack-cores3.md) adds raw UART/I²C
-resources for Module GNSS M135; physical qualification is pending.
-
-App entry settings come from the app's existing `Cargo.toml`; there is no
-separate deployment file.
-
-This is the Nxrs equivalent of the useful board/product-description role that
-Zephyr's board DTS/overlays provide, without introducing Devicetree or another
-runtime configuration framework.
-
-The [peripheral composition design](../../docs/peripheral-composition.md)
-defines the implemented versioned profile schema for validated resources,
-device instances, capability roles and explicit overlays. NuttX BSP/Kconfig
-remains authoritative for MCU wiring. The
-[implementation plan](../../docs/peripheral-composition-plan.md) records the
-migration and the hardware qualification evidence that remains pending.
-
-## Build mechanics
-
-`tools/build` contains the shared Rust controller. It resolves the selected
-app/profile, prepares private sources and SDKs, configures NuttX, invokes Cargo,
-checks the ABI and performs the final Make/link/signing steps. Upstream build
-and cryptographic SDK tools remain external commands. See the concise
-[build interface](../../docs/build-system.md).
-
-The exact Apache source pins and the build-time NuttX, NuttX-apps, and Rust
-library patchsets are documented in [upstream-patchsets](../../docs/upstream-patchsets.md).
-
-The simulator recipe and NuttX Make integration for product and qualification
-entries live in `tools/build/nuttx/`.
-
-Reusable adapters and C ABI bridges live below `hal/`; product operating modes
-remain in portable application code.
-
-There is no runtime product launcher, global HAL object, checked-in deployment
-graph, or app×platform wrapper-script matrix.
+The [device catalogue](../device/README.md) constructs Rust devices from the
+resolved profile. The [build frontend](../../docs/build-system.md) prepares NuttX
+and invokes Cargo and Make. See the [profile guide](../../website/guide/profiles.md)
+and [NuttX device access](../../docs/nuttx-device-access.md).

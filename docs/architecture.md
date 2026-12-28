@@ -460,10 +460,10 @@ recording and packet-summary adapters live with that fixture. Network data paths
 use `std::net`.
 
 Keep OS adapters in their owning capability HAL, and keep adapters used only
-for qualification under `tests/`. Reserve the root `platform/` tree for profiles,
-BSP inputs and device composition. The architecture audit rejects dependencies
-from platform packages to services, including optional and target-specific
-edges. Service diagnostics use the existing `probe` feature when the normal
+for qualification under `tests/`. Reserve the root `platform/` tree for
+profiles, BSP inputs and the `platform/device/` catalogue. The
+architecture audit rejects dependencies from platform packages and the device
+catalogue to services, including optional and target-specific edges. Service diagnostics use the existing `probe` feature when the normal
 product path has no diagnostic consumer.
 
 Applications choose any compile-time logging ceiling; shared libraries must not
@@ -814,12 +814,15 @@ cross-linking, and physical qualification.
 
 ## platform/ directory
 
-`platform/` owns product profiles and concrete device composition:
+`platform/` groups profiles by OS and, for NuttX, by MCU family and board. It
+also contains the device catalogue.
 
-- `platform/<family>/` contains product profiles, while `platform/nuttx/` contains
-  BSP resource mappings and selected linker inputs;
-- the composition crate supplies portable named devices and concrete resource
-  construction;
+- Host platform profiles live under `platform/<os>/`.
+- NuttX board profiles and BSP resource mappings live under
+  `platform/nuttx/<mcu-family>/<board>/`. Shared chip inputs live at the MCU
+  family level. The native simulator has its mapping in `platform/nuttx/sim/`.
+- `platform/device/` contains the `nxrs-device` crate, which supplies portable
+  named devices and concrete resource construction.
 - host orchestration and Cargo adapters live under `tools/`;
 - platform code does not construct services or run the application through a
   second launcher.
@@ -853,7 +856,7 @@ so optional, target-conditional and build edges cannot evade layer rules.
 | service | services, capability facades/APIs and shared libraries |
 | HAL capability crate | its contract, private selected provider, required drivers/support and shared libraries |
 | driver | APIs, lower drivers and shared libraries |
-| platform composition crate | HALs, drivers and shared libraries |
+| device catalogue crate | HALs, drivers and shared libraries |
 | host build tooling | shared build-support packages |
 | tests | production layers as required |
 

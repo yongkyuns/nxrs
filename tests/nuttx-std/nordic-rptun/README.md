@@ -82,7 +82,7 @@ queue entries); this needs a measured resource budget before use.
 ## NXRS BLE host link test
 
 The explicit `nrf5340-dk-ble` [test profile](../../profiles/nrf5340-dk-ble.toml)
-uses the [shared BLE qualification overlay](../../../platform/nrf5340/profiles/ble.overlay.toml)
+uses the [shared BLE qualification overlay](../../../platform/nuttx/nrf53/nrf5340/profiles/ble.overlay.toml)
 for the same native app-core host and RPTUN layout through the regular NXRS
 firmware builder. It reserves 32 message queue nodes for the pinned host's
 command and connection queues, uses one LPWORK thread and leaves network-core

@@ -9,7 +9,7 @@ import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-BOARD = ROOT / "platform/cores3/board/src"
+BOARD = ROOT / "platform/nuttx/esp32s3/cores3/board/src"
 
 CONFIG = """
 #define CONFIG_ESP32S3_I2C0_SDAPIN 12

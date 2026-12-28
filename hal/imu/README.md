@@ -2,7 +2,7 @@
 
 This HAL manages acquisition over `peripheral::imu::Imu`. It has no production
 sensor-driver or I²C/SPI adapter dependency. Concrete selection and resource
-construction live in the [platform composition crate](../../platform/README.md).
+construction live in the [device catalogue](../../platform/device/README.md).
 
 Applications select a named device and open it through the HAL API:
 
@@ -40,7 +40,7 @@ sensor-initialization functions; the HAL controls their order. A missing bus can
 release the device normally, while uncertain sensor initialization leaves it
 faulted. One private `Device::open` operation validates, reserves and initializes
 the acquisition owner before worker startup, without a separate factory module.
-The construction API is reserved for platform catalogues and qualification;
+The construction API is reserved for device catalogues and qualification;
 architecture checks reject its use in apps and services.
 
 A device stays Busy through final delivery, sink destruction and resource cleanup.

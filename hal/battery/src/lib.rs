@@ -18,5 +18,5 @@ pub trait Device {
 
 mod platform;
 
-/// Construction is reserved for platform catalogues and qualification.
+/// Construction is reserved for device catalogues and qualification.
 pub use platform::construction;

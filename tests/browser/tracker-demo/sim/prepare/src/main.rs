@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .into_iter()
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
-    let device = root.join("platform");
+    let device = root.join("platform/device");
     let configuration = preparation::prepare_consumers(
         [(device.as_path(), &features)],
         &profile,

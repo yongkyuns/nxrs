@@ -18,10 +18,14 @@ The same application can be built with a different profile without adding board 
 
 | Selection | Meaning | Where to find it |
 | --- | --- | --- |
-| Platform family | A supported host or board family with a default configuration | `platform/<family>/profile.toml` |
-| Named product profile | A specific board/product configuration, optionally inheriting another profile | `platform/<family>/profiles/` |
+| Platform | A supported host OS or board with a default configuration | Its directory’s `profile.toml` |
+| Named product profile | A specific board/product configuration, optionally inheriting another profile | Its platform’s `profiles/` directory |
 | Qualification profile | A deliberate input for a particular test or emulator setup | `tests/profiles/` |
 | Overlay | An ordered addition to profile settings or device composition | A TOML overlay selected by the profile or command |
+
+Host profiles live under `platform/<os>/`. NuttX board profiles live under
+`platform/nuttx/<mcu-family>/<board>/`. The board directory name, such as `cores3`,
+is the platform selector used in build commands.
 
 An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `release` optimization profiles. A name ending in `mock` describes the selected test inputs, not the implementation of every dependency in the image.
 
@@ -104,7 +108,7 @@ cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 
 The default configurations are under [the platform directories](../../platform/). Use [tests/profiles](../../tests/profiles/) to find a specific test or qualification input.
 
-The resolver validates device/resource bindings and records the resolved configuration with the build. Checked BSP mappings under `platform/nuttx/resources/` connect admitted native settings to Rust endpoints.
+The resolver validates device/resource bindings and records the resolved configuration with the build. Checked BSP mappings in each NuttX board’s `resources/` directory connect admitted native settings to Rust endpoints.
 
 Use `hardware.hal` to see the selected provider for each capability and the
 driver implementation for each composed device. For example,
@@ -623,7 +627,8 @@ the Rust devices.
    [upstream/build-patches.json](../../upstream/build-patches.json).
    The NXRS build extracts the pinned sources into its output directory
    before applying the registered patches.
-2. Create `platform/<family>/profile.toml`. Give it a unique `name`, select
+2. Create `platform/nuttx/<mcu-family>/<board>/profile.toml` for a new board.
+   Give it a unique `name`, select
    `board = "<board>:<defconfig>"`, and set `target`, `crossdev`, `machine`,
    and `image`. Set the capability bindings in `hal` and native product settings in
    `[kconfig.values]`. Use the [configuration editor](#configure-nuttx) for explicit
@@ -631,11 +636,11 @@ the Rust devices.
    reference. A new target or OS needs build support and the providers for the
    capabilities you intend to use.
 3. For composed peripherals, add or extend
-   `platform/nuttx/resources/<board>.toml`, using the board ID before the colon.
+   `resources/<native-board-id>.toml` within the board directory, using the board ID before the colon.
    Map each registered endpoint to the Kconfig requirements and native pin
    settings that produce it. Select those mappings and supply the actual
    wiring in the profile. See [Add a peripheral](hardware.md#add-a-peripheral).
-4. Inspect the resolved profile with `cargo nxrs profile --platform <family>`.
+4. Inspect the resolved profile with `cargo nxrs profile --platform <board>`.
    Run `cargo nxrs build <app-target> --dry-run`, then build
    without `--dry-run`. The build applies the profile to the board defconfig,
    runs NuttX Kconfig, and saves the effective settings in `resolved.config`
@@ -643,10 +648,10 @@ the Rust devices.
    application acquisition on the board.
 
 For a variant within an existing family, add a named file under
-`platform/<family>/profiles/` and set `extends` to the base profile's name.
+the platform directory’s `profiles/` and set `extends` to the base profile's name.
 Use an overlay for a wiring or device change you want to apply to an existing
-profile. See the [CoreS3 profile](../../platform/cores3/profile.toml),
-[its BSP mapping](../../platform/nuttx/resources/esp32s3-m5-cores3.toml), and the
+profile. See the [CoreS3 profile](../../platform/nuttx/esp32s3/cores3/profile.toml),
+[its BSP mapping](../../platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml), and the
 [worked sensor example](examples.md#add-a-second-sensor-on-cores3).
 
 ## Check a configuration change

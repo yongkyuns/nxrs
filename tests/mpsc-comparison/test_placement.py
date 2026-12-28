@@ -139,7 +139,7 @@ class SymbolPlacementTests(unittest.TestCase):
             self.object(obj, names, literals=True)
             for name in ('esp32s3-sync.ld', 'esp32s3-mpsc.ld'):
                 with self.subTest(fragment=name):
-                    fragment = (root / 'platform/nuttx/linker' / name).read_text()
+                    fragment = (root / 'platform/nuttx/esp32s3/linker' / name).read_text()
                     script = directory / 'layout.ld'
                     script.write_text('SECTIONS { .iram 0x40370000 : {\n' + fragment +
                                       '\n} .flash 0x42000000 : { *(.text .text.* .literal .literal.*) } }\n')
@@ -182,7 +182,7 @@ class SymbolPlacementTests(unittest.TestCase):
             '_RNvXNtNtCshjuDoziolKW_15mpsc_comparison9transport12ordinary_stdINtB2_3StdKj4_EINtB4_7ChannelKB1a_E6createB6_',
         )
         fragments = ('tests/nuttx-std/channels/mpsc-fixture-iram.ld',
-                     'platform/nuttx/linker/esp32s3-mpsc.ld')
+                     'platform/nuttx/esp32s3/linker/esp32s3-mpsc.ld')
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             obj = directory / 'adapters.o'

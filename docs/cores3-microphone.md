@@ -23,7 +23,7 @@ The two physical microphones feed ES7210 MIC1/MIC2. Do not interpret the native
 codec's four-channel capability report as four onboard microphones. Qualification
 uses **two channels, signed 16-bit little-endian PCM, 16 kHz**.
 
-The [CoreS3 board registration](../platform/cores3/board/src/esp32s3_microphone.c)
+The [CoreS3 board registration](../platform/nuttx/esp32s3/cores3/board/src/esp32s3_microphone.c)
 is selected by `CONFIG_ESP32S3_M5_CORES3_MIC`. It requires the physical pins and RX-only I2S0
 master mode with MCLK both in Kconfig dependencies and C compile-time guards.
 It enables only ALDO2 using masked updates: AXP2101 address `0x34`, register
