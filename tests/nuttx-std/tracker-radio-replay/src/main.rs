@@ -445,9 +445,18 @@ mod physical {
     }
 
     fn heap_snapshot(stage: &str) {
-        if let Ok(contents) = std::fs::read_to_string("/proc/meminfo") {
-            println!("NXRS_RESTART_HEAP stage={stage}\n{contents}");
+        let Ok(mut file) = std::fs::File::open("/proc/meminfo") else {
+            return;
+        };
+        println!("NXRS_RESTART_HEAP stage={stage}");
+        let mut bytes = [0; 512];
+        while let Ok(count) = file.read(&mut bytes) {
+            if count == 0 {
+                break;
+            }
+            let _ = std::io::stdout().write_all(&bytes[..count]);
         }
+        println!();
     }
 
     fn heap_sequence() -> Option<u64> {
@@ -542,6 +551,7 @@ mod physical {
             println!("NXRS_REPLAY_WIFI initial_connection_failed");
             ExitCode::FAILURE
         };
+        let mut storage_ok = true;
         if let Some(directory) = log_dir {
             match std::fs::read_dir(directory) {
                 Ok(entries) => {
@@ -555,7 +565,10 @@ mod physical {
                         }
                     }
                 }
-                Err(error) => println!("NXRS_REPLAY_SD listing_failed={error}"),
+                Err(error) => {
+                    println!("NXRS_REPLAY_SD listing_failed={error}");
+                    storage_ok = false;
+                }
             }
         }
         if restart {
@@ -568,7 +581,7 @@ mod physical {
         let _ = done_tx.send(());
         let wifi_result = worker.join();
         println!("NXRS_REPLAY_FINISHED app={app_result:?} wifi={wifi_result:?}");
-        if wifi_result.is_ok_and(|result| result.is_ok()) {
+        if storage_ok && wifi_result.is_ok_and(|result| result.is_ok()) {
             app_result
         } else {
             ExitCode::FAILURE

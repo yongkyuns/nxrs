@@ -92,7 +92,8 @@ At startup and each new segment, the worker queries available space through
 segment fits, leaving 1% of
 the volume free (at least 64 KiB and at most 64 MiB). Each NXL1 frame is
 followed by a little-endian CRC32. The storage owner
-synchronizes writes every second and before rotation; only synchronized frames
+groups sequential records in a pre-reserved 4 KiB write buffer and
+synchronizes every second and before rotation. Only synchronized frames
 are eligible for upload. It repeats capability decoding metadata at each
 segment boundary using the source adapter. Two 96-byte checksummed index copies
 record the oldest and active segment numbers, starting sequences and the last
@@ -112,7 +113,10 @@ discovery may itself take longer when FAT has invalid free-cluster hints. The
 initial check completes before the storage capture starts, so this work does
 not interrupt an active recording or block the independent live capture.
 
-When upload is selected, the current communications owner takes one 4,096-byte
+When upload is selected, the file owner prioritizes admitted capture over
+historical upload. On an idle capture turn it reads one bounded chunk from the
+durable file directly into the transferable buffer, checks each record's CRC
+and compacts the frames in place. The communications owner takes one 4,096-byte
 batch (16-byte `NXP1` header containing length and last sequence, then complete
 NXL1 frames). A durable receiver returns `NXA1` followed by that last sequence
 as a little-endian u64, after validating and synchronizing the received bytes.
@@ -128,8 +132,8 @@ retention applies independently of successful upload. Use `nxrs-gateway-telemetr
 existing per-device archive file.
 
 The store has one 12 KiB worker stack, one fixed frame and scan workspace, one
-temporary 4 KiB buffered read allocation during recovery, and one optional
-4 KiB replay buffer. Source queues and native filesystem buffers
+temporary 4 KiB buffered read allocation during recovery, one fixed 4 KiB
+write buffer during recording, and one optional 4 KiB replay buffer. Source queues and native filesystem buffers
 are separate bounded reservations. Explicit shutdown requests cancellation and waits
 up to ten seconds for the file owner to finish. On timeout the handle remains
 available for retry. Dropping the handle requests cancellation without waiting
@@ -137,8 +141,11 @@ for a filesystem operation. The caller must preserve exclusive ownership of the
 directory until the worker finishes. File opens and closes during rotation use
 ordinary filesystem allocations. The active file uses one handle for writes and
 replay because NuttX FAT caches the last sector per open handle. The immutable
-segment being replayed has its own read handle. A file error stops recording and is retained
-in the worker result; producers must have explicit overload behavior. Filesystem
-power-loss guarantees depend on the selected medium and filesystem. A FAT
+segment being replayed has its own read handle. File operations can wait for
+the native device, independently of the nonblocking acquisition and live
+communication paths. The capture pool bounds how much data can be retained
+during that wait. If the medium fails or stays unavailable beyond that budget,
+the terminal error or exact capture overflow is retained and reported.
+Filesystem power-loss guarantees depend on the selected medium and filesystem. A FAT
 volume is not a transactional database. The journal's validation does not
 protect arbitrary FAT metadata corruption or card removal during a write.

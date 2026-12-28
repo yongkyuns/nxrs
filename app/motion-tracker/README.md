@@ -367,29 +367,29 @@ receipt cursor is checkpointed against the collector certificate pin so
 restarting the tracker resumes the same collector's upload.
 
 The storage owner uses a separate capture reservation (up to 44 KiB of scalar
-pool plus its fixed Protobuf workspace), one 12 KiB stack and at most one 4 KiB
-upload batch. It starts only for a selected available directory. The native
+pool plus its fixed Protobuf workspace), one 12 KiB stack, one 4 KiB write
+buffer and at most one 4 KiB upload batch. It starts only for a selected available directory. The native
 RAMLOG reader moves to the storage owner; BLE still serves its existing sensor
 stream. Rotated-out records and capture overflow represent explicit loss.
 If storage fails, the app reports the worker error and live acquisition and
 BLE continue. The shared LCD/SD SPI bus switches GPIO35 between D/C output and
-SD MISO under the native SPI lock.
+SD MISO under the native SPI lock. See the
+[CoreS3 storage configuration](../../docs/m5stack-cores3.md#shared-lcd-and-microsd-bus)
+for native transfer and timeout behavior.
 
 The two-core [SIL test](../../tests/nuttx-std/tracker-sim/persistent_logs.py)
 uses production NuttX FAT on a fixed 512 KiB PSRAM block device. A 128 KiB file
 outside the journal reduces available space. With 64 KiB segments, the journal
 retired the oldest two files, kept four segments, and preserved the unrelated
-file. A 60-second BLE capture delivered 6,002 samples from each IMU at 100 Hz
+file. A 60-second BLE capture delivered 6,006 and 6,007 IMU samples at 100 Hz
 and 119 GNSS samples at approximately 2 Hz, with zero sequence gaps. The collector
-received 6,082 and 6,022 IMU samples and 120 GNSS samples, also gap-free, through a
-lost receipt and a refused PPP redial. Heap peaks were 29,016 bytes SRAM and
-361,344 bytes PSRAM (excluding the fixed test disk). The storage task retained
-40.3% stack headroom and the communications task 26.5%. On restart the journal
+received 6,081 and 6,021 IMU samples and 120 GNSS samples, also gap-free, through a
+lost receipt and a refused PPP redial. Heap peaks were 29,008 bytes SRAM and
+365,744 bytes PSRAM (excluding the fixed test disk). The storage task retained
+38.3% stack headroom and the communications task 28.4%. On restart the journal
 continued writing into segment 06 and preserved the free-space reserve. After two app lifetimes,
 settled SRAM and PSRAM were identical at 18,128 and 13,392 bytes respectively.
-The matched SIL image added 9,628 bytes of loaded flash code and read-only data;
-static DRAM and IRAM and worker stack reservations were unchanged. Host tests
-also verify that startup scans only the active segment, that a torn index or
+Host tests also verify that startup scans only the active segment, that a torn index or
 interrupted retirement recovers safely, and that legacy logs remain readable.
 
 Matched `cargo nxrs build motion_tracker-cores3` builds with both cores and PSRAM

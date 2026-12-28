@@ -1,5 +1,5 @@
 //! A capacity-limited journal with bounded startup recovery. One owner performs all file I/O.
-use super::{decode, read_frame, Frame};
+use super::{decode, frame_length, read_frame, Frame, HEADER};
 use os::storage::{self, Space};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 pub const MAX_SEGMENT_BYTES: u64 = 2 * 1024 * 1024;
 const LEGACY_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const CHECKSUM_BYTES: u64 = 4;
-// A single temporary startup buffer allows native FAT to read several sectors
-// per operation. Normal append and replay keep their existing frame storage.
-const RECOVERY_BUFFER_BYTES: usize = 4096;
+// Batch sequential file I/O to avoid a native filesystem/media check for
+// each frame and checksum. The write buffer is reserved once per journal.
+const IO_BUFFER_BYTES: usize = 4096;
 const OLD_INDEX_BYTES: usize = 44;
 const INDEX_BYTES: usize = 96;
 
@@ -260,7 +260,7 @@ impl Segment {
         let mut next = 0;
         let mut torn_tail = false;
         {
-            let mut reader = BufReader::with_capacity(RECOVERY_BUFFER_BYTES, &mut file);
+            let mut reader = BufReader::with_capacity(IO_BUFFER_BYTES, &mut file);
             loop {
                 if cancelled() {
                     return Err(io::ErrorKind::Interrupted.into());
@@ -403,6 +403,7 @@ pub struct Journal<const N: usize> {
     receipt: Option<Receipt>,
     active: Segment,
     reader: Option<(u32, File, u64)>,
+    pending: Vec<u8>,
     limit: u64,
     durable: u64,
     next: u64,
@@ -484,6 +485,7 @@ impl<const N: usize> Journal<N> {
             space_pending: true,
             active,
             reader: None,
+            pending: Vec::with_capacity(IO_BUFFER_BYTES),
             limit,
             rotated: 0,
             failed: false,
@@ -507,12 +509,28 @@ impl<const N: usize> Journal<N> {
         self.active.len != self.durable
     }
 
+    fn flush_pending(&mut self) -> io::Result<()> {
+        if !self.pending.is_empty() {
+            let offset = self.active.len - self.pending.len() as u64;
+            self.active.file.seek(SeekFrom::Start(offset))?;
+            self.active.file.write_all(&self.pending)?;
+            self.pending.clear();
+        }
+        Ok(())
+    }
+
     pub fn commit(&mut self) -> io::Result<()> {
         if self.failed {
             return Err(io::ErrorKind::Other.into());
         }
         if self.uncommitted() {
-            self.active.file.sync_all()?;
+            if let Err(error) = self
+                .flush_pending()
+                .and_then(|_| self.active.file.sync_all())
+            {
+                self.failed = true;
+                return Err(error);
+            }
             self.durable = self.active.len;
         }
         Ok(())
@@ -715,9 +733,18 @@ impl<const N: usize> Journal<N> {
             if self.space_pending {
                 self.ensure_space(&storage::space, &|| false)?;
             }
-            self.active.file.seek(SeekFrom::Start(self.active.len))?;
-            self.active.file.write_all(frame)?;
-            self.active.file.write_all(&crc32(frame).to_le_bytes())?;
+            let checksum = crc32(frame).to_le_bytes();
+            if self.pending.len() + bytes as usize > IO_BUFFER_BYTES {
+                self.flush_pending()?;
+            }
+            if bytes as usize <= IO_BUFFER_BYTES {
+                self.pending.extend_from_slice(frame);
+                self.pending.extend_from_slice(&checksum);
+            } else {
+                self.active.file.seek(SeekFrom::Start(self.active.len))?;
+                self.active.file.write_all(frame)?;
+                self.active.file.write_all(&checksum)?;
+            }
             self.active.first.get_or_insert(self.next);
             self.active.len += bytes;
             self.active.next = next;
@@ -752,13 +779,9 @@ impl<const N: usize> Journal<N> {
         Ok((file, *len))
     }
 
-    /// Read one synchronized record. A cursor that falls behind retention
-    /// jumps to the oldest sequence; any other discontinuity is an error.
-    pub fn read(
-        &mut self,
-        cursor: &mut Cursor,
-        scratch: &mut [u8; N],
-    ) -> io::Result<Option<Frame<N>>> {
+    // Resolve the next durable byte without scanning older segments. A
+    // cursor that falls behind retention starts at the oldest record.
+    fn read_position(&mut self, cursor: &mut Cursor) -> io::Result<Option<(u32, u64)>> {
         if self.failed {
             return Err(io::ErrorKind::Other.into());
         }
@@ -778,29 +801,100 @@ impl<const N: usize> Journal<N> {
             if number == active && cursor.offset == 0 && cursor.next != self.index.active_sequence {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            let (file, end) = self.read_file(number)?;
+            let (_, end) = self.read_file(number)?;
             if cursor.offset > end {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            if cursor.offset == end {
-                if number == active {
-                    return Ok(None);
-                }
-                cursor.segment = Some(number + 1);
-                cursor.offset = 0;
-                continue;
+            if cursor.offset < end {
+                return Ok(Some((number, end)));
             }
-            file.seek(SeekFrom::Start(cursor.offset))?;
-            let bytes = read_checked(&mut file.take(end - cursor.offset), scratch)?
-                .ok_or(io::ErrorKind::UnexpectedEof)?;
-            let sequence = decode(bytes)?.sequence;
-            if sequence != cursor.next {
+            if number == active {
+                return Ok(None);
+            }
+            cursor.segment = Some(number + 1);
+            cursor.offset = 0;
+        }
+    }
+
+    /// Read one synchronized record. A cursor that falls behind retention
+    /// jumps to the oldest sequence; any other discontinuity is an error.
+    pub fn read(
+        &mut self,
+        cursor: &mut Cursor,
+        scratch: &mut [u8; N],
+    ) -> io::Result<Option<Frame<N>>> {
+        let Some((number, end)) = self.read_position(cursor)? else {
+            return Ok(None);
+        };
+        let (file, _) = self.read_file(number)?;
+        file.seek(SeekFrom::Start(cursor.offset))?;
+        let bytes = read_checked(&mut file.take(end - cursor.offset), scratch)?
+            .ok_or(io::ErrorKind::UnexpectedEof)?;
+        let sequence = decode(bytes)?.sequence;
+        if sequence != cursor.next {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        cursor.offset += bytes.len() as u64 + CHECKSUM_BYTES;
+        cursor.next = sequence.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
+        Ok(Some(Frame::from_bytes(bytes)?))
+    }
+
+    /// Read one bounded chunk directly into the transferable upload buffer.
+    /// Verify and remove the on-disk CRCs in place. An incomplete final
+    /// record remains at the cursor for the next call.
+    pub(super) fn read_batch(
+        &mut self,
+        cursor: &mut Cursor,
+        output: &mut [u8],
+        scratch: &mut [u8; N],
+    ) -> io::Result<Option<(usize, u64)>> {
+        let Some((number, end)) = self.read_position(cursor)? else {
+            return Ok(None);
+        };
+        let count = (end - cursor.offset).min(output.len() as u64) as usize;
+        let (file, _) = self.read_file(number)?;
+        file.seek(SeekFrom::Start(cursor.offset))?;
+        file.read_exact(&mut output[..count])?;
+        let mut input = 0;
+        let mut written = 0;
+        while input + HEADER <= count {
+            let length = frame_length(&output[input..input + HEADER])?;
+            if length > N {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            cursor.offset += bytes.len() as u64 + CHECKSUM_BYTES;
-            cursor.next = sequence.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
-            return Ok(Some(Frame::from_bytes(bytes)?));
+            let record_end = input + length + CHECKSUM_BYTES as usize;
+            if record_end > count {
+                break;
+            }
+            let frame = &output[input..input + length];
+            let checksum =
+                u32::from_le_bytes(output[input + length..record_end].try_into().unwrap());
+            if crc32(frame) != checksum || decode(frame)?.sequence != cursor.next {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            output.copy_within(input..input + length, written);
+            input = record_end;
+            written += length;
+            cursor.offset += length as u64 + CHECKSUM_BYTES;
+            cursor.next = cursor
+                .next
+                .checked_add(1)
+                .ok_or(io::ErrorKind::InvalidData)?;
         }
+        if written == 0 {
+            // A maximum-sized frame can occupy the whole transport buffer
+            // while its four-byte on-disk CRC falls just past the read.
+            let frame = self
+                .read(cursor, scratch)?
+                .ok_or(io::ErrorKind::UnexpectedEof)?;
+            let bytes = frame.as_ref();
+            output
+                .get_mut(..bytes.len())
+                .ok_or(io::ErrorKind::InvalidInput)?
+                .copy_from_slice(bytes);
+            written = bytes.len();
+        }
+        Ok(Some((written, cursor.next - 1)))
     }
 }
 
@@ -905,6 +999,59 @@ mod tests {
             Journal::<128>::open(&path, 136).err().unwrap().kind(),
             io::ErrorKind::InvalidData
         );
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn batched_replay_preserves_crc_boundaries_and_durable_prefix() {
+        let path = path();
+        let mut journal = Journal::<128>::open(&path, 136).unwrap();
+        append(&mut journal, 10);
+        journal.append(frame(10).as_ref()).unwrap();
+        let mut cursor = Cursor::default();
+        let mut scratch = [0; 128];
+        // Two 28-byte disk records fit, but the partial third must be left
+        // for the next read. Also cross sealed-to-active boundaries.
+        let mut batch = [0; 64];
+        let mut expected = 0;
+        while let Some((len, last)) = journal
+            .read_batch(&mut cursor, &mut batch, &mut scratch)
+            .unwrap()
+        {
+            let (records, remainder) = batch[..len].as_chunks::<24>();
+            assert!(remainder.is_empty());
+            for bytes in records {
+                assert_eq!(bytes, frame(expected).as_ref());
+                expected += 1;
+            }
+            assert_eq!(last, expected - 1);
+        }
+        assert_eq!(expected, 10);
+        journal.commit().unwrap();
+        // A frame fits exactly into this buffer, with its CRC out of range.
+        let mut exact = [0; 24];
+        assert_eq!(
+            journal
+                .read_batch(&mut cursor, &mut exact, &mut scratch)
+                .unwrap(),
+            Some((24, 10))
+        );
+        assert_eq!(exact, frame(10).as_ref());
+        drop(journal);
+        let first = segment_path(&path, 0, 0);
+        let mut damaged = OpenOptions::new().write(true).open(first).unwrap();
+        damaged.seek(SeekFrom::Start(24)).unwrap();
+        damaged.write_all(&[0]).unwrap();
+        drop(damaged);
+        let mut journal = Journal::<128>::open(&path, 136).unwrap();
+        assert_eq!(
+            journal
+                .read_batch(&mut Cursor::default(), &mut batch, &mut scratch)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        drop(journal);
         fs::remove_dir_all(path).unwrap();
     }
 
