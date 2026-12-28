@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 pub const MAX_SEGMENT_BYTES: u64 = 2 * 1024 * 1024;
 const LEGACY_MAX_BYTES: u64 = 1024 * 1024 * 1024;
-const CHECKSUM_BYTES: u64 = 4;
+pub(super) const CHECKSUM_BYTES: usize = 4;
 // Batch sequential file I/O to avoid a native filesystem/media check for
 // each frame and checksum. The write buffer is reserved once per journal.
 const IO_BUFFER_BYTES: usize = 4096;
@@ -280,7 +280,7 @@ impl Segment {
                 }
                 first.get_or_insert(sequence);
                 next = sequence.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
-                len += frame.len() as u64 + CHECKSUM_BYTES;
+                len += frame.len() as u64 + CHECKSUM_BYTES as u64;
             }
         }
         if torn_tail {
@@ -422,7 +422,9 @@ impl<const N: usize> Journal<N> {
         limit: u64,
         cancelled: impl Fn() -> bool,
     ) -> io::Result<Self> {
-        if N < super::HEADER || !(N as u64 + CHECKSUM_BYTES..=MAX_SEGMENT_BYTES).contains(&limit) {
+        if N < super::HEADER
+            || !(N as u64 + CHECKSUM_BYTES as u64..=MAX_SEGMENT_BYTES).contains(&limit)
+        {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         ensure_directory(directory)?;
@@ -701,7 +703,7 @@ impl<const N: usize> Journal<N> {
         if self.failed {
             return Err(io::ErrorKind::Other.into());
         }
-        let rotated = self.active.len + N as u64 + CHECKSUM_BYTES > self.limit;
+        let rotated = self.active.len + N as u64 + CHECKSUM_BYTES as u64 > self.limit;
         let result = (|| {
             if rotated {
                 self.rotate()?;
@@ -725,7 +727,7 @@ impl<const N: usize> Journal<N> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let next = self.next.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
-        let bytes = frame.len() as u64 + CHECKSUM_BYTES;
+        let bytes = frame.len() as u64 + CHECKSUM_BYTES as u64;
         let result = (|| {
             if self.active.len + bytes > self.limit {
                 self.rotate()?;
@@ -834,19 +836,20 @@ impl<const N: usize> Journal<N> {
         if sequence != cursor.next {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        cursor.offset += bytes.len() as u64 + CHECKSUM_BYTES;
+        cursor.offset += bytes.len() as u64 + CHECKSUM_BYTES as u64;
         cursor.next = sequence.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
         Ok(Some(Frame::from_bytes(bytes)?))
     }
 
     /// Read one bounded chunk directly into the transferable upload buffer.
-    /// Verify and remove the on-disk CRCs in place. An incomplete final
-    /// record remains at the cursor for the next call.
+    /// Verify and remove the on-disk CRCs in place. The compacted frames
+    /// start four bytes into the buffer, using the first record's CRC space
+    /// to fit a maximum-sized frame. An incomplete final record remains at
+    /// the cursor for the next call.
     pub(super) fn read_batch(
         &mut self,
         cursor: &mut Cursor,
         output: &mut [u8],
-        scratch: &mut [u8; N],
     ) -> io::Result<Option<(usize, u64)>> {
         let Some((number, end)) = self.read_position(cursor)? else {
             return Ok(None);
@@ -862,37 +865,29 @@ impl<const N: usize> Journal<N> {
             if length > N {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            let record_end = input + length + CHECKSUM_BYTES as usize;
+            let frame_end = input + length;
+            let record_end = frame_end + CHECKSUM_BYTES;
             if record_end > count {
                 break;
             }
-            let frame = &output[input..input + length];
-            let checksum =
-                u32::from_le_bytes(output[input + length..record_end].try_into().unwrap());
+            let frame = &output[input..frame_end];
+            let checksum = u32::from_le_bytes(output[frame_end..record_end].try_into().unwrap());
             if crc32(frame) != checksum || decode(frame)?.sequence != cursor.next {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            output.copy_within(input..input + length, written);
+            // The first move may overlap its own checked CRC. Subsequent
+            // moves are at or before their source and leave unread bytes intact.
+            output.copy_within(input..frame_end, CHECKSUM_BYTES + written);
             input = record_end;
             written += length;
-            cursor.offset += length as u64 + CHECKSUM_BYTES;
+            cursor.offset += length as u64 + CHECKSUM_BYTES as u64;
             cursor.next = cursor
                 .next
                 .checked_add(1)
                 .ok_or(io::ErrorKind::InvalidData)?;
         }
         if written == 0 {
-            // A maximum-sized frame can occupy the whole transport buffer
-            // while its four-byte on-disk CRC falls just past the read.
-            let frame = self
-                .read(cursor, scratch)?
-                .ok_or(io::ErrorKind::UnexpectedEof)?;
-            let bytes = frame.as_ref();
-            output
-                .get_mut(..bytes.len())
-                .ok_or(io::ErrorKind::InvalidInput)?
-                .copy_from_slice(bytes);
-            written = bytes.len();
+            return Err(io::ErrorKind::UnexpectedEof.into());
         }
         Ok(Some((written, cursor.next - 1)))
     }
@@ -1009,16 +1004,13 @@ mod tests {
         append(&mut journal, 10);
         journal.append(frame(10).as_ref()).unwrap();
         let mut cursor = Cursor::default();
-        let mut scratch = [0; 128];
         // Two 28-byte disk records fit, but the partial third must be left
         // for the next read. Also cross sealed-to-active boundaries.
         let mut batch = [0; 64];
         let mut expected = 0;
-        while let Some((len, last)) = journal
-            .read_batch(&mut cursor, &mut batch, &mut scratch)
-            .unwrap()
-        {
-            let (records, remainder) = batch[..len].as_chunks::<24>();
+        while let Some((len, last)) = journal.read_batch(&mut cursor, &mut batch).unwrap() {
+            let (records, remainder) =
+                batch[CHECKSUM_BYTES..CHECKSUM_BYTES + len].as_chunks::<24>();
             assert!(remainder.is_empty());
             for bytes in records {
                 assert_eq!(bytes, frame(expected).as_ref());
@@ -1028,15 +1020,13 @@ mod tests {
         }
         assert_eq!(expected, 10);
         journal.commit().unwrap();
-        // A frame fits exactly into this buffer, with its CRC out of range.
-        let mut exact = [0; 24];
+        // A frame and its CRC fit exactly in the prefixed buffer.
+        let mut exact = [0; 28];
         assert_eq!(
-            journal
-                .read_batch(&mut cursor, &mut exact, &mut scratch)
-                .unwrap(),
+            journal.read_batch(&mut cursor, &mut exact).unwrap(),
             Some((24, 10))
         );
-        assert_eq!(exact, frame(10).as_ref());
+        assert_eq!(&exact[CHECKSUM_BYTES..], frame(10).as_ref());
         drop(journal);
         let first = segment_path(&path, 0, 0);
         let mut damaged = OpenOptions::new().write(true).open(first).unwrap();
@@ -1046,7 +1036,7 @@ mod tests {
         let mut journal = Journal::<128>::open(&path, 136).unwrap();
         assert_eq!(
             journal
-                .read_batch(&mut Cursor::default(), &mut batch, &mut scratch)
+                .read_batch(&mut Cursor::default(), &mut batch)
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::InvalidData

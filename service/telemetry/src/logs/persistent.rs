@@ -2,7 +2,7 @@
 //! runs on the communications or acquisition owner. A batch is replayed until
 //! the peer acknowledges its last sequence after durable storage.
 use super::{
-    journal::{Cursor, Journal},
+    journal::{Cursor, Journal, CHECKSUM_BYTES},
     Stream,
 };
 use std::io::{self, Read, Write};
@@ -35,11 +35,11 @@ impl Batch {
         &mut self,
         journal: &mut Journal<N>,
         cursor: &mut Cursor,
-        scratch: &mut [u8; N],
     ) -> io::Result<bool> {
-        let Some((len, last)) =
-            journal.read_batch(cursor, &mut self.bytes[BATCH_HEADER..], scratch)?
-        else {
+        // Use the last four unused header bytes for the on-disk CRC. The
+        // journal moves checked frames directly into the payload position.
+        let start = BATCH_HEADER - CHECKSUM_BYTES;
+        let Some((len, last)) = journal.read_batch(cursor, &mut self.bytes[start..])? else {
             return Ok(false);
         };
         self.len = BATCH_HEADER + len;
@@ -199,7 +199,6 @@ impl Recorder {
                 let mut cursor = destination
                     .map(|destination| journal.replay_cursor(destination))
                     .unwrap_or_default();
-                let mut scratch = [0; N];
                 let mut next_commit = Instant::now() + COMMIT_INTERVAL;
                 while !cancel.load(Ordering::Acquire) {
                     let rotated = match journal.prepare_frame(|| cancel.load(Ordering::Acquire)) {
@@ -243,7 +242,7 @@ impl Recorder {
                         // chunk of replay I/O is admitted only on an idle turn.
                         if let Some(batch) = spare.as_mut().filter(|_| !admitted) {
                             let before = cursor;
-                            if batch.fill(&mut journal, &mut cursor, &mut scratch)? {
+                            if batch.fill(&mut journal, &mut cursor)? {
                                 if let Ok(mut shared) = exchange.try_lock() {
                                     shared.ready = spare.take();
                                 } else {
