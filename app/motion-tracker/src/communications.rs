@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 pub use uplink::Collector;
+pub(super) use uplink::GatewayLogs;
 
 #[derive(Clone)]
 pub enum IpConfig {
@@ -192,6 +193,7 @@ pub struct Telemetry {
     position: Option<navigation::PositionReader>,
     pub interval: Duration,
     logs: crate::diagnostics::Logs,
+    gateway_logs: Option<Box<GatewayLogs>>,
     // The GNSS session outlives a joined communications restart. Keep its
     // request client and spent source budget with the moved telemetry owner.
     aiding: Option<Aiding>,
@@ -204,6 +206,7 @@ impl Telemetry {
         position: Option<navigation::PositionReader>,
         interval: Duration,
         logs: crate::diagnostics::Logs,
+        gateway_logs: Option<Box<GatewayLogs>>,
         aiding: Option<gnss::AidingHandle>,
         config: Option<AidingConfig>,
     ) -> Self {
@@ -218,6 +221,7 @@ impl Telemetry {
             position,
             interval,
             logs,
+            gateway_logs,
             aiding,
         }
     }
@@ -261,6 +265,9 @@ impl Drop for TelemetryOwner<'_> {
         // later; the next joined owner continues bounded cleanup.
         if let Some(telemetry) = self.telemetry.as_mut() {
             telemetry.capture.finish();
+            if let Some(logs) = telemetry.gateway_logs.as_mut() {
+                logs.retire();
+            }
         }
         self.shared
             .lock()
@@ -400,13 +407,19 @@ impl Communications {
         tile
     }
 
-    pub fn stop(&mut self) -> Result<(), Error> {
-        if let Some(task) = self.task.take() {
+    pub fn request_stop(&self) {
+        if let Some(task) = self.task.as_ref() {
             self.shared
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .stopping = true;
             task.thread().unpark();
+        }
+    }
+
+    pub fn stop(&mut self) -> Result<(), Error> {
+        self.request_stop();
+        if let Some(task) = self.task.take() {
             return task.join().map_err(|_| Error::Panicked)?;
         }
         Ok(())
@@ -520,9 +533,14 @@ fn serve(
         config.resume_on_start.then_some(Pairing::Resume)
     };
     let mut resume_retry_at: Option<Instant> = None;
-    let mut collector = config
-        .collector
-        .map(|collector| uplink::Output::new(collector, Instant::now(), config.names.product));
+    let mut collector = config.collector.map(|collector| {
+        uplink::Output::new(
+            collector,
+            Instant::now(),
+            config.names.product,
+            telemetry.gateway_logs.as_deref_mut(),
+        )
+    });
     // The relay shares one connection for maps and GNSS. A display can
     // start pairing while the collector or relay is already active.
     let connections = usize::from(config.allow_ble)
@@ -787,6 +805,21 @@ fn serve(
         }
         if collector_log_admitted {
             continue;
+        }
+        if let Some(output) = collector.as_mut() {
+            match output.offer_capture(capture, Instant::now()) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                // Acquisition endpoints can close while a requested stop is
+                // in progress. An unexpected producer loss remains a fault.
+                Err(error)
+                    if error.kind() == io::ErrorKind::BrokenPipe
+                        && shared.lock().unwrap().stopping =>
+                {
+                    break Ok(());
+                }
+                Err(error) => break Err(error.into()),
+            }
         }
         let reporting = radio.as_ref().is_some_and(radio::Output::live);
         // Backpressure must not turn an overdue summary into a busy wait.

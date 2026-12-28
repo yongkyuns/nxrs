@@ -65,6 +65,16 @@ impl<Sample, Frame: AsRef<[u8]>> Publisher<Sample, Frame> {
         self.pending = None;
     }
 
+    /// Retry the complete immutable frame on a replacement connection. The
+    /// caller uses this only for sequenced records whose peer can recognize
+    /// a repeated frame; a successful flush still spends the frame.
+    pub(crate) fn restart_stream(&mut self, deadline: Instant) {
+        if let Some(pending) = &mut self.pending {
+            pending.sent = 0;
+            pending.deadline = deadline;
+        }
+    }
+
     /// Attempt at most one write and one flush. The deadline is captured when
     /// a sample becomes a frame. A hard error requires replacing the stream.
     pub fn service(

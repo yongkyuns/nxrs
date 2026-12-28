@@ -303,6 +303,42 @@ sink below removes its console dependency. The host failure test installs
 no logger and establishes no physical latency, stack-watermark, native-heap or
 watchdog-reset timing guarantee.
 
+## Full-rate gateway logs
+
+Select `--collector-logs` with `--collector` and `--collector-pin` to deliver typed
+IMU/GNSS Protobuf logs and native syslog bytes together on the authenticated IP
+route. The existing communications task drains the same preallocated high-rate
+capture pool used for BLE, multiplexing logs into one 768-byte bounded frame.
+The producer callbacks are unchanged by the route. This mode owns full-rate
+capture exclusively and cannot be combined with `--ble`, `--aiding-via-phone`, or
+`--collector-report-secs`. Default collection and BLE peers retain their existing
+protocols. Reserve the capture resources at setup; the gateway mode needs a
+profile with sufficient memory for both capture and TLS.
+
+The [generic log envelope](../../service/telemetry/README.md#structured-and-system-logs)
+contains `CaptureInfo`, `SensorBatch` and raw syslog chunks. Capture begins when
+the gateway authenticates. An incomplete frame is replayed from its beginning
+on authenticated reconnection, and the capture pool retains the bounded backlog.
+An extended outage
+can exhaust the fixed capture pool, and its terminal indication marks that epoch's
+loss. Successful transport writes do not acknowledge persistence at the gateway.
+
+The selected route needs the existing capture budget (up to 44 KiB for the scalar
+pool, plus the fixed Protobuf workspace) and one bounded gateway frame allocated
+at startup. It reuses the 19 KiB communications worker and the native RAMLOG ring.
+With the RAMLOG-only ESP32-S3 QEMU profile, matched `cargo nxrs build` outputs
+were 956,915 and 978,459 linked flash bytes, and 1,043,912 and 1,045,456 unpadded
+image bytes. Static DRAM (64,264 bytes) and IRAM (34,304 bytes) were identical.
+The largest linked increase is the existing high-rate capture encoder and
+Protobuf helpers, which the earlier no-BLE build did not need. The 60-second
+[QEMU test](../../tests/nuttx-std/tracker-sim/gateway_logs.py) verified both IMUs
+at 100 Hz and GNSS at 2 Hz after authentication, zero source sequence gaps
+through PPP reconnect, both native and Rust syslog markers, and clean shutdown.
+The independent gateway receiver validated and archived 1,038 frames (218,282
+bytes), including 301 syslog chunks, with zero stream sequence discontinuities.
+This is a single-core NuttX SIL profile without PSRAM. Runtime heap, peak
+stack use and physical radio throughput require device qualification.
+
 ## System logs through telemetry
 
 The `m5stack-cores3-dual-imu`, `m5stack-cores3-stamp-catm` and inherited diagnostic
@@ -326,7 +362,7 @@ fatal output are separate; this change does not redirect or qualify them.
 | Native formatter | 384-byte stack buffer for one bounded message and native prefixes |
 | Native log reader | One OS-owned descriptor, opened during setup and retained across communications restarts |
 | Drain turn | At most one 96-byte read; at most one admission attempt per 100 ms |
-| Diagnostic telemetry frame | At most 264 bytes of NDJSON, using the destination's existing frame storage |
+| Diagnostic telemetry frame | At most 264 bytes of NDJSON for legacy routes, or one 112-byte NXL1 syslog frame in the selected 768-byte gateway slot |
 | Retained diagnostic work | Native ring plus the one existing in-flight telemetry frame; no additional log queue or worker |
 | In-flight frame deadline | Three seconds; transport progress remains nonblocking |
 
@@ -335,22 +371,23 @@ uses a naturally wrapping 32-bit byte position; configuring 4,096 *total* bytes
 would leave a 4,088-byte payload and discontinuous modulo addressing at counter
 wrap. The native adapter admits the qualified 4,104-byte configuration.
 
-The communications owner services sensor summaries, capture and maps before
-offering a diagnostic chunk. It prefers an authenticated BLE peer that has
+For legacy routes, the communications owner services sensor summaries, capture
+and maps before offering a diagnostic chunk. It prefers an authenticated BLE peer that has
 negotiated logs, then an authenticated collector when BLE cannot admit a chunk.
 Only one destination receives each chunk. Admission checks run before reading,
 so an unavailable or backed-up transport leaves bytes in the native ring.
 There is no catch-up burst after a disconnection. An admitted frame keeps its
 bytes through partial writes; a later summary cannot split that frame. A stalled
 frame expires and its connection is retired through the existing transport
-policy.
+policy. The gateway log route admits a due syslog chunk before offering the next
+Protobuf batch; both use the same bounded slot.
 
 BLE advertises `syslog_version:1` when the optional field fits its existing
 summary frame, and requires an explicit request flag before
 sending logs. Existing BLE requests and polling clients continue to receive
 their established sensor protocol. The iOS client negotiates logs only when
 advertised and includes received chunks in its existing recording output.
-Collector readers accept `kind:"syslog"` alongside `kind:"summary"`; see the
+Legacy collector readers accept `kind:"syslog"` alongside `kind:"summary"`; see the
 [telemetry wire contract](../../service/navigation/README.md#diagnostic-byte-stream).
 Logs never update sensor timestamps, freshness or sample counts.
 
@@ -370,12 +407,12 @@ turn. The sensor/display owner keeps its existing failure and watchdog policy.
 No log consumer is started merely to drain the ring when no telemetry route is
 active.
 
-The native ring is static; opening its reader still allocates native per-open
-state and VFS resources, and logger installation retains its existing boxed
-backend on first installation. The sink writes one startup marker before returning so any native
-first-write ring clear belongs to setup. Subsequent Rust sink writes and
-96-byte reads copy under NuttX's native critical section. Native callers and
-additional readers opened outside this HAL can change that cost. Arbitrary
+The native ring and logger are static; opening the reader still allocates native
+per-open state and VFS resources. The sink writes one startup marker before
+returning so any native first-write ring clear belongs to setup. Subsequent
+Rust sink writes and 96-byte reads copy under NuttX's native critical section.
+Native callers and additional readers opened outside the OS adapter can change
+that cost. Arbitrary
 Rust formatting code also remains caller-controlled. Host controls and the
 full product build establish the stated behavior and static costs; physical
 worst-case critical-section time, scheduling interference and task stack

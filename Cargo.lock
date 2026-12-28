@@ -2915,6 +2915,7 @@ name = "nxrs-telemetry-service"
 version = "0.1.0"
 dependencies = [
  "log",
+ "nxrs-messaging",
  "nxrs-tls",
 ]
 

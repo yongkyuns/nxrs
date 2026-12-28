@@ -255,6 +255,18 @@ The iPhone recorder now optionally checks counts against elapsed wall time, in
 addition to checking sequence continuity and the device's source cadence.
 
 
+### Gateway log source
+
+`CaptureLog` drains the existing ordered capture pool into generic
+`telemetry::logs::Stream`. It publishes bounded `CaptureInfo` metadata (source
+rates and counts scales) and the existing `SensorBatch` Protobuf payload without
+the BLE framing. Both schemas live in `proto/`. The owner advertises metadata on
+a new connection and preserves the bounded capture backlog during a reconnect.
+Capture overflow retains the existing terminal gap indication before starting a
+new capture epoch. The same pool can serve an authenticated BLE export or the
+selected gateway route; simultaneous full-rate destinations would need independent
+admission and retention policy.
+
 ## Diagnostic byte stream
 
 The same authenticated connections can carry bounded chunks from a caller-owned

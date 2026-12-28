@@ -40,3 +40,39 @@ consumer of generic telemetry does not depend on this navigation service.
 
 The [independent consumer fixture](../../tests/host/fixtures/telemetry-consumer/README.md)
 shows a capability-owned voltage Protobuf schema using generic reports.
+
+## Structured and system logs
+
+Inject `logs::Sink<T>` into a producer that publishes typed values. For ordinary
+records, the additive `queued-logs` functionality provides a preallocated bounded
+inbox, a drop-newest count and retained source status. Implement `logs::ProtoLog`
+for the capability's value to encode it into a caller-owned slice. The consumer
+calls `Source::offer` on its existing execution owner. For high-rate scalar capture,
+use an existing pool implementing the same sink. `logs::Disabled` needs no storage.
+Composition chooses the source, admission rate and destination. Producers require
+no connection, file or transport knowledge.
+
+`logs::Stream<N>` admits one frame at a time, encoding a Protobuf record or reading
+up to 96 raw syslog bytes directly into that frame. `logs::SystemLogs` supplies the
+existing bounded read cadence. `collector::Upload::service_logs` advances the same
+pinned TLS connection used by other collector deliveries.
+
+Each frame has a 16-byte header followed by a schema name and payload:
+
+| Offset | Field |
+| --- | --- |
+| 0 | ASCII `NXL1` |
+| 4 | Kind (1 Protobuf, 2 raw syslog) |
+| 5 | Schema-name length (0 for syslog, 1–63 for Protobuf) |
+| 6 | Payload length, little-endian u16 |
+| 8 | Stream sequence, little-endian u64 |
+
+Schema names identify capability-owned messages (including their versioned package).
+The selected stream and receiver impose a stricter frame bound; Motion Tracker uses
+768 bytes. Unknown schemas can be retained as opaque payloads. Native syslog is a
+byte stream with unknown native overwrite loss. Sequence numbers count admitted
+frames within one source lifetime; a new application invocation restarts the
+sequence. Source rejection remains separately observable at the source. Reconnection
+may replay the same sequence and bytes; delivery has no durable acknowledgment.
+`read_frame` checks complete frames in bounded caller storage for host receivers.
+A local writer can consume the same frames under its own bounded storage policy.

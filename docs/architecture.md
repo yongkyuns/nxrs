@@ -317,9 +317,16 @@ Home Cam composes the station session with streaming and detection.
 The [telemetry service](../service/telemetry/README.md) is generic over the
 caller’s message and owned frame. It owns bounded publication, partial writes,
 report cadence and optional TLS delivery. Its default core has no dependencies
-and creates no workers. Capability-owned protocols select their encoding,
-framing, delivery policy and buffer bounds. Ordered high-rate capture uses the
-shared bounded messaging pool; BLE authentication uses connectivity.
+and creates no workers. Modules publish typed Protobuf log values through an
+injected `telemetry::logs::Sink<T>` and use the ordinary Rust log facade or OS
+syslog for text diagnostics. The producer owns the record schema and its bounds.
+Composition selects which sources to retain, their rates and destination routes.
+The existing communications owner encodes admitted records and reads native
+syslog into a common bounded `logs::Stream`. Both kinds share framing, partial
+writes and the authenticated transport. The gateway can archive unknown schema
+payloads unchanged. An unselected source needs no queue or worker. Ordinary
+records may use the typed bounded inbox; ordered high-rate capture reuses the
+shared messaging pool. BLE authentication and IP route admission use connectivity.
 
 The [health service](../service/health/README.md) owns reusable wearable
 activity, pulse and skin-temperature processing, freshness and coordinated
@@ -344,8 +351,8 @@ configured cellular, while direct map transfers require Wi-Fi or explicitly
 selected system routing. An independent authenticated phone relay is outside
 IP selection. It supplies BLE UUIDs, source
 rates, capture budgets, summary cadence and permitted endpoints. It reserves
-the export pool only when the selected provider supports BLE peripheral
-operation. The worker advances BLE and pending TCP connections using bounded
+the export pool when BLE peripheral operation is selected or a full-rate
+gateway log route is explicitly configured. The worker advances BLE and pending TCP connections using bounded
 TLS operations. Full-rate export and limited collector summaries remain
 product policy.
 
@@ -354,8 +361,8 @@ Production CoreS3 tracker diagnostics use the
 line. The common Unix `libc::syslog()` call sends it to the operating system.
 On NuttX the admitted channel is RAMLOG. Native C diagnostics share the same ring. The application
 opens one reader during setup and moves it with the existing communications
-owner, which admits bounded byte chunks into the navigation protocol's existing
-transmit frame. It adds no worker or retained log queue. Native overwrite loss
+owner, which admits bounded byte chunks into the selected telemetry stream's
+existing transmit frame. It adds no worker or retained log queue. Native overwrite loss
 is unknown, and a chunk is not a complete log record. Product budgets,
 negotiation and failure behavior are defined in
 [Motion Tracker system logs](../app/motion-tracker/README.md#system-logs-through-telemetry).

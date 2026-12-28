@@ -1,5 +1,6 @@
 //! TLS adapter for a caller-connected collector socket.
 use super::{Report, Reports};
+use crate::logs::Stream as LogStream;
 use std::fmt;
 use std::io;
 use std::net::TcpStream;
@@ -128,31 +129,60 @@ impl<'a> Upload<'a> {
         now: Instant,
         snapshot: impl FnOnce() -> Sample,
     ) -> Result<(bool, Option<Instant>), UploadError> {
+        if !self.establish()? {
+            return Ok((false, None));
+        }
+        let input_deadline = if reports.in_flight() {
+            None
+        } else {
+            self.check_ingress(now < reports.next_report())?
+        };
+        let sent = reports.service(&mut self.connection, now, snapshot)?;
+        Ok((sent, input_deadline))
+    }
+
+    /// Advance the same pinned connection for a bounded record stream. The
+    /// caller offers records to that stream only after authentication.
+    pub fn service_logs<const N: usize>(
+        &mut self,
+        logs: &mut LogStream<N>,
+        now: Instant,
+    ) -> Result<(bool, Option<Instant>), UploadError> {
+        let replacing = !self.ready;
+        if !self.establish()? {
+            return Ok((false, None));
+        }
+        if replacing {
+            logs.restart_stream(now)?;
+        }
+        let input_deadline = if logs.in_flight() {
+            None
+        } else {
+            self.check_ingress(true)?
+        };
+        let sent = logs.service(&mut self.connection, now)?;
+        Ok((sent, input_deadline))
+    }
+
+    fn establish(&mut self) -> Result<bool, UploadError> {
         if !self.ready {
             if !self.connection.poll().map_err(UploadError::Tls)? {
-                return Ok((false, None));
+                return Ok(false);
             }
             self.ready = true;
             log::info!("{} collector TLS online", self.product);
         }
-        let mut input_deadline = None;
-        if !reports.in_flight() {
-            // Detect a closed peer even with no sample waiting. Finish any
-            // pending write before invoking another TLS operation.
-            match self.connection.read_step(&mut [0])? {
-                tls::ReadStep::Bytes(0) => {
-                    return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into())
-                }
-                tls::ReadStep::Bytes(_) => {
-                    return Err(io::Error::from(io::ErrorKind::InvalidData).into())
-                }
-                tls::ReadStep::AwaitInput { until } if now < reports.next_report() => {
-                    input_deadline = Some(until);
-                }
-                _ => {}
-            }
+        Ok(true)
+    }
+
+    fn check_ingress(&mut self, defer: bool) -> Result<Option<Instant>, UploadError> {
+        // Detect a closed peer even if no frame is pending. Never interleave
+        // another TLS operation with an incomplete write.
+        match self.connection.read_step(&mut [0])? {
+            tls::ReadStep::Bytes(0) => Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
+            tls::ReadStep::Bytes(_) => Err(io::Error::from(io::ErrorKind::InvalidData).into()),
+            tls::ReadStep::AwaitInput { until } if defer => Ok(Some(until)),
+            _ => Ok(None),
         }
-        let sent = reports.service(&mut self.connection, now, snapshot)?;
-        Ok((sent, input_deadline))
     }
 }

@@ -1,0 +1,16 @@
+syntax = "proto2";
+package nxrs.telemetry.v1;
+
+// One admitted IMU source. Counts in SensorBatch use these exact scales.
+message ImuSource {
+  required uint32 source = 1;
+  required uint32 rate_millihertz = 2;
+  optional fixed32 accel_scale_bits = 3;
+  optional fixed32 gyro_scale_bits = 4;
+  optional bool temperature = 5;
+}
+
+message CaptureInfo {
+  repeated ImuSource imu = 1;
+  required uint32 gnss_rate_millihertz = 2;
+}

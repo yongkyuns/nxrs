@@ -1,10 +1,12 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
 use super::Endpoint;
 use connectivity::AdmittedRoute;
-use navigation::telemetry::{Snapshot, collector::Reports};
+use navigation::telemetry::export::CaptureLog;
+use navigation::telemetry::{collector::Reports, Capture, Snapshot};
 use std::io;
 use std::time::{Duration, Instant};
 use telemetry::collector::{Upload, UploadError};
+use telemetry::logs::Stream;
 use tls::TcpDial;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -16,6 +18,7 @@ const IDLE_FAULT_CHECK: Duration = Duration::from_millis(100);
 pub struct Collector {
     pub endpoint: Endpoint,
     pub interval: Duration,
+    pub logs: bool,
 }
 
 struct Retry {
@@ -37,9 +40,58 @@ impl Retry {
     }
 }
 
+// The new gateway log route owns the same capture pool exclusively. Reserve
+// its larger frame only for a configured log destination, before acquisition
+// delivery starts. The legacy summary route keeps its original frame size.
+pub(crate) struct GatewayLogs {
+    stream: Stream<768>,
+    source: CaptureLog,
+}
+
+impl GatewayLogs {
+    pub(crate) fn new(now: Instant) -> Self {
+        Self {
+            stream: Stream::default(),
+            source: CaptureLog::new(now),
+        }
+    }
+
+    pub(super) fn retire(&mut self) {
+        self.stream.reset_stream();
+        self.source = CaptureLog::new(Instant::now());
+    }
+
+    fn reset_stream(&mut self) {
+        // Retain a pending complete frame through a bounded route outage.
+        // Upload rewinds it when the replacement TLS connection authenticates.
+        self.source.reset_stream();
+    }
+}
+
+enum Delivery<'a> {
+    Summary(Reports),
+    Logs(&'a mut GatewayLogs),
+}
+
+impl Delivery<'_> {
+    fn reset_stream(&mut self) {
+        match self {
+            Self::Summary(reports) => reports.reset_stream(),
+            Self::Logs(logs) => logs.reset_stream(),
+        }
+    }
+
+    fn next_record(&self) -> Instant {
+        match self {
+            Self::Summary(reports) => reports.next_report(),
+            Self::Logs(logs) => logs.source.next_attempt(),
+        }
+    }
+}
+
 pub(super) struct Output<'a> {
     endpoint: Endpoint,
-    reports: Reports,
+    delivery: Delivery<'a>,
     route: Option<AdmittedRoute>,
     dial: Option<TcpDial>,
     upload: Option<Upload<'a>>,
@@ -51,11 +103,22 @@ pub(super) struct Output<'a> {
 }
 
 impl<'a> Output<'a> {
-    pub fn new(config: Collector, now: Instant, product: &'static str) -> Self {
+    pub fn new(
+        config: Collector,
+        now: Instant,
+        product: &'static str,
+        gateway_logs: Option<&'a mut GatewayLogs>,
+    ) -> Self {
         Self {
             endpoint: config.endpoint,
-            reports: Reports::new(config.interval, now)
-                .expect("report interval validated before spawn"),
+            delivery: if config.logs {
+                Delivery::Logs(gateway_logs.expect("configured gateway log storage"))
+            } else {
+                Delivery::Summary(
+                    Reports::new(config.interval, now)
+                        .expect("report interval validated before spawn"),
+                )
+            },
             route: None,
             dial: None,
             upload: None,
@@ -80,7 +143,7 @@ impl<'a> Output<'a> {
             self.dial = None;
             self.upload = None;
             self.idle_until = None;
-            self.reports.reset_stream();
+            self.delivery.reset_stream();
             self.tcp_retry = Retry::new(now);
             self.tls_retry = Retry::new(now);
         }
@@ -92,7 +155,11 @@ impl<'a> Output<'a> {
                 return;
             }
             self.idle_until = None;
-            match upload.service_with_ingress(&mut self.reports, now, snapshot) {
+            let result = match &mut self.delivery {
+                Delivery::Summary(reports) => upload.service_with_ingress(reports, now, snapshot),
+                Delivery::Logs(logs) => upload.service_logs(&mut logs.stream, now),
+            };
+            match result {
                 Ok((sent, input_deadline)) => {
                     if sent {
                         self.tls_retry = Retry::new(now);
@@ -100,7 +167,7 @@ impl<'a> Output<'a> {
                     if let Some(until) = input_deadline.filter(|_| self.ingress_route) {
                         self.idle_until = Some(
                             until
-                                .min(self.reports.next_report())
+                                .min(self.delivery.next_record())
                                 .min(now + IDLE_FAULT_CHECK),
                         );
                     }
@@ -151,9 +218,31 @@ impl<'a> Output<'a> {
         let Some(upload) = self.upload.as_mut() else {
             return Ok(false);
         };
-        let admitted = upload.offer_frame(&mut self.reports, now, || {
-            logging::wire::syslog_frame(sequence, read)
-        })?;
+        if !upload.is_ready() {
+            return Ok(false);
+        }
+        let admitted = match &mut self.delivery {
+            Delivery::Summary(reports) => {
+                upload.offer_frame(reports, now, || logging::wire::syslog_frame(sequence, read))
+            }
+            Delivery::Logs(logs) => logs.stream.offer_syslog(now, read),
+        }?;
+        if admitted {
+            self.idle_until = None;
+        }
+        Ok(admitted)
+    }
+
+    /// Called after the shared system-log offer. Only a configured gateway
+    /// log stream admits ordered capture records; both sources use one frame.
+    pub fn offer_capture(&mut self, capture: &mut Capture, now: Instant) -> io::Result<bool> {
+        if !self.authenticated() {
+            return Ok(false);
+        }
+        let Delivery::Logs(logs) = &mut self.delivery else {
+            return Ok(false);
+        };
+        let admitted = logs.source.offer(&mut logs.stream, capture, now)?;
         if admitted {
             self.idle_until = None;
         }
@@ -180,14 +269,21 @@ impl<'a> Output<'a> {
         log::warn!("{} collector retry: {error}", self.product);
         self.upload = None;
         self.idle_until = None;
-        self.reports.reset_stream();
+        self.delivery.reset_stream();
         self.tls_retry.later(now);
     }
 
     pub fn next_service(&self, route: Option<AdmittedRoute>, poll: Instant) -> Option<Instant> {
         route?;
         Some(if self.dial.is_some() || self.upload.is_some() {
-            self.idle_until.unwrap_or(poll)
+            match &self.delivery {
+                Delivery::Summary(_) => self.idle_until.unwrap_or(poll),
+                Delivery::Logs(logs) if self.authenticated() => self
+                    .idle_until
+                    .unwrap_or(poll)
+                    .min(logs.source.next_attempt()),
+                Delivery::Logs(_) => self.idle_until.unwrap_or(poll),
+            }
         } else {
             self.tcp_retry.next.max(self.tls_retry.next)
         })

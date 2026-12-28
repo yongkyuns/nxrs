@@ -10,8 +10,8 @@ pub mod probe;
 mod protobuf;
 pub use policy::{CaptureBudget, CaptureSetupError};
 
-use crate::telemetry::clock::ClockAnchor;
 use crate::observations::Measurement;
+use crate::telemetry::clock::ClockAnchor;
 use messaging::pooled::{self, Notify, StartError, Status};
 use std::io;
 use std::sync::{
@@ -19,7 +19,7 @@ use std::sync::{
     Arc, Mutex, OnceLock,
 };
 use std::thread::{self, Thread};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const REQUEST_PREFIX: &[u8; 4] = b"NXRS";
 pub const REQUEST_LEN: usize = REQUEST_PREFIX.len() + 1;
@@ -477,6 +477,97 @@ impl CapturePublisher {
     }
 }
 
+impl ::telemetry::logs::Sink<Measurement> for CapturePublisher {
+    fn record(&mut self, value: Measurement) {
+        CapturePublisher::record(self, value);
+    }
+
+    fn source_failed(&mut self) {
+        self.sensor_failed();
+    }
+}
+
+/// Fully qualified capability schema carried in the generic log framing.
+pub const SENSOR_BATCH_SCHEMA: &str = "nxrs.telemetry.v1.SensorBatch";
+
+/// Ordered Protobuf log source for the selected gateway route. The capture
+/// arena is still exclusively owned by the existing communications worker.
+/// Re-advertise the scales on connection replacement; capture can retain
+/// its bounded backlog while the transport reconnects.
+pub struct CaptureLog {
+    capturing: bool,
+    advertised: bool,
+    next_batch: Instant,
+}
+
+impl CaptureLog {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            capturing: false,
+            advertised: false,
+            next_batch: now,
+        }
+    }
+
+    pub fn reset_stream(&mut self) {
+        self.advertised = false;
+    }
+
+    pub fn next_attempt(&self) -> Instant {
+        self.next_batch
+    }
+
+    pub fn offer<const N: usize>(
+        &mut self,
+        stream: &mut ::telemetry::logs::Stream<N>,
+        capture: &mut Capture,
+        now: Instant,
+    ) -> io::Result<bool> {
+        let due = now >= self.next_batch;
+        let next = now + Version::Protobuf.batch_interval();
+        if capture.failed() {
+            if self.capturing {
+                capture.finish();
+                self.capturing = false;
+            }
+            self.next_batch = next;
+            return Ok(false);
+        }
+        if !self.capturing {
+            if !capture.enable_version_with_temperatures(Version::Protobuf, true)? {
+                self.next_batch = next;
+                return Ok(false);
+            }
+            self.capturing = true;
+            self.advertised = false;
+        }
+        if !self.advertised {
+            let admitted = stream.offer_proto(now, "nxrs.telemetry.v1.CaptureInfo", |bytes| {
+                protobuf::capture_info(capture, bytes).map(Some)
+            })?;
+            self.advertised = admitted;
+            self.next_batch = next;
+            return Ok(admitted);
+        }
+        let mut terminal = false;
+        let admitted = stream.offer_proto(now, SENSOR_BATCH_SCHEMA, |bytes| {
+            let Some(batch) = capture.take_proto(bytes, due)? else {
+                return Ok(None);
+            };
+            terminal = batch.terminal;
+            Ok(Some(batch.len))
+        })?;
+        if admitted || due {
+            self.next_batch = next;
+        }
+        if terminal {
+            capture.finish();
+            self.capturing = false;
+        }
+        Ok(admitted)
+    }
+}
+
 impl Capture {
     /// Reserve before starting acquisition. Enabled export retains its bounded
     /// pool in active and idle epochs until the last owner/publisher is dropped.
@@ -789,6 +880,24 @@ impl Capture {
         version: Version,
     ) -> io::Result<Option<Batch>> {
         self.take_bounded(output, due, version, BatchPlan::standard(version))
+    }
+
+    /// Encode the existing bounded SensorBatch into an opaque log payload.
+    /// Reuse the qualified capture encoder and remove its legacy radio header.
+    pub fn take_proto(&mut self, output: &mut [u8], due: bool) -> io::Result<Option<Batch>> {
+        let bytes: &mut [u8; MAX_BYTES] = output
+            .get_mut(..MAX_BYTES)
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .try_into()
+            .unwrap();
+        let Some(batch) = self.take(bytes, due, Version::Protobuf)? else {
+            return Ok(None);
+        };
+        bytes.copy_within(4..batch.len, 0);
+        Ok(Some(Batch {
+            len: batch.len - 4,
+            terminal: batch.terminal,
+        }))
     }
 
     pub(crate) fn take_bounded(

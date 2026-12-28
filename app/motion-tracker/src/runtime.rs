@@ -16,7 +16,7 @@ use messaging::{bounded, Sender};
 use navigation::observations::{
     publication, Observation, ObservationPublishers, ObservationReader,
 };
-use navigation::telemetry::{Capture, CapturePublisher, CaptureView};
+use navigation::telemetry::{Capture, CaptureView};
 use screen::{Action, Screen};
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{RecvTimeoutError, TrySendError};
@@ -89,6 +89,7 @@ impl Options {
         let mut collector = None;
         let mut pin = None;
         let mut report_interval = None;
+        let mut collector_logs = false;
         let mut tile_relay = None;
         let mut tile_pin = None;
         let mut time_relay = None;
@@ -116,6 +117,7 @@ impl Options {
                 "--wifi-open" => wifi_open = true,
                 "--collector" => collector = Some(value(&mut args)?),
                 "--collector-pin" => pin = Some(value(&mut args)?),
+                "--collector-logs" => collector_logs = true,
                 "--cellular-report-secs" | "--collector-report-secs" => {
                     let seconds = value(&mut args)?
                         .parse()
@@ -171,18 +173,23 @@ impl Options {
             }
         }
         let collector = match (collector, pin) {
-            (None, None) if report_interval.is_none() => None,
+            (None, None) if report_interval.is_none() && !collector_logs => None,
             (Some(address), Some(pin)) => Some(Collector {
                 endpoint: Endpoint::parse(&address, &pin)?,
                 interval: report_interval.unwrap_or(Duration::from_secs(60)),
+                logs: collector_logs,
             }),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "--collector and --collector-pin require each other. --collector-report-secs requires a collector",
+                    "--collector and --collector-pin require each other. Report intervals and --collector-logs require a collector",
                 ));
             }
         };
+        if collector_logs && (options.ble || report_interval.is_some()) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput,
+                "--collector-logs selects full-rate capture; --ble and summary report intervals are separate routes"));
+        }
         options.relays.map = match (tile_relay, tile_pin) {
             (None, None) => None,
             (Some(address), Some(pin)) if apn.is_none() || wifi_ssid.is_some() => {
@@ -300,14 +307,14 @@ enum Event {
 }
 
 fn sensor_event(
-    mut capture: CapturePublisher,
+    mut capture: impl telemetry::logs::Sink<navigation::observations::Measurement> + Send + 'static,
 ) -> impl FnMut(Observation) -> Option<Event> + Send + 'static {
     move |event| {
         if let Some(sample) = event.measurement() {
             capture.record(sample);
         }
         if event.fault().is_some() {
-            capture.sensor_failed();
+            capture.source_failed();
             Some(Event::SensorChanged)
         } else {
             None
@@ -318,7 +325,7 @@ fn sensor_event(
 pub(super) const USAGE: &[&str] = &[
     "motion_tracker [--interval-ms 100..2000] [--frames N] [--stream-usb] [--ble]",
     "  [--cellular-apn APN] [--wifi-ssid SSID (--wifi-open | --wifi-password-file PATH)]",
-    "  [--collector IPv4:PORT --collector-pin SHA256 [--collector-report-secs 1..86400]]",
+    "  [--collector IPv4:PORT --collector-pin SHA256 [--collector-report-secs 1..86400 | --collector-logs]]",
     "  [--time-relay IPv4:PORT --time-pin SHA256 [--aiding-via-phone]]",
     "  [--aiding live|predicted [--aiding-days 1..255] [--aiding-cache PATH]]",
     "  [--map-relay IPv4:PORT --map-pin SHA256] [--map-zoom 15..18]",
@@ -383,8 +390,7 @@ fn start_sensors(
     let secondary_config = secondary.default_config();
     let secondary_present = !matches!(&secondary_config, Err(imu::DeviceError::Unsupported));
     let secondary_scale = secondary_config.and_then(|config| secondary.resolve(config));
-    // A display can start BLE later; headless builds without BLE retain only
-    // clock/fault state and do not reserve the full-rate export pool.
+    // Reserve the capture pool only when a full-rate destination is selected.
     let rates = [&primary_scale, &secondary_scale]
         .map(|applied| applied.as_ref().ok().map(|config| config.rate_millihz));
     let temperature_sources = [primary.supports_temperature(), secondary.supports_temperature()];
@@ -479,7 +485,7 @@ fn track(
     observe_pairing: &mut impl FnMut(&[u8; 32]),
 ) -> Result<(), Error> {
     // Keep the reader through communications restarts.
-    let logs = crate::diagnostics::Logs::open()?;
+    let logs = crate::diagnostics::open_logs()?;
     let interval = crate::preferences(options.reports.interval)?.duration();
     let mut screen = match device::display::primary_display()
         .open()
@@ -492,7 +498,12 @@ fn track(
             None
         }
     };
-    let mut allow_ble = connectivity::ble::AVAILABLE && (options.ble || screen.is_some());
+    let gateway_logs = options.collector.is_some_and(|collector| collector.logs);
+    // Select and reserve the gateway frame before starting sensor acquisition.
+    let gateway_storage =
+        gateway_logs.then(|| Box::new(communications::GatewayLogs::new(Instant::now())));
+    let mut allow_ble =
+        !gateway_logs && connectivity::ble::AVAILABLE && (options.ble || screen.is_some());
     let remembered = if allow_ble {
         match crate::pairing::prepare() {
             Ok(value) => value,
@@ -536,7 +547,7 @@ fn track(
         mut clock,
         mut fusion,
         position,
-    } = start_sensors(&events, allow_ble, quiescent)?;
+    } = start_sensors(&events, allow_ble || gateway_logs, quiescent)?;
     if options.ble && !allow_ble {
         log::warn!("motion-tracker BLE peripheral unavailable");
     }
@@ -560,6 +571,7 @@ fn track(
         position,
         interval,
         logs,
+        gateway_storage,
         sensors.take_gnss_aiding(),
         options.aiding,
     ));
@@ -820,6 +832,8 @@ fn track(
     let refresh_watchdog = crate::health::progress(&mut timer);
     if let Some(links) = &communications {
         links.aiding_time(None);
+        // Signal the capture consumer before its acquisition publishers close.
+        links.request_stop();
     }
     let stop_clock = clock.as_mut().map(clock::Clock::stop);
     // Ask sensor and touch workers to stop before waiting for either join.
