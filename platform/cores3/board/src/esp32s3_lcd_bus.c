@@ -10,6 +10,7 @@
 #include <errno.h>
 #ifdef CONFIG_ESP32S3_M5_CORES3_SD
 #  include <nuttx/mmcsd.h>
+#  include <nuttx/signal.h>
 #  include <nuttx/fs/fs.h>
 #  include <syslog.h>
 #endif
@@ -26,13 +27,16 @@
 #define AXP2101_ADDR  0x34
 #define LCD_RESET     (1 << 1) /* AW9523 P1_1 */
 #define LCD_BACKLIGHT (1 << 7) /* AXP2101 DLDO1 */
+#define SD_POWER      (1 << 3) /* AXP2101 ALDO4 */
+#define SD_VOLTAGE    0x95
+#define SD_3V3        28       /* 0.5 V + 28 * 0.1 V */
 
 
 uint8_t esp32s3_spi2_status(struct spi_dev_s *dev, uint32_t devid)
 {
 #ifdef CONFIG_ESP32S3_M5_CORES3_SD
-  /* The socket has no card-detect GPIO. The MMCSD driver's probe determines
-   * whether the card responds. */
+  /* Card detect is on the board expander. Let MMCSD probe the card
+   * directly without acquiring I2C from a SPI bus status callback. */
 
   if (devid == SPIDEV_MMCSD(0))
     {
@@ -174,7 +178,27 @@ int cores3_lcd_bus_initialize(void)
        * Never format removable media or fail display registration for an
        * absent or unmountable card. */
 
-      int sd = mmcsd_spislotinitialize(0, 0, spi);
+      /* ALDO4 supplies the card independently of the panel. Set 3.3 V
+       * before enabling it, preserve other rails, and allow it to settle. */
+
+      int sd = cores3_set_bits(i2c, AXP2101_ADDR, SD_VOLTAGE, 0x1f,
+                              SD_3V3);
+      if (sd >= 0)
+        {
+          sd = cores3_set_bits(i2c, AXP2101_ADDR, 0x90, SD_POWER,
+                               SD_POWER);
+        }
+
+      if (sd >= 0)
+        {
+          sd = nxsig_usleep(10000);
+        }
+
+      if (sd >= 0)
+        {
+          sd = mmcsd_spislotinitialize(0, 0, spi);
+        }
+
       if (sd >= 0)
         {
           sd = nx_mount("/dev/mmcsd0", "/mnt/sdcard", "vfat", 0, NULL);
@@ -183,6 +207,10 @@ int cores3_lcd_bus_initialize(void)
       if (sd < 0)
         {
           syslog(LOG_WARNING, "CoreS3 microSD unavailable: %d\n", sd);
+        }
+      else
+        {
+          syslog(LOG_INFO, "CoreS3 microSD mounted at /mnt/sdcard\n");
         }
     }
 #endif

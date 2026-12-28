@@ -381,17 +381,26 @@ matching durable receipts, with one sequence discontinuity from the deliberately
 lost receipt.
 
 Matched `cargo nxrs build motion_tracker-cores3` builds with both cores and PSRAM
-admitted measured 1,431,801 to 1,468,969 load-bearing flash bytes (+37,168 B),
-1,441,148 to 1,508,300 unpadded image bytes (+67,152 B, including image alignment),
+admitted measured 1,431,801 to 1,469,453 load-bearing flash bytes (+37,652 B),
+1,441,148 to 1,508,340 unpadded image bytes (+67,192 B, including image alignment),
 and 97,760 to 97,840 static DRAM bytes (+80 B). IRAM remained at 83,200 B. The
 new FAT and MMCSD code is linked into the board image; card formatting utilities
 are disabled. The additional capture and filesystem worker run only if the
 selected log directory is available. On the physical CoreS3 with an empty slot,
 NuttX reported `ENODEV` and the tracker reported the unavailable log directory.
 Both IMUs and GNSS then advanced with zero continuity gaps during startup, the
-touch task started, and no storage task was present. Visual panel confirmation,
-physical card latency, shared SPI throughput and power interruption still require
-hardware qualification.
+touch task started, and no storage task was present.
+
+The physical CoreS3 also mounted a 16 GB FAT32 card with a blank FSINFO sector.
+The board enables the card's dedicated ALDO4 rail at 3.3 V; the native FAT driver
+uses the allocation table when FSINFO hints are invalid and leaves that sector
+untouched. The SPI driver restores full-duplex word transfers after LCD-only
+writes. The card was mounted at 20 MHz and the active archive grew from 27,667
+bytes to 358,331 bytes over 84 seconds (3.95 kB/s). Both IMUs and GNSS advanced
+with zero reported continuity gaps, the touch and storage tasks remained active,
+and both cores were running. Physical BLE export with the card inserted, visual
+panel confirmation and media power interruption remain separate qualification
+steps.
 
 ## System logs through telemetry
 

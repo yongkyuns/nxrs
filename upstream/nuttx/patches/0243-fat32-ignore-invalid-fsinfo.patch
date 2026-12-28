@@ -1,0 +1,83 @@
+Subject: [PATCH] fat: mount FAT32 with invalid allocation hints
+
+Validate FSINFO placement and signatures. A missing hint sector leaves
+the free count unknown and the sector untouched; propagate real device
+read failures and read the FAT for allocation information as needed.
+
+diff --git a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -58,23 +58,46 @@
+ 
+ static int fat_checkfsinfo(struct fat_mountpt_s *fs)
+ {
+-  /* Make sure that the fsinfo sector is in the cache */
+-
+-  if (fat_fscacheread(fs, fs->fs_fsinfo) == OK)
+-    {
+-      /* Verify that this is, indeed, an FSINFO sector */
+-
+-      if (FSI_GETLEADSIG(fs->fs_buffer) == 0x41615252  &&
+-          FSI_GETSTRUCTSIG(fs->fs_buffer) == 0x61417272 &&
+-          FSI_GETTRAILSIG(fs->fs_buffer) == BOOT_SIGNATURE32)
+-        {
+-          fs->fs_fsifreecount = FSI_GETFREECOUNT(fs->fs_buffer);
+-          fs->fs_fsinextfree  = FSI_GETNXTFREE(fs->fs_buffer);
+-          return OK;
+-        }
+-    }
+-
+-  return -ENODEV;
++  int ret;
++
++  /* FSINFO contains allocation hints, not the FAT itself. Only trust the
++   * sector when the BPB refers to a reserved sector other than the boot
++   * sector. Never write hints to an invalid location.
++   */
++
++  fs->fs_fsifreecount = 0xffffffff;
++  fs->fs_fsinextfree = 0xffffffff;
++  if (fs->fs_fsinfo <= fs->fs_fatbase - fs->fs_fatresvdseccount ||
++      fs->fs_fsinfo >= fs->fs_fatbase)
++    {
++      fs->fs_fsinfo = 0;
++      return OK;
++    }
++
++  ret = fat_fscacheread(fs, fs->fs_fsinfo);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  if (FSI_GETLEADSIG(fs->fs_buffer) == 0x41615252 &&
++      FSI_GETSTRUCTSIG(fs->fs_buffer) == 0x61417272 &&
++      FSI_GETTRAILSIG(fs->fs_buffer) == BOOT_SIGNATURE32)
++    {
++      fs->fs_fsifreecount = FSI_GETFREECOUNT(fs->fs_buffer);
++      fs->fs_fsinextfree = FSI_GETNXTFREE(fs->fs_buffer);
++    }
++  else
++    {
++      /* Missing or corrupt hints do not prevent reading the FAT. Keep
++       * the count unknown and leave the unrecognized sector untouched.
++       */
++
++      fwarn("WARNING: Ignoring invalid FAT32 FSINFO sector\n");
++      fs->fs_fsinfo = 0;
++    }
++
++  return OK;
+ }
+ 
+ /****************************************************************************
+@@ -2018,7 +2041,8 @@
+        * needs to be re-written.
+        */
+ 
+-      if (fs->fs_type == FSTYPE_FAT32 && fs->fs_fsidirty)
++      if (fs->fs_type == FSTYPE_FAT32 && fs->fs_fsinfo != 0 &&
++          fs->fs_fsidirty)
+         {
+           /* Create an image of the FSINFO sector in the fs_buffer */
+ 

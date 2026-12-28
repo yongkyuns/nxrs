@@ -1,0 +1,22 @@
+Subject: [PATCH] esp32s3: restore full duplex for SPI_SEND
+
+A write-only exchange clears the receive phase. Restore both word
+phases before polling a full-duplex SPI_SEND, including after LCD draws.
+
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_spi.c b/arch/xtensa/src/esp32s3/esp32s3_spi.c
+--- a/arch/xtensa/src/esp32s3/esp32s3_spi.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_spi.c
+@@ -1135,6 +1135,13 @@
+ 
+   uint32_t val;
+ 
++  /* SPI_SEND is a full-duplex word exchange. A prior transmit-only
++   * DMA or PIO transfer may have disabled the receive phase.
++   */
++
++  esp32s3_spi_set_regbits(SPI_USER_REG(priv->config->id),
++                          SPI_USR_MOSI_M | SPI_USR_MISO_M);
++
+   putreg32((priv->nbits - 1), SPI_MS_DLEN_REG(priv->config->id));
+ 
+   putreg32(wd, SPI_W0_REG(priv->config->id));
