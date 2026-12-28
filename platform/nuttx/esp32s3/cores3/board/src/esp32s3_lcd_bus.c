@@ -95,11 +95,62 @@ int esp32s3_spi2_cmddata(struct spi_dev_s *dev, uint32_t devid, bool command)
   return OK;
 }
 
+#ifdef CONFIG_ESP32S3_M5_CORES3_SD
+static int cores3_sd_power_cycle(struct i2c_master_s *i2c)
+{
+  int ret;
+
+  /* The PMIC can retain card power across a processor reset. Reset the
+   * card before registering either SPI device. Avoid supplying power
+   * through CLK, MOSI, CS or the shared MISO/D/C pin while ALDO4 is off.
+   * SD Physical Layer 6.4.1.5 requires VDD below 0.5 V for at least 1 ms.
+   */
+
+  esp_gpiowrite(SD_CS, false);
+  esp_configgpio(SD_CS, OUTPUT);
+  esp_gpiowrite(CONFIG_ESP32S3_SPI2_CLKPIN, false);
+  esp_configgpio(CONFIG_ESP32S3_SPI2_CLKPIN, OUTPUT);
+  esp_gpiowrite(CONFIG_ESP32S3_SPI2_MOSIPIN, false);
+  esp_configgpio(CONFIG_ESP32S3_SPI2_MOSIPIN, OUTPUT);
+  esp_configgpio(LCD_DC, INPUT);
+
+  ret = cores3_set_bits(i2c, AXP2101_ADDR, 0x90, SD_POWER, 0);
+  if (ret >= 0)
+    {
+      ret = nxsig_usleep(50000);
+    }
+
+  if (ret >= 0)
+    {
+      ret = cores3_set_bits(i2c, AXP2101_ADDR, SD_VOLTAGE, 0x1f, SD_3V3);
+    }
+
+  if (ret >= 0)
+    {
+      ret = cores3_set_bits(i2c, AXP2101_ADDR, 0x90, SD_POWER, SD_POWER);
+    }
+
+  if (ret >= 0)
+    {
+      /* Allow up to 35 ms for the supply ramp and at least 1 ms of
+       * stable power before clocking the card.
+       */
+
+      ret = nxsig_usleep(40000);
+    }
+
+  return ret;
+}
+#endif
+
 int cores3_lcd_bus_initialize(void)
 {
   struct i2c_master_s *i2c = esp32s3_i2cbus_initialize(0);
   struct spi_dev_s *spi = NULL;
   int ret;
+#ifdef CONFIG_ESP32S3_M5_CORES3_SD
+  int sd;
+#endif
 
   if (i2c == NULL)
     {
@@ -108,12 +159,17 @@ int cores3_lcd_bus_initialize(void)
 
   /* Prevent the SD slot from driving GPIO35 while the LCD owns that pin. */
 
-  esp_gpiowrite(SD_CS, true);
-  esp_configgpio(SD_CS, OUTPUT | PULLUP);
   esp_gpiowrite(LCD_CS, true);
   esp_configgpio(LCD_CS, OUTPUT | PULLUP);
+#ifdef CONFIG_ESP32S3_M5_CORES3_SD
+  sd = cores3_sd_power_cycle(i2c);
+#endif
+  esp_gpiowrite(SD_CS, true);
+  esp_configgpio(SD_CS, OUTPUT | PULLUP);
+#ifndef CONFIG_ESP32S3_M5_CORES3_SD
   esp_gpiowrite(LCD_DC, true);
   esp_configgpio(LCD_DC, OUTPUT);
+#endif
 
   /* Keep the backlight off while pulsing the external active-low reset.
    * Preserve the other power rails and expander outputs.
@@ -177,22 +233,6 @@ int cores3_lcd_bus_initialize(void)
       /* The registered LCD and MMCSD slot share the permanent bus instance.
        * Never format removable media or fail display registration for an
        * absent or unmountable card. */
-
-      /* ALDO4 supplies the card independently of the panel. Set 3.3 V
-       * before enabling it, preserve other rails, and allow it to settle. */
-
-      int sd = cores3_set_bits(i2c, AXP2101_ADDR, SD_VOLTAGE, 0x1f,
-                              SD_3V3);
-      if (sd >= 0)
-        {
-          sd = cores3_set_bits(i2c, AXP2101_ADDR, 0x90, SD_POWER,
-                               SD_POWER);
-        }
-
-      if (sd >= 0)
-        {
-          sd = nxsig_usleep(10000);
-        }
 
       if (sd >= 0)
         {

@@ -190,6 +190,13 @@ leaves it as an input until the SD driver has sent the release clocks. If the
 MMCSD driver's bus lock is interrupted, it releases its slot lock and returns
 the original error before changing SPI configuration or pins.
 
+The card has its own 3.3 V rail (AXP2101 ALDO4), which can remain powered
+during a processor reset. Before registering the LCD or card, the board
+disables this rail for 50 ms with SD CS, MOSI and SCK low and MISO configured
+as an input. It then enables the rail and allows 40 ms for power to stabilize.
+Only the boot sequence resets card power. A mounted filesystem must never
+lose power as part of an automatic I/O retry.
+
 The effective configuration uses both CPUs, a 1 ms scheduler tick, 400 kHz
 card identification and 20 MHz SPI transfers in mode 0.
 `ESP32S3_SPI_DMA` uses a 5,120-byte internal staging buffer for transfers
@@ -197,18 +204,34 @@ of at least 64 bytes. FAT uses indirect sector transfers
 (`FAT_FORCE_INDIRECT`) so a filesystem operation does not retain the bus
 for an arbitrarily large multi-block request. MMCSD automatic reinitialization
 on I/O failure is disabled. The driver stops an interrupted single-sector read and retries the same
-sector once after a data-token timeout. It also reports a final write-busy
-failure. SPI DMA waits use the actual
-transfer length and clock, with a 50 ms interrupt-delivery allowance.
+sector once after a data-token timeout. During accepted write programming,
+the driver retains the card mutex, deselects the card, sends release clocks
+and releases SPI ownership between 1 ms readiness polls. Each acquisition
+restores the SD mode, word width and clock. The 500 ms programming deadline
+remains in place. An uncertain write reports the sector range and error,
+marks the card unavailable and returns without resetting or retrying it.
+SPI DMA waits use the actual transfer length and clock, with a 50 ms
+interrupt-delivery allowance.
 
 The file owner batches small sequential writes and historical reads separately
 from live acquisition and BLE. A card can still have its own internal write
 latency or fail. The system keeps a bounded separate capture pool and reports
-errors and overflows explicitly. Card-busy waits retain the SPI lock, so the
-LCD can wait for an entire card operation.
+errors and overflows explicitly. The LCD can acquire SPI while the card
+programs a block. Command and data-token waits still hold SPI, so their
+native timeouts remain part of the worst-case display latency.
 
-The native lock regression exercises an interrupted acquisition while the LCD
-owns the bus, followed by a successful retry. In two 120-second CoreS3 runs
-with the card unavailable, the longest observed LCD lock hold was 3.3 ms.
-Concurrent SD/LCD lock-hold time and touch response still require qualification
-with a mounted card.
+The native lock regression covers an interrupted acquisition, a successful
+retry, programming completion after LCD access, programming timeout and
+interrupted bus reacquisition. CoreS3 SPI traces showed a card that could
+remain busy across processor resets. Resetting the rail recovered mounting
+on successive warm boots. The same card accepted a sector write but remained
+busy until the 500 ms deadline at both 20 MHz and 10 MHz. It subsequently
+also failed to complete card initialization, including with the rail disabled
+for one second and with the earlier firmware that had mounted it. The raw
+block test could not open the card. The programming fault still needs
+isolation with known-good media or measurement of the SD power rail.
+The normal firmware starts the tracker and reports unavailable storage in
+these conditions. The matched product build adds 692 bytes of flash code
+and 64 bytes of flash read-only data, with unchanged static internal RAM.
+Concurrent SD/LCD lock-hold time and touch response with sustained logging
+remain unqualified.

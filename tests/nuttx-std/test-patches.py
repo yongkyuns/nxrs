@@ -2201,9 +2201,12 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         self.assertEqual(self.apply("nuttx", source).returncode, 0)
         for label, directory in (("baseline", upstream), ("patched", source)):
             code = (directory / "drivers/mmcsd/mmcsd_spi.c").read_text()
-            functions = [function_definition(code, signature) for signature in (
-                "static int mmcsd_lock(", "static void mmcsd_unlock(",
-                "int mmcsd_spislotinitialize(")]
+            signatures = ["static int mmcsd_lock(", "static void mmcsd_unlock(",
+                          "int mmcsd_spislotinitialize("]
+            if label == "patched":
+                signatures.insert(0, "static int mmcsd_buslock(")
+                signatures.append("static int mmcsd_waitwrite(")
+            functions = [function_definition(code, signature) for signature in signatures]
             (self.base / "mmcsd-spi-lock-functions.h").write_text("\n\n".join(functions))
             binary = self.base / f"mmcsd-spi-lock-{label}"
             subprocess.run([
