@@ -386,8 +386,12 @@ admitted measured 1,431,801 to 1,468,969 load-bearing flash bytes (+37,168 B),
 and 97,760 to 97,840 static DRAM bytes (+80 B). IRAM remained at 83,200 B. The
 new FAT and MMCSD code is linked into the board image; card formatting utilities
 are disabled. The additional capture and filesystem worker run only if the
-selected log directory is available. Physical card latency, shared SPI throughput
-and power interruption still require hardware qualification.
+selected log directory is available. On the physical CoreS3 with an empty slot,
+NuttX reported `ENODEV` and the tracker reported the unavailable log directory.
+Both IMUs and GNSS then advanced with zero continuity gaps during startup, the
+touch task started, and no storage task was present. Visual panel confirmation,
+physical card latency, shared SPI throughput and power interruption still require
+hardware qualification.
 
 ## System logs through telemetry
 
