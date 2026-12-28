@@ -145,12 +145,12 @@ function panel({ id, x, y, w, h = 88, title, lines = [], accent }) {
     ${lines.map((line, i) => `<text x="${x + w / 2}" y="${y + 59 + i * 25}" text-anchor="middle" class="subtitle">${xml(line)}</text>`).join('\n    ')}
   </g>`;
 }
-function guideFigure(p, title, description, height, body) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${height}" viewBox="0 0 800 ${height}" role="img" aria-labelledby="title description">
+function guideFigure(p, title, description, height, body, subtitleSize = 18, width = 800) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="title description">
   <title id="title">${xml(title)}</title>
   <desc id="description">${xml(description)}</desc>
-${definitions(p, 18)}
-  <rect width="800" height="${height}" rx="24" fill="${p.canvas}"/>
+${definitions(p, subtitleSize)}
+  <rect width="${width}" height="${height}" rx="24" fill="${p.canvas}"/>
 ${body}
 </svg>\n`;
 }
@@ -373,6 +373,46 @@ function trackerSoftware(p) {
   ${label(28,369,'notices','start')}
   ${label(400,966,'App ↔ communications: pair / stop, link notices and map exchange.')}
 `);
+}
+
+function trackerTelemetry(p, mobile = false) {
+  // Keep the same two paths and vertical spacing at both reading widths.
+  // Short phone labels give the figure a readable type size on narrow screens.
+  const width = mobile ? 520 : 800;
+  const x = mobile ? 20 : 44;
+  const w = mobile ? 230 : 344;
+  const right = width - x - w;
+  const leftCenter = x + w / 2;
+  const rightCenter = right + w / 2;
+  const size = mobile ? 26 : 29;
+  const lane = (id, side, y, title, subtitle, accent) => card({
+    id, x: side === 'left' ? x : right, y, w, h: 86,
+    title, subtitle, accent, size,
+  });
+  return guideFigure(p, 'Motion Tracker sensor and diagnostic telemetry',
+    'IMU and GNSS acquisition tasks deliver typed measurements into navigation capture (44 KiB requested-heap ceiling) and latest observation storage. Rust and C tasks format diagnostics on their calling tasks and write to the 4,096-byte native NuttX RAMLOG ring, which overwrites its oldest bytes. The application communications worker encodes sensor batches and summaries, then admits a log read of at most 96 bytes per 100 milliseconds when telemetry allows it. The Protobuf LogChunk frame is at most 113 bytes. The existing publication paths send full-rate sensor batches to an authenticated BLE peer and JSON summaries to a TLS collector. Compatible peers can also receive binary logs; each log chunk goes to one selected destination. No additional log worker or queue is required.', 626, `
+  ${lane('sensors','left',20,mobile?'IMU/GNSS tasks':'IMU and GNSS tasks',mobile?'Typed samples':'Typed measurements',p.blue)}
+  ${lane('callers','right',20,mobile?'Rust / C tasks':'Rust and C tasks',mobile?'Formatted text':'Formatted syslog text',p.orange)}
+  ${edge('sensors','capture',`M${leftCenter} 106 V128`)}
+  ${edge('callers','ramlog',`M${rightCenter} 106 V128`)}
+  ${lane('capture','left',130,mobile?'Sensor buffers':'Navigation buffers',mobile?'Capture ≤44 KiB':'Capture pool ≤44 KiB')}
+  ${lane('ramlog','right',130,'NuttX RAMLOG',mobile?'4,096 B · overwrite':'4,096 B · overwrites oldest')}
+  <g id="group-comms">
+    <rect x="${mobile?8:24}" y="242" width="${width-2*(mobile?8:24)}" height="262" rx="21" fill="${p.group}" stroke="${p.groupBorder}" stroke-width="1.2"/>
+    <text x="${width/2}" y="279" text-anchor="middle" class="label" font-size="${mobile?23:27}">${mobile?'Communications task':'App communications worker'}</text>
+    ${lane('sensor-codec','left',298,mobile?'Navigation':'Navigation encoder','Protobuf / JSON',p.blue)}
+    ${lane('log-codec','right',298,mobile?'Log Protobuf':'LogChunk Protobuf',mobile?'96 B → ≤113 B':'96 B → ≤113 B framed',p.orange)}
+    ${edge('sensor-codec','admission',`M${leftCenter} 384 V408`)}
+    ${edge('log-codec','admission',`M${rightCenter} 384 V408`)}
+    ${card({id:'admission',x:mobile?58:136,y:410,w:mobile?404:528,h:78,title:'Ordered transmission',subtitle:'Sensor work first · logs ≤10/s',size})}
+  </g>
+  ${edge('capture','sensor-codec',`M${leftCenter} 216 V296`)}
+  ${edge('ramlog','log-codec',`M${rightCenter} 216 V296`)}
+  ${edge('admission','ble',`M${leftCenter} 488 V528`)}
+  ${edge('admission','tls',`M${rightCenter} 488 V528`)}
+  ${lane('ble','left',530,'BLE peer',mobile?'Full-rate · logs':'Full-rate sensors · logs')}
+  ${lane('tls','right',530,'TLS collector','Summaries · logs')}
+`, mobile ? 23 : 24, width);
 }
 
 function homeCamSoftware(p) {
@@ -1021,6 +1061,8 @@ const guideDiagrams = [
   ['nxrs-motion-tracker-product', trackerProduct],
   ['nxrs-home-cam-product', homeCamProduct],
   ['nxrs-motion-tracker-software', trackerSoftware],
+  ['nxrs-motion-tracker-telemetry', trackerTelemetry],
+  ['nxrs-motion-tracker-telemetry-mobile', p => trackerTelemetry(p, true)],
   ['nxrs-home-cam-software', homeCamSoftware],
   ['nxrs-stack-paths', stackPaths],
   ['nxrs-interface-boundaries', interfaceBoundaries],

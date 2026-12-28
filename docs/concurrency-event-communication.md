@@ -788,15 +788,20 @@ include allocator, lock and output failure where those resources are in scope.
 Keep constructor-level allocation checks distinct from end-to-end recovery,
 stack high-water and worst-case latency measurements.
 
-The CoreS3 tracker selects native RAM syslog for ordinary diagnostics. Its
-existing communications owner admits at most one 96-byte chunk per 100 ms after
-other telemetry work, using the existing transmit frame. The native ring has a
-4,096-byte payload and overwrites old bytes without backpressure on producers.
-The producer's bounded write and reader's bounded copy use native critical
-sections; native reader setup allocates separately. Do not add a synchronous
-console sink or a second application log queue. Preserve the
-[product's byte-loss and lifecycle contract](../app/motion-tracker/README.md#system-logs-through-telemetry)
-and measure physical contention before claiming a timing bound.
+The CoreS3 tracker selects native RAM syslog for ordinary diagnostics. Each
+logging caller formats text and writes to the native ring on its own task. The
+app's existing communications owner services typed sensor export before admitting
+at most one 96-byte log chunk per 100 ms. It encodes the raw bytes in a bounded
+Protobuf frame (at most 113 bytes with framing) or legacy JSON frame and reuses
+the existing summary/diagnostic publication slot. Once a log frame is admitted,
+partial writes preserve its bytes until completion or stream retirement.
+
+The native ring has a 4,096-byte payload and overwrites old bytes without
+backpressure on producers. Native critical sections protect the bounded write
+and read copy; reader setup allocates separately. Preserve the
+[product's byte-loss and lifecycle contract](../app/motion-tracker/README.md#system-logs-through-telemetry),
+[shared transport ownership](architecture.md#sensor-and-diagnostic-telemetry)
+and measure physical radio contention before changing the admission budget.
 
 Use positive-capacity bounded channels with a fixed set of participants and
 selection arms. Do not create channels/selectors/threads during normal dispatch.

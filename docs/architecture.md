@@ -349,16 +349,42 @@ operation. The worker advances BLE and pending TCP connections using bounded
 TLS operations. Full-rate export and limited collector summaries remain
 product policy.
 
-Production CoreS3 tracker diagnostics use the
-[`syslog` adapter](../os/docs/syslog.md). The portable logging service installs a static logger and formats a bounded
-line. The common Unix `libc::syslog()` call sends it to the operating system.
-On NuttX the admitted channel is RAMLOG. Native C diagnostics share the same ring. The application
-opens one reader during setup and moves it with the existing communications
-owner, which admits bounded byte chunks into the navigation protocol's existing
-transmit frame. It adds no worker or retained log queue. Native overwrite loss
-is unknown, and a chunk is not a complete log record. Product budgets,
-negotiation and failure behavior are defined in
-[Motion Tracker system logs](../app/motion-tracker/README.md#system-logs-through-telemetry).
+<span id="sensor-and-diagnostic-telemetry"></span>
+
+Production CoreS3 Motion Tracker has two telemetry paths. Sensor HAL acquisition
+tasks deliver typed measurements to the navigation capture pool (44 KiB
+requested-heap ceiling in Motion Tracker) and latest observation storage. The app-owned communications worker runs the navigation
+telemetry encoder. It uses Protobuf `SensorBatch` messages for full-rate BLE
+export and JSON for low-rate summaries. Navigation retains the active sensor
+batch. The generic telemetry service owns the separate summary/diagnostic
+publication slot and its partial-write handling.
+
+Every logging caller formats its own diagnostic text through the Rust `log`
+facade or native `syslog()`. Both use standard `libc::syslog()` and the native
+4,096-byte RAMLOG payload on NuttX. The communications worker owns the reader
+and encodes each admitted fragment using the logging service's bounded Protobuf
+`LogChunk` codec. It reuses the existing summary/diagnostic publication slot.
+
+<figure class="architecture-art architecture-art--compact">
+  <picture>
+    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="assets/nxrs-motion-tracker-telemetry-mobile-dark.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-motion-tracker-telemetry-dark.svg">
+    <source media="(max-width: 600px)" srcset="assets/nxrs-motion-tracker-telemetry-mobile.svg">
+    <img src="assets/nxrs-motion-tracker-telemetry.svg" alt="Typed sensor samples and native diagnostic bytes have independent storage paths. The same communications worker encodes both and admits logs after sensor work to an authenticated BLE peer or TLS collector." loading="lazy">
+  </picture>
+  <figcaption>Motion Tracker sensor export and diagnostic streaming share the existing communications owner. <a href="assets/nxrs-motion-tracker-telemetry.svg">Open SVG</a>.</figcaption>
+</figure>
+
+Admission gives sensor work and due summaries priority. A log read consumes at
+most 96 bytes per 100 ms, and an admitted binary frame occupies at most 113 bytes.
+Only one eligible destination receives a chunk. Partial frames retain their
+bytes through completion or stream failure. The ring overwrites old bytes under
+load and the native overwrite count is unknown. The selected codec and existing
+publisher require no extra worker or retained log queue. See the
+[Motion Tracker log delivery contract](../app/motion-tracker/README.md#system-logs-through-telemetry),
+[diagnostic wire contract](../service/navigation/README.md#diagnostic-byte-stream)
+and [system logging](../os/docs/syslog.md) for format negotiation, resource bounds
+and measured codec performance.
 
 The [map library](../shared/map/README.md) owns the bounded tile protocol,
 projection, viewport selection and four-tile cache. It has no display, network

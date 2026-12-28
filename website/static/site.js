@@ -2,16 +2,19 @@ const root = document.documentElement;
 const base = document.body.dataset.base;
 const themeButton = document.querySelector('#theme-toggle');
 // Reference Markdown uses <picture> so the same artwork works on GitHub.
-// Preserve that fallback while making its sources follow the site's own theme.
+// Preserve that fallback and any width condition when applying the site's theme.
 const themeSources = [...document.querySelectorAll('picture source[media]')]
-  .map(source => ({ source, scheme: source.media.match(/^\(prefers-color-scheme: (dark|light)\)$/)?.[1] }))
+  .map(source => {
+    const match = source.media.match(/^\(prefers-color-scheme: (dark|light)\)(?: and (.+))?$/);
+    return { source, scheme: match?.[1], condition: match?.[2] || 'all' };
+  })
   .filter(item => item.scheme);
 function updateThemeButton() {
   const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
   themeButton.textContent = next === 'dark' ? 'Dark' : 'Light';
   themeButton.setAttribute('aria-label', `Switch to ${next} theme`);
-  for (const { source, scheme } of themeSources) {
-    source.media = scheme === root.dataset.theme ? 'all' : 'not all';
+  for (const { source, scheme, condition } of themeSources) {
+    source.media = scheme === root.dataset.theme ? condition : 'not all';
   }
 }
 themeButton.addEventListener('click', () => {
