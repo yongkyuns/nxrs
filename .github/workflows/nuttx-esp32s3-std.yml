@@ -106,6 +106,7 @@ jobs:
           python3 tests/host/test_esp_i2s_rx_irq.py -v
           python3 tests/host/test_esp_i2s_rx_stop.py -v
           python3 tests/nuttx-std/run.py --self-test
+          python3 tests/nuttx-std/resources/test_retained_crash.py
           python3 tests/nuttx-std/check-abi.py --self-test
           python3 tests/nuttx-std/prepare-std.py --self-test
           python3 tests/nuttx-std/test-link.py --prefix xtensa-esp32s3-elf-

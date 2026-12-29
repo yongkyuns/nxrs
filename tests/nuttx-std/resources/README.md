@@ -82,7 +82,10 @@ python3 tests/nuttx-std/resources/retained-crash.py \
 ```
 
 Use the pinned ESP32-S3 QEMU tools. The runner uses single-threaded TCG with
-both guest cores enabled, preserving the guest reset and RTC memory. See the
+both guest cores enabled, preserving the guest reset and RTC memory. After a
+reset it waits for the full readline prompt and sends each command character
+only after the previous character has been echoed. This keeps host pipe bursts
+out of the limited UART receive FIFO during console startup. See the
 [retained crash reporting contract](../../../docs/nuttx-memory-qualification.md#retained-crash-reporting)
 for the reset behavior and physical qualification results.
 
@@ -106,7 +109,10 @@ USB port before running. Restore and verify the original flash after testing.
 
 The MPS2-AN521 fixture uses one CPU and the shared four-word record. It uses
 reserved simulated RAM to exercise retention across QEMU resets, and runs the
-same native Cortex-M33 exception capture used by RP2350.
+same native Cortex-M33 exception capture used by RP2350. The CMSDK UART raises
+an RX interrupt on arrival while that interrupt is enabled. When restoring
+RX interrupts, the native driver also pends the RX handler for any byte that
+arrived during masking, keeping the interactive console responsive.
 
 ```sh
 cargo nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \

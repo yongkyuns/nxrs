@@ -74,7 +74,9 @@ for each run so logs cannot be confused with earlier tests.
 
 The test exercises the nine Rust std recipes, a 10-second scheduler sleep and
 a 1032-second sleep across two wraps of the RTC's 24-bit counter. The real CPU WFI and
-native RTC interrupt hooks verify the wake path. Renode 1.17.1 with the model
+native RTC interrupt hooks verify the wake path. Hook timestamps and the voice
+fixture's LED states are recorded in dedicated files so asynchronous Renode
+logs cannot split observations. Renode 1.17.1 with the model
 correction passed on Apple Silicon. The native nRF52 and nRF53 RTC register
 models also run in `tests/nuttx-std/test-patches.py`.
 
