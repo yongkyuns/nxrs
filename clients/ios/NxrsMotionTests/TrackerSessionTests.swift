@@ -253,6 +253,57 @@ import XCTest
         XCTAssertNil(tracker.presentation.position)
     }
 
+    func testRecordingResumesThenSavesAfterSustainedDisconnect() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let saved = expectation(description: "Interrupted recording saved")
+        var archive: TrackerRecording.Saved?
+        let tracker = TrackerConnection(present: { snapshot in
+            if case .saved(let result) = snapshot.recording, archive == nil {
+                archive = result
+                saved.fulfill()
+            }
+        })
+        let first = batch(0..<4)
+        let second = batch(4..<8)
+        let late = batch(8..<12)
+        let start = ContinuousClock.now
+        tracker.dispatch { connection in
+            connection.beginRecordedReplay(directory: directory)
+            XCTAssertTrue(connection.receiveAuthenticatedData(first, at: start))
+            connection.interruptRecording(.reconnecting, at: start + .seconds(1))
+            // A short outage resumes the file. The old deadline is canceled.
+            XCTAssertTrue(connection.receiveAuthenticatedData(second, at: start + .seconds(10)))
+            connection.expireRecordingRecovery(at: start + .seconds(31))
+            guard case .recording = connection.presentation.recording else {
+                return XCTFail("Recovered recording should remain active")
+            }
+            connection.interruptRecording(.reconnecting, at: start + .seconds(32))
+            connection.interruptRecording(.reconnecting, at: start + .seconds(50))
+            connection.expireRecordingRecovery(at: start + .seconds(61))
+            guard case .recording = connection.presentation.recording else {
+                return XCTFail("Recording ended before its recovery deadline")
+            }
+            // A late callback must not extend or bypass the original deadline.
+            XCTAssertTrue(connection.receiveAuthenticatedData(late, at: start + .seconds(62)))
+            guard case .saving = connection.presentation.recording else {
+                return XCTFail("Recording should be finalizing")
+            }
+        }
+        await fulfillment(of: [saved], timeout: 5)
+        withExtendedLifetime(tracker) {}
+        let result = try XCTUnwrap(archive)
+        XCTAssertFalse(result.complete)
+        let rows = try String(contentsOf: result.url, encoding: .utf8)
+            .split(separator: "\n")
+            .map { try JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] ?? [:] }
+        XCTAssertEqual(rows.filter { $0["type"] as? String == "resume" }.count, 1)
+        XCTAssertEqual(rows.filter { $0["type"] as? String == "interruption" }.count, 2)
+        XCTAssertEqual(rows.last?["reason"] as? String, "disconnected")
+        XCTAssertEqual(rows.last?["complete"] as? Bool, false)
+        XCTAssertFalse(rows.contains { ($0["sequence"] as? Int ?? 0) >= 8 })
+    }
+
     func testTwoMinutesOfSensorBatchesKeepWorkingAfterTheDashboardExpires() throws {
         let tracker = TrackerConnection(present: { _ in })
         let start = ContinuousClock.now

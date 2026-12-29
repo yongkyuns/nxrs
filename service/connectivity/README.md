@@ -108,7 +108,13 @@ including a parked thread without an additional allocation.
 on a transport failure or a stalled 30-second handshake, and releases both
 connection and listener on pairing lease expiry. Only an authenticated peer
 can access the application byte stream. A timed-out handshake releases its
-slot while the pairing lease remains valid. `authenticated_peer()` is a
+slot while the pairing lease remains valid. The NuttX notification transport
+also retires a link when queued bytes make no cumulative acknowledgment
+progress for three seconds. Forward acknowledgments renew the deadline;
+notification retries and controller credit returns alone do not. The deadline
+uses the existing transport wait and allows transient stalls to recover within
+the bounded capture window. In a diagnostic build, the timeout reports queued
+and sent bytes and controller pressure. `authenticated_peer()` is a
 running-program connection identity admitted only after TLS authentication.
 It changes on reconnection, even when the pairing secret is unchanged, and
 is absent after expiry before another poll. Callers compare this identity
@@ -257,24 +263,40 @@ control checks two live IP interfaces by observing an ordinary TCP SYN on
 the first interface and an explicitly bound SYN on the second. Both test
 interfaces retire before the tracker starts.
 
-On the route admission build, the wall-clock export test delivered 9,355 samples
-from each IMU at 100 Hz and 187 GNSS fixes at 2 Hz across about 94 seconds
-of source time. There were zero sequence gaps despite three PPP outages and
-deliberate BLE controller-credit stalls. The collector authenticated again
-after every outage. Three checked joined restart and recovery cycles returned
-both heaps to their warm allocation and largest-free-block measurements.
-The communications worker retained at least 4,600 of 19,224 stack bytes
-(23.9%); the stack guard detected an intentional overwrite.
+The wall-clock export test delivered 9,070 samples from each IMU at 100 Hz
+and 181 GNSS fixes at 2 Hz across about 91 seconds of source time. There were
+zero sequence gaps despite three PPP outages, transient controller-credit
+stalls and lost BLE notifications and acknowledgments. The collector
+authenticated again after every outage. With all cumulative acknowledgments
+withheld, the transport retired the link in 3,000 ms of source time with
+505 of 992 capture slots occupied. A fresh session with the same pairing key
+then exported at full rate without gaps. Three checked restart and recovery
+cycles returned both heaps to their warm allocation and largest-free-block
+measurements. With the previous 19 KiB reservation the communications worker
+had at least 3,640 of 19,224 stack bytes free (18.9%), above the 15% minimum
+and below the 20% warning target.
+The 256-byte stack guard detected an intentional overwrite.
 
 The map test transferred 14,666 bytes over the paired phone path while PPP
 was online, including recovery from a deliberately dropped write. The display
 crossed a tile boundary and export continued at 100 Hz per IMU and 2 Hz for
 GNSS without gaps. The PPP collector received no map traffic.
 
-The QEMU image used 856,555 B of linked flash, 911,252 B of packaged image
-and 143,244 B of static RAM, within the existing qualification gates. The
-extra TUN slot is specific to the startup control. The physical CoreS3
-profile uses its normal Wi-Fi interface and PPP connection.
+The progress deadline added 120 B to the linker's ROM usage and 16 B to
+static RAM in the matched diagnostic QEMU build, with identical effective
+Kconfig. The extra TUN slot is specific to the startup control. The physical
+CoreS3 profile uses its normal Wi-Fi interface and PPP connection.
+
+A physical CoreS3 test with the Mac BLE peer delivered 10,152 and 10,052 IMU
+samples and 200 GNSS samples in 100 seconds of full-rate export with contiguous
+sequences across three WPA2 reconnects. Negotiated transmit and receive lengths
+were 251 bytes. Injecting a five-second notification admission stall retired
+the link in three seconds at 535 of 992 capture slots and permitted fresh
+authenticated export. A subsequent 50-second stall retired the link before the
+capture filled and a fresh session resumed full-rate delivery after the stall. The physical run measured a peak of 16,640 bytes for the
+communications worker, establishing the common 21 KiB stack reservation.
+The iPhone recording recovery deadline is qualified by the native simulator
+tests; physical iPhone archive qualification remains separate.
 
 A matched release build of Motion Tracker on `m5stack-cores3-stamp-catm`
 compares main at `75248859` with the route admission and pairing changes.

@@ -292,10 +292,11 @@ control traffic. With the previous eight-buffer pool and no reserve, the H4
 receive worker could block the shared HPWORK queue waiting for an IOB, starving
 the PDM buffer return path and stopping a recording.
 
-During the live voice capture, the runner advances Renode by 10 ms at a time
-so the external H4 peer can process UART traffic between intervals. A separate
+During live voice capture, the runner advances Renode in 10 ms guest-time
+steps, allowing a 20 ms pause for host H4 dispatch between steps. A separate
 completion file confirms each monitor step even when asynchronous UART logs
-interrupt monitor output. The button
+interrupt monitor output. A 120-second host watchdog bounds the capture
+without changing the guest-time deadlines. The button
 stays pressed until 64 complete blocks arrive, exercising multiple durable
 record batches. The first 16 must arrive within 1.5 seconds of guest time and
 all 64 within three seconds. After block 16, the peer withholds all eight ACL

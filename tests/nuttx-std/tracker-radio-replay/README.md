@@ -184,6 +184,28 @@ No key is stored in the result or included in a process argument. The iPhone
 must be unlocked and have granted the Debug app Bluetooth access for the first
 run.
 
+## Physical BLE progress recovery
+
+Use the production sensors, Wi-Fi and display with the radio replay profile.
+Add `native/ble-progress-fault.c` as a target C source and
+`--wrap=bt_stop_advertising --wrap=bt_att_try_notify` to
+`EXTRALINKCMDS`. The wrapper leaves the first tracker lifetime untouched.
+On the second lifetime it returns temporary ATT admission failures for five
+seconds starting 15 seconds after the first notification, then for 50 seconds
+starting at 45 seconds. Both faults run in the existing notification owner.
+
+Build with `--target cores3_ble_progress_recovery`. This qualification
+profile starts two complete tracker lifetimes on one boot. Use a 100-second automated
+iPhone recording for the first lifetime, then a 105-second recording with
+the iPhone harness's `--expect-recovery` option for the second.
+The first recording must be complete at full rate through three addressed
+Wi-Fi reconnects. The second must contain two contiguous sensor segments,
+a reconnect and resume marker between them, and an incomplete end with
+reason `disconnected` after the prolonged stall. The phone harness checks
+the saved archive independently. Check the firmware's timed-out notification
+markers, capture high-water, and communications stack peaks. No fault wrapper
+is included in the production image.
+
 ## Controller receive-credit experiment
 
 The ESP32-S3 controller asserted during GATT discovery when it interpreted
@@ -202,3 +224,26 @@ streaming notifications. With `probe`, the provider reports the initial
 and negotiated interval and the transmit-window counters. The phone can
 choose a different interval. Record the observed interval and the actual
 received sample rates before accepting a throughput result.
+
+## Controller transmit data length
+
+The HCI ACL buffer size and the over-the-air link-layer packet length are
+separate limits. A controller advertising 251-byte ACL buffers can still
+transmit 27-byte link-layer packets, which fragments large notifications and
+reduces the radio time available for useful data. During HCI initialization,
+the NuttX host now suggests a data length of up to 251 bytes to controllers
+that support Data Length Extension. The requested transmit time is bounded
+by the airtime of the same payload on the 1 Mbps PHY. The controller and
+peer negotiate the effective parameters. A rejected optional command is
+reported once and the existing compatible link remains available.
+
+To inspect the negotiated length on the CoreS3, add
+`--target-c-source tests/nuttx-std/tracker-radio-replay/native/hci-data-length.c`
+and `EXTRALINKCMDS='--wrap=bt_receive'` to the normal physical replay build.
+The fixture reports `NXRS_HCI_DATA_LENGTH` events with the transmit and receive
+lengths and times. Require `tx=251 rx=251` with the qualified iPhone, and check
+that the complete phone recording spans all reconnects. The ordinary BLE
+pressure probe still reports the bounded HCI credits and pending packets.
+Signal loss can stop controller packet completions even when these counts
+are correct. Record the signal strength and disconnect cause when qualifying
+weak links, and distinguish this condition from host credit accounting.

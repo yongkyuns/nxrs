@@ -137,8 +137,8 @@ async def send(stream, kind, sequence, body):
     await stream.sendall(HEADER.pack(b"NW", 1, kind, len(body), sequence) + body)
 
 
-async def receive(stream, expected=None):
-    async with asyncio.timeout(15):
+async def receive(stream, expected=None, timeout=15):
+    async with asyncio.timeout(timeout):
         magic, version, kind, length, seq = HEADER.unpack(await stream.read_exact(HEADER.size))
         assert (magic, version) == (b"NW", 1) and 0 < length <= 256
         if expected is not None:
@@ -212,15 +212,18 @@ async def record_voice(process, stream, controller, log):
     finished = asyncio.Event()
     output = bytearray()
 
+    async def advance():
+        await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+        # The controller and TLS peer run outside virtual time. Allow host
+        # dispatch while the guest is paused.
+        await asyncio.sleep(0.02)
+
     async def gesture():
-        # The controller and TLS peer run outside Renode. Advance the guest
-        # in short intervals during capture so the host can service UART
-        # traffic between intervals, independent of host scheduling jitter.
         try:
             await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
             hold_step = None
             for step in range(300):
-                await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+                await advance()
                 if step == 149 and len(output) < 16 * 164:
                     raise AssertionError("voice did not deliver 16 blocks in 1.5 seconds of guest time")
                 # Return a full controller credit window in one RX burst.
@@ -239,7 +242,7 @@ async def record_voice(process, stream, controller, log):
                 raise AssertionError("voice did not deliver 64 blocks in 3 seconds of guest time")
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release"])
             for _ in range(100):
-                await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+                await advance()
                 if finished.is_set():
                     break
             else:
@@ -250,14 +253,15 @@ async def record_voice(process, stream, controller, log):
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release", "start"])
 
     try:
-        async with asyncio.TaskGroup() as tasks:
+        # Guest-time deadlines are independent of the host watchdog.
+        async with asyncio.timeout(120), asyncio.TaskGroup() as tasks:
             tasks.create_task(gesture())
-            _, _, begin = await receive(stream, 1)
+            _, _, begin = await receive(stream, 1, timeout=None)
             version, kind, generation, capture, clip = struct.unpack("<BBIQQ", begin)
             assert (version, kind) == (1, 1) and generation and capture and clip
             first_stamp = previous_stamp = 0
             while True:
-                kind, sequence, body = await receive(stream)
+                kind, sequence, body = await receive(stream, timeout=None)
                 if kind == 1:
                     ver, command, peer, session_id, clip_id, samples = struct.unpack("<BBIQQQ", body)
                     assert (ver, command, peer, session_id, clip_id) == (1, 2, generation, capture, clip)

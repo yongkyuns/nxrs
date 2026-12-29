@@ -1,0 +1,6 @@
+# Two physical tracker lifetimes with timed BLE notification fault injection.
+extends = "cores3-main-radio-replay"
+
+[init]
+network = "on-acquire"
+args = ["725", "ble-progress-recovery"]

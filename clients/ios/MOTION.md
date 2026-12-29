@@ -61,7 +61,11 @@ The default profile requires protected credential custody, which is not yet
 qualified on NuttX. See the [credential policy](../../docs/security.md).
 
 Backgrounding pauses Bluetooth and marks a recording interrupted. The phone
-resumes when foregrounded. Loss and interruptions remain explicit in the archive.
+resumes when foregrounded. While the app is active, a lost or stalled stream
+triggers automatic reconnection. If sensor samples do not resume within 30
+seconds of the interruption, the phone saves the existing recording as
+incomplete and continues trying to reconnect. Loss and interruptions remain
+explicit in the archive.
 A recording with no valid position fixes can still contain the complete IMU
 streams.
 

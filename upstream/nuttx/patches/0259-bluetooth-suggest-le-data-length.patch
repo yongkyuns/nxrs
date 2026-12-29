@@ -1,0 +1,91 @@
+Subject: [PATCH] Bluetooth: suggest full LE transmit data length at startup
+
+The default 27-octet link-layer TX length can fragment every wide ACL
+packet even when the peer negotiates a 251-octet receive length. Request
+a supported connection default once during HCI initialization. Keep the
+peer negotiation, host ACL credits and legacy controller compatibility.
+
+--- a/include/nuttx/wireless/bluetooth/bt_hci.h
++++ b/include/nuttx/wireless/bluetooth/bt_hci.h
+@@ -104,6 +104,7 @@
+ /* LE features */
+ 
+ #define BT_HCI_LE_ENCRYPTION     0x01
++#define BT_HCI_LE_DATA_LEN_EXT   0x20
+ 
+ /* OpCode Group Fields */
+ 
+@@ -178,6 +179,7 @@
+ #define BT_HCI_OP_LE_START_ENCRYPTION         BT_OP(BT_OGF_LE, 0x0019)
+ #define BT_HCI_OP_LE_LTK_REQ_REPLY            BT_OP(BT_OGF_LE, 0x001a)
+ #define BT_HCI_OP_LE_LTK_REQ_NEG_REPLY        BT_OP(BT_OGF_LE, 0x001b)
++#define BT_HCI_OP_LE_WRITE_DEFAULT_DATA_LEN   BT_OP(BT_OGF_LE, 0x0024)
+ 
+ /* Event definitions */
+ 
+--- a/wireless/bluetooth/bt_hcicore.c
++++ b/wireless/bluetooth/bt_hcicore.c
+@@ -51,6 +51,7 @@
+ #include <sched.h>
+ #include <assert.h>
+ #include <errno.h>
++#include <syslog.h>
+ #include <nuttx/debug.h>
+ 
+ #include <sys/param.h>
+@@ -1483,6 +1484,46 @@
+   g_btdev.le_pkts = rp->le_max_num;
+ }
+ 
++/* Suggest a transmit length for new LE connections.  Without this, a
++ * controller can retain the legacy 27-octet TX limit even after its peer
++ * advertises support for longer packets.  Link-layer negotiation still
++ * selects the effective length.  Do not request more than the host can
++ * submit or more airtime than a full packet on the LE 1M PHY.
++ */
++
++static void hci_suggest_data_length(void)
++{
++  FAR struct bt_buf_s *buf;
++  uint16_t octets;
++  int ret;
++
++  if ((g_btdev.le_features[0] & BT_HCI_LE_DATA_LEN_EXT) == 0 ||
++      g_btdev.le_mtu <= 27)
++    {
++      return;
++    }
++
++  octets = MIN(g_btdev.le_mtu, 251);
++  buf = bt_hci_cmd_create(BT_HCI_OP_LE_WRITE_DEFAULT_DATA_LEN, 4);
++  if (buf == NULL)
++    {
++      ret = -ENOBUFS;
++    }
++  else
++    {
++      bt_buf_put_le16(buf, octets);
++      bt_buf_put_le16(buf, 8 * (octets + 14));
++      ret = bt_hci_cmd_send_sync(BT_HCI_OP_LE_WRITE_DEFAULT_DATA_LEN,
++                                 buf, NULL);
++    }
++
++  if (ret < 0)
++    {
++      syslog(LOG_WARNING, "BLE default TX data length request failed: %d\n",
++             ret);
++    }
++}
++
+ /****************************************************************************
+  * Name: hci_initialize()
+  *
+@@ -1709,6 +1750,8 @@
+       bt_hci_cmd_send_sync(BT_HCI_OP_LE_WRITE_LE_HOST_SUPP, buf, NULL);
+     }
+ 
++  hci_suggest_data_length();
++
+   wlinfo("HCI ver %u rev %u, manufacturer %u\n", g_btdev.hci_version,
+          g_btdev.hci_revision, g_btdev.manufacturer);
+   wlinfo("ACL buffers: pkts %u mtu %u\n", g_btdev.le_pkts, g_btdev.le_mtu);

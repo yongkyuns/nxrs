@@ -275,8 +275,7 @@ a complete scene after the rejected LCD strip. An earlier run exhausted the
 992-sample capture pool during sustained controller transmit-credit pressure;
 the phone reported the first missing sequence. An initial association also
 timed out after a JTAG system reset. The later USB starts and reconnects
-passed, but the specific causes of the intermittent radio failures have not
-been isolated. SIL's controlled credit withholding, link loss and three complete
+passed. SIL's controlled credit withholding, link loss and three complete
 application restarts passed with gap-free export, stable warmed heaps and the
 256-byte stack guard.
 
@@ -285,6 +284,35 @@ flash code and read-only data grew by 920 bytes, with unchanged static IRAM
 and DRAM. The only effective NuttX configuration change was enabling the
 controller's existing checked SPI exchange interface. Both physical trials
 returned to 144,160 bytes of free internal heap, and their joined PSRAM usage
-differed by eight bytes. The final SIL run used 251 of 992 capture slots at
-its peak and passed the 15% stack-headroom requirement. The communications
-worker's lowest SIL headroom was 18.6%, below the 20% target.
+differed by eight bytes. The peripheral SIL run used 251 of 992 capture slots at its peak and
+passed the 15% stack-headroom requirement.
+
+### BLE link throughput and weak-signal recovery
+
+The native HCI trace found a 27-byte link-layer transmit length paired with a
+251-byte receive length, fragmenting each wide notification across multiple
+radio packets. The NuttX host suggests the largest supported transmit length
+during initialization, and the CoreS3 negotiated 251 bytes in both directions.
+See the [Bluetooth HCI specification](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host-controller-interface/host-controller-interface-functional-specification.html).
+
+The trace also captured a weak-signal stall with ten accepted ACL packets
+outstanding, healthy host credit accounting and no controller buffer overflow.
+RSSI approached the [ESP32-S3 receiver sensitivity limits](https://documentation.espressif.com/esp32-s3_datasheet_en.pdf).
+The transport retires a pending notification stream after three seconds without
+forward acknowledgments. The iPhone resumes a recording across short
+interruptions and saves its available segments if recovery exceeds 30 seconds.
+
+Physical dual-core qualification with the display enabled included a six-minute
+full-rate recording with 36,542 and 36,180 IMU samples, 720 GNSS samples and
+three WPA2 reconnects without sequence gaps. The instrumented run completed
+all 15,186 submitted ACL packets within the 12 controller credits. The later
+physical 100-second test verified zero missed samples during three WPA2
+reconnects, followed by injected five- and fifty-second stalls. Capture peaked
+at 564 of 992 slots, and joined SRAM and PSRAM use and largest free blocks
+matched exactly across app restarts. The common 21 KiB communications stack
+retained 21.7% headroom on the physical run and 26.4% in SIL. The matched
+production image is 1,511,404 bytes, an increase of 48 bytes.
+
+See the [radio replay fixture](../tests/nuttx-std/tracker-radio-replay/README.md#controller-transmit-data-length)
+for the detailed data-length and recovery measurements. Sustained radio link
+loss can still interrupt the recording.

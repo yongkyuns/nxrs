@@ -296,19 +296,13 @@ impl Communications {
         if let Some(collector) = config.collector {
             validate_interval(collector.interval, "collector report interval")?;
         }
-        // The full-rate gateway and archive writers have a deeper TLS/record
-        // call path. Keep the existing stack budget for summary and BLE work.
-        let stack_bytes = if telemetry.as_ref().is_some_and(|telemetry| {
-            telemetry.gateway_logs.is_some() || telemetry.replay.is_some()
-        }) {
-            21 * 1024
-        } else {
-            19 * 1024
-        };
+        // Include the measured CoreS3 radio/diagnostic peak in the shared
+        // communications reservation, including summary and BLE-only work.
+        const STACK_BYTES: usize = 21 * 1024;
         Self::start_owner(telemetry, move |incoming| {
             thread::Builder::new()
                 .name(config.names.worker.into())
-                .stack_size(stack_bytes)
+                .stack_size(STACK_BYTES)
                 .spawn(move || {
                     let mut owner = TelemetryOwner::take(&incoming);
                     let product = config.names.product;

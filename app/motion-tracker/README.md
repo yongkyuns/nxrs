@@ -325,7 +325,7 @@ for retry, leaves the tracker watchdog armed on a supported target, and retains
 the worker's file ownership until it has exited. Card power interruption remains
 a separate qualification step.
 
-Ordinary BLE and summary delivery reserve a 19 KiB communications stack. Full-rate gateway and archive upload reserve 21 KiB. Measure both with the intended product workload.
+The communications worker reserves a common 21 KiB stack for BLE, summary delivery, gateway and archive upload. The physical CoreS3 radio workload measured 16,656 of 21,272 bytes used (21.7% headroom). The SIL coexistence peak budget is 294 KiB of PSRAM and 28 KiB of SRAM. Measure headroom with the intended product workload.
 
 ## System logs through telemetry
 
