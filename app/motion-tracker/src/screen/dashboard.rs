@@ -22,6 +22,7 @@ use std::{
 const STRIP: u16 = 8;
 const TRACE_MARKER: u16 = 2;
 const CHART_INTERVAL: Duration = Duration::from_millis(100);
+const DISPLAY_RETRY_INTERVAL: Duration = Duration::from_millis(500);
 const PLOT_LABEL_CAPACITY: usize = 20;
 const GRIP_HEIGHT: i32 = 8;
 const MENU_HEIGHT: i32 = 40;
@@ -199,6 +200,7 @@ pub struct Screen<D> {
     zoom: Zoom,
     next_plot: Instant,
     next_sample: Instant,
+    retrying: bool,
     projected: Vec<Option<PlotPoint>>,
     damage: Vec<Columns>,
     presented_damage: Vec<Columns>,
@@ -228,6 +230,7 @@ impl<D: Display> Screen<D> {
             zoom,
             next_plot: now,
             next_sample: now,
+            retrying: false,
             projected: Vec::with_capacity(charts::MOTION_POINTS),
             damage: vec![Columns::default(); bands],
             presented_damage: vec![Columns::default(); bands],
@@ -323,6 +326,10 @@ impl<D: Display> Screen<D> {
         self.next_plot
     }
 
+    pub fn redraw_due(&self, now: Instant, pending: bool) -> bool {
+        now >= self.next_plot || (pending && !self.retrying)
+    }
+
     // Keep the presentation turn and its scratch in one call frame instead of
     // flattening them into the acquisition and lifecycle loop.
     #[inline(never)]
@@ -361,13 +368,27 @@ impl<D: Display> Screen<D> {
         if let (Some(tile), Some(viewport)) = (exchange_tile(wanted), viewport) {
             self.map.accept(viewport, tile);
         }
-        if self.ui.page == Page::Gnss && link != BleStatus::Pairing {
+        let result = if self.ui.page == Page::Gnss && link != BleStatus::Pairing {
             let view = quality::View::new(snapshot.gnss, satellites());
-            self.render_quality(link, view)?;
+            self.render_quality(link, view)
         } else {
-            self.render(link, snapshot, now, viewport, position)?;
+            self.render(link, snapshot, now, viewport, position)
+        };
+        match result {
+            Err(Error::Io) => {
+                if !self.retrying {
+                    log::warn!("motion-tracker display transfer failed; retrying");
+                }
+                self.retrying = true;
+                self.next_plot = now + DISPLAY_RETRY_INTERVAL;
+            }
+            Ok(()) if self.retrying => {
+                self.retrying = false;
+                log::info!("motion-tracker display recovered");
+            }
+            _ => {}
         }
-        Ok(())
+        result
     }
 
     fn render_quality(&mut self, link: BleStatus, view: quality::View) -> Result<(), Error> {
@@ -1176,18 +1197,25 @@ mod tests {
             Err(Error::Io)
         );
         assert!(screen.present.is_none());
+        let retry = now + DISPLAY_RETRY_INTERVAL;
+        assert_eq!(screen.deadline(), retry);
+        assert!(!screen.redraw_due(now, true));
+        assert!(!screen.redraw_due(retry - Duration::from_millis(1), true));
+        assert!(screen.redraw_due(retry, false));
         screen.surface.display_mut().panel.1.clear();
         screen
             .draw(
                 BleStatus::Idle,
                 &snapshot,
-                now,
+                retry,
                 None,
                 || Reading::Waiting,
                 |_| None,
             )
             .unwrap();
         assert!(screen.present.is_some());
+        assert!(screen.redraw_due(retry, true));
+        assert_eq!(screen.deadline(), retry + CHART_INTERVAL);
         assert_eq!(screen.surface.display().panel.1[0].y, 0);
         assert_eq!(
             screen.surface.display().panel.1.len(),

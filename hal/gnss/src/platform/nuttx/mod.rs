@@ -214,6 +214,7 @@ fn transfer(
             return Err(io::ErrorKind::TimedOut.into());
         }
         match operation() {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             result => return result,
         }
@@ -596,7 +597,14 @@ mod transaction_tests {
 
     #[test]
     fn transaction_retries_io_after_readiness() {
-        let mut calls = [Err(WouldBlock.into()), Err(WouldBlock.into()), Ok(3)].into_iter();
+        let mut calls = [
+            Err(Interrupted.into()),
+            Err(WouldBlock.into()),
+            Err(WouldBlock.into()),
+            Err(Interrupted.into()),
+            Ok(3),
+        ]
+        .into_iter();
         // One early timeout, a readiness hint with no available bytes, an
         // interrupted wait, and finally actual readiness.
         let mut readiness = [Ok(false), Ok(true), Err(Interrupted.into()), Ok(true)].into_iter();

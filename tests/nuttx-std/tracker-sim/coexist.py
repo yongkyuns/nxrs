@@ -930,6 +930,12 @@ class Scenario:
             finally:
                 print(f'Host paced notification scheduling delay (diagnostic): '
                       f'{guest.ble_link.max_notification_delay * 1000:.2f} ms', flush=True)
+            if args.expect_display_recovery:
+                for marker in (b'NXRS_LCD_INJECT',
+                               b'motion-tracker display transfer failed; retrying',
+                               b'motion-tracker display recovered'):
+                    assert marker in guest.buffer[offset:], marker
+                print('PASS: interrupted LCD presentation recovered during BLE export', flush=True)
             await tracker_exit(guest, offset, frames, args.timeout)
             assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
             self.stack_peaks(guest, offset, 'full-rate')
@@ -1092,6 +1098,8 @@ def main():
     scenario_kind = parser.add_mutually_exclusive_group()
     scenario_kind.add_argument('--export', action='store_true', help='qualify authenticated full-rate BLE export')
     parser.add_argument('--export-seconds', type=int, default=60)
+    parser.add_argument('--expect-display-recovery', action='store_true',
+                        help="require recovery from the fixture's injected LCD transfer error")
     parser.add_argument('--packing-only', action='store_true',
                         help='short export comparison without the complete restart qualification')
     parser.add_argument('--protobuf', action='store_true', help='request version 5 Protobuf sensor batches during --export')
@@ -1108,6 +1116,8 @@ def main():
     args = parser.parse_args()
     if args.protobuf and not args.export:
         parser.error('--protobuf requires --export')
+    if args.expect_display_recovery and not args.export:
+        parser.error('--expect-display-recovery requires --export')
     if args.extended_gnss and not args.export:
         parser.error('--extended-gnss requires --export')
     if args.tile_write_loss and not args.tiles:

@@ -1,0 +1,256 @@
+Subject: [PATCH] touchscreen: roll back failed opens and recover FT5X06 polling
+
+Remove the published upper-half record when lower-half bring-up fails,
+including an interrupted cleanup lock wait. Preserve initial event delivery.
+Delegate lower controls outside the upper lock to avoid lock inversion with
+event publication. Retain the poll worker across transient failures, report
+sustained I2C failures once, and retire a stale single contact.
+
+diff --git a/drivers/input/touchscreen_upper.c b/drivers/input/touchscreen_upper.c
+--- a/drivers/input/touchscreen_upper.c
++++ b/drivers/input/touchscreen_upper.c
+@@ -143,16 +143,42 @@
+   nxsem_init(&openpriv->waitsem, 0, 0);
+   nxmutex_init(&openpriv->lock);
+   list_add_tail(&upper->head, &openpriv->node);
+-
+-  /* Save the buffer node pointer so that it can be used directly
+-   * in the read operation.
+-   */
+-
+   filep->f_priv = openpriv;
+   nxmutex_unlock(&upper->lock);
+   if (lower->open)
+     {
+-      return lower->open(lower);
++      ret = lower->open(lower);
++      if (ret < 0)
++        {
++          int lock;
++
++          /* Bring-up may report input immediately, so the record had to
++           * be visible to touch_event before invoking the lower half.
++           * A failed open has no subsequent close. Retire it here.
++           */
++
++          do
++            {
++              lock = nxmutex_lock(&upper->lock);
++            }
++          while (lock == -EINTR);
++
++          if (lock < 0)
++            {
++              /* The published record cannot safely be freed. */
++
++              PANIC();
++              return ret;
++            }
++
++          list_delete(&openpriv->node);
++          filep->f_priv = NULL;
++          nxmutex_unlock(&upper->lock);
++          circbuf_uninit(&openpriv->circbuf);
++          nxsem_destroy(&openpriv->waitsem);
++          nxmutex_destroy(&openpriv->lock);
++          kmm_free(openpriv);
++        }
+     }
+ 
+   return ret;
+@@ -170,7 +196,12 @@
+   FAR struct touch_lowerhalf_s *lower    = upper->lower;
+   int ret;
+ 
+-  ret = nxmutex_lock(&upper->lock);
++  do
++    {
++      ret = nxmutex_lock(&upper->lock);
++    }
++  while (ret == -EINTR);
++
+   if (ret < 0)
+     {
+       return ret;
+@@ -278,6 +309,15 @@
+   FAR struct touch_upperhalf_s *upper    = inode->i_private;
+   FAR struct touch_lowerhalf_s *lower    = upper->lower;
+   int ret;
++
++  /* Lower controls may acquire the same lock held by a sampling worker
++   * while it calls touch_event().  Only grab state needs the upper lock.
++   */
++
++  if (cmd != TSIOC_GRAB)
++    {
++      return lower->control ? lower->control(lower, cmd, arg) : -ENOTTY;
++    }
+ 
+   ret = nxmutex_lock(&upper->lock);
+   if (ret < 0)
+@@ -317,16 +357,7 @@
+         }
+         break;
+       default:
+-        {
+-          if (lower->control)
+-            {
+-              ret = lower->control(lower, cmd, arg);
+-            }
+-          else
+-            {
+-              ret = -ENOTTY;
+-            }
+-        }
++        ret = -ENOTTY;
+         break;
+     }
+ 
+@@ -415,7 +446,11 @@
+         }
+     }
+ 
+-  nxmutex_lock(&openpriv->lock);
++  if (nxmutex_lock(&openpriv->lock) < 0)
++    {
++      return;
++    }
++
+   circbuf_overwrite(&openpriv->circbuf, sample,
+                     SIZEOF_TOUCH_SAMPLE_S(sample->npoints));
+ 
+diff --git a/drivers/input/ft5x06.c b/drivers/input/ft5x06.c
+--- a/drivers/input/ft5x06.c
++++ b/drivers/input/ft5x06.c
+@@ -45,6 +45,7 @@
+ 
+ #include <stdbool.h>
+ #include <stdio.h>
++#include <syslog.h>
+ #include <unistd.h>
+ #include <string.h>
+ #include <fcntl.h>
+@@ -115,6 +116,7 @@
+ #ifdef CONFIG_FT5X06_POLLMODE
+   uint32_t delay;                           /* Current poll delay */
+   unsigned int users;                       /* Open poll consumers */
++  uint8_t failures;                         /* Consecutive I2C failures */
+ #endif
+ 
+   FAR struct i2c_master_s *i2c;             /* Saved I2C driver instance */
+@@ -199,7 +201,18 @@
+    * corrupt any read operation that is in place.
+    */
+ 
+-  nxmutex_lock(&priv->devlock);
++  ret = nxmutex_lock(&priv->devlock);
++  if (ret < 0)
++    {
++#ifdef CONFIG_FT5X06_POLLMODE
++      wd_start(&priv->polltimer, POLL_MINDELAY,
++               ft5x06_poll_timeout, (wdparm_t)priv);
++#else
++      config->enable(config, true);
++#endif
++      return;
++    }
++
+ #ifdef CONFIG_FT5X06_POLLMODE
+   if (priv->users == 0)
+     {
+@@ -236,6 +249,14 @@
+   ret = I2C_TRANSFER(priv->i2c, msg, 2);
+   if (ret >= 0)
+     {
++#ifdef CONFIG_FT5X06_POLLMODE
++      if (priv->failures == 3)
++        {
++          syslog(LOG_INFO, "FT5X06 I2C recovered\n");
++        }
++
++      priv->failures = 0;
++#endif
+       /* In polled mode, we may read invalid touch data.  If there is
+        * no touch data, the FT5x06 returns all 0xff the very first time.
+        * After that, it returns the same old stale data when there is
+@@ -278,6 +299,28 @@
+         }
+ #endif
+     }
++#ifdef CONFIG_FT5X06_POLLMODE
++  else if (priv->failures < 3 && ++priv->failures == 3)
++    {
++      /* Do not silently disable input on an I2C fault. Log a sustained
++       * failure once, and resume through the same poll path on recovery.
++       */
++
++      syslog(LOG_WARNING, "FT5X06 I2C failed: %d\n", ret);
++#ifdef CONFIG_FT5X06_SINGLEPOINT
++      if (priv->lastevent == FT5X06_DOWN ||
++          priv->lastevent == FT5X06_CONTACT)
++        {
++          struct touch_sample_s release = {0};
++          release.npoints = 1;
++          release.point[0].id = priv->lastid;
++          release.point[0].flags = TOUCH_UP | TOUCH_ID_VALID;
++          touch_event(config->lower.priv, &release);
++          priv->lastevent = FT5X06_INVALID;
++        }
++#endif
++    }
++#endif
+ 
+ #ifdef CONFIG_FT5X06_POLLMODE
+   /* Exit, re-starting the poll. */
+@@ -308,7 +351,12 @@
+   ret = work_queue(HPWORK, &priv->work, ft5x06_data_worker, priv, 0);
+   if (ret != 0)
+     {
+-      ierr("ERROR: Failed to queue work: %d\n", ret);
++      /* The timer is the only poll wake source. A failed submission must
++       * not permanently stop sampling. No logging in timer context.
++       */
++
++      wd_start(&priv->polltimer, POLL_MINDELAY,
++               ft5x06_poll_timeout, (wdparm_t)priv);
+     }
+ }
+ #endif
+@@ -580,10 +628,16 @@
+     }
+ 
+ #ifdef CONFIG_FT5X06_POLLMODE
+-  nxmutex_lock(&priv->devlock);
++  ret = nxmutex_lock(&priv->devlock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
+   if (priv->users++ == 0)
+     {
+       priv->valid = false;
++      priv->failures = 0;
+ #ifdef CONFIG_FT5X06_SINGLEPOINT
+       priv->lastevent = FT5X06_INVALID;
+ #endif
+@@ -611,7 +665,18 @@
+   FAR struct ft5x06_dev_s *priv = (FAR struct ft5x06_dev_s *)lower;
+ 
+ #ifdef CONFIG_FT5X06_POLLMODE
+-  nxmutex_lock(&priv->devlock);
++  int ret;
++  do
++    {
++      ret = nxmutex_lock(&priv->devlock);
++    }
++  while (ret == -EINTR);
++
++  if (ret < 0)
++    {
++      return ret;
++    }
++
+   if (priv->users > 0 && --priv->users == 0)
+     {
+       wd_cancel(&priv->polltimer);

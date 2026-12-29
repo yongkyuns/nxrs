@@ -2196,6 +2196,42 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         ], check=True, timeout=30)
         subprocess.run([str(executable)], check=True, timeout=10)
 
+    def test_esp32s3_spi_and_touchscreen_lifecycle(self):
+        source, _, _, _ = self.fixture("nuttx")
+        result = self.apply("nuttx", source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        spi = (source / "arch/xtensa/src/esp32s3/esp32s3_spi.c").read_text()
+        (self.base / "esp32s3-spi-checked-functions.h").write_text("\n\n".join(
+            function_definition(spi, signature) for signature in (
+                "static int esp32s3_spi_wait_command(",
+                "static int esp32s3_spi_exchange_checked(")))
+        cases = {
+            "esp32s3-spi-lifecycle": (
+                ("arch/xtensa/src/esp32s3/esp32s3_spi.c",
+                 ("struct spi_dev_s *esp32s3_spibus_initialize(",
+                  "int esp32s3_spibus_uninitialize(")),
+            ),
+            "touchscreen-recovery": (
+                ("drivers/input/touchscreen_upper.c",
+                 ("static int touch_open(", "static int touch_close(",
+                  "static int touch_ioctl(")),
+                ("drivers/input/ft5x06.c",
+                 ("static void ft5x06_data_worker(", "static void ft5x06_poll_timeout(")),
+            ),
+        }
+        for name, files in cases.items():
+            functions = [function_definition((source / path).read_text(), signature)
+                         for path, signatures in files for signature in signatures]
+            (self.base / f"{name}-functions.h").write_text("\n\n".join(functions))
+            binary = self.base / name
+            subprocess.run([
+                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                "-I", str(self.base), str(ROOT / "tests/nuttx-std" / f"{name}.c"),
+                "-o", str(binary),
+            ], check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_mmcsd_requires_shared_spi_lock(self):
         source, upstream, _, _ = self.fixture("nuttx")
         self.assertEqual(self.apply("nuttx", source).returncode, 0)

@@ -206,7 +206,7 @@ of at least 64 bytes. FAT uses indirect sector transfers
 (`FAT_FORCE_INDIRECT`) so a filesystem operation does not retain the bus
 for an arbitrarily large multi-block request. MMCSD automatic reinitialization
 on I/O failure is disabled. The driver enables SD command and data CRC,
-uses checked SPI exchanges when available and verifies a write's final card
+uses the controller's checked SPI exchanges and verifies a write's final card
 status. It retries a failed single-sector read once, after stopping an
 incomplete transfer or consuming a complete block with a bad CRC.
 During accepted write programming,
@@ -238,3 +238,63 @@ media cause requires a known-good card or measurement of the SD supply.
 The current card cannot be formatted until it becomes ready.
 Concurrent SD/LCD lock-hold time and touch response with sustained logging
 remain unqualified.
+
+## Peripheral fault handling
+
+The shared I²C controller serializes an interrupt-driven transfer with its
+owning CPU's ISR, masks and drains late completion on failure, and retires
+caller buffers before another transfer. I²C transfer waits are configured for
+50 ms in the dual-IMU profile. The IMU HAL distinguishes a missing IRQ, an
+empty FIFO, overflow and a failed cleanup. The GNSS worker distinguishes
+valid no-fix reports from silence, and retries interrupted setup I/O within
+its existing transaction deadline. Both sensor HALs retain terminal errors
+through join and admit a new session after successful cleanup.
+
+SPI initialization and final release check mutex acquisition before changing
+reference counts or interrupt/DMA state. The checked SPI exchange path delivers
+descriptor and DMA completion failures to the LCD, MMCSD and other ioctl
+clients. Motion Tracker retains its display owner after a recoverable I/O
+error and retries a complete scene after 500 ms, independently of sensor and
+radio progress. PIO and controller command waits have a wire-time deadline
+plus 50 ms.
+A command or DMA engine that cannot quiesce follows the retained fatal-reset
+path. The native driver checks command completion again at the deadline to
+allow for task preemption.
+
+Touch startup rolls back the upper-half descriptor when lower-half startup
+fails, and lower controls run outside the event publication lock. The existing
+40 ms touch poll recovers after a failed work submission or I²C read. Three
+consecutive failed reads report the cause once and release a stale single
+contact. Successful reads report recovery and resume delivery. The BLE listener
+holds its existing registration lock during native retirement, preventing a
+concurrent open from replacing an owner while advertising is being stopped.
+Neither change adds a worker or an unbounded queue.
+
+The native fault controls exercise interrupted bus locks, failed touch opens,
+lock ordering, transient and sustained touch faults, and the checked SPI
+completion deadline. The [physical peripheral fixture](../tests/nuttx-std/tracker-radio-replay/README.md#physical-peripheral-failure-recovery)
+exercises the actual SPI DMA and I²C controller with both CPUs running, while
+live sensor acquisition and normal radio workers continue. SIL separately
+exercises both IMU models over I²C and SPI, GNSS silence and reopen, native
+display/touch ownership, and BLE transport recovery during repeated PPP loss.
+Two 100-second CoreS3 recordings through three WPA2 reconnects each delivered
+both IMUs at 101.5 Hz and 100.5 Hz and GNSS at 2 Hz, with zero missed samples
+or interruptions. Both runs passed 160 SPI DMA exchanges, recovered from a
+real I²C NACK, resumed touch polling after the injected errors and repainted
+a complete scene after the rejected LCD strip. An earlier run exhausted the
+992-sample capture pool during sustained controller transmit-credit pressure;
+the phone reported the first missing sequence. An initial association also
+timed out after a JTAG system reset. The later USB starts and reconnects
+passed, but the specific causes of the intermittent radio failures have not
+been isolated. SIL's controlled credit withholding, link loss and three complete
+application restarts passed with gap-free export, stable warmed heaps and the
+256-byte stack guard.
+
+The matched production image grew from 1,511,112 to 1,511,356 bytes. Linked
+flash code and read-only data grew by 920 bytes, with unchanged static IRAM
+and DRAM. The only effective NuttX configuration change was enabling the
+controller's existing checked SPI exchange interface. Both physical trials
+returned to 144,160 bytes of free internal heap, and their joined PSRAM usage
+differed by eight bytes. The final SIL run used 251 of 992 capture slots at
+its peak and passed the 15% stack-headroom requirement. The communications
+worker's lowest SIL headroom was 18.6%, below the 20% target.

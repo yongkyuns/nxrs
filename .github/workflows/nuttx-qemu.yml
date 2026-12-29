@@ -515,10 +515,11 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
+          EXTRALINKCMDS='--wrap=spi_transfer' cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
             --overlay tests/profiles/motion-tracker-probe.overlay.toml \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --target-c-source tests/nuttx-std/tracker-sim/display_fault.c \
             --out target/tracker-coexist-sim 2>&1 | tee target/tracker-coexist-build.log
           grep -Fx 'compact_inlining=1' target/tracker-coexist-sim/provenance.txt
           source target/qemu-tools/environment.sh
@@ -563,7 +564,7 @@ jobs:
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
-            --wall-clock --export --ppp-reconnects 3 --timeout 480 --log target/tracker-coexist-sim/coexist.log
+            --wall-clock --export --expect-display-recovery --ppp-reconnects 3 --timeout 480 --log target/tracker-coexist-sim/coexist.log
           target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \

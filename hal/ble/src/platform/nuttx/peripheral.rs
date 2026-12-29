@@ -577,11 +577,17 @@ impl Listener for Peripheral {
 
 impl Drop for Peripheral {
     fn drop(&mut self) {
-        OPEN.store(false, Ordering::Release);
-        let retired = OWNER.lock().unwrap().take();
-        // Tables and callbacks have static lifetimes across controller reuse.
-        unsafe { ffi::peripheral_stop() };
-        disconnect(STAMP.load(Ordering::Acquire));
+        let retired = {
+            // Keep admission closed until the previous native stop has returned.
+            // OPEN alone becomes false before that operation can finish.
+            let _registration = REGISTERED.lock().unwrap();
+            OPEN.store(false, Ordering::Release);
+            let retired = OWNER.lock().unwrap().take();
+            // Tables and callbacks have static lifetimes across controller reuse.
+            unsafe { ffi::peripheral_stop() };
+            disconnect(STAMP.load(Ordering::Acquire));
+            retired
+        };
         drop(retired);
     }
 }

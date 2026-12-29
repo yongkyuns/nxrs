@@ -1,0 +1,35 @@
+Subject: [PATCH] esp32s3: require SPI ownership during lifecycle transitions
+
+Do not alter reference counts, interrupts or DMA after a failed mutex
+acquisition. The existing cross-core interrupt retirement remains unchanged.
+
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_spi.c b/arch/xtensa/src/esp32s3/esp32s3_spi.c
+--- a/arch/xtensa/src/esp32s3/esp32s3_spi.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_spi.c
+@@ -1816,7 +1816,11 @@
+ 
+   spi_dev = (struct spi_dev_s *)priv;
+ 
+-  nxmutex_lock(&priv->lock);
++  if (nxmutex_lock(&priv->lock) < 0)
++    {
++      return NULL;
++    }
++
+   if (priv->refs != 0)
+     {
+       priv->refs++;
+@@ -1904,7 +1908,12 @@
+ 
+   DEBUGASSERT(dev);
+ 
+-  nxmutex_lock(&priv->lock);
++  ret = nxmutex_lock(&priv->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
+   if (priv->refs == 0)
+     {
+       nxmutex_unlock(&priv->lock);

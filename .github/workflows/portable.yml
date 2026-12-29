@@ -193,7 +193,7 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           cargo test --locked -p nxrs-wifi --lib
-          cargo test --locked -p nxrs-ble --lib --tests
+          cargo test --locked -p nxrs-ble --features peripheral --lib --tests
           python tests/host/test_ble_native.py
           python tests/host/test_gatt_native.py
           python tests/host/test_wifi_qualification.py
