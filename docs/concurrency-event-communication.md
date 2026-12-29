@@ -525,50 +525,17 @@ unless qualification identifies a concrete unmet requirement.
 
 ## Binary footprint is a first-class acceptance criterion
 
-Measure the final linked executable/firmware, not `.rlib` sizes or the sum of
-crate archives. Adding a dependency and using a dependency are different cases;
-dead-code elimination, LTO, panic handling and shared runtime paths affect the
-marginal linked cost. [Cargo profiles][profiles]
+Measure any new runtime dependency, worker or communication mechanism against an equivalent
+product workload. Keep target, source workload, feature graph, SDK/compiler, effective Kconfig,
+cache/memory placement, optimization and instrumentation fixed. Report actual loaded flash,
+static RAM, stack reservations, measured heap and retained pools separately. Full ELF file size
+includes host/debug metadata.
 
-Required comparison ladder:
-
-| Variant | Purpose |
-| --- | --- |
-| Minimal C with matched kernel configuration | Existing OS/application baseline |
-| Minimal Rust core/no_std with comparable entry, where buildable | Separates Rust core/entry from std startup effects |
-| Minimal ordinary Rust std | Whole-image incremental std/entry/runtime cost |
-| Std plus one thread/join workload | Incremental threading use |
-| Std bounded channel workload | Standard-channel baseline |
-| Crossbeam bounded channel with the same workload | Dependency substitution delta, not a different workload |
-| Crossbeam separate queues plus selection | Incremental selection/queue-isolation cost |
-| Std channel and Crossbeam used together | Measures coexistence/possible duplicated implementations during migration |
-| Future thin nxrs helper with the same workload | Measures framework overhead after extraction, not before it exists |
-
-Use the same target, source workload/payload, compiler/SDK and library versions,
-resolved NuttX settings, stack configuration, optimization, LTO, panic strategy,
-linker/GC options, instrumentation state and enabled features for matched pairs.
-Only explicitly enumerated application-selection differences may be ignored in
-kernel-config comparisons. Reject mismatches rather than print misleading deltas.
-
-Report bytes and incremental deltas for text/read-only code/data, initialized
-data, BSS, `text + data` (flash-like proxy), `data + BSS` (static-RAM proxy), and
-actual loadable/flash image size where available. Keep full ELF file size separate
-from those metrics: debug/symbol metadata is not device flash. Account separately
-for alignment/gaps, stacks, heap peaks and reserved pools. Keep maps/section tables,
-symbol evidence, build commands, resolved configs, lockfile/feature identities and
-artifact hashes. A Rust no_std baseline must demonstrate absence of std runtime
-symbols; a label alone is not evidence.
-
-C versus minimal std is a whole-image deployment delta, not a language-intrinsic
-constant. No_std versus std includes their entry/panic choices unless separately
-controlled. Host dynamically linked binaries are diagnostics, not MCU flash
-estimates. Firmware on the actual target is the adoption gate. Reuse the existing
-matched C/std footprint pipeline under `tests/rtos-bench` rather than replace it.
-
-Record dependency features and transitive dependencies. Repeat the relevant
-matched rows when adding a runtime dependency; inspect coexistence before claiming
-that replacing std channels necessarily reduces size. Size, memory and latency
-tradeoffs go into the review, not an unsupported claim of zero-cost abstraction.
+Use the [performance guide](../website/guide/performance.md), [Rust std
+costs](rust-std-overhead.md) and [matched footprint
+fixtures](../tests/rtos-bench/std-overhead/README.md) instead of a second measurement method.
+Verify the linked dependency graph and map; a feature or language label alone does not establish
+the image contents. Treat the C/Rust minimal-image difference as the measured deployment delta.
 
 ## Bulk data remains a separate concern
 
@@ -586,33 +553,14 @@ handling remains integrated into the service's one selection point.
 
 ## Implementation sequence and qualification boundaries
 
-1. Qualify raw std versus pinned Crossbeam with a synthetic HAL producer and
-   separate stop/important/ordinary queues; use existing allocation instrumentation.
-2. Add matched linked-size variants and comparison guards, then run the selected
-   native and NuttX builds. Keep each result tied to exact source/toolchain/config.
-3. Extract only repeated endpoint, dispatch and lifecycle machinery into a small
-   neutral crate after the fixture passes. No actor runtime, custom queue algorithm,
-   serializer, global enum, service graph or service-side device poller.
-4. Integrate one event-producing HAL and coarse processing service; qualify provider
-   cancellation and data normalization before broader migration.
-
-The [GNSS HAL](../hal/gnss/README.md#event-driven-session) implements bounded event
-delivery through `open(sink)` and a session with explicit `request_stop()` and
-`join()`. `shared/acquisition` supplies worker lifetimes and readiness; GNSS
-owns queue-full handling and terminal notification. The event demo exercises
-the topology under portable and stress workloads.
-See [architecture.md](architecture.md) and [event-driven-demo.md](event-driven-demo.md).
-
-Tests must cover typed multi-source delivery, isolated capacity, important-full
-outcomes, biased selection and non-preemption, deadlines under sustained traffic,
-source failure while peers remain alive, full-queue stop, partial-start rollback,
-blocked device-read cancellation, callback quiescence, allocation phases and
-mismatch-rejecting footprint reports. A fixture's synthetic cancellation is not
-qualification of a real UART/driver cancellation implementation.
-
-Crate names, sink-wrapper syntax and concrete GNSS fields are implementation
-choices. Target cancellation support, fairness limits and measured resource
-budgets are acceptance work. The architecture need not be reopened to choose them.
+Use the [GNSS session](../hal/gnss/README.md#event-driven-session), [event
+demonstration](event-driven-demo.md) and [owner
+qualification](../tests/owner-qualification/README.md) as working examples. When changing a
+producer or worker, exercise independent queue capacity and overflow, deadlines under sustained
+traffic, source failures, cancellation of blocked reads, partial-start rollback, final callback
+retirement and joined restart. Measure setup/first-use/steady/teardown allocations and exact
+linked image and stack usage on the affected target. Host or synthetic cancellation does not
+qualify actual UART/IRQ retirement.
 
 ## References
 

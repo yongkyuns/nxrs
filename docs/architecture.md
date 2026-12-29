@@ -186,7 +186,9 @@ test runners for input identity, output checks and resource measurements.
 Report the replaced boundary and exact profile so device emulation and real
 sensor, bus and actuator measurements are distinguishable.
 
-## Accepted device and build direction
+<span id="accepted-device-and-build-direction"></span>
+
+## Device and build ownership
 
 The [declarative build and static device decision](static-device-composition.md)
 records the accepted follow-up to composition v1. It is tracked in
@@ -376,7 +378,7 @@ drives the same controller with synthetic UTC observations.
 
 The GNSS HAL delivers receiver UTC independently of position. Navigation
 preserves the original receipt instant for consumers. Admission to clock
-synchronization requires separately qualified UTC provenance and correlation
+synchronization requires separately qualified UTC source and correlation
 with the measurement epoch. [GNSS receiver time](../hal/gnss/README.md#receiver-time)
 describes the report.
 
@@ -431,21 +433,10 @@ reproduction steps, sample accuracy, physical FPS and remaining limitations.
 
 ## Event-driven service communication
 
-Connect producers directly to the typed input of each intended consumer. The
-composition root injects a sender or a narrow sink, so the producer can publish
-without depending on a peer's private state or knowing its concrete implementation.
-Use bounded task-context delivery with explicit overload and terminal-state
-semantics. Keep synchronous processing inside its execution owner. The
-[communication guide](concurrency-event-communication.md) defines provider
-acquisition, admission and lifecycle requirements, including separate queues
-where an owner needs independent capacity for different event classes.
-
-The event-demo services use a **single-owner, single-inbox, run-to-completion**
-execution model built on Rust `std` synchronization primitives. Services that
-need independent admission capacity can use multiple bounded queues with one
-logical blocking selection point, as described in the communication guide.
-
-The simple single-inbox owner is:
+Connect producers to typed, bounded endpoints injected at composition. One owner serializes
+mutable state and handles each event to completion. Keep acquisition and hardware readiness in
+the HAL. The [communication guide](concurrency-event-communication.md) defines delivery,
+ordering, overload, cancellation and scheduling requirements.
 
 <figure class="architecture-art">
   <picture>
@@ -455,36 +446,11 @@ The simple single-inbox owner is:
   <figcaption>Cloned senders share capacity; the receiver and mutable state belong to one owner. <a href="assets/nxrs-owner-event-loop.svg">Open SVG</a>.</figcaption>
 </figure>
 
-`shared/messaging` owns generic typed delivery and rejection results. Its
-default `channels` feature provides a positive-capacity FIFO using Rust
-`std` mutexes and condition variables. The payload storage and synchronization
-objects are prepared before the endpoints are published.
-
-- Clone `Sender<E>` for multiple producers sharing one fixed capacity.
-- Give the unique `Inbox<E>` to the execution owner. It has one wait point,
-  `wait(Option<Duration>)`, for events, disconnection and deadlines.
-- Use `try_send` when a producer cannot wait for capacity. The short queue
-  transaction holds a qualified mutex. No handler, destructor or wake callback
-  executes under that lock.
-- Use retained state and a wake for startup acknowledgements and coalescible
-  state changes. Keep ordered measurements and operation results in bounded
-  storage.
-
-Every service keeps its event enum private and exposes narrow typed endpoints
-or domain methods. The bounded inbox avoids instantiating list and rendezvous
-channel implementations for each message type while ordinary Rust std channels
-remain available.
-
-The independent `latest` feature supplies fixed-reader publication when
-consumers may skip intermediate values. `latest::channel::<T, READERS>` creates
-one publisher and all readers during setup; non-cloneable endpoints require
-mutable access and copied payloads. It adds no thread or wake mechanism.
-The IMU and GNSS HALs use it for Motion Tracker's two telemetry readers,
-with source-specific freshness and terminal fault policy above the generic storage.
-See [observations and capture](concurrency-event-communication.md#motion-tracker-observations-and-capture)
-for allocation, lifecycle, target progress and ordered-history boundaries.
-
-For example, Fusion has one private event type:
+`shared/messaging` provides bounded FIFO delivery and fixed-reader latest-value publication. Use
+ordered delivery for samples and command results, and latest-value publication when intermediate
+values may coalesce. Publish terminal state independently of notification admission. Use one
+inbox where capacity can be shared and independent bounded queues where classes require reserved
+capacity.
 
 <figure class="architecture-art">
   <picture>
@@ -494,228 +460,69 @@ For example, Fusion has one private event type:
   <figcaption>The navigation demo uses the default 64-slot fusion inbox. One worker owns the estimators and expires stale results even when sensors stop sending data. <a href="assets/nxrs-event-communication.svg">Open SVG</a>.</figcaption>
 </figure>
 
-`ImuInput` and `GnssInput` are typed public endpoints, but both wrap clones
-of the same private Fusion event sender. Fusion therefore never has to select
-between several receivers.
-
 ### One wait point
 
-Every active service should normally have exactly one logical blocking wait
-point in its owner loop.
-
-The owner always calls the same operation:
-
-| Owner wait | Wake condition |
-| --- | --- |
-| `inbox.wait(None)` | Input or channel closure; no internal deadline |
-| `inbox.wait(Some(time_until_deadline))` | Input, channel closure or the current deadline |
-
-The wrapper uses std `recv` or `recv_timeout` underneath. An owner with an
-internal deadline can handle timeout expiry through its normal dispatch logic.
-The IMU and GNSS HALs publish readings and invoke bounded sinks on their
-acquisition tasks. Fusion uses a timed wait when input freshness or a
-retained solution must expire. Hardware readiness and
-acquisition deadlines belong to the HAL providers.
-
-Device readiness, callbacks and IRQ notifications are adapted by the HAL before
-typed delivery wakes the service owner. They must not mutate service state from
-a second execution context. Platform-specific readiness and cancellation remain
-below the portable service boundary.
+A worker waits for input, closure or the nearest deadline through one logical blocking
+operation. `Inbox::wait(None)` blocks until input or closure; `wait(Some(duration))` also
+permits deadline expiry. HALs translate native readiness into task-context delivery.
 
 ### Run to completion
 
-Once an event has been dequeued, the owner handles that event completely before
-receiving the next event.
-
-The handler may:
-
-- mutate its private service state;
-- call ordinary synchronous helper modules it owns;
-- perform bounded local/HAL work;
-- enqueue zero or more downstream events;
-- update counters and deadlines.
-
-An active-service handler should **not synchronously wait for another active
-service**. A peer interaction that requires a later result should be expressed
-as a request event followed by a later completion/reply event. This avoids
-wait-for cycles and keeps every owner responsive to its own inbox.
-
-Top-level application/control code may use acknowledged synchronous methods such
-as `imu.pause()` or `imu.status()`; those methods enqueue a command event and
-wait on a one-shot reply. The receiving service still processes that command at
-its one wait point. Do not use the same blocking request/reply pattern from one
-active service's event handler without an explicit deadlock/timing analysis.
+Handlers perform bounded local work, publish outputs and return to their wait. Interactions
+needing a later result should use request and completion events. A synchronous top-level
+lifecycle call may wait for completion when its dependency and deadline are explicit.
 
 ### Bounded communication and overload
 
-All active-service inboxes are bounded.
-
-Run-to-completion handlers should normally use non-blocking `try_send` when
-emitting data to another active service. The receiving service contract defines
-what a full inbox means: drop-new, replace-stale, report overrun, or another
-explicit bounded policy.
-
-Blocking `send` is reserved for paths where waiting for admission is known to
-be safe, such as top-level lifecycle/control code. A handler must not acquire an
-unbounded dependency on downstream progress merely to publish data.
-
-Different traffic classes may intentionally use different policies. High-rate
-IMU samples can be rejected and counted when Fusion is saturated; that loss also
-invalidates the affected estimator's history. Shutdown or configuration control
-generally requires a reliable path. Reliability does not mean introducing an
-unbounded queue.
+Specify capacity, rejection, replacement or loss accounting at each receiving contract. Use
+qualified nonblocking handoff for deadline-sensitive producers. Preserve reliable control
+completion and sticky faults independently of payload backlog.
 
 ### Ordering and determinism
 
-A single inbox gives one serialized mutation order for each service. Per-producer
-message order follows the underlying std channel semantics, but semantically
-independent producers may race.
-
-If cross-source ordering matters, the protocol must encode the required ordering
-using timestamps, sequence numbers, generations, priorities, or another explicit
-domain rule. Sensor fusion in particular must not equate host-thread arrival
-order with measurement-time order.
-
-Determinism therefore comes from:
-
-- one owner of mutable service state;
-- one bounded inbox;
-- one wait point;
-- run-to-completion handlers;
-- explicit message ordering semantics where needed;
-- explicit overload behavior.
-
-It does not come from assuming that the OS will schedule concurrent producers in
-a repeatable global order.
+An owner serializes state changes. Encode cross-source ordering with timestamps, sequence
+numbers or session identity when it matters. Concurrent producers have no implicit global order.
 
 ### Synchronous code remains synchronous
 
-Not every module is an active entity. Processing stages that share one ownership
-and execution context should use ordinary Rust function calls rather than
-channels. Message passing is for crossing an independently scheduled ownership
-boundary, not for turning every type into an actor.
+Ordinary calls connect behavior sharing one owner. Add a worker or queue for a genuine
+independent progress or isolation requirement.
 
 ### Shared memory for bulk data
 
-Use typed events by default. When large frames or buffers make event transfer or
-copying expensive, first consider handing off ownership of a bounded buffer.
-Use shared memory where a measured or clear resource constraint warrants it.
-Define capacity, write ownership, reader lifetime and replacement policy. Use a
-qualified mutex or another suitable synchronization primitive, publish complete
-state before sending a small event or wake signal, and keep rendering, I/O and
-other long work outside the critical section. Time-sensitive paths need bounded
-contention and must avoid spinning behind a preempted owner. A display can
-coalesce updates and draw the latest published frame. A consumer that needs every
-sample defines its own bounded delivery and loss contract.
+Prefer bounded owned-buffer handoffs. Where shared storage saves meaningful copies, define
+capacity, write ownership and reader lifetime. Publish before notifying and keep rendering or
+I/O outside locks. See [bulk data and deadline-sensitive
+work](concurrency-event-communication.md#bulk-data-remains-a-separate-concern).
 
 ## HAL: one crate per capability
 
-`hal/` is Nxrs's hardware/platform abstraction layer, but provider selection
-is not centralized in a global HAL package.
-
-Each capability is one Cargo crate. Its package name is `nxrs-<capability>`;
-Rust code imports its root namespace (`imu`, `camera`, and so on). The root
-reexports the contract and the selected provider's public types. Provider
-implementation modules remain private.
-
-| Path inside `hal/<capability>/` | Responsibility |
-| --- | --- |
-| `Cargo.toml` | Capability package and declared dependencies |
-| `src/api.rs` | Portable capability contract |
-| `src/platform/<provider>/` | Private Rust provider implementation |
-| `src/platform/<provider>/ffi/` | Provider-owned target ABI glue, only when needed |
-
-Portable app/service code depends on capability crates, not split API or
-implementation packages. HAL roots own provider selection and expose no
-provider module as a public namespace.
-
-| Consumer | Public Rust namespace | Cargo package | Implementation |
-| --- | --- | --- | --- |
-| `app/motion-tracker` | `imu` | `nxrs-imu` | Private provider selected by the profile |
-| `app/home-cam` | `camera` | `nxrs-camera` | Private provider selected by the profile |
-| `app/home-cam` | `settings` | `nxrs-settings` | Credential custody for versioned Wi-Fi and enrollment records; provider protection is explicit |
-
-IMU, GNSS and audio use `shared/acquisition` internally to start, wake and join
-workers. Their HALs own sample delivery, overload behavior and resource cleanup.
-Applications work with the capability's session or stream.
-
-For host/test Cargo invocations, one `NXRS_PLATFORM` value selects the profile's
-provider bindings. NuttX builds use `cargo nxrs build`, which supplies the
-validated `NXRS_RESOLVED_PROFILE` receipt and prepared native inputs. For example,
-`linux`, `macos` and `windows` select their OS providers. File replay and
-recording are additive Cargo features. IP sockets use standard Rust APIs.
-`mock` selects mock IMU and GNSS; `host-imu` selects only a mock IMU. `std` is an environment, not a platform. The NuttX
-profiles bind only capabilities with an implemented NuttX provider. There is
-no provider Cargo feature, no global `nxrs-hal` or `hal/platform` package, and
-no giant `Hal` object.
-
-Without a selected profile or resolved-profile receipt, portable contracts still
-compile and no mock is selected implicitly. Acquisition reports its documented
-unavailable result when no implementation is bound.
-
-Use Rust std for time reads and waits. [`os::clock`](../os/docs/clock.md) supplies
-system wall-clock mutation. Sensor timestamp domains remain explicit device contracts.
+Each `hal/<capability>` crate owns its public Rust contract and private selected providers, such
+as package `nxrs-imu` exposed as `imu`. Providers remain private; unbound acquisition reports
+unavailable. Profiles select a binding and ordinary Cargo features select independent software
+functionality. See the [HAL architecture](hal-platform-architecture.md) for module selection,
+native adapters, build validation and resource ownership.
 
 ## Providers and drivers
 
-A provider implements one capability. It may use repository-owned protocol
-drivers, OS support, or pinned upstream NuttX drivers.
-
-For a physical NuttX capability, the provider itself remains the Rust
-implementation. Use qualified Rust `std` file/I/O/socket facilities directly
-for ordinary descriptor operations. Device-specific controls such as NuttX
-`ioctl` requests stay private to that provider and use only the minimum
-target-header/ABI glue required. Do not add a generic POSIX/device translation
-layer between the Rust HAL and NuttX. See
-[NuttX device access from Rust](nuttx-device-access.md).
-
-Concrete device identity belongs in the capability provider and deployment
-configuration. BMI270, LSM6DSO, u-blox model selection, I2C/SPI/UART instances,
-addresses, and IRQs must not appear in application or portable service policy.
-
-Repository-owned low-level protocols belong in `driver/`. Existing physical
-NuttX drivers can remain under `external/nuttx` when reused directly.
-
-The [peripheral composition architecture](peripheral-composition.md) makes chip
-drivers reusable through existing Rust resource traits. Sensor-specific HAL
-modules translate into the capability API. OS factories construct them from
-resolved device and resource bindings. Profiles and explicit overlays select
-instances and aliases. The [implementation plan](peripheral-composition-plan.md)
-records the stages and the separate requirements for host validation, target
-cross-linking, and physical qualification.
+Use Rust `std` for ordinary OS operations and the owning HAL for capability-specific I/O,
+validation and lifetime. Reusable peripheral protocols and hardware-resource access live in
+`driver/`. Concrete resource and chip choice stays in profiles, BSP mappings and the device
+catalogue. [Peripheral composition](peripheral-composition.md) explains the resource and driver
+bindings; [NuttX device access](nuttx-device-access.md) defines the native boundary.
 
 ## platform/ directory
 
-`platform/` groups profiles by OS and, for NuttX, by MCU family and board. It
-also contains the device catalogue.
-
-- Host platform profiles live under `platform/<os>/`.
-- NuttX board profiles and BSP resource mappings live under
-  `platform/nuttx/<mcu-family>/<board>/`. Shared chip inputs live at the MCU
-  family level. The native simulator has its mapping in `platform/nuttx/sim/`.
-- `platform/device/` contains the `nxrs-device` crate, which supplies portable
-  named devices and concrete resource construction.
-- host orchestration and Cargo adapters live under `tools/`;
-- platform code does not construct services or run the application through a
-  second launcher.
-
-Changes to dependency sources live separately in `upstream/`, grouped by
-dependency with their patches, revision pins and provenance. `external/`
-remains the pinned upstream source; builds apply patches to archived copies.
-See [upstream patchsets](upstream-patchsets.md) for the active series and
-optional proposals.
-
-The Cargo firmware frontend combines these inputs through
-`cargo nxrs build <app-target>`:
-
-| Build input | Supplies |
+| Path | Owner |
 | --- | --- |
-| Application Cargo metadata | Firmware entry and application requirements |
-| One product platform | Target, board, OS and capability-provider bindings |
+| `platform/<os>/` | Host profiles |
+| `platform/nuttx/<mcu-family>/<board>/` | Board profiles, BSP setup and resource mappings |
+| `platform/device/` | Concrete device construction and portable named accessors |
+| `tools/` | Host build preparation and Cargo adapters |
+| `external/`, `upstream/` | Pinned dependency sources and maintained [patches](upstream-patchsets.md) |
 
-The selected product platform supplies capability-provider bindings and
-execution target/board/OS facts, while `main()` remains the source of service
-topology. There is no separate checked-in deployment graph.
+The platform supplies configuration and hardware registration. Application `main()` constructs
+services and owns runtime policy. See [build selection](build-system.md).
 
 ## Enforced production dependencies
 

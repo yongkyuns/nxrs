@@ -6,28 +6,25 @@ Start by [inspecting a profile](#inspect-a-profile-before-changing-it). To edit 
 
 ## Application and target are separate inputs
 
-An application is a Cargo package. A target identifies the board or host OS. NXRS resolves the active configuration automatically. For a particular qualification build, this command plans an ESP32-S3 QEMU build of the standard-library demo.
+A Cargo application supplies code and dependencies. A target selects the board or OS and its
+default profile. An application can choose an existing alternative in `targets.toml`.
+Qualification profiles are explicit.
 
 ```sh
+cargo nxrs targets --all
+cargo nxrs build event_demo-cores3
 cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 ```
 
-The same application can be built with a different profile without adding board branches to its `main()` function.
+| Input | Location |
+| --- | --- |
+| Platform default | `platform/<os>/profile.toml` or `platform/nuttx/<family>/<board>/profile.toml` |
+| Product variant | Platform `profiles/` directory |
+| Test configuration | `tests/profiles/` |
+| Overlay | Ordered TOML change selected by profile or command |
 
-`cargo nxrs targets` lists app-target build targets. Use `cargo nxrs build event_demo-cores3` or `cargo nxrs build --app event-demo --target cores3`. An application can select a different target configuration in its `targets.toml`. Use a named qualification target such as `std_demo-esp32s3_qemu_mock` when testing a particular configuration. `cargo nxrs targets --all` lists these additional targets.
-
-| Selection | Meaning | Where to find it |
-| --- | --- | --- |
-| Platform | A supported host OS or board with a default configuration | Its directory’s `profile.toml` |
-| Named product profile | A specific board/product configuration, optionally inheriting another profile | Its platform’s `profiles/` directory |
-| Qualification profile | A deliberate input for a particular test or emulator setup | `tests/profiles/` |
-| Overlay | An ordered addition to profile settings or device composition | A TOML overlay selected by the profile or command |
-
-Host profiles live under `platform/<os>/`. NuttX board profiles live under
-`platform/nuttx/<mcu-family>/<board>/`. The board directory name, such as `cores3`,
-is the platform selector used in build commands.
-
-An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `release` optimization profiles. A name ending in `mock` describes the selected test inputs, not the implementation of every dependency in the image.
+The equivalent named build options are `--app event-demo --target cores3`. See [build
+selection](../../docs/build-system.md).
 
 ## Configuration responsibilities
 
@@ -58,41 +55,25 @@ The composition schema is implemented for the device families listed in the [com
 
 ## Find supported settings
 
-The [profile settings reference](../../docs/profile-settings.md) lists common
-keys, types, defaults and native resource choices. A name under `resources` or
-`devices` is chosen by the product. Its record contains common keys such as
-`binding`, `frequency` and `compatible`.
-
-Discover the available options for your board, then inspect a single field.
-The second command returns the resource bindings supported by CoreS3.
+The [profile settings reference](../../docs/profile-settings.md) describes keys, defaults and
+resource bindings. Discover the choices for the selected board:
 
 ```sh
 cargo nxrs profile discover --platform cores3
 cargo nxrs profile discover --platform cores3 --field resources.sensor_bus.binding
 ```
 
-The discovery report includes HAL providers, supported device and bus combinations,
-and the BSP's pin settings. Pass `--manifest-path` for a product-owned device
-catalogue and repeat the same `--overlay` selections as your build.
-
-In Zed or VS Code, use a TOML language server that supports JSON Schema, such as
-[Tombi](https://tombi-toml.github.io/tombi/) or [Taplo](https://taplo.tamasfe.dev/).
-The repository's schema associations provide completion, field descriptions and
-validation for profiles and overlays. The common schemas include the SDK's
-available hardware choices. To narrow the choices to a selected board or
-external product, export a contextual schema beside the TOML file:
+Use the same `--manifest-path` and `--overlay` selections as your build. Zed or VS Code can use
+the checked-in TOML JSON Schema associations. For board-specific completion, generate a
+contextual overlay schema:
 
 ```sh
 cargo nxrs profile schema --platform cores3 --overlay-schema > local-overlay.schema.json
 ```
 
-Put `#:schema ./local-overlay.schema.json` at the top of an overlay when the
-schema is in the same directory. Use `--manifest-path` if the product uses its
-own catalogue. Omit `--overlay-schema` for a full profile. Regenerate the file
-when its selected board or catalogue changes. The schema checks authored values,
-while the normal resolver checks inherited values, shared hardware claims and
-native settings. In `cargo nxrs config`, the profile inspector also shows field
-help and permitted values.
+Add `#:schema ./local-overlay.schema.json` to the overlay. Omit `--overlay-schema` for a full
+profile. Regenerate after changing the board or catalogue. The resolver validates the complete
+inherited configuration and physical claims.
 
 ## Inspect a profile before changing it
 

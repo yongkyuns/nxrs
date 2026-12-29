@@ -1,12 +1,8 @@
 # Declarative builds and static device instances
 
-**Status: accepted November 8, 2026; named IMU, GNSS, battery, LED, display, touch, audio and camera access implemented.**
-[Issue #246](https://github.com/yongkyuns/nxrs/issues/246) tracks implementation.
-This decision extends the [peripheral composition architecture](peripheral-composition.md)
-and supersedes its HAL-local emission and singleton IMU construction approach.
-The [follow-up implementation sequence](peripheral-composition-plan.md#static-device-follow-up)
-defines the migration and evidence gates. Existing qualification results continue
-to apply only to the revisions and configurations they measured.
+Named IMU, GNSS, battery, LED, display, touch, audio and camera access is implemented. [Issue
+#246](https://github.com/yongkyuns/nxrs/issues/246) and the [qualification
+checklist](peripheral-composition-plan.md) track the remaining integration and physical tests.
 
 A product can refer to one sensor by more than one logical name. Both names
 need to reach the same configured device so they share its acquisition state.
@@ -33,171 +29,71 @@ multiple devices using the same implementation, are supported by construction.
 
 ## Terms
 
-| Term | Meaning | Example |
-| --- | --- | --- |
-| Capability | A portable API with observations, requirements, errors and lifecycle semantics | IMU measurements and acquisition |
-| Implementation | Runtime code that implements the capability using a chip driver or OS facility | IMU acquisition using the BMI270 driver’s shared device contract |
-| Resource | An OS/controller facility needed by an implementation | I2C controller, UART, GPIO interrupt or SPI chip select |
-| Device instance | One configured physical endpoint whose identity and state are shared by its aliases | BMI270 at address 0x68 on the sensor bus |
-| Alias | A logical name that refers to a device for a product purpose | Default IMU, front IMU or backup IMU |
-| Acquisition session | A temporary, exclusive owner of active use of a device | A running sample worker with stop/join operations |
+| Term | Meaning |
+| --- | --- |
+| Capability | Portable contract for an operation, observations, errors and lifetime |
+| Implementation | Driver/OS code providing the capability |
+| Resource | Controller or OS endpoint required by an implementation |
+| Device | One configured physical instance |
+| Alias | Logical name borrowing an existing device |
+| Session | Temporary ownership of active use |
 
-An alias refers to the existing allocation. Two aliases can refer to one device,
-sharing that device's ownership policy. Two identical chips
-at different endpoints are two devices using one implementation.
-
-Resource bindings describe construction inputs and may resolve directly to Rust
-std handles. Apply the [std-first interface choices](peripheral-composition.md#use-existing-rust-resource-interfaces)
-when extending composition. Permanent device identity preserves peripheral
-ownership; ordinary files and socket connections need no generated device object.
-Preserve exclusive ownership where required even when the underlying handle is a
-`File`. Profiles select supported BSP resources and native pin settings once;
-build support derives NuttX configuration and Rust endpoint paths together.
-NuttX owns MCU pin encoding, electrical setup, initialization and registration.
-Nxrs checks declared pin claims in the BSP's native numbering namespace and
-verifies effective NuttX configuration. Bindings, overlays and
-aliases select their use without imposing an additional runtime access layer.
-
-The firmware's active instance set consists of configured physical devices for
-capabilities both admitted by the profile and consumed in the target production
-Cargo graph. Available devices in a full board profile must not add an unconsumed
-HAL, driver, helper or static allocation to an application. Validate required
-aliases against the active set. Profile resolution validates physical records
-against the declared capability catalogues, including records for an explicit
-`none` provider; inspecting these declarations does not activate their packages
-in Cargo. Generation and native preparation use the consumed target graph. This rule
-does not introduce a new profile field or a runtime device registry.
+The active instance set includes devices whose capabilities are both bound and consumed in the
+target Cargo graph. Inspecting a full profile, including declared records for a `none` provider,
+does not activate target code. Generate only consumed drivers, native helpers and device
+objects.
 
 ## Implemented shared sensor preparation
 
-IMU and GNSS use one generator in shared build support. The composition crate
-imports version 2 binding declarations from each capability's chip drivers. Build support selects
-bindings by compatible and bus, then emits typed resource bindings, one
-instance per selected device, and alias accessors. Build support instantiates the types exported by the selected drivers. This follows
-[Zephyr's devicetree instantiation pattern](https://docs.zephyrproject.org/latest/build/dts/howtos.html#write-device-drivers-using-devicetree-apis).
-Package discovery, receipts and Cargo rebuild tracking include the exact catalog
-bytes. The reusable I²C resource adapter now lives in `driver/i2c`; IMU owns only its
-stream metadata, acquisition and optional transaction timing.
-
-One shared Cargo adapter admits each consumed physical capability. The
-composition crate uses additive capability features to keep their dependencies
-independent. The build derives chip features before compilation and generates
-one canonical instance per physical record with named alias accessors. GNSS preserves
-receiver/serial rollback and per-instance quarantine through sink retirement.
+Shared tooling reads the driver-owned version 2 bindings and resolves compatible/bus pairs to
+concrete driver types, typed resources and instance declarations. Optional implementation
+features are activated through Cargo before compilation. See [declarative
+configuration](#declarative-configuration-contract).
 
 ### Implemented IMU device access
 
-`device::imu::<device_name>()` returns the configured device directly.
-`device::imu()` returns the default selected by `aliases.imu`. The catalogue
-re-exports the generated `primary_imu()` accessor to preserve its device identity.
-`imu_<alias>` adds another accessor in `device::imu`. All return
-`&'static impl imu::Device` for the same canonical object. A single IMU needs no alias; multiple IMUs require an explicit default.
-Accessor name collisions between different devices are rejected. `Device::open`
-accepts configuration and a typed sink; `open_default` uses the driver's default.
-The result is an exclusive `Session`, separate from permanent identity. Consumers acquire through these device methods. The explicit mock fixture has primary and
-secondary devices. The SDK catalogue’s `secondary()` accessor reports `Unsupported`
-when a profile supplies no secondary IMU, including coordinated simulation.
-Portable services
-can receive the selected reference through `imu::stream::start(device, sink)`.
+`device::imu()` returns the default device; `device::imu::<name>()` returns a configured
+instance or alias. The result is `&'static impl imu::Device`. One IMU is the implicit default;
+multiple IMUs require `aliases.imu`. `secondary()` reports Unsupported if no second instance
+exists. `Device::open` or `open_default` creates an exclusive session, and services receive a
+selected reference through the portable API.
 
-Each NuttX instance owns resource-opening and initialization callbacks and a
-`Mutex<Option<device::Device<S>>>`, plus a private `DeviceState` recording
-`Available`, `InUse` or `Faulted`.
-The driver initializes at acquisition and remains in that static slot while
-active. Retirement destroys the sink, cleans up/drops the driver and resource
-handles, then drops its `DeviceUseGuard` to make the device available again.
-Cancellation setup or thread-start failure also retires the slot. Failed cleanup
-keeps that device faulted until restart.
-Two aliases remain Busy through terminal delivery; independent devices can run
-concurrently with different settings. No runtime device registry is introduced.
-
-Host witnesses cover same-model/mixed pairs, aliases, independent faults,
-backpressure, dropped sessions and IRQ cleanup isolation. Same-output Cargo
-rebuilds exercise single/multiple instances and all four supported sensor/bus
-bindings. Target compile/link evidence is separate from physical qualification.
+Each NuttX instance keeps its configured resource/initialization callbacks, concrete driver slot
+and private Available/InUse/Faulted state. Retire the sink, driver and resources before
+releasing the lease. Failed cleanup quarantines that device. Other physical instances can run
+independently.
 
 ### Current coverage and remaining native endpoints
 
-Generated device names currently cover IMU, GNSS, battery, LED, display, touch, audio and camera. IMU
-and GNSS hold exclusive sessions. Battery guards each synchronous status request
-and returns `Busy` on overlap; it has no long-lived acquisition session.
-Applications use names grouped by capability. This is not yet a complete physical
-hierarchy that applications can traverse. Configuration describes supported
-device/resource relationships; named access does not require a runtime registry.
-The existing profile and build reports expose these connections in a
-[`hardware` view](../website/guide/profiles.md#inspect-a-profile-before-changing-it).
-It groups declared devices by controller path and links their aliases and signals;
-native endpoints without recorded controller connections remain separate leaves.
+Native single-endpoint accessors and compatibility names share the existing HAL-owned static
+object. Named access adds no worker or queue.
 
-LED supports one configured set, identified as `led`. `device::led::led()`,
-`primary_led()` and profile-defined aliases return that same permanent
-`led::Device`. Its synchronous `open()` shares ownership with `led::open()` and
-native `UserLeds::open()`. The existing `[led].device` setting supplies the path,
-defaulting to `/dev/userleds`; no bus or chip declaration is needed. Composition
-v1 validates the derived endpoint and aliases through the shared generator.
-Unversioned profiles retain the default accessors. The device remains in the HAL
-to preserve those existing open APIs without a dependency cycle or a second
-ownership flag. The acquired handle gains no fields, worker or queue.
+| Capability | Lifetime |
+| --- | --- |
+| IMU and GNSS | Exclusive acquisition session per configured sensor; joined cleanup permits reuse |
+| Battery | One synchronous status request per device; competing requests return Busy |
+| LED and display | Synchronous exclusive handle; one configured endpoint |
+| Touch | One owner; Drop requests cancellation and join establishes worker, sink and descriptor retirement |
+| [Audio](../hal/audio/README.md) | One capture endpoint; stream initialization reports through the worker; failed cleanup retains native resources for retry |
+| [Camera](../hal/camera/README.md) | One capture endpoint; stop preserves the acquired handle; failed DMA retirement can retain ownership until reboot |
 
-Display supports one configured panel, identified as `display`.
-`device::display::display()`, `primary_display()` and profile-defined aliases
-return the same permanent `display::Device`. Its `open()` shares ownership with
-`display::open()`. A NuttX profile must supply `[display].device`, the current
-provider's dedicated SPI bus endpoint. Aliases name that one panel; the
-configuration does not add another panel or share its bus with another resource.
-The existing display handle is returned directly, preserving its synchronous
-`draw_strip()` implementation. Named access adds no handle fields, worker,
-queue or ownership flag. Composition v1 validates the endpoint and aliases;
-profiles without that header retain the fixed default accessors.
+For native endpoints, existing `[capability].device` settings select the registered resource.
+Composition v1 validates aliases and endpoint claims, while unversioned profiles retain default
+accessors. The [`hardware`
+report](../website/guide/profiles.md#inspect-a-profile-before-changing-it) lists declared
+controller and alias relationships. It is a host report; there is no runtime device hierarchy.
+[Issue #246](https://github.com/yongkyuns/nxrs/issues/246) tracks further coverage. Physical and
+target resource qualification remain separate.
 
-Touch supports one configured touchscreen, identified as `touch`.
-`device::touch::touch()`, `primary_touch()` and profile-defined aliases return
-the same permanent `touch::Device`. Its `open(sink)` and `touch::open(sink)`
-share the existing owner and worker. A NuttX profile must supply `[touch].device`;
-the shared resolver normalizes that path and rejects conflicting endpoint claims.
-Aliases refer to the whole touchscreen and require composition v1; unversioned
-profiles retain the default accessors. Obtaining a device reference does no I/O.
-Acquisition stays `Busy` through failed-setup cleanup and through sink and
-descriptor destruction after cancellation or sink completion. Dropping the
-session requests cancellation; `join()` waits for retirement and permits a new
-open even while the joined session value remains alive. The static object
-contains the existing atomic flag; the session handle and event path gain no
-fields, allocations, workers or queues. Host lifetime tests and the native
-tracker-device fixture cover these guarantees. Firmware size and physical touch
-timing remain target qualification, separate from source inspection.
+[Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/static-device-composition.md#implemented-shared-sensor-preparation).
 
-Audio supports one configured capture endpoint, identified as `audio`.
-`device::audio::audio()`, `primary_audio()` and profile-defined aliases refer to
-the same permanent `audio::Device`. Its `open()` and `stream()` use
-the existing admission shared with `audio::open()` and `audio::stream()`. Stream
-acquisition occurs in the worker; admission errors remain stream results.
-Failed stop or Drop retains native buffers and admission for a later open to
-retry. Named access adds no handle fields, allocation, queue or worker. The
-existing `[audio].device` and `slot` settings select the endpoint and input slot;
-composition v1 adds aliases and profiles without that header keep default names.
-See the [audio contract](../hal/audio/README.md) for cleanup and test boundaries.
+<span id="current-implementation-and-migration-boundary"></span>
 
-Camera supports one configured endpoint, identified as `camera`.
-`device::camera::camera()`, `primary_camera()` and profile-defined aliases
-return the same permanent `camera::Device`. Its `open()` shares ownership with
-`camera::open()` and returns the existing camera implementation directly. A
-NuttX profile supplies `[camera].device`; the shared generator validates its
-endpoint and aliases. Unversioned profiles retain the default accessors.
-`stop()` retains ownership for another start on the same handle. Drop releases
-ownership after safe cleanup; failed DMA shutdown keeps ownership and buffers
-reserved until reboot. The native handle gains no fields, worker, queue or
-ownership flag. Configured mock access shares this open/drop rule, while
-explicit scripted fixtures and replay remain independent.
+## Construction requirements
 
-[Issue #246](https://github.com/yongkyuns/nxrs/issues/246) tracks the remaining
-hardware hierarchy and qualification work. These native capabilities reuse
-their existing `[capability].device` settings, share identity across named and
-default access, and omit unconsumed capabilities. Target size, physical timing
-and whole-product resource measurements remain separate from the naming API.
-
-## Current implementation and migration boundary
-
-The current IMU and GNSS paths use a shared renderer, driver-owned bindings, additive dependencies and named canonical instances. Earlier local emitters, model-enum tables and HAL-wide device guards were migration baselines. Extend the shared mechanism and preserve the current per-instance lifecycle and dependency boundaries. [Original design comparison](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/static-device-composition.md#current-implementation-and-migration-boundary).
+Use the shared renderer, driver-owned bindings, additive dependencies and canonical instances.
+Preserve per-instance lifetime, resource identity and dependency boundaries when extending the
+mechanism.
 
 ## Source and build ownership
 
@@ -473,60 +369,20 @@ protocol; this work does not add a generic resource manager.
 
 ## Portability and the Zephyr comparison
 
-Product configuration knows the chip and endpoint. Application/service logic
-knows the capability, its requirements and the logical alias. Switching hardware
-changes configuration and the selected implementation while preserving portable
-policy. The HAL must report accepted rate/range/timing and reject unsupported
-requirements; a common API does not make different sensors physically identical.
-Coordinate frames, calibration and timestamp meaning remain explicit contracts.
+Zephyr’s [devicetree](https://docs.zephyrproject.org/latest/build/dts/howtos.html) separates
+controller descriptions, board wiring, overlays, compatible bindings and logical aliases.
+Kconfig selects available driver code. NXRS uses corresponding profile, overlay, binding, alias
+and Cargo mechanisms with NuttX-native BSP setup.
 
-Zephyr separates reusable hardware descriptions from software support. Its
-[devicetree inputs](https://docs.zephyrproject.org/latest/build/dts/intro-input-output.html)
-and [Kconfig choices](https://docs.zephyrproject.org/latest/build/dts/dt-vs-kconfig.html)
-serve different purposes:
+Both approaches can create statically allocated devices from configuration. In NXRS, named
+device access borrows the configured object and exclusive acquisition checks its lifetime.
+Hardware substitutions must preserve the application’s required capability semantics, accepted
+rate, timing, units and coordinates. Application and service code remains portable while product
+wiring selects the concrete driver.
 
-| Input | Reuse it provides |
-| --- | --- |
-| SoC `.dtsi` | Common controller, register and interrupt descriptions shared by boards |
-| Board `.dts` | Board wiring and installed components using those SoC definitions |
-| `.overlay` | Product selections and changes without copying the board description |
-| YAML binding and `compatible` | Required properties and types for matching hardware; validation does not implement a driver |
-| Logical alias | A stable application role that can select a different device on another board |
-| Kconfig and driver code | Software support and code that create enabled device instances from generated properties |
-
-The build produces the resolved `zephyr.dts` and C definitions. Drivers use those
-definitions to create their configuration, state and device objects; ordinary
-access does not parse the tree at runtime. A node alone does not ensure its driver
-is built. See [device instantiation](https://docs.zephyrproject.org/latest/build/dts/howtos.html)
-and [missing-driver errors](https://docs.zephyrproject.org/latest/build/dts/troubleshooting.html).
-
-`DEVICE_DT_GET(DT_ALIAS(primary_imu))` obtains a static device address.
-`device_is_ready()` checks initialization, without reserving the device.
-The shared pointer is not an exclusive owner. For example, Zephyr's
-[sensor Fetch/Get contract](https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/fetch_and_get.html)
-requires caller locking for concurrent fetch/get operations; most such drivers
-do not provide exclusivity across those calls. Driver and bus locking must be
-evaluated for the operation's lifetime. Common subsystem APIs normally use
-function-pointer tables; static identity alone does not prove zero dispatch or
-linked-code cost. See the [device driver model](https://docs.zephyrproject.org/latest/kernel/drivers/index.html).
-
-NXRS profiles, overlays, driver bindings, selected Cargo features and generated
-names provide related reuse. A board can change an IMU's bus/address, or select
-another supported IMU, while its app still uses `device::imu()` and
-the same required capability contract. Several physical instances reuse one driver
-implementation; several aliases of one instance share its state. Zephyr permits
-devicetree use in applications; NXRS keeps hardware choices in configuration and
-wiring below the portable app/service boundary.
-
-This is not full devicetree support or a complete hardware hierarchy. Reusing a
-Zephyr `.dts` does not by itself configure a NuttX BSP or register its drivers.
-Keep one source for each hardware setting and qualify native support; adopting
-DTS syntax or a second runtime registry is not required for these reuse benefits.
-
-Source portability, identical firmware binaries and support across operating
-systems are separate properties. This decision claims a portable source/API
-boundary, with product-specific compilation. QNX's userspace driver model remains
-comparative context; it does not establish NuttX ownership, ABI or timing.
+Use board Kconfig and BSP registration as the native source of truth. A Zephyr description alone
+cannot register a NuttX device. See [peripheral composition](peripheral-composition.md) for the
+implemented schema.
 
 ## Extension and remaining qualification
 
