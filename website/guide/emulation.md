@@ -41,7 +41,7 @@ The flow is the same for each environment:
 2. Build the firmware against the selected NuttX configuration and device bindings.
 3. Launch the matching runner with the build output and test inputs.
 
-Reuse the test profile when the selected devices match. Keep emulator-specific machine definitions, model fixes and host adapters in the corresponding test fixtures. The shared recording storage registration and LCDDEV panel fixture, for example, are compiled into both Nordic Renode and NuttX SIM images. Only the runner supplies the emulator's memory and input transport.
+Start with the real board profile when the emulator models that board. Add a fixture overlay for each modeled resource that requires a different native binding. The DevKit IMU test shares the physical qualification’s board and sensor profile and replaces I²C and GPIO lower halves. For the SPI and LSM6DSO variants, it applies the same physical sensor overlays before the fixture overlay. The CoreS3 tracker uses a DevKit CPU proxy in QEMU, and the nRF5340 wearables use an nRF52840 DK proxy in Renode. Their test profiles reuse production chip declarations and explicitly select modeled resources. Keep emulator-specific machine definitions, model fixes and host adapters in the corresponding test fixtures. The shared recording storage registration and LCDDEV panel fixture, for example, are compiled into both Nordic Renode and NuttX SIM images. Only the runner supplies the emulator's memory and input transport.
 
 The [testing guide](testing.md) also describes portable unit tests, build and ABI checks, which address narrower parts of a firmware change.
 

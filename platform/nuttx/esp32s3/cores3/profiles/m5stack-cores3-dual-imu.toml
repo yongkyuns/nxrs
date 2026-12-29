@@ -1,5 +1,6 @@
 # CoreS3 with M135, both CPUs, PSRAM, display and concurrent BLE/Wi-Fi.
 extends = "m5stack-cores3-gnss"
+overlays = ["dual-imu-battery.overlay.toml"]
 cpus = 2
 hal = { wifi = "nuttx", display = "nuttx", touch = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx", battery = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx", console = "nuttx", syslog = "nuttx", time = "nuttx" }
 
@@ -13,23 +14,6 @@ size-optimized = true
 # Display updates run below BLE. Acquisition uses the default priority of 100.
 background = 98
 normal = 99
-
-[devices.onboard]
-compatible = "bosch,bmi270"
-bus = "sensor_bus"
-address = 0x69
-wake = { kind = "periodic" }
-
-[devices.fuel_gauge]
-compatible = "x-powers,axp2101-fuel-gauge"
-bus = "sensor_bus"
-address = 0x34
-
-[aliases]
-# The inherited imu device is the M135 BMI270, set to 0x68.
-imu = "onboard"
-imu_secondary = "imu"
-battery = "fuel_gauge"
 
 [display]
 device = "/dev/spi2"

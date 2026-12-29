@@ -30,7 +30,7 @@ def sources():
     paths = [HERE / "Cargo.toml", HERE / "Cargo.lock", ROOT / "Cargo.toml",
              ROOT / "Cargo.lock", PATCH, ROOT / "upstream/build-patches.json",
              ROOT / f"tests/profiles/{PROFILE}.toml",
-             ROOT / "tests/profiles/mps2-an521-mock.toml", SUPPORT, *HELPERS]
+             ROOT / "tests/profiles/mps2-an521-qemu.toml", SUPPORT, *HELPERS]
     paths += sorted(HERE.glob("*.py")) + sorted((HERE / "src").rglob("*.rs"))
     controller = ROOT / "app/motion-tracker/src/clock/controller"
     paths += sorted(controller.glob("*.rs"))

@@ -85,7 +85,8 @@ sha256sum hal/led/Cargo.toml tools/build-support/cargo/capability.rs hal/led/src
   tools/build-support/src/composition.rs tools/build-support/src/preparation.rs \
   tools/build-support/src/profile.rs tools/build-support/src/native.rs \
   tools/build-support/src/native_nuttx.rs tools/build/nuttx/std-app/Makefile \
-  tests/profiles/esp32s3-userled.toml tests/profiles/esp32s3-qemu-mock.toml \
+  tests/profiles/esp32s3-userled.toml tests/profiles/esp32s3-devkit-qemu.toml \
+  platform/nuttx/esp32s3/wroom/profiles/esp32s3-devkit.toml \
   tests/nuttx-std/userled/src/main.rs tests/nuttx-std/userled/nuttx/fixture.c \
   tests/nuttx-std/userled/Cargo.toml tests/nuttx-std/userled/build.sh > "$OUT/userled-sources.sha256"
 echo 'USERLED final image ready; runtime qualification is a separate required step.'

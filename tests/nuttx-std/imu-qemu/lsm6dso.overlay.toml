@@ -1,7 +1,2 @@
+# Apply after the physical LSM6DSO I2C overlay. Its periodic wake needs no IRQ.
 remove-resources = ["imu_irq"]
-
-[devices.imu]
-compatible = "st,lsm6dso"
-bus = "sensor_bus"
-address = 0x6a
-wake = { kind = "periodic" }

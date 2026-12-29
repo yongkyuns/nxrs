@@ -80,7 +80,7 @@ def check_sources() -> dict[str, dict[str, str | int]]:
     if 'led' not in nxrs.get('required-capabilities', []):
         raise ValueError('the controller must declare its required LED capability')
     profile = tomllib.loads(PROFILE.read_text())
-    if profile.get('extends') != 'esp32s3-qemu-mock' or profile.get('hal', {}).get('led') != 'mock':
+    if profile.get('extends') != 'esp32s3-devkit-qemu' or profile.get('hal', {}).get('led') != 'mock':
         raise ValueError('the tutorial profile must explicitly select the mock LED on ESP32-S3 QEMU')
     launch = block(PAGE, 'controller-qemu', 'sh')
     expected_image = str(IMAGE.relative_to(ROOT))

@@ -1,5 +1,5 @@
 # Warm-reset fatal-path qualification with the native two-core kernel.
-extends = "esp32s3-qemu-mock"
+extends = "esp32s3-devkit-qemu"
 cpus = 2
 
 [kconfig.values]

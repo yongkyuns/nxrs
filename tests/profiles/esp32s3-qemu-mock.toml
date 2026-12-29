@@ -1,29 +1,3 @@
-board = "esp32s3-devkit:nsh"
-target = "xtensa-esp32s3-nuttx"
-crossdev = "xtensa-esp32s3-elf-"
-machine = "Tensilica Xtensa Processor"
-image = "nuttx.merged.bin"
+# Application-level synthetic IMU/GNSS scenario.
+extends = "esp32s3-devkit-qemu"
 hal = { imu = "mock", gnss = "mock" }
-
-[math]
-library = "toolchain"
-f32 = "hardware"
-f64 = "software"
-software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
-
-[kconfig.values]
-ESP32S3_QEMU_IMAGE = true
-DEBUG_FEATURES = true
-DEBUG_ASSERTIONS = true
-DEBUG_SYMBOLS = true
-STACK_COLORATION = true
-NET = false
-SMP = false
-DISABLE_PTHREAD = false
-NSH_NETINIT = false
-NETUTILS_NETINIT = false
-NET_USRSOCK = false
-NET_ETHERNET = false
-ESP32S3_SPIRAM = false
-PTHREAD_STACK_DEFAULT = 16384
-ARCH_INTERRUPTSTACK = 4096

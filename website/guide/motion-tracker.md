@@ -149,8 +149,7 @@ acknowledged upload after reconnect.
 The quick [browser qualification profile](../../tests/profiles/esp32s3-esp-emu-tracker.toml)
 inherits the [modeled devices](../../tests/profiles/esp32s3-qemu-tracker-devices.toml)
 and [H4 dashboard configuration](../../tests/profiles/esp32s3-qemu-tracker-dashboard.toml).
-The two BMI270 devices share one bus and have separate addresses. The aliases
-choose the default and secondary devices.
+The DevKit proxy uses the same [CoreS3 sensor wiring and device declarations](../../platform/nuttx/esp32s3/cores3/profiles/gnss-imu.overlay.toml) and [dual-IMU and battery settings](../../platform/nuttx/esp32s3/cores3/profiles/dual-imu-battery.overlay.toml). A [fixture overlay](../../tests/nuttx-std/tracker-sim/devkit-bus.overlay.toml) changes the bus to the modeled lower half and the GNSS peer baud rate. The two BMI270 devices retain separate addresses and the physical board’s named aliases.
 
 ```toml
 [resources.sensor_bus]
@@ -163,7 +162,7 @@ bus = "sensor_bus"
 address = 0x69
 wake = { kind = "periodic" }
 
-[devices.module]
+[devices.imu]
 compatible = "bosch,bmi270"
 bus = "sensor_bus"
 address = 0x68
@@ -171,7 +170,7 @@ wake = { kind = "periodic" }
 
 [aliases]
 imu = "onboard"
-imu_secondary = "module"
+imu_secondary = "imu"
 ```
 
 The [BSP mapping](../../platform/nuttx/esp32s3/wroom/resources/esp32s3-devkit.toml) translates

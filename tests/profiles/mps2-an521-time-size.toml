@@ -1,5 +1,5 @@
 # Optimized software-clock consumer; no physical RTC or product-size claim.
-extends = "mps2-an521-mock"
+extends = "mps2-an521-qemu"
 
 [hal]
 time = "nuttx"

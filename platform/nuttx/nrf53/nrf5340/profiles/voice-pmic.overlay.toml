@@ -1,0 +1,8 @@
+# Production peripheral definition; the profile supplies the native bus.
+[devices.pmic]
+compatible = "nordic,npm1300"
+bus = "power_bus"
+address = 0x6b
+
+[aliases]
+battery = "pmic"

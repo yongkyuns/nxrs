@@ -1,20 +1,12 @@
 # DK reference local voice recorder: external PDM mic and nPM1300, onboard NOR.
 # Requires provisioned history and external power. BLE/TLS are not selected.
 extends = "nrf5340-dk-buttons"
-overlays = ["qspi-storage.overlay.toml"]
+overlays = ["qspi-storage.overlay.toml", "voice-pmic.overlay.toml"]
 hal = { audio = "nuttx", battery = "nuttx" }
 
 [resources.power_bus]
 binding = "i2c1"
 frequency = 400000
-
-[devices.pmic]
-compatible = "nordic,npm1300"
-bus = "power_bus"
-address = 0x6b
-
-[aliases]
-battery = "pmic"
 
 [audio]
 device = "/dev/audio/pcm_in0"

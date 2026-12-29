@@ -1,4 +1,4 @@
-extends = "esp32s3-qemu-mock"
+extends = "esp32s3-devkit-qemu"
 
 [hal]
 settings = "nuttx"

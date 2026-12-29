@@ -1,5 +1,5 @@
 # Production time-control/service qualification, not a physical RTC claim.
-extends = "mps2-an521-mock"
+extends = "mps2-an521-qemu"
 
 [hal]
 time = "nuttx"

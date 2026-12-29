@@ -1,0 +1,13 @@
+# Modeled external MTD storage; real NuttX MTD and settings interfaces.
+[kconfig.values]
+MTD = true
+MTD_PARTITION = true
+BCH = true
+RAMMTD = true
+RAMMTD_FLASHSIM = true
+RAMMTD_ERASESIZE = 4096
+RAMMTD_BLOCKSIZE = 256
+MTD_CONFIG_NVS = true
+MTD_CONFIG_NAMED = true
+MTD_CONFIG_NAME_LEN = 32
+MTD_CONFIG_NONE = false

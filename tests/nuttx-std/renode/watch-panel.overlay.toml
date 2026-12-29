@@ -1,0 +1,8 @@
+# LCDDEV and UINPUT registration for the modeled panel and touch input.
+[kconfig.values]
+LCD = true
+LCD_DEV = true
+INPUT = true
+UINPUT_TOUCH = true
+UINPUT_TOUCH_MAXPOINT = 1
+UINPUT_TOUCH_BUFNUMBER = 8

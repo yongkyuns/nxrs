@@ -326,7 +326,7 @@ mod tests {
             .unwrap()
     }
     fn raw() -> Value {
-        manifest(&root().join("tests/profiles/esp32s3-devkit-imu-qualification.toml"))
+        manifest(&root().join("tests/profiles/esp32s3-devkit-imu.toml"))
             .unwrap()
     }
     fn resolve_devkit(value: &mut Value) -> Result<()> {
@@ -608,7 +608,8 @@ mod tests {
     #[test]
     fn uart_numbering_and_baud_follow_the_same_bsp_contract() {
         let mut data =
-            manifest(&root().join("platform/nuttx/esp32s3/cores3/profile.toml")).unwrap();
+            manifest(&root().join("platform/nuttx/esp32s3/cores3/profiles/gnss-imu.overlay.toml"))
+                .unwrap();
         data["resources"]["receiver_uart"]["baud"] = json!(115200);
         resolve(
             &mut data,

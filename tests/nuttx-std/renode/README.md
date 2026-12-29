@@ -3,8 +3,12 @@
 Use Renode when a test needs actual Nordic MCU instructions, registers or
 interrupts. The normal NXRS build selects the NuttX board and test profile.
 The runner loads its ELF into the modeled board, supplies device inputs and
-checks the resulting console and peripheral events. The app and service code
-use the same capability interfaces as on hardware.
+checks the resulting console and peripheral events. The RTC, PDM and wearable profiles inherit the physical nRF52840 DK profile.
+The wearables use the DK as a proxy for nRF5340 production hardware. They reuse
+the production nPM1300 and MAX30208 device declarations, while test overlays
+select RAM-backed MTD and LCDDEV/UINPUT models. Native UART, TWIM and PDM
+drivers and the Rust HALs retain the normal execution paths. The runner uses
+the same capability interfaces as on hardware.
 
 ## RTC sleep and wake
 

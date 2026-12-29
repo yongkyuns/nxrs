@@ -1,5 +1,6 @@
 # CoreS3 K128 + Module GNSS M135, software bring-up; physical qualification pending.
 name = "m5stack-cores3-gnss"
+overlays = ["profiles/gnss-imu.overlay.toml"]
 board = "esp32s3-m5-cores3:nsh"
 board-dir = "board"
 target = "xtensa-esp32s3-nuttx"
@@ -21,32 +22,6 @@ size-optimized = true
 [composition]
 version = 1
 mode = "hardware"
-
-[resources.receiver_uart]
-binding = "uart1"
-kconfig = { ESP32S3_UART1_TXPIN = 17, ESP32S3_UART1_RXPIN = 18 }
-baud = 921600
-
-[resources.sensor_bus]
-binding = "i2c0"
-kconfig = { ESP32S3_I2C0_SDAPIN = 12, ESP32S3_I2C0_SCLPIN = 11 }
-frequency = 400000
-
-[devices.navigation]
-compatible = "u-blox,neo-m9n"
-bus = "receiver_uart"
-
-[devices.imu]
-compatible = "bosch,bmi270"
-bus = "sensor_bus"
-address = 0x68
-
-[devices.imu.wake]
-# M135 v1.0 leaves INT1/INT2 unwired. A HAL-owned timer wakes FIFO drains.
-kind = "periodic"
-
-[aliases]
-gnss = "navigation"
 
 [kconfig.values]
 SMP = false

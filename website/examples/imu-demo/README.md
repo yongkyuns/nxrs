@@ -23,6 +23,7 @@ Run from the NXRS checkout in Bash, with the target environment active.
 
 ```sh
 fixture=tests/nuttx-std/imu-qemu
+physical=tests/nuttx-std/imu-qualification/overlays
 recording=target/imu-browser-recording
 builds=target/imu-browser-builds
 fusion=../imu_gnss_fusion
@@ -33,9 +34,9 @@ for variant in bmi270-i2c bmi270-spi lsm6dso-i2c lsm6dso-spi; do
   bus=${variant##*-}
   overlay=()
   case "$variant" in
-    bmi270-spi) overlay=(--overlay "$fixture/spi.overlay.toml");;
-    lsm6dso-i2c) overlay=(--overlay "$fixture/lsm6dso.overlay.toml");;
-    lsm6dso-spi) overlay=(--overlay "$fixture/lsm6dso-spi.overlay.toml");;
+    bmi270-spi) overlay=(--overlay "$physical/bmi270-spi.toml" --overlay "$fixture/spi.overlay.toml");;
+    lsm6dso-i2c) overlay=(--overlay "$physical/lsm6dso.toml" --overlay "$fixture/lsm6dso.overlay.toml");;
+    lsm6dso-spi) overlay=(--overlay "$physical/lsm6dso-spi.toml" --overlay "$fixture/lsm6dso-spi.overlay.toml");;
   esac
   out="$builds/$variant"
   cargo nxrs build --manifest-path "$fixture/Cargo.toml" \

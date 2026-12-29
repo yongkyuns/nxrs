@@ -1,17 +1,6 @@
 # Physical Freenove camera qualification; no radio credentials or networking.
-board = "esp32s3-devkit:nsh"
-target = "xtensa-esp32s3-nuttx"
-crossdev = "xtensa-esp32s3-elf-"
-machine = "Tensilica Xtensa Processor"
-image = "nuttx.bin"
-requires-qemu = false
+extends = "esp32s3-devkit"
 hal = { camera = "nuttx" }
-
-[math]
-library = "toolchain"
-f32 = "hardware"
-f64 = "software"
-software-reason = "This target has no native f64 arithmetic; use the selected toolchain software routines."
 
 [kconfig.values]
 RAW_BINARY = true
