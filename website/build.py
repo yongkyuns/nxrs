@@ -371,9 +371,18 @@ class Site:
         (output / 'assets/highlight.css').write_text(HtmlFormatter(style='friendly').get_style_defs('.prose pre'))
         guides = [dict(title=title, route=f'guide/{key}/', note=note)
                   for key, title, note in self.config['guides']]
-        reference = [dict(title=title, route=self.routes['docs/' + path])
-                     for path, title in self.config['reference'] if 'docs/' + path in self.routes]
-        shared = dict(config=self.config, url=self.url, guides=guides, references=reference,
+        reference_pages = sorted((page for page in self.pages.values() if page['section'] == 'Reference'),
+                                 key=lambda page: page['title'].casefold())
+        reference_by_name = {page['source'].removeprefix('docs/'): page for page in reference_pages}
+        reference_groups = []
+        grouped_names = set()
+        for group in self.config.get('reference_groups', []):
+            entries = [reference_by_name[name] for name in group['pages'] if name in reference_by_name]
+            reference_groups.append(dict(group, entries=entries))
+            grouped_names.update(group['pages'])
+        remaining_references = [page for name, page in reference_by_name.items() if name not in grouped_names]
+        shared = dict(config=self.config, url=self.url, guides=guides,
+                      reference_groups=reference_groups, remaining_references=remaining_references,
                       revision=self.revision, logo=self.url(self.media['docs/assets/nxrs-logo.png']),
                       has_api=bool(self.api_manifest))
         template = self.env.get_template('layout.html')
@@ -388,9 +397,7 @@ class Site:
             target.write_text(template.render(**shared, route=route, title=title, kind=kind,
                               description=description,
                               content=content, toc=toc or [], source_url=self.github(source) if source else '',
-                              related_guide=related_guide,
-                              all_references=sorted((p for p in self.pages.values() if p['section'] == 'Reference'),
-                                                    key=lambda p: p['title'].casefold())), encoding='utf-8')
+                              related_guide=related_guide), encoding='utf-8')
 
         emit('', 'Rust firmware on NuttX', 'home')
         emit('reference/', 'Engineering reference', 'reference-index')

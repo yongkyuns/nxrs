@@ -12,15 +12,14 @@ The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubun
 
 ## Choose your next task
 
-| If you want to… | Read |
-| --- | --- |
-| Understand the architecture and choose an interface | [Architecture overview](overview.md) |
-| Check which targets and features are supported | [Current status](status.md) |
-| Choose component boundaries and plan for failures | [Designing an application](services.md#designing-an-application) |
-| Change a native setting in an existing build | [Configure NuttX](profiles.md#configure-nuttx) |
-| Diagnose a setup, build, or runtime error | [Troubleshooting](testing.md#troubleshooting-find-the-failing-boundary) |
-| Follow a working program or integration | [Examples](examples.md) |
-| Look up a Rust type or method | [Rust API reference](../api.md) |
+<div class="path-grid">
+  <a href="overview.md"><strong>Understand the architecture</strong><p>Learn where application logic, reusable services and hardware interfaces belong.</p></a>
+  <a href="status.md"><strong>Choose a target</strong><p>Check supported platform families and which capabilities have been exercised.</p></a>
+  <a href="services.md#designing-an-application"><strong>Design an application</strong><p>Set component boundaries, communication contracts and shutdown behavior.</p></a>
+  <a href="profiles.md#configure-nuttx"><strong>Configure firmware</strong><p>Inspect native settings and select a profile for your product.</p></a>
+  <a href="testing.md#troubleshooting-find-the-failing-boundary"><strong>Diagnose a problem</strong><p>Find the failing boundary and choose the appropriate test environment.</p></a>
+  <a href="examples.md"><strong>Explore a working example</strong><p>Run a small Rust program or follow a complete application.</p></a>
+</div>
 
 ## Develop firmware
 

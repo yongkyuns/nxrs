@@ -19,7 +19,7 @@ class WebsiteBuildTests(unittest.TestCase):
         (self.root / 'website/site.json').write_text(json.dumps({
             'name': 'NXRS', 'description': 'Fixture', 'url': 'https://example.test/nxrs/',
             'repository': 'https://github.com/yongkyuns/nxrs',
-            'guides': [['start', 'Start', 'Fixture']], 'reference': [['a.md', 'Reference']]}))
+            'guides': [['start', 'Start', 'Fixture']], 'reference_groups': [{'title': 'Reference', 'pages': ['a.md']}]}))
         (self.root / 'website/layout.html').write_text('<main id="main"><h1>{{ title }}</h1>{{ content|safe }}</main>')
         (self.root / 'website/static/site.js').write_text('// fixture\n')
         (self.root / 'website/guide/start.md').write_text('# Start\n\n[Reference](../../docs/a.md#same)\n\n`std::thread` and shutdown.')

@@ -642,6 +642,14 @@ def check_camera_demo(page, url, output):
     embed.locator('iframe').screenshot(path=str(output / 'home-cam-mobile.png'))
 
 
+def click_sidebar_link(page, name):
+    link = page.locator('#sidebar').get_by_role('link', name=name, exact=True, include_hidden=True)
+    group = link.locator('xpath=ancestor::details[1]')
+    if group.get_attribute('open') is None:
+        group.locator('summary').click()
+    link.click()
+
+
 def run(site: Path, prefix: str, output: Path) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     handler = partial(Handler, directory=str(site.resolve()), prefix=prefix)
@@ -687,10 +695,14 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             page = context.new_page()
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(url, wait_until='networkidle')
-            expect(page.locator('h1')).to_have_text('NXRS')
+            expect(page.locator('h1')).to_have_text('Build embedded firmware with Rust.')
             expect(page.locator('.lead')).to_contain_text('experimental')
             assert page.locator('body').inner_text().lower().count('experimental') == 1
-            expect(page.locator('.project-note').get_by_role('link', name='Current status')).to_be_visible()
+            expect(page.locator('.project-message').get_by_role('link', name='Get started')).to_have_attribute('href', prefix + 'guide/getting-started/')
+            expect(page.get_by_role('link', name='Current target support')).to_be_visible()
+            expect(page.locator('#examples .path-grid a')).to_have_count(4)
+            expect(page.locator('.project-architecture img')).to_have_js_property('complete', True)
+            assert page.locator('.project-architecture img').evaluate('(img) => img.naturalWidth > 0')
             assert 'fusion' not in page.locator('main').inner_text().lower()
             assert page.locator('iframe').count() == 0
             assert page.locator('.brand img').evaluate('(img) => img.complete && img.naturalWidth > 0')
@@ -723,18 +735,31 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('h1')).to_have_text('Guide index')
             expect(page.locator('#sidebar .nav-group')).to_have_count(7)
             expect(page.locator('#sidebar .nav-heading').first).to_have_text('Getting started')
+            expect(page.locator('#sidebar details[open]')).to_have_count(1)
+            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_text('Getting started')
+            develop = page.locator('#sidebar .nav-group').nth(1)
+            develop.locator('summary').focus()
+            page.keyboard.press('Enter')
+            expect(develop).to_have_attribute('open', '')
+            expect(develop.get_by_role('link', name='Services and concurrency')).to_be_visible()
+            page.keyboard.press('Enter')
+            expect(develop.get_by_role('link', name='Services and concurrency', include_hidden=True)).not_to_be_visible()
+            expect(develop.locator('summary')).to_be_focused()
+            expect(page.locator('.prose .path-grid a')).to_have_count(6)
+            expect(page.locator('.source-link')).to_have_attribute('href', re.compile(r'/website/guide/start-here[.]md$'))
             for item in guides:
                 expect(page.locator(f'#sidebar a[href="{item["url"]}"]')).to_have_count(1)
             expect(page.locator('#sidebar a[aria-current="page"]')).to_have_text('Guide index')
-            assert page.locator('#sidebar a[href$="/reference/event-driven-demo/"]').count() == 0
+            expect(page.locator('#sidebar a[href$="/reference/event-driven-demo/"]')).not_to_be_visible()
             page.screenshot(path=str(output / 'guide-index.png'), full_page=True)
-            page.locator('#sidebar').get_by_role('link', name='Architecture overview', exact=True).click()
+            click_sidebar_link(page, 'Architecture overview')
             expect(page.locator('h1')).to_have_text('Architecture overview')
             expect(page.locator('.breadcrumb')).to_contain_text('Getting started')
             expect(page.locator('.page-navigation a[rel="next"]')).to_have_attribute('href', prefix + 'guide/standard-library/')
             page.screenshot(path=str(output / 'motivation-desktop.png'), full_page=True)
-            page.locator('#sidebar').get_by_role('link', name='Current status', exact=True).click()
+            click_sidebar_link(page, 'Current status')
             expect(page.locator('h1')).to_have_text('Current status')
+            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_text('Examples and status')
             expect(page.locator('#completed-validation')).to_be_visible()
             assert page.locator('.page-navigation a[rel="next"]').count() == 0
             main_nav.get_by_role('link', name='Examples', exact=True).click()
@@ -778,10 +803,10 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('.prose pre').nth(1)).to_contain_text('println!("Hello from NXRS")')
             expect(page.locator('.page-navigation a[rel="next"]')).to_have_attribute('href', prefix + 'guide/firmware/')
             page.screenshot(path=str(output / 'first-application.png'), full_page=True)
-            page.locator('#sidebar').get_by_role('link', name='Rust APIs and I/O', exact=True).click()
+            click_sidebar_link(page, 'Rust APIs and I/O')
             expect(page.locator('h1')).to_have_text('Rust APIs and I/O')
             expect(page.locator('#networking-and-storage')).to_be_visible()
-            page.locator('#sidebar').get_by_role('link', name='Logging and telemetry', exact=True).click()
+            click_sidebar_link(page, 'Logging and telemetry')
             expect(page).to_have_url(url + 'guide/logging-telemetry/')
             expect(page.locator('h1')).to_have_text('Logging and telemetry')
             page.locator('.page-navigation a[rel="next"]').click()
@@ -792,7 +817,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             report['checks'].append('neutral onboarding, new subsystem guides, code controls and source-backed example')
             report['checks'].append('guide pagination crosses section boundaries')
 
-            page.locator('#sidebar').get_by_role('link', name='Services and concurrency', exact=True).click()
+            click_sidebar_link(page, 'Services and concurrency')
             page.locator('.page-navigation a[rel="next"]').click()
             expect(page).to_have_url(url + 'guide/controller/')
             expect(page.locator('h1')).to_have_text('Build a controller')
@@ -812,6 +837,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             page.goto(url + 'reference/architecture/', wait_until='networkidle')
             expect(page.locator('.reference-note a')).to_have_text('Architecture overview')
+            expect(page.locator('#sidebar .reference-nav-group[open] > summary')).to_have_text('Architecture and build')
+            expect(page.locator('#sidebar a[aria-current="page"]')).to_have_text('Architecture and source ownership')
             page.goto(url + 'guide/overview/', wait_until='networkidle')
             architecture_image = page.locator('.prose .architecture-art img').first
             expect(architecture_image).to_be_visible()
@@ -838,6 +865,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expected = sorted(item['url'] for item in search if item['section'] == 'Reference')
             actual = sorted(page.locator('.reference-list a').evaluate_all('(links) => links.map(a => a.getAttribute("href"))'))
             assert actual == expected, (actual, expected)
+            sidebar_reference_links = sorted(page.locator('#sidebar .reference-nav-group a').evaluate_all('(links) => links.map(a => a.getAttribute("href"))'))
+            assert sidebar_reference_links == expected
             page.screenshot(path=str(output / 'reference-index.png'), full_page=True)
             report['checks'].append('categorized reference index retains every source exactly once')
 
@@ -976,7 +1005,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('#menu-toggle')).to_be_focused()
             page.screenshot(path=str(output / 'guide-mobile.png'), full_page=True)
             page.locator('#menu-toggle').click()
-            page.locator('#sidebar').get_by_role('link', name='Architecture overview', exact=True).click()
+            click_sidebar_link(page, 'Architecture overview')
             expect(page).to_have_url(url + 'guide/overview/')
             expect(page.locator('#menu-toggle')).to_have_attribute('aria-expanded', 'false')
             page.goto(url, wait_until='networkidle')
@@ -1001,12 +1030,12 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(plain.locator('#sidebar')).to_be_visible()
             plain.locator('.mobile-toc summary').click()
             expect(plain.locator('.mobile-toc nav')).to_be_visible()
-            plain.locator('#sidebar').get_by_role('link', name='Your first application', exact=True).click()
+            click_sidebar_link(plain, 'Your first application')
             expect(plain.locator('h1')).to_have_text('Your first application')
-            plain.locator('#sidebar').get_by_role('link', name='NXRS examples', exact=True).click()
+            click_sidebar_link(plain, 'NXRS examples')
             expect(plain.locator('h1')).to_have_text('NXRS examples')
             assert plain.locator('iframe').count() == 0
-            plain.locator('#sidebar').get_by_role('link', name='Rust API reference', exact=True).click()
+            click_sidebar_link(plain, 'Rust API reference')
             expect(plain.locator('h1')).to_have_text('Rust API reference')
             plain.locator('#api-led a').click()
             plain.locator('main a.trait[href="trait.Led.html"]').click()

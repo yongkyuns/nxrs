@@ -84,9 +84,6 @@ class ContentTests(unittest.TestCase):
         for name in ('README.md', 'website/layout.html'):
             text = (ROOT / name).read_text()
             self.assertNotRegex(text, r'(?i)\b(?:fusion|gnss|imu|robotics)\b', name)
-        defaults = {path for path, _ in self.config['reference']}
-        self.assertNotIn('event-driven-demo.md', defaults)
-        self.assertNotIn('camera-detection-delivery.md', defaults)
 
     def test_reference_groups_are_valid_and_unique(self):
         pages = [name for group in self.config['reference_groups'] for name in group['pages']]
