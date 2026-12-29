@@ -137,8 +137,8 @@ async def send(stream, kind, sequence, body):
     await stream.sendall(HEADER.pack(b"NW", 1, kind, len(body), sequence) + body)
 
 
-async def receive(stream, expected=None):
-    async with asyncio.timeout(15):
+async def receive(stream, expected=None, timeout=15):
+    async with asyncio.timeout(timeout):
         magic, version, kind, length, seq = HEADER.unpack(await stream.read_exact(HEADER.size))
         assert (magic, version) == (b"NW", 1) and 0 < length <= 256
         if expected is not None:
@@ -207,22 +207,27 @@ async def grant_voice(process, log):
 async def record_voice(process, stream, log):
     release = asyncio.Event()
     finished = asyncio.Event()
+    output = bytearray()
+
+    async def advance():
+        await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+        # The H4 peer and its socket are outside virtual time. Give them a
+        # host dispatch interval while the guest is paused, even when a
+        # monitor command completes before the peer has handled its UART data.
+        await asyncio.sleep(0.02)
 
     async def gesture():
-        # The controller and TLS peer run outside Renode. Advance the guest
-        # in short intervals during capture so the host can service UART
-        # traffic between intervals, independent of host scheduling jitter.
         await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
         try:
             for _ in range(150):
-                await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+                await advance()
                 if release.is_set():
                     break
             else:
                 raise AssertionError("voice did not deliver 16 blocks in 1.5 seconds of guest time")
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release"])
             for _ in range(100):
-                await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+                await advance()
                 if finished.is_set():
                     break
             else:
@@ -230,15 +235,13 @@ async def record_voice(process, stream, log):
         finally:
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release", "start"])
 
-    task = asyncio.create_task(gesture())
-    output = bytearray()
-    try:
-        _, _, begin = await receive(stream, 1)
+    async def collect():
+        _, _, begin = await receive(stream, 1, timeout=None)
         version, kind, generation, capture, clip = struct.unpack("<BBIQQ", begin)
         assert (version, kind) == (1, 1) and generation and capture and clip
         first_stamp = previous_stamp = 0
         while True:
-            kind, sequence, body = await receive(stream)
+            kind, sequence, body = await receive(stream, timeout=None)
             if kind == 1:
                 ver, command, peer, session_id, clip_id, samples = struct.unpack("<BBIQQQ", body)
                 assert (ver, command, peer, session_id, clip_id) == (1, 2, generation, capture, clip)
@@ -261,7 +264,16 @@ async def record_voice(process, stream, log):
             if len(output) >= 16 * 164:
                 release.set()
         assert samples >= 320 * 16, samples
-        await task
+        return generation, capture, clip, samples, first_stamp, previous_stamp
+
+    try:
+        # The step count limits guest time. A separate host watchdog covers
+        # the entire capture, and failures in either task cancel the other.
+        async with asyncio.timeout(120):
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(gesture())
+                recording = tasks.create_task(collect())
+        generation, capture, clip, samples, first_stamp, previous_stamp = recording.result()
         await send(stream, 1, 2, struct.pack("<BBIQQBQ", 1, 4, generation, capture, clip, 3, 77))
         rate = (samples / 320 - 1) * 1e6 / (previous_stamp - first_stamp)
         assert 49.5 <= rate <= 50.5, rate
@@ -270,10 +282,6 @@ async def record_voice(process, stream, log):
     except Exception:
         print(f"Live prefix before failure: {len(output) // 164} blocks", flush=True)
         raise
-    finally:
-        if not task.done():
-            task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
 
 
 async def voice_test(process, phone, log, *, ack_interval, history_notifications):

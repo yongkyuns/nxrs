@@ -285,12 +285,17 @@ history. The QEMU tracker fixture uses the same BLE peer transport. The connecte
 1 Mbaud and 256-byte IOBs to negotiate ATT MTU 247, allowing a full live
 audio frame's 239 ciphertext bytes in a single notification.
 
-During the live voice capture, the runner advances Renode by 10 ms at a time
-so the external H4 peer can process UART traffic between intervals. The button
-stays pressed until 16 complete blocks arrive, with a 1.5-second guest-time
-deadline. The guest still runs the native PDM, UART, TLS and application code
-at the normal modeled clock rates; the test checks 50 Hz guest timestamps,
-every sample and the committed history.
+During live voice capture the runner advances Renode in 10 ms guest-time
+steps, pausing for a 20 ms host dispatch interval after each step so the
+external H4 peer can service UART traffic. The button stays pressed until
+16 complete blocks arrive, with a 1.5-second guest-time deadline. A separate
+120-second host watchdog bounds the capture test and reports a failed gesture
+immediately. The guest still runs the native PDM, UART, TLS and application
+code at the normal modeled clock rates. The test checks 50 Hz timestamps,
+every sample and the committed history. With the same firmware ELF, a
+16-second host-only pause and an 18 ms H4 dispatch delay previously caused
+timeouts. The paced fixture passed both controls with 5,440 and 5,760
+contiguous samples respectively, without extending the guest-time limits.
 
 In Renode 1.17.1, voice delivered 5,440 contiguous samples at approximately 50 blocks/s,
 recovered all 2,788 committed audio bytes and verified its terminal record.
