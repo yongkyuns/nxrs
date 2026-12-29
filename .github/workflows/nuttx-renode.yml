@@ -31,7 +31,14 @@ on:
       - 'tools/build-support/**'
       - 'tools/apply-nuttx-patches.py'
       - 'tools/nuttx-version.py'
-      - 'upstream/**'
+      - 'upstream/build-patches.json'
+      - 'upstream/nuttx/**'
+      - 'upstream/nuttx-apps/patches/**'
+      - 'upstream/libc/**'
+      - 'upstream/rust-std/**'
+      - 'upstream/mbedtls/**'
+      - 'upstream/memory-layouts/**'
+      - 'upstream/renode/**'
       - 'external/nuttx'
       - 'external/nuttx-apps'
       - '.cargo/**'
@@ -99,6 +106,7 @@ jobs:
             target/renode-results/watch/
             target/renode-results/voice-peer/
             target/renode-results/watch-peer/
+            target/renode-results/firmware/nuttx/nuttx
             target/renode-results/firmware/provider-selection.json
             target/renode-results/firmware/resolved-profile.json
             target/renode-results/firmware/resolved.config
