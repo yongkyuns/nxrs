@@ -15,7 +15,7 @@ Choose the question first. Each report states its tested setup, assumptions and 
 | Is my code allocating or retaining memory? | [Rust allocation probes](../../docs/memory-qualification.md) and [NuttX heap/stack checks](../../docs/nuttx-memory-qualification.md) | Construction, first-use, steady-state and teardown observations |
 | What is the overhead of recording timestamps across cores? | [Shared ESP32-S3 diagnostic clock](../../docs/nuttx-memory-qualification.md#shared-esp32-s3-diagnostic-clock) | Physical CoreS3 cycle counts, peripheral access cost and cross-core rollover validation |
 | Does it still make progress and recover under load? | [Evaluation method](../../docs/rtos-characterization.md) | Workload, overload, recovery and portability experiments |
-| Why does camera video or detection slow down? | [Camera performance report](../../docs/camera-pico-performance.md) | Separate preprocessing, numerical execution, detection cadence and receiver FPS |
+| Why does camera video or detection slow down? | [Camera performance report](../../docs/camera-performance.md#pico-performance) | Separate preprocessing, numerical execution, detection cadence and receiver FPS |
 
 Transport, memory and detector results come from distinct experiments. Read the setup for the relevant report before applying its figures to your application's handlers, devices and concurrent work.
 
@@ -42,10 +42,7 @@ An inbox with `N` slots bounds queued messages. It does not bound all work in th
 Suppose the queue starts empty and the consumer pauses for 50 ms. A regular record arrives every 10 ms starting at the beginning of the pause, with four extra records in one burst. There are five regular arrivals before draining resumes, so nine slots cover the pause. At 64 bytes per inline record, the slots hold 576 bytes of payload. Budget queue metadata, an in-flight record and any upstream buffers separately.
 
 <figure class="architecture-art architecture-art--compact">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-queue-deadline-dark.svg">
-    <img src="../../docs/assets/nxrs-queue-deadline.svg" alt="A record arriving at the start of a 50 ms pause misses its 20 ms deadline even though all nine arrivals fit in the queue." width="800" height="286" loading="lazy">
-  </picture>
+  <img src="../../docs/assets/nxrs-queue-deadline.svg" alt="A record arriving at the start of a 50 ms pause misses its 20 ms deadline even though all nine arrivals fit in the queue." width="800" height="286" loading="lazy">
   <figcaption>The hypothetical workload assumes one pause and an empty queue at its start. <a href="../../docs/assets/nxrs-queue-deadline.svg">Open the full-size diagram</a>.</figcaption>
 </figure>
 
@@ -71,10 +68,7 @@ Measure startup, first use, steady state, saturation, and release separately. A 
 ## Measure event delivery
 
 <figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-latency-boundaries-dark.svg">
-    <img src="../../docs/assets/nxrs-latency-boundaries.svg" alt="Acquisition, queue admission, worker receive and handler output form the end-to-end path. Channel delivery measures only admission through receive; CPU time is measured separately." width="800" height="640" loading="lazy">
-  </picture>
+  <img src="../../docs/assets/nxrs-latency-boundaries.svg" alt="Acquisition, queue admission, worker receive and handler output form the end-to-end path. Channel delivery measures only admission through receive; CPU time is measured separately." width="800" height="640" loading="lazy">
   <figcaption>A fast queue does not guarantee a fast device-to-output path. Choose the interval that matches your requirement. This diagram is conceptual, not to time scale. <a href="../../docs/assets/nxrs-latency-boundaries.svg">Open SVG</a>.</figcaption>
 </figure>
 

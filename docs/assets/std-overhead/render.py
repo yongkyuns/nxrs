@@ -9,9 +9,9 @@ from xml.sax.saxutils import escape
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE.parents[2] / "tests/rtos-bench/std-overhead/results/mps2-an521.json"
 PALETTES = {
-    "": dict(bg="#ffffff", ink="#142331", muted="#475569", line="#dce5ed",
+    "light": dict(bg="#ffffff", ink="#142331", muted="#475569", line="#dce5ed",
              native="#2563a5", rust="#ad4c19"),
-    "-dark": dict(bg="#111a23", ink="#f0f5fa", muted="#b1bfcb", line="#354757",
+    "dark": dict(bg="#111a23", ink="#f0f5fa", muted="#b1bfcb", line="#354757",
                   native="#65aaf2", rust="#ffae74"),
 }
 
@@ -71,13 +71,20 @@ def chart_rows(records):
     return charts
 
 
-def draw(unit, ticks, limit, rows, palette):
+def palette_rules(theme):
+    return " ".join(f"--{key}: {value};" for key, value in PALETTES[theme].items())
+
+
+def draw(unit, ticks, limit, rows):
+    palette = {key: f"var(--{key})" for key in PALETTES["light"]}
     width, left, right = 640, 22, 573
     bottom = 50 + 68 * len(rows)
     height = bottom + 30
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" role="img" aria-label="{escape(unit)}">',
+        f'<style>:root {{ {palette_rules("light")} }}'
+        f' @media (prefers-color-scheme: dark) {{ :root {{ {palette_rules("dark")} }} }}</style>',
         f'<rect width="{width}" height="{height}" rx="12" fill="{palette["bg"]}"/>',
         '<g font-family="system-ui, sans-serif">',
     ]
@@ -123,14 +130,13 @@ def main():
     args = parser.parse_args()
     rows = chart_rows(json.loads(RESULTS.read_text()))
     for name, values in rows.items():
-        for suffix, palette in PALETTES.items():
-            path = HERE / f"{name}{suffix}.svg"
-            content = draw(*values, palette)
-            if args.check:
-                if not path.is_file() or path.read_text() != content:
-                    raise SystemExit(f"regenerate {path}")
-            else:
-                path.write_text(content)
+        path = HERE / f"{name}.svg"
+        content = draw(*values)
+        if args.check:
+            if not path.is_file() or path.read_text() != content:
+                raise SystemExit(f"regenerate {path}")
+        else:
+            path.write_text(content)
 
 
 if __name__ == "__main__":

@@ -182,7 +182,7 @@ admission, ordered delivery, rejection, retirement and reopening.
 
 ## Native PCM16 simulation
 
-With the [native simulator prerequisites](../../docs/nuttx-sim.md#native-tracker-on-apple-silicon),
+With the [native simulator prerequisites](../../docs/emulation.md#nuttx-sim-native-tracker-on-apple-silicon),
 run the same Rust capture API through NuttX's file-backed audio lower half:
 
 ```sh

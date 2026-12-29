@@ -36,15 +36,12 @@ The program prints `Hello from NXRS`. This example needs no board or target tool
 
 ## Why this project?
 
-Firmware often needs the same device access, storage, and communication on several boards. Keeping application behavior in Cargo packages and board choices in profiles makes that behavior easier to test and reuse. Reusable components can run synchronously in the caller or own a thread when they need to make progress independently. Read the [design rationale](website/guide/motivation.md) and check [what has been validated](website/guide/status.md) for the target you plan to use.
+Firmware often needs the same device access, storage, and communication on several boards. Keeping application behavior in Cargo packages and board choices in profiles makes that behavior easier to test and reuse. Reusable components can run synchronously in the caller or own a thread when they need to make progress independently. Read the [design rationale](website/guide/overview.md#why-nxrs) and check [what has been validated](website/guide/status.md) for the target you plan to use.
 
 ## Architecture
 
-<!-- Regenerate both themes with: node docs/assets/render-architecture.mjs -->
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/nxrs-architecture-dark.svg">
-  <img src="docs/assets/nxrs-architecture.svg" alt="NXRS architecture: reusable Rust firmware uses Rust std and peripheral interfaces above the NuttX RTOS and BSP. Platform profiles select hardware bindings at build time." width="1200">
-</picture>
+<!-- Regenerate with: node docs/assets/render-architecture.mjs -->
+<img src="docs/assets/nxrs-architecture.svg" alt="NXRS architecture: reusable Rust firmware uses Rust std and peripheral interfaces above the NuttX RTOS and BSP. Platform profiles select hardware bindings at build time." width="760">
 
 - **NuttX** provides scheduling, board support, controller drivers, and native resources.
 - **Rust std and peripheral wrappers** expose OS facilities and hardware access to Rust.
@@ -65,7 +62,7 @@ cargo nxrs platforms
 cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 ```
 
-After installing the [target prerequisites](website/guide/firmware.md#prepare-ubuntu), remove `--dry-run` to build the image. The [build workflow](website/guide/build-system.md) explains where to find the image and the record of its inputs.
+After installing the [target prerequisites](website/guide/firmware.md#prepare-ubuntu), remove `--dry-run` to build the image. The [build workflow](website/guide/profiles.md#build-workflow) explains where to find the image and the record of its inputs.
 
 The native NuttX `defconfig` supplies board defaults. Profiles and overlays select product-specific hardware, Cargo features and native settings. NXRS validates authored board defaults and explicit product requirements against the effective NuttX configuration.
 

@@ -62,7 +62,7 @@ without a concrete need and a qualified cost model.
   and portable; ordinary OS work uses `std`; reusable chip protocols live in drivers.
   Rust owns behavior and lifetime. C/Objective-C translates target ABI or required
   SDK operations, not a parallel state machine or cross-platform HAL.
-- Follow [static device composition](../../../docs/static-device-composition.md)
+- Follow [static device composition](../../../docs/peripheral-composition.md#static-device-composition)
   and [peripheral composition](../../../docs/peripheral-composition.md). Profiles
   bind physical resources; catalogues import driver declarations through Cargo;
   features are additive. One permanent physical instance may have aliases, while

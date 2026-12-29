@@ -9,7 +9,7 @@ capability boundaries; bare-metal and other RTOS conventions do not override the
 
 Start with [HAL architecture](../../../../docs/hal-platform-architecture.md),
 [NuttX access](../../../../docs/nuttx-device-access.md) and
-[static devices](../../../../docs/static-device-composition.md).
+[static devices](../../../../docs/peripheral-composition.md#static-device-composition).
 Trace physical endpoints, buses, IRQs, DMA channels, buffers and sessions through
 construction and retirement. Verify clocks, bus mode/rate, register/FIFO semantics,
 and effective configuration against the pinned BSP, driver and device documentation.
@@ -80,7 +80,7 @@ spare data capacity.
 
 Read [memory qualification](../../../../docs/memory-qualification.md),
 [NuttX heap/stack](../../../../docs/nuttx-memory-qualification.md) and
-[buffer placement](../../../../docs/buffer-placement.md). Budget linked flash,
+[buffer placement](../../../../docs/memory-qualification.md#buffer-placement). Budget linked flash,
 static RAM by relevant bank, stack reservation/high-water, retained/peak heap,
 allocator and queue metadata, native resources, buffers and temporary copies.
 Separate setup, first use, steady work, faults, reconfiguration and teardown.

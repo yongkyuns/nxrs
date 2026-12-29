@@ -3,7 +3,7 @@
 Use this catalog to find the NXRS library that owns an operation. Open its
 Rustdoc for signatures, error and lifecycle contracts, implementations, and
 source. If you’re deciding which interface to use, start with
-[Interfaces and APIs](guide/interfaces.md#choose-the-rust-boundary).
+[Interfaces and APIs](guide/overview.md#interfaces-and-apis-choose-the-rust-boundary).
 
 ## Find an API
 

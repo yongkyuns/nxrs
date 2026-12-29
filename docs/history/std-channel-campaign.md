@@ -43,10 +43,7 @@ wait. Local processing uses direct calls and borrows. Messages are for useful
 ownership boundaries; there is no need to put every calculation on a thread.
 
 <figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../assets/nxrs-owner-event-loop-dark.svg">
-    <img src="../assets/nxrs-owner-event-loop.svg" alt="Commands and peer or I/O events share one bounded inbox. One owner waits, updates private state synchronously and submits bounded outputs before waiting again." loading="lazy">
-  </picture>
+  <img src="../assets/nxrs-owner-event-loop.svg" alt="Commands and peer or I/O events share one bounded inbox. One owner waits, updates private state synchronously and submits bounded outputs before waiting again." loading="lazy">
   <figcaption>The IMU, GNSS and command inputs share the same ownership pattern. This describes the application architecture; the measurements below isolate the standard channel primitive. <a href="../assets/nxrs-owner-event-loop.svg">Open SVG</a>.</figcaption>
 </figure>
 

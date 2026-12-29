@@ -17,7 +17,7 @@ SDKs remain intact.
 | [ESP-DL](../upstream/esp-dl/README.md), [MicroFlow](../upstream/microflow/README.md), and [`ppproto`](../upstream/ppproto/README.md) | Selected detector builds use the ESP-DL numerical port or local MicroFlow padding and convolution changes. Cellular builds use the HAL’s declared `ppproto` dependency for LCP echo handling and its updated `heapless` dependency. |
 | [Tracker QEMU](../tests/nuttx-std/tracker-sim/README.md) and [recording MediaMTX](../gateway/deploy/recording.md) | The dedicated tracker simulator build carries ESP32-S3 emulation fixes. The gateway's recording build carries recorder queue drain and recording permit changes. |
 
-For a specific artifact, use the [build output guide](../website/guide/build-system.md#read-the-build-output)
+For a specific artifact, use the [build output guide](../website/guide/profiles.md#build-workflow-read-the-build-output)
 to find the source and patch receipts. They record the selected revisions and
 applied changes, including patch and before/after file hashes. Preserve the
 receipts with the firmware.
@@ -209,109 +209,42 @@ fork `build.log` is not part of a patch.
 
 ### Software clock adjustment
 
-Patch `0150` repairs the `CLOCK_TIMEKEEPING` backend using a cumulative 500 ppm
-correction budget from raw elapsed timer time. Reads and committed updates share
-one projection; replacement and cancellation first materialize prior progress.
-Queries preserve the pending request and return both normalized `timeval` fields.
-Checked conversions reject invalid or overflowing requests, and the public clock
-get/set paths propagate software failures. A failed software set returns before
-an RTC update. `CLOCK_ADJTIME` admits this backend but remains disabled by default;
-profiles are unchanged.
-
-The [native regressions](../tests/host/test_clock_timekeeping.py) compile the
-actual pinned clock sources before and after the patch with deterministic timer
-and RTC dependencies. The [public adjustment fixture](../tests/nuttx-std/time-adjustment/README.md)
-checks Rust time reads and concurrent sleeps on a controlled MPS2-AN521 QEMU
-image. Its emulated reference does not qualify physical oscillator accuracy,
-RTC retention, suspend accounting, or other timer/adjustment backends.
-
-This is a local correction for the pinned NuttX revision, not yet submitted
-upstream. Remove it after selecting an upstream implementation with equivalent
-behavior and passing these regressions without the patch. The source ledger
-records its exact preimages, postimages and patch hash.
+Patch `0150` repairs the software clock using a cumulative 500 ppm correction budget; queries
+preserve pending correction, checked conversions reject invalid or overflowing requests, and
+failed adjustment does not update RTC. `CLOCK_ADJTIME` remains opt-in. The [native
+regressions](../tests/host/test_clock_timekeeping.py) and [public MPS2 QEMU
+fixture](../tests/nuttx-std/time-adjustment/README.md) cover the pinned implementation. Physical
+oscillator and RTC behavior need separate evidence. Remove the local patch when an equivalent
+upstream implementation passes those checks.
 
 ### ESP32-S3 periodic clock input
 
-Patch `0153` feeds the existing 16 MHz SYSTIMER counter to NuttX software
-timekeeping in scheduler-tick units. It applies to the periodic
-`ESP32S3_SYSTIMER_CLOCK` configuration and supports a continuous counter
-lifetime before rollover. Clock adjustment remains an explicit opt-in.
-
-QEMU patch `0003` preserves fractional SYSTIMER progress across reads by
-subtracting absolute tick positions. The unpatched emulator discarded a
-fractional tick on each read and slowed under dense sampling. The
-[ESP32-S3 clock fixture](../tests/nuttx-std/esp32s3-time/README.md) checks the
-patched clock against a separate emulated timer and documents reproduction.
-Remove these local patches when the pinned upstream replacements pass the
-same checks.
-
-Patch `0199` lets the ESP32-S3 performance timestamp API use the same periodic
-SYSTIMER counter when `ESP32S3_SYSTIMER_PERF` is selected. This avoids combining
-per-CPU Xtensa CCOUNT values in a shared overflow epoch. The fixed 16 MHz
-counter supplies both CPUs and does not require a new timer or recorder worker.
-The host clock regression compiles the native implementation and checks boot
-reads, the write-to-clear snapshot status, rollover of the low word, conversion
-and agreement with monotonic time. The direct snapshot write and inlined
-counter routine were compared on physical CoreS3 with both CPUs active. See
-the [shared clock measurements](nuttx-memory-qualification.md#shared-esp32-s3-diagnostic-clock)
-for the cycle costs and cross-core rollover test.
-The two-core tracker emulator also checks advancement and timestamp agreement
-across task migrations. Three boots passed the fixture. This is a local patch
-for the pinned NuttX revision. Remove the local patch when an upstream shared
-performance clock passes these checks.
+Patch `0153` supplies raw elapsed SYSTIMER time to periodic software timekeeping; QEMU patch
+`0003` preserves fractional tick progress across reads. The [clock
+fixture](../tests/nuttx-std/esp32s3-time/README.md) checks a separate emulated timer. Patch
+`0199` uses the same 16 MHz SYSTIMER for shared performance timestamps across CPUs when enabled.
+See [physical CoreS3 clock
+measurements](nuttx-memory-qualification.md#shared-esp32-s3-diagnostic-clock) for cycle cost and
+rollover controls. Retire each patch when the upstream replacement passes the corresponding
+test.
 
 ### CoreS3 board ownership
 
-CoreS3 uses NuttX's custom-board interface. Its eight native board files live in
-[`platform/nuttx/esp32s3/cores3/board/`](../platform/nuttx/esp32s3/cores3/board/), selected by the profile's
-`board-dir` declaration. The existing board identity and BSP resource mapping
-remain `esp32s3-m5-cores3`; the native selector is `ARCH_BOARD_CUSTOM` with that
-custom name. See [board inputs and outputs](build-system.md#inputs-and-outputs)
-for staging, source hashes and cache ownership.
-
-This retires board-only patches 0104, 0109, 0123, 0129 and 0143. The board portions
-of 0130, 0132 and 0145 move with them; those three patches retain their generic
-entropy, touchscreen and GPIO changes. The extracted C, headers, Kconfig and
-Make files preserve the previously prepared board bytes. Only the defconfig's
-board selection and path change for the supported interface. This is an ownership
-change, not new physical-device qualification.
+The [CoreS3 board](../platform/nuttx/esp32s3/cores3/board/) uses NuttX’s custom-board interface
+through `board-dir`. Board-only patches 0104, 0109, 0123, 0129 and 0143 were retired; generic
+portions of 0130, 0132 and 0145 remain. [Build input
+handling](build-system.md#inputs-and-outputs) tracks and validates native board sources.
 
 ### ARMv8-M startup stack transition
 
-Patch 0152 corrects `arm_initialize_stack()` when a separate interrupt stack
-is configured. The scheduler clock is already initialized on the primary
-startup path. The original helper selects PSP before moving MSP to the
-interrupt stack; an exception in that interval can put the hardware exception
-frame and the handler's C frames in overlapping memory. This caused an
-intermittent pre-shell hard fault in ordinary MPS2-AN521 firmware, independently
-of the diagnostics allocator notes.
+Patch `0152` installs the separate interrupt MSP and its limit before selecting the process
+stack. It guards the transition with saved/restored interrupt mask state. The [ARM std
+workflow](../.github/workflows/std-apps-self-hosted.yml) runs [compiler-output
+checks](../tools/check-armv8m-stack-handover.py) and ordinary boot/relaunch/heap lifecycle
+tests. The ordinary Pico 2 configuration compiles out this helper. Physical startup and all
+exception interleavings require separate qualification.
 
-The corrected helper saves and restores the caller's exact PRIMASK around the
-transition. It prepares PSP only when the caller still uses MSP, clears the
-old MSP limit, installs the interrupt MSP and its limit, then selects PSP and
-executes an immediate ISB. BASEPRI and unrelated CONTROL bits are unchanged.
-Installing the interrupt stack first also avoids the original overlapping
-stack interval for exceptions that PRIMASK cannot mask. The inline assembly
-declares its scratch registers as early-clobber outputs and declares its
-condition-code effects. It adds no worker, allocation, or retained runtime
-state.
-
-The [ARM std workflow](../.github/workflows/std-apps-self-hosted.yml) checks
-the actual MPS2-AN521 firmware disassembly with
-[`check-armv8m-stack-handover.py`](../tools/check-armv8m-stack-handover.py).
-It also recompiles the prepared startup source at `-O0` and `-Os`, with
-hardware stack limits enabled and disabled, using the native build's compile
-command and unchanged source/configuration. These passive checks require the
-guarded instruction order, matching saved/restored mask registers, the
-already-PSP branch, and the stack-limit sequence. The existing ordinary boot,
-relaunch, and heap-cycle workload remains the runtime check.
-
-The ordinary Pico 2 build keeps its existing configuration without a separate
-interrupt stack, so it compiles out this helper. Compiler-output checks and
-ordinary boot do not establish every interrupt
-interleaving, returning-NMI behavior, SMP startup, or physical-board behavior.
-The separate diagnostics timing/replay fixture builders use pristine pinned
-NuttX trees and do not apply this registered production patch series.
+[Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/upstream-patchsets.md#armv8-m-startup-stack-transition).
 
 ### Pico integration and limits
 
@@ -363,7 +296,7 @@ unless that maintenance access is intended. See
 
 ## Mbed TLS
 
-The native TLS HAL verifies the pinned Mbed TLS archive and applies the
+The shared TLS library verifies the pinned Mbed TLS archive and applies the
 [key-share patch](../upstream/mbedtls/patches/0001-bound-tls13-key-share-export.patch)
 in its private build directory. PSA stages the full output span it receives.
 The patch bounds that span to the selected public key representation, so

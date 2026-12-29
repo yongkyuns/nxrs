@@ -1,4 +1,4 @@
-# Profiles and overlays
+# Configure and build
 
 To run the same application on a different board, choose an application and target, such as `cargo nxrs build motion_tracker-cores3`. NXRS resolves the profile that supplies the board, drivers and named devices. Apply an overlay when you need a variation of an existing profile, such as a different device address or pin assignment.
 
@@ -6,28 +6,25 @@ Start by [inspecting a profile](#inspect-a-profile-before-changing-it). To edit 
 
 ## Application and target are separate inputs
 
-An application is a Cargo package. A target identifies the board or host OS. NXRS resolves the active configuration automatically. For a particular qualification build, this command plans an ESP32-S3 QEMU build of the standard-library demo.
+A Cargo application supplies code and dependencies. A target selects the board or OS and its
+default profile. An application can choose an existing alternative in `targets.toml`.
+Qualification profiles are explicit.
 
 ```sh
+cargo nxrs targets --all
+cargo nxrs build event_demo-cores3
 cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 ```
 
-The same application can be built with a different profile without adding board branches to its `main()` function.
+| Input | Location |
+| --- | --- |
+| Platform default | `platform/<os>/profile.toml` or `platform/nuttx/<family>/<board>/profile.toml` |
+| Product variant | Platform `profiles/` directory |
+| Test configuration | `tests/profiles/` |
+| Overlay | Ordered TOML change selected by profile or command |
 
-`cargo nxrs targets` lists app-target build targets. Use `cargo nxrs build event_demo-cores3` or `cargo nxrs build --app event-demo --target cores3`. An application can select a different target configuration in its `targets.toml`. Use a named qualification target such as `std_demo-esp32s3_qemu_mock` when testing a particular configuration. `cargo nxrs targets --all` lists these additional targets.
-
-| Selection | Meaning | Where to find it |
-| --- | --- | --- |
-| Platform | A supported host OS or board with a default configuration | Its directory’s `profile.toml` |
-| Named product profile | A specific board/product configuration, optionally inheriting another profile | Its platform’s `profiles/` directory |
-| Qualification profile | A deliberate input for a particular test or emulator setup | `tests/profiles/` |
-| Overlay | An ordered addition to profile settings or device composition | A TOML overlay selected by the profile or command |
-
-Host profiles live under `platform/<os>/`. NuttX board profiles live under
-`platform/nuttx/<mcu-family>/<board>/`. The board directory name, such as `cores3`,
-is the platform selector used in build commands.
-
-An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `release` optimization profiles. A name ending in `mock` describes the selected test inputs, not the implementation of every dependency in the image.
+The equivalent named build options are `--app event-demo --target cores3`. See [build
+selection](../../docs/build-system.md).
 
 ## Configuration responsibilities
 
@@ -49,8 +46,7 @@ tutorial also shows how to replace the sensor model and exercise all four sensor
 and bus combinations in QEMU or the browser.
 
 <figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-profile-composition.svg" alt="Profiles and ordered overlays resolve resources, physical devices, and logical aliases into native configuration and typed Rust access.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-profile-composition-dark.svg" alt="Profiles and ordered overlays resolve resources, physical devices, and logical aliases into native configuration and typed Rust access.">
+  <img src="../../docs/assets/nxrs-profile-composition.svg" alt="Profiles and ordered overlays resolve resources, physical devices, and logical aliases into native configuration and typed Rust access.">
   <figcaption>One resolved configuration connects native resource registration and Rust device construction. Application behavior remains in source code. <a href="../../docs/assets/nxrs-profile-composition.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -58,41 +54,25 @@ The composition schema is implemented for the device families listed in the [com
 
 ## Find supported settings
 
-The [profile settings reference](../../docs/profile-settings.md) lists common
-keys, types, defaults and native resource choices. A name under `resources` or
-`devices` is chosen by the product. Its record contains common keys such as
-`binding`, `frequency` and `compatible`.
-
-Discover the available options for your board, then inspect a single field.
-The second command returns the resource bindings supported by CoreS3.
+The [profile settings reference](../../docs/profile-settings.md) describes keys, defaults and
+resource bindings. Discover the choices for the selected board:
 
 ```sh
 cargo nxrs profile discover --platform cores3
 cargo nxrs profile discover --platform cores3 --field resources.sensor_bus.binding
 ```
 
-The discovery report includes HAL providers, supported device and bus combinations,
-and the BSP's pin settings. Pass `--manifest-path` for a product-owned device
-catalogue and repeat the same `--overlay` selections as your build.
-
-In Zed or VS Code, use a TOML language server that supports JSON Schema, such as
-[Tombi](https://tombi-toml.github.io/tombi/) or [Taplo](https://taplo.tamasfe.dev/).
-The repository's schema associations provide completion, field descriptions and
-validation for profiles and overlays. The common schemas include the SDK's
-available hardware choices. To narrow the choices to a selected board or
-external product, export a contextual schema beside the TOML file:
+Use the same `--manifest-path` and `--overlay` selections as your build. Zed or VS Code can use
+the checked-in TOML JSON Schema associations. For board-specific completion, generate a
+contextual overlay schema:
 
 ```sh
 cargo nxrs profile schema --platform cores3 --overlay-schema > local-overlay.schema.json
 ```
 
-Put `#:schema ./local-overlay.schema.json` at the top of an overlay when the
-schema is in the same directory. Use `--manifest-path` if the product uses its
-own catalogue. Omit `--overlay-schema` for a full profile. Regenerate the file
-when its selected board or catalogue changes. The schema checks authored values,
-while the normal resolver checks inherited values, shared hardware claims and
-native settings. In `cargo nxrs config`, the profile inspector also shows field
-help and permitted values.
+Add `#:schema ./local-overlay.schema.json` to the overlay. Omit `--overlay-schema` for a full
+profile. Regenerate after changing the board or catalogue. The resolver validates the complete
+inherited configuration and physical claims.
 
 ## Inspect a profile before changing it
 
@@ -109,7 +89,7 @@ Read the result in this order:
 1. Confirm the profile, target and board.
 2. Check `hardware.hal` for selected providers and `hardware` for controllers, devices, aliases and wake signals.
 3. Check `setting-sources` for the files supplying each value, `build-policy` for compiler and native choices, and `resource-budgets` for native entry stack and priority.
-4. Run `cargo nxrs config check` with the same selections to validate native Kconfig. After a build, inspect `resolved.config` and the [build outputs](build-system.md#read-the-build-output).
+4. Run `cargo nxrs config check` with the same selections to validate native Kconfig. After a build, inspect `resolved.config` and the [build outputs](profiles.md#build-workflow-read-the-build-output).
 
 The report describes declared configuration and its sources. Required hardware still needs target testing. Profile inspection uses `--platform` even with an explicit profile name. Default profiles live under [platform](../../platform/), test profiles under [tests/profiles](../../tests/profiles/).
 
@@ -268,19 +248,130 @@ cargo nxrs build event_demo-cores3
 
 **Saved; sync failed** means the source edits are already present. Fix the reported compiler, SDK, or preparation problem, then press `S` again in review to retry. External source edits require reopening the selection before publishing another draft. If a source publication was interrupted, run `cargo nxrs config recover` before reopening. A save with no changes leaves sources and the existing build cache untouched.
 
+<span id="build-workflow-build-workflow"></span>
+<span id="build-workflow"></span>
+<span id="build-workflow-choose-the-right-command"></span>
+<span id="build-workflow-know-which-input-owns-a-decision"></span>
+<span id="build-workflow-next-steps"></span>
+
+## Build and inspect firmware
+
+Build with the selected profile and overlays. The frontend prepares and validates native and Rust inputs, compiles the chosen application and records the resulting artifacts.
+
+<span id="build-workflow-follow-a-nuttx-build"></span>
+
+### Follow a NuttX build
+
+<figure class="architecture-art">
+  <img src="../../docs/assets/nxrs-build-workflow.svg" alt="Application source, Cargo dependencies and a resolved profile feed target preparation, Cargo compilation, NuttX linking and artifact checks.">
+  <figcaption>The build combines source and configuration into an image. The profile describes hardware and build inputs; the application still owns its runtime topology. <a href="../../docs/assets/nxrs-build-workflow.svg">Open SVG</a>.</figcaption>
+</figure>
+
+1. **Resolve the application and profile.** Read firmware metadata, profile inheritance, ordered overlays, supported bindings, and required capabilities. Validate target compatibility and resource conflicts.
+2. **Prepare the target inputs.** Use the pinned native sources and [registered upstream patches](../../docs/upstream-patchsets.md#what-nxrs-changes). Configure NuttX and its generated headers, then select the matching Rust standard-library sources, compiler, and target settings.
+3. **Resolve and compile the Cargo graph.** Cargo chooses dependencies and features. Shared preparation supplies validated device declarations and the consumed native helpers. Package adapters check those prepared inputs before using them.
+4. **Link the firmware.** The Rust executable and configured NuttX build become the target image. Entry metadata registers the selected application command.
+5. **Check and record the result.** Inspect the resulting configuration, ABI and source selection, symbols, image layout, and provenance. A successful build produces artifacts for the separate emulator or board execution step.
+
+The frontend and its build-support dependencies run on your computer. The firmware runs the application and the code retained in the final link. Inspect the image when you need to account for that code.
+
+<span id="build-workflow-inspect-before-compiling"></span>
+
+### Inspect before compiling
+
+With the tutorial package beside the NXRS checkout, inspect its profile and build plan.
+
+```sh
+cargo nxrs profile --platform esp32s3-qemu-mock --manifest-path ../my-firmware/Cargo.toml
+cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock --dry-run
+```
+
+The first command prints the resolved profile, including source paths and any composition information. The second prints the selected binary, shell command, backend, output directory, and deployment inputs. For the first tutorial application, the default output is `target/build/hello-esp32s3_qemu_mock/`.
+
+A dry run catches selection and profile errors without compiling. Its dependency resolution remains `pending`; driver, resource, and model feature requests are not yet a completed Cargo result. It does not resolve native Kconfig, check that the target compiler is installed, prove that an image links, or verify attached hardware. Use `cargo nxrs config check` with the same application/profile selections to check effective native settings before the real build and target execution.
+
+Use `cargo nxrs config --help` for native editing and inspection, and `cargo nxrs build --help` for build switches. [Configure NuttX](profiles.md#configure-nuttx) explains prerequisites, the editing cycle, and where settings are saved. Persistent product settings belong in the profile and its overlays; inspection and subsequent builds consume those same inputs. Diagnostic Kconfig and ABI command-line overrides remain qualification tools.
+
+<span id="build-workflow-read-the-build-output"></span>
+
+### Read the build output
+
+The default directory is `target/build/<app-target>/`. `--out` selects a different directory relative to the NXRS root. Keep separate output directories for concurrent builds.
+
+| NuttX output | Use it to answer |
+| --- | --- |
+| `nuttx/nuttx` | Which linked ELF was produced? |
+| `nuttx/<profile image name>` | Which image should the matching boot or flashing procedure load? |
+| `resolved-profile.json` | Which profile inputs and resolved target configuration were handed to Cargo? |
+| `resolved.config` | Which NuttX settings were effective after Kconfig resolution? |
+| `provider-selection.json` | Which bindings, Cargo selections, and prepared resources were recorded? |
+| `cargo-messages.jsonl` | Which compiler artifacts did Cargo report? |
+| `std-source.json`, `abi-report.json` | Which standard-library source and ABI checks were used? |
+| `nuttx-patches.json`, `nuttx-apps-patches.json`, `std-patch.json` | Which patches were applied to NuttX, NuttX Apps, Rust `std`, and `libc`? |
+| `image-size.txt`, `image-layout.txt`, `provenance.txt` | What was linked, where was it placed, and which build inputs produced it? |
+
+ESP32-S3 and signed MCUboot builds also record their applicable patches in `esp-hal-patches.json` and `mcuboot-patches.json`, respectively. For the scope and rationale of the patches, see [Upstream patchsets and provenance](../../docs/upstream-patchsets.md).
+
+The image filename is profile-specific. The tutorial creates `nuttx.merged.bin` for ESP32-S3 QEMU; a different board or bootloader can require another image. Use the profile's board instructions instead of renaming an artifact.
+
+Bindings listed in `provider-selection.json` are not by themselves a list of code retained in the image. A profile can make a capability available without your application consuming it. Use Cargo artifact records and final image inspection for dependency and footprint questions.
+
+<span id="build-workflow-rebuild-after-a-change"></span>
+
+### Rebuild after a change
+
+Repeat the normal build command after editing source. Cargo and Make still run; they decide which compilation units need rebuilding. Compatible builds retain their compilation output, prepared native trees, and private SDK work. Generated files keep their timestamps when their contents do not change.
+
+Profile, compiler, SDK, patch, or other configuration changes can invalidate retained state automatically. Each build regenerates its success evidence. A failed or interrupted rebuild does not leave a current successful qualification bundle behind.
+
+Use `--clean` when you intentionally need a fresh build or the frontend requests it for inconsistent retained state:
+
+```sh
+cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock --clean
+```
+
+Clean the selected output through the frontend. Its ownership checks protect unrelated directories. Do not edit generated native headers, resolved configuration, or prepared helper files as a way to configure the product; change the owning source or profile and rebuild.
+
+<span id="build-workflow-keep-an-application-outside-the-sdk"></span>
+
+### Keep an application outside the SDK
+
+The first tutorial already uses an independent Cargo workspace. Its source, manifest, and lockfile belong to the application. The NXRS checkout supplies profiles, tool integration, and pinned native inputs.
+
+Run `cargo nxrs` from that checkout and pass the external manifest. Relative `--manifest-path`, `--out`, and other build paths are resolved against the selected NXRS root. The controller also accepts `--workspace-root <path>` before its subcommand for an explicitly selected SDK checkout; this does not install the repository Cargo alias in unrelated directories.
+
+As you add NXRS packages, declare normal Cargo dependencies using the actual package names and paths. Portable package checks can use Cargo directly. Selected NuttX builds use the frontend so their Cargo adapters receive a verified resolved profile and native preparation. Detached host consumers that need a profile provide `NXRS_SDK_ROOT` as described in the [external-consumer reference](../../docs/build-system.md#external-applications-and-package-boundaries).
+
+A product workspace can select its own composition package with `workspace.metadata.nxrs.device-catalogue`. Declare that package as a direct application dependency with the capability features the application consumes. Pass the same external `--manifest-path` to profile inspection and builds so both use that catalogue. Driver discovery supports local path packages, including workspace-inherited dependencies. See [product-owned catalogues](../../platform/device/README.md#own-the-catalogue-in-an-external-product) for the declarations and typed factory requirements.
+
+<span id="build-workflow-optional-sdks-and-deployment"></span>
+
+### Optional SDKs and deployment
+
+Features that use the TLS or detector SDKs have explicit preparation commands:
+
+```sh
+cargo nxrs fetch tls
+cargo nxrs fetch detector
+```
+
+Run them when the selected capability's guide calls for them. They prepare pinned sources for those integrations; neither is required by the introductory `hello` application. Ordinary Cargo dependency downloads and board-specific tool installation remain separate setup steps.
+
+Signed product profiles require signing, verification-root, version, and security-counter inputs. Follow the [firmware update reference](../../docs/firmware-updates.md) for that lifecycle. Building and packaging produce artifacts; flashing, provisioning, and emulator execution are separate operations.
+
 ## Device instances
 
 Driver availability and physical instances are separate. Several instances can use the same driver, but each physical endpoint needs its own configured identity and ownership. The available acquisition API depends on the capability.
 
-The [peripheral composition reference](../../docs/peripheral-composition.md) contains the schema and concrete device examples. The [static-device design](../../docs/static-device-composition.md) describes named devices and ownership. Keep those implementation details separate from the basic application/build workflow.
+The [peripheral composition reference](../../docs/peripheral-composition.md) contains the schema and concrete device examples. The [static-device design](../../docs/peripheral-composition.md#static-device-composition) describes named devices and ownership. Keep those implementation details separate from the basic application/build workflow.
 
 References and aliases point to configured objects. They do not independently acquire the hardware. The capability's acquisition method establishes an active lifetime and can report busy, unsupported, or initialization failure. Two aliases for the same physical device share ownership state; separate configured devices can have independent lifetimes while sharing a serialized bus.
 
 Keep the logical alias stable when changing a supported chip or its board wiring.
 The application can keep using the same capability API if the replacement meets
 its requirements. These capability groups are not yet a complete physical device
-tree. See [ownership checks](../../docs/static-device-composition.md#permanent-device-objects-and-temporary-sessions)
-and [how devicetree enables reuse](../../docs/static-device-composition.md#portability-and-the-zephyr-comparison).
+tree. See [ownership checks](../../docs/peripheral-composition.md#static-device-composition-permanent-device-objects-and-temporary-sessions)
+and [how devicetree enables reuse](../../docs/peripheral-composition.md#static-device-composition-portability-and-the-zephyr-comparison).
 
 ### Named LED access
 

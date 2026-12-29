@@ -1,4 +1,4 @@
-# Testing and debugging
+# Testing and troubleshooting
 
 A host test can reproduce a parser error quickly. A board test can show whether that same program wakes when a real device signals. Each tells you something different about the fault. Start with the smallest test that exercises the behavior in question, then move to the target for things the host cannot observe.
 
@@ -37,7 +37,7 @@ The small application template is tested independently:
 cargo test --locked --manifest-path website/examples/basic-firmware/Cargo.toml --all-targets
 ```
 
-The [test index](../../tests/README.md) lists additional suites and prerequisites. Use the owning package's tests when changing a driver, HAL, or service.
+The [firmware test coverage matrix](../../docs/test-coverage.md) maps each driver, HAL, service and application to its CI fixtures and remaining physical tests. The [test index](../../tests/README.md) lists suite prerequisites.
 
 The camera and storage cases enable optional software features. The UDP case exercises ordinary Rust sockets over host loopback.
 
@@ -78,7 +78,7 @@ Use synchronization or controlled injected failures to reach these states. A sle
 
 ## Build and run firmware
 
-Start with the [ESP32-S3 QEMU walkthrough](firmware.md) to check the firmware image and shell entry with a small program. Use the [NuttX simulator guide](../../docs/nuttx-sim.md) when you need its host-native or browser kernel fixtures. For a Nordic target, see the [Renode qualification](../../tests/nuttx-std/renode/README.md). For other emulated targets, choose the matching [QEMU qualification](../../docs/nuttx-qemu.md).
+Start with the [ESP32-S3 QEMU walkthrough](firmware.md) to check the firmware image and shell entry with a small program. Use the [NuttX simulator guide](../../docs/emulation.md#nuttx-sim) when you need its host-native or browser kernel fixtures. For a Nordic target, see the [Renode qualification](../../tests/nuttx-std/renode/README.md). For other emulated targets, choose the matching [QEMU qualification](../../docs/emulation.md#nuttx-qemu).
 
 The first-firmware runner checks source creation, a host run, a target boot, a greeting edit, and the worker extension. Each step names the image and checks the application output and exit status. For your own application, begin with an equally small witness before adding the full device workload.
 
@@ -99,7 +99,7 @@ Reduce the failure to a small reproducible case. Preserve the original error whi
 | Event processing | Offered/admitted/rejected work, sequence information, and owner state |
 | Shutdown | Last completed transition, outstanding waits/callbacks, and join result |
 
-The [build output guide](build-system.md#read-the-build-output) identifies the configuration and provenance files to retain. Treat a successful earlier build as a different result if the current command failed.
+The [build output guide](profiles.md#build-workflow-read-the-build-output) identifies the configuration and provenance files to retain. Treat a successful earlier build as a different result if the current command failed.
 
 ## Measure resources
 
@@ -112,3 +112,132 @@ The [editor guide](../../docs/editor-setup.md) covers Rust and clangd configurat
 For Zed, `cargo nxrs editor host` selects the current host profile, and `cargo nxrs editor status` reports the active choice. For an in-workspace NuttX application, build first and use `cargo nxrs editor --build-dir <output-directory>` with that completed build. The command updates this checkout's Zed rust-analyzer settings; the current prepared-target editor path requires an application inside the NXRS workspace.
 
 Keep the editor target consistent with the build you are diagnosing. A dimmed module or missing generated header can indicate the wrong editor profile rather than a missing firmware implementation.
+
+<span id="troubleshooting-troubleshooting"></span>
+
+## Troubleshooting
+
+<span id="troubleshooting-find-the-failing-boundary"></span>
+
+### Find the failing boundary
+
+| Where it fails | First check | Continue with |
+| --- | --- | --- |
+| Before the frontend runs | Working directory, Cargo alias, and Rust installation | [Getting started](getting-started.md) |
+| During selection | Manifest, profile name, required capabilities, and overlay order | [Profiles and overlays](profiles.md) |
+| During target preparation | Pinned sources, toolchain, SDK, Kconfig tools, and Python environment | [Building for NuttX](firmware.md#prepare-ubuntu) |
+| During compilation or linking | The first compiler/linker error and selected target | [Build workflow](profiles.md#build-workflow) |
+| After boot | Loaded image, NSH command, and complete boot log | [Firmware tutorial](firmware.md#boot-qemu) |
+| During device I/O or shutdown | Resource ownership and the capability's error/lifecycle contract | [Drivers and HALs](hardware.md) and [Services](services.md) |
+
+Change one input at a time. Keep the failed command and original output so you can tell whether the next attempt addresses the same problem.
+
+<span id="troubleshooting-cargo-nxrs-is-not-recognized"></span>
+
+### `cargo nxrs` is not recognized
+
+Run it from the NXRS repository root and check that `.cargo/config.toml` is present. It is a repository Cargo alias. For external applications, keep the application in its own workspace and pass its manifest to the frontend from the NXRS checkout.
+
+`cargo nxrs --help` checks whether the build frontend can run. If `cargo` is missing too, finish the Rust installation and open a shell whose `PATH` includes the installed toolchain.
+
+<span id="troubleshooting-a-host-example-requests-a-board-or-device"></span>
+
+### A host example requests a board or device
+
+The introductory `hello`, `worker`, and `std-demo` examples do not need a hardware profile. Compare your command with the [example you meant to run](examples.md#choose-an-example-by-task).
+
+Remove an old `NXRS_PLATFORM` assignment when returning to standard-library-only tests. When using a HAL, select the intended host or hardware profile explicitly.
+
+<span id="troubleshooting-a-hal-is-unavailable"></span>
+
+### A HAL is unavailable
+
+Check the selected profile and its capability bindings. Without a profile, the HAL exposes its portable contract and leaves hardware implementations unbound. Confirm that the required OS implementation and resources are included in the selected configuration.
+
+See [Profiles and overlays](profiles.md) and the HAL's module documentation.
+
+Distinguish an unbound capability from a configured device that failed to initialize. Optional software functions such as file replay or queued recording have their own Cargo features and explicit constructors. Enabling a hardware profile does not enable every software feature, and an absent device must not silently become mock data.
+
+<span id="troubleshooting-a-profile-or-overlay-is-rejected"></span>
+
+### A profile or overlay is rejected
+
+Run `cargo nxrs profile --platform <name>` with the profile from the failing build. Pass the same external `--manifest-path` if you used one, and repeat the `--overlay` arguments in order. Check for unknown keys, removed aliases, missing resources, and conflicts in device addresses or native pin claims.
+
+Changing a device `compatible` or a resource `binding` replaces the complete record. Supply the required fields for the replacement. Changing a wake table or resource Kconfig table replaces that table as a unit. An overlay cannot change the OS, target, BSP, or composition mode; create a named profile for those changes.
+
+<span id="troubleshooting-cargo-reports-missing-or-stale-prepared-nuttx-inputs"></span>
+
+### Cargo reports missing or stale prepared NuttX inputs
+
+Repeat the same `cargo nxrs build` to regenerate the headers, target configuration, and resource archives. If the error occurs only in Zed, point the editor at the completed build using [Editor setup](testing.md#editor-setup).
+
+Do not copy a receipt from another target or edit generated files to silence the error. If you are configuring an editor, select the completed build as described in [Testing and debugging](testing.md#editor-setup).
+
+<span id="troubleshooting-a-rust-target-compiler-or-linker-is-missing"></span>
+
+### A Rust target, compiler, or linker is missing
+
+Install the target's prerequisites, then check the toolchain selected by the build frontend. The host Rust compiler is separate from an MCU SDK. Use the versions recorded in the [Rust/NuttX integration guide](../../docs/nuttx-std.md).
+
+The pinned ESP32-S3 tutorial bundle requires Linux x86-64. Its installer and the active Python environment are both part of the setup. If a host build unexpectedly invokes the Xtensa compiler, open a fresh shell: the emulator environment should be sourced only inside the tutorial's subshell.
+
+<span id="troubleshooting-cargo-reports-a-lockfile-change"></span>
+
+### Cargo reports a lockfile change
+
+`--locked` rejects dependency-resolution changes. When deliberately changing a manifest, regenerate its lockfile with Cargo, review it, and restore locked builds. The introductory example has its own lockfile, separate from the NXRS workspace.
+
+<span id="troubleshooting-the-image-or-emulator-cannot-be-found"></span>
+
+### The image or emulator cannot be found
+
+Check that the build completed and use the output directory for the application and profile you built. When using the installed ESP32-S3 tools, source `target/qemu-tools/environment.sh` inside the QEMU subshell shown in [Building for NuttX](firmware.md#boot-qemu). This keeps target-compiler environment changes out of later host commands.
+
+ARM MPS2 and ESP32-S3 use different emulator binaries and image formats. The first-firmware tutorial uses ESP32-S3; the [QEMU reference](../../docs/emulation.md#nuttx-qemu) describes the other target setup.
+
+<span id="troubleshooting-nsh-runs-an-old-application-or-cannot-find-the-command"></span>
+
+### NSH runs an old application or cannot find the command
+
+Check `[package.metadata.nxrs.firmware]` for the shell command name. Cargo package names, Rust binary names, and NSH command names can differ. For example, the repository's `std-demo` binary registers the `std_demo` command.
+
+Stop the old emulator, confirm the new build succeeded, and boot the exact image from that build. A running emulator keeps executing the previously loaded image. Check the NSH exit status with `echo $?` after invoking the command, and keep startup output if it fails before printing the expected result.
+
+<span id="troubleshooting-a-peripheral-does-not-respond"></span>
+
+### A peripheral does not respond
+
+Check board wiring, BSP initialization, device registration, the resolved resource bindings, and the device's expected identity. Inspect the owning HAL's I/O and readiness errors before changing service behavior.
+
+`ls /dev` in NSH checks whether an endpoint was registered. It does not establish electrical wiring, bus address, pin routing, or successful device initialization. Compare the profile with the board schematic and run the owning device's acquisition test. A configured interrupt failure should remain visible instead of being treated as an implicit request for polling.
+
+<span id="troubleshooting-a-queue-fills-or-an-owner-stops-making-progress"></span>
+
+### A queue fills or an owner stops making progress
+
+Record offered, accepted, rejected, and completed work separately. Check the queue capacity, handler duration, blocking I/O, and scheduling priorities. Increasing capacity absorbs a larger burst but does not fix a producer that permanently outruns its consumer.
+
+A blocked `send` waits for capacity. Check that the consumer can run and that no circular wait prevents it from draining. For a nonblocking policy, account for the returned rejected value and report the failure according to the application's contract. [Services and concurrency](services.md) explains the delivery choices.
+
+<span id="troubleshooting-shutdown-hangs"></span>
+
+### Shutdown hangs
+
+Check which component still owns a sender, blocking I/O operation, callback, or worker. A shutdown path must wake waits and join producers before releasing the resources they use. [Services and concurrency](services.md) describes the ownership pattern.
+
+A `Stop` command can wait behind a full data inbox. Closing one sender does not disconnect a channel while other sender clones remain. Check the capability's explicit cancellation path and retained terminal error before assuming that dropping a handle has joined its worker.
+
+<span id="troubleshooting-performance-differs-from-a-report"></span>
+
+### Performance differs from a report
+
+Compare the hardware, image, compiler settings, clocks, memory placement, workload, and measurement method. Use the test commands attached to the relevant report.
+
+Read loss and throughput together, and distinguish allocated stack from observed stack use. A smaller configured stack is not evidence that a workload fits. [Performance and memory](performance.md) gives a measurement checklist and links the relevant fixtures.
+
+<span id="troubleshooting-report-a-problem"></span>
+
+### Report a problem
+
+Include a small reproducer and the setup information listed above. Use [GitHub issues](https://github.com/yongkyuns/nxrs/issues) for bugs and the repository's [security policy](../../SECURITY.md) for vulnerability reports. Remove credentials and private device data from logs before sharing them.

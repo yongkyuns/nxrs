@@ -7,7 +7,7 @@ on:
       - 'service/person-detection/**'
       - 'service/navigation/proto/**'
       - 'docs/detection-protocol*'
-      - 'docs/remote-monitoring.md'
+      - 'docs/design-history.md'
       - 'docs/monitoring-api.json'
       - '.github/workflows/monitoring-core.yml'
   workflow_dispatch:

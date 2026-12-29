@@ -142,9 +142,8 @@ pub fn parse_command(text: &str) -> Result<Command, ParseError> {
 
 ## Separate admission from completion
 
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-controller-command.svg" alt="The caller admits a command to a two-slot inbox and receives a completion ticket. One owner handles the command and replies. To stop, close the sole sender, drain accepted commands, request output off and join; the returned object retains the output and any off error." loading="lazy">
-  <img class="theme-dark" src="../../docs/assets/nxrs-controller-command-dark.svg" alt="The caller admits a command to a two-slot inbox and receives a completion ticket. One owner handles the command and replies. To stop, close the sole sender, drain accepted commands, request output off and join; the returned object retains the output and any off error." loading="lazy">
+<figure class="architecture-art architecture-art--detail">
+  <img src="../../docs/assets/nxrs-controller-command.svg" alt="The caller admits a command to a two-slot inbox and receives a completion ticket. One owner handles the command and replies. To stop, close the sole sender, drain accepted commands, request output off and join; the returned object retains the output and any off error." loading="lazy">
   <figcaption>Admission returns a ticket; the owner completes it after handling the command. Shutdown closes the existing input path and joins the same owner. A synchronous output call must return for shutdown to finish. <a href="../../docs/assets/nxrs-controller-command.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -391,6 +390,6 @@ to switch the simulated LED from Home Assistant.
 
 Start by defining the new command, its result, and how failure affects later commands. Keep output operations in the controller. If you add a recorder or network worker, decide how much work it can queue and when it reports success.
 
-[Designing an application](designing-applications.md) covers those choices. [Networking and storage](io.md) links the existing I/O contracts, and [Testing and debugging](testing.md) explains how to move from controlled fixtures to target and physical-device evidence.
+[Designing an application](services.md#designing-an-application) covers those choices. [Networking and storage](standard-library.md#networking-and-storage) links the existing I/O contracts, and [Testing and debugging](testing.md) explains how to move from controlled fixtures to target and physical-device evidence.
 
 [Observe a PWM output](pulse-controller.md) adds a continuous stream of GPIO notifications and runs on WROOM and Pico 2 W.

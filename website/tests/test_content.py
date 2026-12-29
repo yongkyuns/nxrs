@@ -27,12 +27,12 @@ class ContentTests(unittest.TestCase):
         self.assertTrue(all(section['title'] and section['pages'] for section in self.config['sections']))
         self.assertEqual(Counter(grouped), Counter(guides))
         self.assertEqual(self.config['sections'][0]['pages'],
-                         ['start-here', 'getting-started', 'first-application', 'firmware'])
+                         ['start-here', 'getting-started', 'first-application', 'firmware', 'overview'])
 
     def test_all_guide_sources_have_navigation(self):
         sources = {path.stem for path in (ROOT / 'website/guide').glob('*.md')}
         self.assertEqual(sources, {key for key, _, _ in self.config['guides']})
-        self.assertTrue({'motivation', 'start-here', 'status', 'examples', 'standard-library', 'io'} <= sources)
+        self.assertTrue({'overview', 'start-here', 'status', 'examples', 'standard-library'} <= sources)
 
     def test_reading_path_links_exist(self):
         md = MarkdownIt('commonmark')
@@ -74,7 +74,7 @@ class ContentTests(unittest.TestCase):
 
     def test_default_guide_is_domain_neutral(self):
         for name in ('start-here', 'getting-started', 'first-application', 'overview',
-                     'standard-library', 'services', 'hardware', 'io', 'profiles', 'firmware'):
+                     'standard-library', 'services', 'hardware', 'profiles', 'firmware'):
             text = (ROOT / 'website/guide' / f'{name}.md').read_text()
             if name == 'overview':
                 # These two worked paths use concrete devices to show the hardware boundary.

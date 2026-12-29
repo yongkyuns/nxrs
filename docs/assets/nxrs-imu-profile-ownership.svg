@@ -3,36 +3,38 @@
   <desc id="description">The application owns its event inbox and session handle and opens the primary IMU through the generated device bindings. The profile and ordered overlays select the chip, bus and wake source at build time. The profile resolver uses the BSP resource mapping to derive both the typed Rust endpoint bindings and native Kconfig requirements. The NuttX build combines these requirements and explicit profile settings with the board defconfig, runs olddefconfig, checks the effective configuration and compiles the selected upper halves. The generated device bindings create the typed static HAL instance. During acquisition, the HAL owns the active device, worker, exclusive lease and cancellation pipe. The selected BMI270 or LSM6DSO driver owns its bus adapter and uses the injected delay. The I2C or SPI resource adapter owns its NuttX file descriptor. The I2C character driver receives I2CIOC_TRANSFER and dispatches to an i2c_master_s transfer callback. The SPI character driver receives SPIIOC_TRANSFER and drives a spi_dev_s through lock, select and exchange callbacks. For this demo both lower halves call the fixture sensor register and FIFO model. The HAL owns either the BMI270 GPIO interrupt handle, backed by the fixture edge, or the LSM6DSO periodic deadline, backed by an OS timed wait. Each image selects one combination. Physical boards register their controller lower halves and configure pins.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
-      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
     <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
       <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
-      <feFlood flood-color="#24374A" flood-opacity="0.055" result="shadow-color"/>
+      <feFlood flood-color="var(--shadow)" flood-opacity="0.055" result="shadow-color"/>
       <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
       <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <style>
+      :root { --canvas: #FCFDFE; --surface: #FFFFFF; --group: #F4F7FB; --border: #D7E1EB; --groupBorder: #CCD9E6; --ink: #203042; --secondary: #596B7D; --line: #8A9CAF; --blue: #73B9E2; --orange: #F08A4B; --shadow: #24374A; }
+      @media (prefers-color-scheme: dark) { :root { --canvas: #10161F; --surface: #1A2533; --group: #141E2B; --border: #34465A; --groupBorder: #3B5066; --ink: #E5EDF5; --secondary: #ACBDCE; --line: #8199B1; --blue: #83C5EA; --orange: #F2A06A; --shadow: #000000; } }
       text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
-      .card { fill: #FFFFFF; stroke: #D7E1EB; stroke-width: 1.2; }
-      .label { fill: #203042; font-weight: 500; letter-spacing: -0.4px; }
-      .subtitle { fill: #596B7D; font-size: 18px; }
-      .edge { fill: none; stroke: #8A9CAF; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
-      .edge-label { fill: #596B7D; font-size: 16px; }
+      .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+      .label { fill: var(--ink); font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: var(--secondary); font-size: 18px; }
+      .edge { fill: none; stroke: var(--line); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: var(--secondary); font-size: 16px; }
     </style>
   </defs>
-  <rect width="800" height="1440" rx="24" fill="#FCFDFE"/>
+  <rect width="800" height="1440" rx="24" fill="var(--canvas)"/>
 
   <g id="node-app" data-panel="true">
     <rect x="24" y="20" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="39" y="40" width="4" height="64" rx="2" fill="#73B9E2"/>
+    <rect x="39" y="40" width="4" height="64" rx="2" fill="var(--blue)"/>
     <text x="200" y="52" text-anchor="middle" class="label" font-size="22">Application</text>
     <text x="200" y="79" text-anchor="middle" class="subtitle">Owns inbox · session handle</text>
     <text x="200" y="104" text-anchor="middle" class="subtitle">Requests settings + sink</text>
   </g>
   <g id="node-profile" data-panel="true">
     <rect x="424" y="20" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="439" y="40" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <rect x="439" y="40" width="4" height="64" rx="2" fill="var(--orange)"/>
     <text x="600" y="52" text-anchor="middle" class="label" font-size="22">Profile + overlay</text>
     <text x="600" y="79" text-anchor="middle" class="subtitle">Compatible · bus binding · wake</text>
     <text x="600" y="104" text-anchor="middle" class="subtitle">Kconfig values &amp; requirements</text>
@@ -69,10 +71,10 @@
   <text x="216" y="452" text-anchor="start" class="edge-label">open()</text>
   <path id="edge-native-config-nuttx" data-from="native-config" data-to="nuttx" d="M776 380 H788 V954 H778" class="edge" stroke-dasharray="4 6"/>
 
-  <g id="group-hal"><rect x="24" y="480" width="752" height="419" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="515" class="label" font-size="21">IMU HAL (hal/imu) · active acquisition</text></g>
+  <g id="group-hal"><rect x="24" y="480" width="752" height="419" rx="21" fill="var(--group)" stroke="var(--groupBorder)" stroke-width="1.2"/><text x="48" y="515" class="label" font-size="21">IMU HAL (hal/imu) · active acquisition</text></g>
   <g id="node-session" data-panel="true">
     <rect x="48" y="529" width="704" height="88" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="63" y="549" width="4" height="48" rx="2" fill="#73B9E2"/>
+    <rect x="63" y="549" width="4" height="48" rx="2" fill="var(--blue)"/>
     <text x="400" y="561" text-anchor="middle" class="label" font-size="22">Instance + session</text>
     <text x="400" y="588" text-anchor="middle" class="subtitle">Active device · lease · worker · cancel pipe · sink</text>
   </g>
@@ -106,7 +108,7 @@
   <text x="313" y="909" text-anchor="middle" class="edge-label">I²C or SPI</text>
   <path id="edge-wake-wake-upper" data-from="wake" data-to="wake-upper" d="M581 753 V915 H644 V933" class="edge"/>
 
-  <g id="group-nuttx"><rect x="24" y="935" width="752" height="459" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="48" y="970" class="label" font-size="21">NuttX · selected upper and lower halves</text></g>
+  <g id="group-nuttx"><rect x="24" y="935" width="752" height="459" rx="21" fill="var(--group)" stroke="var(--groupBorder)" stroke-width="1.2"/><text x="48" y="970" class="label" font-size="21">NuttX · selected upper and lower halves</text></g>
   <g id="node-i2c-upper" data-panel="true">
     <rect x="44" y="985" width="224" height="129" rx="15" class="card" filter="url(#shadow)"/>
 
@@ -136,14 +138,14 @@
   <path id="edge-wake-upper-wake-lower" data-from="wake-upper" data-to="wake-lower" d="M644 1114 V1148" class="edge"/>
   <g id="node-i2c-lower" data-panel="true">
     <rect x="44" y="1150" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="59" y="1170" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <rect x="59" y="1170" width="4" height="64" rx="2" fill="var(--orange)"/>
     <text x="156" y="1182" text-anchor="middle" class="label" font-size="22">I²C lower half</text>
     <text x="156" y="1209" text-anchor="middle" class="subtitle">Fixture: i2c_master_s</text>
     <text x="156" y="1234" text-anchor="middle" class="subtitle">transfer()</text>
   </g>
   <g id="node-spi-lower" data-panel="true">
     <rect x="288" y="1150" width="224" height="104" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="303" y="1170" width="4" height="64" rx="2" fill="#F08A4B"/>
+    <rect x="303" y="1170" width="4" height="64" rx="2" fill="var(--orange)"/>
     <text x="400" y="1182" text-anchor="middle" class="label" font-size="22">SPI lower half</text>
     <text x="400" y="1209" text-anchor="middle" class="subtitle">Fixture: spi_dev_s</text>
     <text x="400" y="1234" text-anchor="middle" class="subtitle">lock/select/exchange</text>

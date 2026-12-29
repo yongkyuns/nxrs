@@ -112,7 +112,7 @@ exact exit-7 result. Positive cases require status 0 and clean return.
 These additions require their own exact-head CI results; the historical run
 above cannot establish their success. See [PR #5][pr] for reviewed run/artifact
 identities. Browser lifecycle coverage and its separate SDK fix are described
-in [browser-threads.md](../browser-threads.md).
+in [browser-threads.md](../emulation.md#browser-threads).
 
 ### ABI gate before execution
 

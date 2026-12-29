@@ -5,58 +5,22 @@ For ordinary builds, choose an application and a target. The application determi
 `cargo nxrs` is a host tool in `tools/build`. It prepares the SDK, invokes Cargo and NuttX, and checks the resulting artifacts. It can also sign and package images. Its own dependencies stay on the host. For a first build and boot, use the [firmware walkthrough](../website/guide/firmware.md).
 
 ```sh
-cargo nxrs targets
-cargo nxrs apps
-cargo nxrs build home_cam-freenove_wroom
-cargo nxrs build event_demo-cores3
+cargo nxrs targets --all
 cargo nxrs build motion_tracker-cores3 --dry-run
-cargo nxrs build std_demo-macos
-cargo nxrs build --help
+cargo nxrs build motion_tracker-cores3
 ```
 
-The build identifier has two fields, `app-target`. Use underscores for words within a field. Existing Cargo package and application directory names keep their hyphens. The equivalent named options are `--app motion-tracker --target cores3`.
+The identifier is `app-target`, with underscores for words inside either field. Equivalent named
+options are `--app motion-tracker --target cores3`. Each target has a default profile. An
+application can select an existing variant through `app/<app>/targets.toml`. Use `profile_` to
+select an exact configuration name when it also matches a normal target. The compatible
+`--platform` and `--profile` options remain available. See [profiles and
+overlays](../website/guide/profiles.md) for configuration inspection and changes.
 
-| Target | Hardware / environment | Default configuration |
-| --- | --- | --- |
-| `freenove_wroom` | ESP32-S3 WROOM / Freenove N16R8, NuttX | `esp32s3-camera-stream-startup` |
-| `cores3` | M5Stack CoreS3, NuttX | `m5stack-cores3-gnss` |
-| `pico2w` | Raspberry Pi Pico 2 W / RP2350, NuttX | `pico2w-radio` |
-| `nrf52840` | nRF52840 DK Cortex-M4F, NuttX (link qualification) | `nrf52840-dk` |
-| `nrf5340` | nRF5340 DK application core, NuttX (link qualification) | `nrf5340-dk` |
-| `linux` | Native Linux | `linux` |
-| `macos` | Native macOS | `macos` |
-| `windows` | Native Windows | `windows` |
-| `web` | Browser, `wasm32-unknown-emscripten` | `web` |
-
-Each target has an existing platform default under `platform/`. An application can declare a different default for a target in `app/<app>/targets.toml`. For example, Motion Tracker selects the dual-IMU CoreS3 configuration, while Event Demo uses the board default. These files name existing validated profiles and contain no duplicated wiring or Kconfig settings. If the selected configuration lacks an application's required capability, NXRS reports it before preparation.
-
-Use `--dry-run` to inspect the resolved configuration before building. The profile files continue to own the exact board resources, bindings and native settings. Qualification and hardware variants can be selected as explicit targets using the existing configuration name with underscores. List them with `cargo nxrs targets --all`. For example, `event_demo-esp32s3_qemu_mock` selects the exact QEMU configuration. Use the `profile_` prefix when a configuration name also matches a normal target, or when a script needs to pin the exact configuration irrespective of application defaults. Legacy `--platform` and `--profile` flags remain available for compatibility.
-
-```sh
-cargo nxrs build event_demo-pico2_mock --dry-run
-```
-
-The configurations in `tests/profiles/` are explicit test inputs. On a desktop, `mock` provides scripted test providers and `simulation` provides coordinated IMU/GNSS data. A build without a profile checks portable HAL contracts with hardware acquisition unbound.
-
-Use `--overlay` to adjust devices, resources, or aliases on a profile with
-[peripheral composition](peripheral-composition.md#bindings-and-overlays), or to
-add profile settings such as a console binding and `[kconfig.values]` requests. See
-[Profiles and overlays](../website/guide/profiles.md#apply-an-overlay) for the
-fields a TOML overlay can add.
-
-Profile resolution rejects unknown top-level fields and unknown or mistyped
-`[build]` and `[kconfig.values]` fields before inheritance or SDK
-preparation. Keep product-owned annotations under `[metadata]`; NXRS retains
-them as source data but they do not select firmware behavior. This catches a
-misspelled `[build]` table in the same way for profile inspection, dry runs,
-configuration and builds.
-
-Platform admission does not imply every HAL is implemented or physically
-qualified. CoreS3 sensor wiring still needs physical qualification. Desktop
-camera replay, recording, and UDP use portable Cargo features. The Windows
-profile admits detector acquisition. Web currently builds
-the Emscripten thread qualification; hardware HALs are unbound. Stock
-`wasm32-unknown-unknown` does not provide these std threads.
+A dry run validates declared configuration and required-capability admission. The real build
+also validates native settings, generated inputs and artifacts. Test profiles under
+`tests/profiles/` select explicit mock or simulated devices. Host contract builds can use Cargo
+without a selected profile. Hardware qualification depends on the actual target and workload.
 
 ## Nordic application-core link qualification
 
@@ -64,71 +28,30 @@ The [nRF5340](../platform/nuttx/nrf53/nrf5340/profile.toml) and [nRF52840](../pl
 
 [Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/build-system.md#nordic-application-core-link-qualification).
 
-## Accepted follow-up and current behavior
+<span id="accepted-follow-up-and-current-behavior"></span>
 
-[Static device composition](static-device-composition.md) defines the shared build preparation, additive driver features and canonical device ownership. The frontend prepares validated inputs before Cargo compiles the selected graph; package adapters consume them. Keep native source with its runtime owner and reject stale or cross-profile generated inputs. Use the same preparation path for in-tree and external applications.
+## Build preparation and device construction
+
+[Static device composition](peripheral-composition.md#static-device-composition) defines the shared build preparation, additive driver features and canonical device ownership. The frontend prepares validated inputs before Cargo compiles the selected graph; package adapters consume them. Keep native source with its runtime owner and reject stale or cross-profile generated inputs. Use the same preparation path for in-tree and external applications.
 
 ## Shared declarative sensor preparation
 
-Each sensor catalogue imports its drivers' package-relative binding declarations
-through renamed optional NuttX dependencies. For example:
+The [device catalogue](../platform/device/README.md) imports driver-owned binding declarations
+through renamed optional dependencies. The shared renderer validates resources and aliases and
+generates typed construction for the consumed devices. `configure_composition()` checks the
+immutable handoff and copies generated inputs into package `OUT_DIR`.
 
-```toml
-[package.metadata.nxrs]
-device-capabilities = ["gnss"]
+The handoff is keyed by resolved profile, compiler target, package inputs and generator
+revision. `provider-selection.json` records the handoff; `resolved-composition.binding-inputs`
+records binding paths and hashes. Changed catalogues, dependencies and resource mappings
+invalidate it. Unchanged generated files retain their timestamps. The build checks direct
+construction-module use in selected local production consumers; this is a source audit and does
+not expand generated code or macros.
 
-[features]
-gnss = ["dep:nxrs-gnss"]
-
-[target.'cfg(target_os = "nuttx")'.dependencies]
-ubx = { package = "nxrs-ubx-driver", path = "../driver/ubx", optional = true }
-```
-
-Catalog version 2 declares compatible devices, bus constraints and a single
-`implementation` identifier naming a type exported by the registered driver.
-The dependency alias qualifies that type and supplies its implicit Cargo feature.
-Composition profiles/overlays remain version 1.
-The renderer emits typed I²C, SPI, or UART bindings and one static instance per
-configured endpoint. Named accessors and aliases borrow that instance. The HAL
-owns acquisition and releases the instance only after delivery and cleanup retire.
-
-After Cargo resolves the production graph, the build controller checks its local
-production consumers for direct construction-module use. The selected catalogue
-must match the resolved binding declarations; adding `device-capabilities` to an
-application does not exempt it. HAL capability packages retain their construction
-and qualification APIs. The source check excludes host build dependencies, comments,
-string literals, build output and nested packages, and does not expand macros or
-generated consumer code. It reserves `construction` paths/imports in checked local
-consumer source, as the repository audit does, including unrelated local modules
-with that name. See the [ownership boundary](static-device-composition.md#permanent-device-objects-and-temporary-sessions).
-
-The controller renders consumed path catalogues through shared binding validation. It publishes
-immutable configuration files and a handoff keyed by profile, compiler target,
-package inputs and generator revision. `provider-selection.json` records the
-handoff path. The common `configure_composition()` adapter verifies those inputs and
-output hashes before copying the files into its package's `OUT_DIR`.
-
-Explicit host fixtures use the same renderer through
-`nxrs-build-support::preparation::prepare_package`. NuttX product builds require
-the frontend's validated receipt and prepared inputs. Provider flags and
-simulation configuration continue through their generic package adapters.
-
-Profile resolution loads package declarations for explicit `[hal]` keys,
-including a provider of `"none"` when its unselected physical devices must be
-validated. It does not scan unrelated HAL catalogs. An isolated package without
-a selected profile can compile its contract without an SDK or sibling HAL
-directories. A selected complete profile may read its declared SDK metadata;
-that does not add packages to the consumer's Cargo graph.
-
-Manifest and catalog bytes participate in receipt dependencies,
-the input fingerprint and Cargo rebuild tracking. The report's
-`resolved-composition.binding-inputs` records their paths and hashes.
-`binding-sources` reports SDK-relative paths for contained catalogs and absolute
-paths for external catalogs. A copied consumer package must preserve binding
-contents, driver registrations and normalized `resource-features` mappings.
-Packaging-only manifest differences and TOML table order may differ; the actual
-manifest is also tracked. Generated files retain their timestamps when content is unchanged.
-An output ownership record removes an obsolete generated Rust file when configuration is removed, while preserving unrelated outputs and native archives.
+Use [static-device
+composition](peripheral-composition.md#static-device-composition-preparation-and-generated-input-handoff) for the
+detailed workflow and [peripheral composition](peripheral-composition.md) for the configuration
+schema.
 
 ## Configuration and ownership
 
@@ -146,7 +69,7 @@ implementations stay in their owning HAL crates.
 
 The [peripheral composition design](peripheral-composition.md) defines the
 implemented versioned profile schema for device instances, resource references,
-roles and ordered overlays. Its [implementation plan](peripheral-composition-plan.md)
+aliases and ordered overlays. Its [implementation plan](peripheral-composition.md#composition-qualification)
 records resolver/build-script agreement, input fingerprints, Cargo dependency
 handling and detached-consumer checks. Use `cargo nxrs profile` to inspect a
 resolved graph and repeat `--overlay` on profile inspection or build commands
@@ -317,9 +240,8 @@ qualification scenarios.
 
 Use the reserved string `"default"` to release an inherited request when the
 selected variant no longer needs it. The editor's reset removes a local
-assignment, revealing the inherited value. The former profile assertion table
-has been removed. Migrate product choices into `[kconfig.values]`, and use native
-Kconfig or the existing build and BSP checks for derived and mandatory settings.
+assignment, revealing the inherited value. Use `[kconfig.values]` for product choices, and
+native Kconfig or the existing build and BSP checks for derived and mandatory settings.
 
 Existing `nuttx-config` references and native `.conf` overlays remain supported
 for importing Kconfig fragments. The referenced fragment is applied at its
@@ -335,10 +257,8 @@ headers are outputs, not configuration sources.
 
 ### Explicit math requirements
 
-Every NuttX profile must declare its math requirements, directly or through
-profile inheritance. Platform math uses the selected toolchain's C math library
-and the instructions admitted by its Rust target and native compiler flags.
-For example, a Pico 2 profile declares:
+Every NuttX profile declares math requirements, directly or through inheritance. For example,
+Cortex-M33 supports hardware single precision and uses software double precision:
 
 ```toml
 target = "thumbv8m.main-nuttx-eabihf"
@@ -350,108 +270,29 @@ f64 = "software"
 software-reason = "Cortex-M33 has a single-precision FPU; double-precision arithmetic uses toolchain routines."
 ```
 
-The software setting is an explicit allowance. The build requires a nonempty
-`software-reason` whenever either width uses software arithmetic, and rejects
-missing requirements or modes that contradict the target. The supported
-combinations are:
-
-| Rust target | `f32` arithmetic | `f64` arithmetic |
+| Target | `f32` | `f64` |
 | --- | --- | --- |
-| `thumbv8m.main-nuttx-eabihf` | Hardware | Explicit software allowance |
-| `xtensa-esp32s3-nuttx` | Hardware | Explicit software allowance |
-| `thumbv8m.main-nuttx-eabi` | Explicit software allowance | Explicit software allowance |
-| `aarch64-nuttx-sim-darwin` | Hardware | Hardware |
+| Cortex-M33 hard-float, Xtensa ESP32-S3 | Hardware | Software |
+| Cortex-M33 soft-float qualification | Software | Software |
+| AArch64 NuttX Darwin SIM | Hardware | Hardware |
 
-Pico 2 product profiles use the hard-float target, matching C calling
-conventions and enabled NuttX FPU context handling. The soft-float Cortex-M33
-target remains available for explicitly selected qualification baselines.
-ESP32-S3 context handling comes from the Xtensa coprocessor configuration.
+Software arithmetic requires an explicit reason. The [math policy](../tools/build/src/math.rs)
+validates target mode, requires `CONFIG_LIBM_TOOLCHAIN=y` and excludes competing math providers
+and Rust `libm` from the runtime graph. Use the existing standard/platform math features of
+dependencies. Transcendental functions still use the platform library.
 
-The [math policy](../tools/build/src/math.rs) owns the native library and
-floating-point settings. It selects `CONFIG_LIBM_TOOLCHAIN=y`, rejects competing
-math libraries and conflicting overrides, and requires a native link map.
-The selected normal target dependency graph must also exclude the portable
-Rust `libm` package. Math dependencies must enable their platform implementation;
-for the fusion and algebra libraries that means their existing `std` feature.
-Host build dependencies and development dependencies are outside that firmware
-graph check.
+Embedded partial linking selects retained math and floating-point runtime helpers from the
+configured native archives. The [artifact checker](../tools/build/nuttx/check-math.py) verifies
+provider identity, code generation, hard-float ABI and FPU context instructions in the actual
+linked image. Darwin SIM checks `libSystem` imports. A successful build emits
+`math-report.json`; failed checks remove stale success evidence. Numerical correctness, actual
+timing and physical context-switch behavior need their own tests.
 
-The UBX driver selects the existing `std` implementations of `kinavis-kernel`
-and `kinavis-ubx`, replacing its previous explicit `libm` choice. A dependency
-that only supplies portable math is unsupported by these toolchain-math
-profiles until it provides a platform implementation. The build reports the
-dependency conflict instead of silently changing the declared requirements.
+The legacy RV32IMAC fixture may explicitly use NuttX software math because its qualification
+toolchain lacks `libm`. This exception is confined to that test and cannot be selected by a
+product profile.
 
-Hardware arithmetic does not imply a processor instruction for every math
-function. Transcendental functions such as sine use the platform C library.
-Double-precision operations on the two embedded hardware targets remain
-software operations under their declared allowance. The policy verifies the
-selected implementation; it makes no claim that every toolchain routine is
-the fastest possible implementation for a board.
-
-For embedded targets, the Rust partial link first identifies the C math
-functions and floating-point runtime helpers that the application retains,
-including arithmetic, conversions and comparisons. A second partial link
-selects those definitions from the native compiler's selected `libm.a` and
-`libgcc.a`, before Rust's generic weak definitions. An internal helper exported
-by both libraries belongs to `libm.a`, matching the native archive order.
-A retained runtime helper
-without a native implementation stops the build. This selects only the required
-functions; it does not force entire archives or add roots to the final firmware
-link.
-
-After the final firmware link, the
-[artifact check](../tools/build/nuttx/check-math.py) compiles arithmetic probes
-against the measured Rust SDK and native compiler context. It verifies emitted
-addition, multiplication and division for both widths, Cortex-M and AArch64
-square-root instructions, platform sine calls, and the hard-float ABI where
-required. ESP32-S3 division calls `__divsf3`; the check also verifies the selected
-native archive's `div0.s` and `divn.s` assistance instructions.
-For embedded hardware square root it follows the selected toolchain routine
-and its named helpers, including the ESP32-S3 square-root assist instruction
-in its compiler runtime.
-
-Every retained platform math function and floating-point runtime helper must
-name its selected archive in the native link map, or come from the measured
-Rust input whose partial link map records that native provider. This includes
-functions such as `ceil`, for which Rust can otherwise retain a generic builtin
-definition. The check compares the packaged object bytes with the measured
-input. On ESP32-S3, an absolute ROM helper is accepted only at its exact address
-in the pinned vendor ROM table. This verifies the same platform provider
-available to native C; ROM instructions are outside the firmware ELF and are
-not disassembled by this check.
-
-Protected builds check both the kernel and user image. The check also verifies
-the linked FPU context save and restore instructions. The Darwin simulator
-checks that its retained standard math symbols import `libSystem`, rejecting
-application definitions and imports from another library. Its probes request
-the exact exported names from LLVM so local Mach-O aliases cannot hide a
-required function.
-
-A successful build writes `math-report.json` with the requirements, input hashes,
-probe commands and selected provider. A dry run records requirements only.
-A failed check stops the build before successful image publication and removes
-a prior math report. The report establishes the checked instructions, ABI and
-library ownership. Numerical regression tests, target timing measurements and
-physical FPU context-switch qualification remain separate evidence.
-
-The legacy runners under `tests/nuttx-std` use the same Make context capture
-before their Rust partial link. They retain `native-context.json`,
-`qualification-math.json` and the selected archive paths and hashes in
-`rust-link.json`. ARM and Xtensa select toolchain math. The RV32IMAC test
-baseline explicitly selects NuttX's C software math library because that target
-has no FPU and its qualification SDK has no toolchain `libm`. It builds that
-archive before Rust and still requires the compiler's native `libgcc`.
-The exception requires the exact legacy target, a reason, matching configuration
-and header hashes, and the flat no-FPU NuttX math configuration. A supplied
-toolchain math archive makes the exception invalid. This is a compatibility
-baseline, not a supported product target or hardware-optimization result;
-`cargo nxrs` product profiles cannot select this exception.
-
-Staged arithmetic and service qualification also require a measured context
-from their prepared native tree. They reject stale Rust inputs and changed
-compiler, header or Make settings before relinking. Frozen bundles from another
-prepared tree must be rebuilt with the current explicit context contract.
+[Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/build-system.md#explicit-math-requirements).
 
 ### Resource mutex policy
 
@@ -521,27 +362,11 @@ sections, repair a queue reservation stalled by preemption, or establish an
 application deadline. Keep the ownership, wait, overload and shutdown contracts
 in the [concurrency design](concurrency-event-communication.md).
 
-The pinned SDK patch reserves storage for the changed NuttX pthread layouts.
-On the qualified 32-bit configurations, `pthread_rwlock_t` needs 92 bytes
-without `CONFIG_PTHREAD_MUTEX_TYPES` and 96 bytes with mutex types and
-robust-capable mutexes. The latter includes `CONFIG_PTHREAD_MUTEX_BOTH` even
-when `CONFIG_PTHREAD_MUTEX_DEFAULT_UNSAFE` selects the default behavior:
-the native mutex still retains its robust fields and recursive count. The SDK
-reserves 96 bytes for this opaque rwlock. Other layout-changing settings,
-including mutex backtrace storage, still require the effective target check.
-After linking, the ABI comparison gate checks the selected target libc types
-against the native headers before accepting the build. A rejected comparison
-still writes `abi-report.json` with the measured native/Rust values and the
-build inputs. Its size and alignment
-coverage of `pthread_rwlock_t` establishes layout compatibility, not priority
-donation behavior for Rust `RwLock`. The owner fixture exercises ordinary Rust
-mutex donation, nested ownership, release and reuse. A new or external SDK,
-binary native component, or additional
-native feature still needs matching ABI and runtime qualification; the default
-does not establish the protocol of every opaque native lock. Physical target
-timing, contention under product load, and stack/heap costs remain separate
-qualification work. Existing receipts retain their original source and policy
-claims rather than acquiring the new default during replay.
+The ABI checker measures selected native and Rust layouts and writes `abi-report.json`,
+including rejected comparisons. The [owner qualification
+tests](../tests/owner-qualification/README.md) exercise priority donation, nested ownership,
+release and reuse. Qualify native locks, physical timing and heap/stack costs on the intended
+product.
 
 ## Native qualification settings
 
@@ -642,146 +467,40 @@ use native packaging.
 
 ## Cargo component selection
 
-Components are ordinary Cargo packages. Additive Cargo features may enable
-optional algorithms, formats, integrations and driver code. App/service code
-remains platform-free; OS selection stays at HAL module/factory boundaries.
-`probe` remains the diagnostic opt-in. An explicit diagnostic profile selects
-the existing probe features declared by consumed providers; ordinary builds do
-not add them. The detector's model features
-still follow the selected product profile.
+Components are ordinary Cargo packages. Additive features select optional algorithms, formats,
+integrations, diagnostics and drivers. Keep app/service code platform-free and select native
+providers at HAL module boundaries.
 
-A package declares its existing diagnostic entry point through
-`[package.metadata.nxrs] diagnostic-features = ["probe"]`. Catalogues forward
-that feature through ordinary weak Cargo edges such as `nxrs-imu?/probe` and
-`nxrs-gnss?/probe`. The build controller queries Cargo again after feature
-selection. This supports renamed and detached composition dependencies while
-leaving unused optional capabilities absent. A consumed provider without an
-enabled forwarding route fails with a diagnostic rather than silently omitting
-its requested probes. Completed build and editor receipts record the selected
-`diagnostic_features` alongside the driver and model features.
+- Profile `[cargo.features]` merges by feature name through inheritance and overlays. A later
+  `false` removes an earlier request. `[cargo] default-features = false` disables entry-package
+  defaults. Cargo still enables features required by dependency edges.
+- Build options `--features` (repeatable) and `--no-default-features` add explicit experiment
+  choices. The frontend queries the actual target/compiler graph and adds the detector model
+  through the declared direct detector dependency.
+- `[package.metadata.nxrs] diagnostic-features = ["probe"]` admits existing diagnostics for
+  consumed packages. Catalogue features forward through ordinary weak dependency edges; absent
+  forwarding fails with a diagnostic.
+- `package.metadata.nxrs.profile-features` names optional adapter `feature` and
+  `consumer-feature` pairs for bound capabilities and selected software operation. The entry
+  declares the adapter owner as a direct dependency. Forcing an unbound adapter fails.
+- Driver aliases and catalogue-owned `resource-features` map the consumed device and bus
+  combinations to additive features. Use the normal NuttX frontend; unconsumed capabilities do
+  not activate their device packages or resource adapters.
 
-Keep optional product feature requests in the profile or its overlays. For
-example, `[cargo.features]` with `probe = true` requests the existing app
-feature. Each feature merges by name in inheritance and overlay order. A
-later `false` removes the earlier request. `[cargo] default-features = false`
-disables the entry package's default features. Required software dependencies
-and their features stay in Cargo manifests. Cargo features are additive, so a
-profile cannot disable a feature required by a dependency. HAL bindings and
-detector models continue to select their own implementation features.
+A dry run leaves `dependency_resolution` pending. Build and `config show` use the actual Cargo
+graph, recording package, driver, model, capability and diagnostic features. The editor F4 view
+reads the same graph. `provider-selection.json` records available bindings, which can include
+unconsumed devices. Check actual linked target packages and native helpers as well as image
+contents.
 
-`build` accepts repeated `--features` (or the compatible `--feature` spelling)
-with comma- or space-separated values, plus `--no-default-features`, for
-explicit experiments. These add to the resolved profile requests. Native,
-NuttX and Web builds use the same feature selection. Cargo owns dependency
-and feature semantics, including dependencies' own defaults.
-The controller queries Cargo's production graph using that complete build command,
-including the real target/compiler and any Cargo configuration. Cargo resolves
-optional and target dependencies, aliases and workspace inheritance. A profile's
-detector model is added through the app's enabled direct detector dependency; the
-model is not forwarded through services or selected in an app manifest. An
-external transitive-only detector cannot be given a feature by Cargo and fails
-with a direct-dependency diagnostic.
+The [device-composition fixture](../tests/nuttx-std/device-composition/README.md) and
+[`check-device-closure.py`](../tools/check-device-closure.py) cover stock/replacement sensor
+builds, two identical and mixed IMU instances, aliases and GNSS-only selection. They verify
+actual target Cargo output, native helpers and final ELF objects against the build receipts. Use
+the fixture for reproduction and limits. Physical acquisition and runtime memory remain separate
+measurements.
 
-Dry runs reject backend-incompatible switches before any build starts. Their
-`dependency_resolution` is `pending`, with null `model_features`, `driver_features` and `capability_features`.
-Resolving a NuttX custom target waits for its actual compiler and target spec.
-Completed builds record the selected production packages and their effective
-features in `dependency_resolution.package_features`, along with the model and
-driver feature requests added by the frontend. `config show` and the editor's
-F4 view resolve the same graph using the target compiler and effective NuttX
-configuration. If the compiler environment is unavailable, component resolution
-is marked pending. The `capability_features` report records
-optional adapters added from a consumed package's
-`package.metadata.nxrs.profile-features` table. Each key names a HAL capability
-and each value is a table with `feature` and `consumer-feature`. Both
-name ordinary declared Cargo features. The consumer feature must select the
-independent software operation that needs the adapter. Only bound capabilities
-are selected. The firmware entry package declares the adapter owner as a direct
-dependency, including when the entry embeds an application as a library.
-Explicitly forcing an unbound adapter is rejected.
-The `driver_features` report includes
-the catalogue's required resource features as well as chip features.
-Dry runs do not claim compiler, SDK, binary-target or physical-resource qualification.
-
-The IMU catalogue's `bmi270` and `lsm6dso` features and the GNSS catalogue's
-`ubx` feature enable optional NuttX drivers. `cargo nxrs build` requests the
-features for the configured devices in each consumed catalogue. For example,
-`cargo nxrs build event_demo-cores3` selects BMI270 and UBX.
-These are internal dependency switches; use `cargo nxrs build` for NuttX profile
-builds rather than setting chip features manually. Mixed IMU profiles select both
-drivers. Host driver tests compile the implementations through dev-dependencies.
-
-The composition package also maps bus kinds to declared features with
-`package.metadata.nxrs.resource-features`. Required resource features join the
-same Cargo feature proposal: I2C-only, SPI-only and mixed IMU profiles select the
-corresponding adapters. An unconsumed capability activates neither its drivers
-nor its resource features. Prepared native helpers follow the resulting graph;
-final linked code and data still require image-level evidence. Feature names
-belong to the catalogue, not a global allowlist.
-
-The isolation audit uses full Cargo package metadata and observed compiler
-artifacts. It checks target packages separately from host build tools, retains
-registry packages, rejects unknown artifact identities, and records the observed
-sets. `provider-selection.json` describes profile bindings, including available
-bindings that an application may not consume; it is not a compiled-package list.
-
-The event-demo workflow also checks its two existing CoreS3 images with the
-test-only `tools/check-device-closure.py` audit. After building the stock BMI270
-profile and `tests/host/fixtures/lsm6dso-overlay.toml` into their separate output
-directories, use the pinned target tools to inspect the completed pair:
-
-```sh
-source target/qemu-tools/environment.sh
-python3 tools/check-device-closure.py \
-  --bmi270-out target/firmware/event-demo/cores3 \
-  --lsm6dso-out target/firmware/event-demo/cores3-lsm6dso \
-  --revision "$(git rev-parse HEAD)" \
-  --report target/firmware/event-demo/device-closure.json
-```
-
-This audit binds the selected packages, prepared configuration and target Cargo
-artifacts to the successful build's hashes and actual Rust/final ELFs. Its
-report includes identifiable permanent device objects and their symbol sizes;
-it does not treat absent symbol names as sufficient driver-exclusion evidence.
-Evidence from both build directories and the report is retained in the
-`event-demo-esp32s3-nuttx` CI artifact. See the
-[D5 evidence scope](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/peripheral-composition-plan.md#paired-cores3-linked-device-evidence)
-for the limits of this paired test.
-
-A separate job in the same workflow builds a finite composition matrix using
-the qualification-only consumers under
-[`tests/nuttx-std/device-composition`](../tests/nuttx-std/device-composition/README.md).
-Every case declares two IMUs and one GNSS receiver. The two IMU-only builds use
-two BMI270 instances and a BMI270/LSM6DSO pair respectively; the GNSS-only build
-uses the mixed profile with the IMU capability unconsumed. Separate packages
-keep the normal Cargo dependency graph specific to each capability.
-
-After the three builds, the same checker accepts the complete matrix as an
-alternative to its original pair:
-
-```sh
-source target/qemu-tools/environment.sh
-python3 tools/check-device-closure.py \
-  --same-model-out target/firmware/device-composition/two-bmi270 \
-  --mixed-out target/firmware/device-composition/mixed-imu \
-  --gnss-only-out target/firmware/device-composition/gnss-only \
-  --revision "$(git rev-parse HEAD)" \
-  --report target/firmware/device-composition/device-matrix.json
-```
-
-The matrix checks the exact selected driver packages and native helpers, alias
-accessors, and per-instance objects in both Rust and final NuttX ELFs. Final
-objects must occupy distinct, non-overlapping address ranges. An unconsumed
-capability must contribute no NXRS target packages, native helpers or device
-objects, even though its devices remain in the resolved profile. The CoreS3
-profile still configures native NuttX I2C/GPIO facilities; this check makes no
-claim that those OS facilities are removed.
-
-The `device-composition-esp32s3-nuttx` artifact retains all three evidence bundles
-and `device-matrix.json`. These sequential cross-links establish linked
-composition and storage evidence. Physical acquisition, complete allocation
-accounting and simultaneous builds using different profiles retain their
-separate qualification requirements.
+[Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/build-system.md#cargo-component-selection).
 
 ## Incremental builds and evidence
 
@@ -858,37 +577,15 @@ HAL helpers. Link maps and symbol checks still establish what the image retains.
 
 ## External applications and package boundaries
 
-An external product has its own workspace, lockfile and handwritten `main()`.
-Pass its manifest to the same frontend and select the NXRS profile/SDK root
-explicitly with `--workspace-root`. NuttX builds use this frontend, including
-external products and qualification apps. Portable library tests and explicit host
-fixtures may use Cargo directly; `NXRS_SDK_ROOT` supplies their profile root.
-In-checkout builds can discover it. The SDK
-root provides profiles and pinned native inputs and need not be the application's
-Cargo workspace. No source path outside an ordinary dependency package supplies
-its build script or production Rust modules.
+An external product retains its own manifest, lockfile and ordinary Rust `main()`. Use `cargo
+nxrs build` with `--manifest-path` and `--workspace-root` selecting the NXRS SDK. Portable host
+Cargo fixtures supply `NXRS_SDK_ROOT` when needed. Declared dependency packages contain their
+own source and build adapters.
 
-The selected application's Cargo workspace may declare
-`workspace.metadata.nxrs.device-catalogue` to use a product-owned composition
-package instead of the SDK default. Driver discovery supports renamed optional
-NuttX path dependencies and Cargo-normalized workspace inheritance. Receipt
-revalidation retains the selected product manifest and workspace metadata, so
-all adapters resolve the same catalogue. Its manifest, inherited declarations,
-driver manifests and binding files are tracked inputs. See the
+The product workspace may supply its own composition crate through
+`workspace.metadata.nxrs.device-catalogue`. The catalogue and driver binding declarations remain
+ordinary local path dependencies, including workspace inheritance and renamed dependencies. The
 [composition guide](../platform/device/README.md#own-the-catalogue-in-an-external-product)
-for the declaration and normal build command. Catalogue sources remain local
-path packages; remote driver sources need a future resolved-package integration,
-not a second Cargo resolver.
-
-Worker lifetimes and readiness come from the internal `nxrs-acquisition`
-dependency in `shared/acquisition`. Native preparation follows the consuming
-HAL's Cargo graph.
-Linux Wi-Fi and BLE share the `nxrs-linux-gio` package and one private GIO native
-archive; radio schemas and device policy stay in their HALs. Unbound and mock
-builds do not compile the GLib helper. `tests/host/test_external_consumers.py`
-copies only declared normal/build dependency packages to a detached location,
-generates a new lockfile, and exercises renamed dependencies, real replay,
-recording and UDP, mock sensor joins, and joint Linux radio linking. It also
-rejects profile use without an explicit SDK root in that detached location.
-This establishes external application/package composition, not a crates.io
-publication contract or new device qualification.
+explains the declaration, build and limitations. The [detached consumer
+tests](../tests/host/test_external_consumers.py) cover dependency closure and software
+operations without relying on sibling SDK sources.

@@ -9,7 +9,7 @@ The application chooses where those records should go and connects the endpoints
 during initialization.
 
 This guide builds on [Services and concurrency](services.md) and
-[Networking and storage](io.md). The unified Protobuf and syslog stream is implemented
+[Networking and storage](standard-library.md#networking-and-storage). The unified Protobuf and syslog stream is implemented
 for Motion Tracker's selected gateway route. Other applications can reuse the same
 telemetry interfaces with their own record schemas, rate limits and routes.
 
@@ -21,8 +21,7 @@ capability owns the record type and its versioned Protobuf schema. The applicati
 selects a sink and arranges for the communications owner to consume its records.
 
 <figure class="architecture-art architecture-art--compact">
-  <img class="theme-light" src="../../docs/assets/nxrs-log-composition.svg" alt="The application selects sources, rates and routes and constructs a bounded endpoint pair. The producer handle moves into the capability and the consumer handle moves into communications." loading="lazy">
-  <img class="theme-dark" src="../../docs/assets/nxrs-log-composition-dark.svg" alt="The application selects sources, rates and routes and constructs a bounded endpoint pair. The producer handle moves into the capability and the consumer handle moves into communications." loading="lazy">
+  <img src="../../docs/assets/nxrs-log-composition.svg" alt="The application selects sources, rates and routes and constructs a bounded endpoint pair. The producer handle moves into the capability and the consumer handle moves into communications." loading="lazy">
   <figcaption>Handle ownership during startup for an ordinary typed inbox. The high-rate capture pool follows the same producer and consumer pattern. <a href="../../docs/assets/nxrs-log-composition.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -95,8 +94,7 @@ formatting bounds, native API and platform support.
 ## Send both log types through telemetry
 
 <figure class="architecture-art architecture-art--compact">
-  <img class="theme-light" src="../../docs/assets/nxrs-log-dataflow.svg" alt="A capability publishes typed records into a bounded source, while diagnostic calls write into NuttX RAMLOG. The communications owner drains both into a shared telemetry frame, sends it over an admitted authenticated IP route and the gateway validates and archives the records." loading="lazy">
-  <img class="theme-dark" src="../../docs/assets/nxrs-log-dataflow-dark.svg" alt="A capability publishes typed records into a bounded source, while diagnostic calls write into NuttX RAMLOG. The communications owner drains both into a shared telemetry frame, sends it over an admitted authenticated IP route and the gateway validates and archives the records." loading="lazy">
+  <img src="../../docs/assets/nxrs-log-dataflow.svg" alt="A capability publishes typed records into a bounded source, while diagnostic calls write into NuttX RAMLOG. The communications owner drains both into a shared telemetry frame, sends it over an admitted authenticated IP route and the gateway validates and archives the records." loading="lazy">
   <figcaption>Runtime delivery on the NuttX gateway log route. Producers run on their existing tasks. The communications owner advances the stream and connection. <a href="../../docs/assets/nxrs-log-dataflow.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -159,48 +157,24 @@ Panic, out-of-memory and interrupt reporting have separate execution requirement
 
 ## See the architecture in Motion Tracker
 
-The [Motion Tracker example](motion-tracker.md) uses independent sensor acquisition,
-fusion and display paths. During setup, the [application runtime](../../app/motion-tracker/src/runtime.rs)
-calls `Capture::new`, moves the three producer endpoints into the two IMU and GNSS
-callbacks, and supplies the capture owner and native log reader to
-the [communications worker](../../app/motion-tracker/src/communications.rs).
-The callbacks publish directly from their acquisition tasks.
+In [Motion Tracker](motion-tracker.md), the application injects capture publisher endpoints into
+its sensor callbacks. Its existing communications worker reads sensor records and native log
+chunks when admitted. Use `--collector-logs` to export both record types over the authenticated
+IP route. The [gateway log contract](../../app/motion-tracker/README.md#full-rate-gateway-logs)
+documents the selected profile, frames, resource budgets and emulator/physical qualification.
 
-With `--collector-logs`, the existing communications worker
-exports the sensor capture pool and native system logs over one authenticated IP
-stream. The mode starts capture after authentication and reserves one 768-byte
-frame for delivery. An ESP32-S3 NuttX QEMU test ran both IMUs at 100 Hz and GNSS at
-2 Hz through PPP reconnection with zero sensor sequence gaps after capture began.
-The gateway receiver validated and archived both record types.
-
-This qualification covers the single-core RAMLOG QEMU profile without PSRAM.
-Physical radio throughput and memory high-water require separate device testing.
-The gateway archive tool accepts an already admitted stream, and live device
-enrollment and listener integration remain deployment work. Read the
-[Motion Tracker gateway log contract](../../app/motion-tracker/README.md#full-rate-gateway-logs)
-for the measured footprint and mode configuration.
-
-For a new application, start with the [telemetry service API](../../service/telemetry/README.md)
-and [service ownership rules](../../docs/architecture.md#service-boundaries-and-footprint).
-Define the record schema, select the producer endpoint and give its consumer to an
-existing I/O owner.
+For a new application, use the [telemetry API](../../service/telemetry/README.md) and [service
+ownership rules](../../docs/architecture.md#service-boundaries-and-footprint). Define the
+schema, select the producer endpoint and connect to the existing I/O owner.
 
 ## Retain data when a link is unavailable
 
-A configured storage destination can retain the same Protobuf records and native
-syslog chunks through network outages. A single filesystem worker writes
-small numbered segments and uses the available volume capacity with a small
-free-space reserve. Two checksummed index copies allow startup recovery to scan
-only the active segment, regardless of the total retained data. The worker
-uses standard Rust filesystem operations, checks record integrity, and
-synchronizes the active file before making batches available to the communications owner. The gateway
-acknowledges a batch after synchronizing it. A lost receipt causes the same batch
-to replay on the next authenticated connection. If an outage exceeds the selected
-retention, old segments expire and their sequence gaps indicate lost data.
+An optional filesystem worker writes bounded journal segments, recovers the active segment on
+restart and hands synchronized batches to communications. The gateway acknowledges durable
+batches. A lost receipt causes replay; expiring older records leaves sequence gaps. Keep
+acquisition isolated from filesystem I/O.
 
-The CoreS3 tracker selects an existing FAT microSD volume by default. Other
-platforms can supply a mounted writable directory. Live BLE uses its independent
-bounded sensor capture while the file worker operates. See the
-[telemetry service](../../service/telemetry/README.md#persistent-logs-and-reconnects)
-for the bounded protocol and [Motion Tracker](../../app/motion-tracker/README.md#persistent-logs-on-microsd) for
-configuration.
+CoreS3 uses an existing FAT microSD volume; other targets can select a writable mounted
+directory. See [persistent
+telemetry](../../service/telemetry/README.md#persistent-logs-and-reconnects) and [Motion Tracker
+configuration](../../app/motion-tracker/README.md#persistent-logs-on-microsd).

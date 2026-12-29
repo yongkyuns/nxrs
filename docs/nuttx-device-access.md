@@ -26,7 +26,7 @@ uses `std::net` without a second socket driver. Shared acquisition mechanics
 live in `shared/acquisition`; reusable I²C/GPIO resource access lives in `driver/`.
 
 The [peripheral composition design](peripheral-composition.md) and its
-[migration steps](peripheral-composition-plan.md) extend this boundary to
+[qualification checklist](peripheral-composition.md#composition-qualification) extend this boundary to
 Nxrs-owned Rust peripheral drivers over NuttX bus resources. The product profile
 and explicit overlays resolve resource bindings before compilation. For composed
 peripherals, a checked BSP mapping derives both NuttX Kconfig and Rust endpoint
@@ -36,17 +36,14 @@ Port/mux encodings and electrical setup stay in NuttX board headers and drivers,
 without a separate Nxrs pinctrl catalogue.
 NuttX still owns registration; the build checks its effective Kconfig and
 acquisition checks actual endpoints. See the composition design for supported
-BSP mappings and migration from raw resource paths.
+BSP mappings.
 
 ## 1. Architecture
 
 A typical physical NuttX capability has this shape:
 
 <figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-device-access-dark.svg">
-    <img src="assets/nxrs-device-access.svg" alt="A typed capability API leads to its private Rust NuttX provider. Qualified std file operations and minimal private device-control bindings reach NuttX native operations and the registered device driver." loading="lazy">
-  </picture>
+  <img src="assets/nxrs-device-access.svg" alt="A typed capability API leads to its private Rust NuttX provider. Qualified std file operations and minimal private device-control bindings reach NuttX native operations and the registered device driver." loading="lazy">
   <figcaption>The device endpoint path is shown. Qualified networking uses std::net directly; native radio SDK calls remain private to their capability. <a href="assets/nxrs-device-access.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -115,7 +112,7 @@ NXRS adds a portable typed capability, checked configuration and an explicit
 ownership lifetime around that native endpoint. One receiver owner can deliver
 parsed observations to several consumers. Its Rust ownership flag applies to
 callers using the configured NXRS object; direct native opens follow the native
-driver's rules. See [device ownership checks and limits](static-device-composition.md#permanent-device-objects-and-temporary-sessions).
+driver's rules. See [device ownership checks and limits](peripheral-composition.md#static-device-composition-permanent-device-objects-and-temporary-sessions).
 
 The provider still uses `File` and NuttX VFS operations. Path lookup happens at
 [open](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/fs/vfs/fs_open.c);
@@ -203,59 +200,16 @@ It should not implement device policy.
 
 ## 5. Keep device behavior in Rust
 
-The dedicated Rust HAL provider owns the meaningful device implementation:
-
-- resource acquisition and Rust lifetime;
-- capability configuration and validation;
-- protocol parsing and serialization;
-- conversion from raw device values to typed Nxrs data;
-- bounded buffers owned by the capability;
-- state and lifecycle;
-- provider-level error mapping;
-- readiness integration required by the service execution model.
-
-The native helper must remain mechanical. Do not move the following into C merely
-because the NuttX driver is written in C:
-
-- UBX/NMEA parsing;
-- IMU sample conversion or calibration;
-- retry/state machines;
-- packet framing owned by the capability;
-- buffering policy;
-- service event generation;
-- application policy.
-
-If reusable wire-protocol logic is independent of NuttX, it belongs in the Rust
-HAL or a repository-owned Rust `driver/` module rather than in the native ABI
-shim.
+Rust owns acquisition, configuration and validation, protocol parsing, bounded buffers, error
+mapping, retries, cancellation and cleanup. Put reusable chip/protocol code in `driver/`; keep
+ABI translation with the consuming provider. See [HAL implementation
+boundaries](hal-platform-architecture.md#required-implementation-boundaries).
 
 ## 6. Boilerplate rule
 
-A NuttX provider should normally consist of:
-
-| Path inside `hal/<capability>/src/platform/nuttx/` | Content |
-| --- | --- |
-| `mod.rs` | The Rust implementation |
-| `ffi/` | Optional target ABI glue; omit it when unnecessary |
-
-Do not add wrappers for operations already available through a qualified Rust
-standard-library path.
-
-In particular, do not create capability-local C wrappers merely to rename:
-
-`open()`, `read()`, `write()`, `socket()`, `send()`, `recv()` and `close()`
-
-when the provider can use the corresponding qualified Rust `std` facility
-directly.
-
-Legacy descriptor support and core-only POSIX wrappers now live under
-`tests/nuttx/support` and `tests/nuttx/c`. Production HALs must not depend on
-those fixtures or recreate a shared POSIX wrapper package. Camera-local
-`close.c` exists only to return an observable close error; ordinary file
-ownership and all lifecycle decisions remain in Rust.
-
-The goal is for a new NuttX hardware capability to require mostly Rust code and,
-in the common case, either no C glue or a few tiny target-header helpers.
+A provider normally consists of a Rust module and optional private `ffi/`. Use qualified std
+file, network and thread APIs directly. Legacy core-only POSIX wrappers under `tests/nuttx/` are
+fixture support. Keep native helpers limited to the operation and ABI std cannot express.
 
 ## 7. Device paths and platform configuration
 
@@ -275,86 +229,21 @@ configuration enum solely to represent provider-specific resource descriptions.
 
 ## 8. Relationship to NuttX upper/lower-half drivers
 
-The resource exposed by NuttX may be a complete device or a raw bus/controller.
-The profile and selected HAL implementation determine which is consumed.
+NuttX owns BSP initialization, interrupts, DMA, kernel synchronization, VFS registration and
+device operations. A complete registered driver may be consumed directly. For a raw bus, a Rust
+resource adapter implements its transaction interface, and a reusable Rust chip driver
+implements the protocol. The HAL owns managed acquisition and lifetime. For example, the CoreS3
+raw I²C configuration uses the Rust BMI270 driver and leaves the competing native sensor driver
+disabled.
 
-NuttX remains responsible for low-level hardware integration such as:
+Qualify the complete bus transaction, buffer ownership and recovery. Nordic TWIM uses hardware
+repeated starts and a bounded STOPPED wait; SPIM uses checked transfers and retains DMA storage
+after a failed stop. The GC9A01 display’s checked SPI path preserves rectangle atomicity and
+reports transfer failures for repaint. See the [native patch inventory](upstream-patchsets.md)
+and [peripheral tests](../tests/nuttx-std/peripherals/README.md) for the exact driver changes
+and qualified cases.
 
-- board and bus setup;
-- IRQ/DMA interaction;
-- lower-half driver operation;
-- kernel-side synchronization and buffering;
-- registration of the VFS device;
-- implementation of `open/read/write/ioctl/poll` semantics.
-
-The Nxrs Rust HAL begins at the user-facing driver contract exposed by NuttX.
-
-For a raw bus, a Rust resource adapter implements an existing interface such as
-`embedded_hal::i2c::I2c` through the NuttX descriptor. A reusable package under
-`driver/<device>` owns the peripheral protocol. BMI270 and LSM6DSO directly
-implement the shared synchronous IMU contract in `driver/peripheral`, retaining
-chip-specific APIs. The device catalogue owns concrete construction. The HAL owns reception timestamps,
-stream sequencing, readiness, acquisition and joined cleanup. It maps device
-failures into its lifecycle error vocabulary. `driver/i2c` owns the NuttX-only
-bus adapter, descriptor and bounded transfers; `driver/spi` similarly implements
-bounded `SpiDevice` transactions with one native sequence per transaction; NuttX still owns the controller
-driver and bus serialization. The IMU's `trace/` module only adds optional
-transaction timing through the embedded-hal interface. Its device owner holds
-the sensor and wake resources through acquisition and joined cleanup.
-`driver/gpio` owns the GPIO descriptor, registration/rollback and target ioctls;
-its task-context cleanup-failure hook lets IMU retain quarantine on all failure
-paths. The NuttX poll/pipe ABI used by IMU, GNSS and audio lives in
-`shared/acquisition`. IMU owns readiness mode, cadence, sample admission and
-teardown ordering.
-
-The nRF53 interrupt-driven TWIM lower half uses hardware repeated-start
-shortcuts for a same-address write/read or read/write pair. The caller waits
-once for STOPPED, with a timeout based on wire time and the configured 50 ms
-stretch and interrupt allowance. The default 128-byte per-controller DMA
-buffer covers the Rust adapter's 64-byte write and 64-byte read limits
-without heap allocation. Larger native requests use owned storage. A missing
-STOPPED event retains that storage and blocks further transfers and final
-close until the hardware actually stops. Only a completed, error-free transfer
-with the expected byte counts copies read data to the caller. Unsupported
-repeated-start sequences are rejected before bus I/O. The register-model test
-checks these paths and late IRQ recovery. Native board linking and physical
-bus timing and fault measurements remain separate qualification steps.
-See the [nRF5340 TWIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/twim.html?section=register.PUBLISH_LASTRX).
-
-For nRF53 interrupt-driven SPI, the native controller uses an optional checked
-exchange operation in the standard NuttX sequence helper. The descriptor
-ioctl returns transfer faults, deselects the device and releases the bus lock.
-A normal DMA chunk waits for one END interrupt; timeout or cancellation
-requests STOP and requires STOPPED before reuse. Each enabled bus reserves
-512 bytes for aligned TX/RX DMA storage (256 bytes each), so a failed STOP
-cannot expose a released caller buffer. A later STOPPED permits recovery.
-The register-model test checks the actual native driver and legacy provider
-fallback. Native board linking, physical current and latency measurement
-remain separate qualifications.
-See the [Nordic SPIM specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/spim.html-concept_svj_wt2_wr).
-
-The native GC9A01 LCD lower half sends RGB565 words in panel byte order
-using 256-byte scratch and the checked SPI operation when available. Each
-rectangle holds the controller bus lock across addressing and pixel transfer.
-A failed transfer returns to the caller without marking the rectangle drawn.
-Initialization batches the panel clear and waits through the scheduler for
-reset and sleep-out timing. The write-only LCDDEV endpoint returns ENOSYS
-for unsupported reads. The native SPI model checks pixel order, bounded
-transfer counts, strided input, errors and repaint. Physical panel timing
-and current remain separate qualifications.
-See the [GC9A01 datasheet](https://www.buydisplay.com/download/ic/GC9A01A.pdf#page=38).
-
-For a complete NuttX device driver, the capability can consume that registered
-interface directly. A resource must have one active driver owner. The CoreS3
-raw-I2C profile therefore disables NuttX's BMI270 driver. Existing camera and
-radio paths retain their qualified SDK/kernel ownership.
-
-The Rust capability defines semantics and lifetime. Its NuttX provider uses
-ordinary descriptor operations plus the minimum private controls required.
-NuttX dispatches those operations through its upper-half `file_operations` and
-lower-half driver to hardware, as shown in the [device-access figure](#1-architecture).
-
-Nxrs therefore does not need another C "upper half" above the NuttX upper half.
+[Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/nuttx-device-access.md#8-relationship-to-nuttx-upperlower-half-drivers).
 
 ## 9. Readiness and event delivery
 
@@ -385,7 +274,7 @@ checks their syscall entry points. Product builds require `CONFIG_BUILD_FLAT=y`.
 The CoreS3 Rust qualification profile explicitly selects protected direct init
 with one Rust task group. The builder verifies the two-pass configuration and
 records both images. Target execution and physical timing are separate gates in
-[S8](peripheral-composition-plan.md#s8--qualify-protected-execution-and-physical-deadlines).
+[S8](peripheral-composition.md#composition-qualification-s8--qualify-protected-execution-and-physical-deadlines).
 
 ## 10. ABI qualification
 
@@ -406,44 +295,25 @@ configuration. In particular:
 This is a reason to keep the native boundary small, not a reason to wrap all
 ordinary I/O.
 
-## 11. Current repository migration direction
+<span id="11-current-repository-migration-direction"></span>
 
-Use the current [HAL rules](hal-platform-architecture.md) and [static composition](static-device-composition.md) for new work. Ordinary file and socket operations use Rust std. Capability-specific native controls remain with their HAL or resource adapter. Preserve the existing lifecycle, ABI and platform-selection checks.
+## 11. Extending a provider
+
+Use the current [HAL rules](hal-platform-architecture.md) and [static composition](peripheral-composition.md#static-device-composition) for new work. Ordinary file and socket operations use Rust std. Capability-specific native controls remain with their HAL or resource adapter. Preserve the existing lifecycle, ABI and platform-selection checks.
 
 ## 12. Design invariants
 
-The following are architectural invariants:
-
-- Applications and services consume typed Rust capability APIs.
-- Hardware access belongs to the owning Rust HAL provider or a reusable driver
-  resource adapter; consumers see the capability contract.
-- NuttX device paths, descriptors and request numbers stay below that boundary.
-- Qualified `std` APIs are used directly instead of being rewrapped.
-- Device-specific native ABI glue is private and minimal.
-- C glue contains no protocol or product logic.
-- No generic Nxrs POSIX/device framework is introduced.
-- Unselected capability providers and their exclusive glue are absent from the
-  production dependency graph.
-- New Nxrs-owned peripherals place reusable chip behavior and shared device
-  contract implementations in driver packages. HALs own managed acquisition and
-  resource lifetime. Existing std and embedded-hal interfaces connect resources,
-  with private native glue only where the OS ABI needs it.
-
-See [HAL capability architecture](hal-platform-architecture.md),
-[architecture](architecture.md), [NuttX std qualification](nuttx-std.md), and
-[NuttX descriptor ownership](nuttx-ownership.md).
-
-NuttX camera, RTC, watchdog and flash device paths and the Wi-Fi interface name
-are explicit profile values (`camera.device`, `rtc.device`, `watchdog.device`,
-`flash.device`, `wifi.interface`). They select
-existing BSP registrations; declaring a path does not create a driver or endpoint.
-GNSS device catalogues supply UART bindings and concrete protocol constructors;
-the HAL retains descriptor ownership, termios rollback and per-receiver faults.
+The [HAL architecture](hal-platform-architecture.md) governs capability ownership, dependency
+direction, provider isolation and minimal native glue. NuttX paths are selected by profile/BSP
+wiring and never appear in portable app/service policy. A declared endpoint must actually be
+registered. See [static device
+identity](peripheral-composition.md#static-device-composition-resource-identity-sharing-and-enforcement) and [NuttX
+descriptor ownership](nuttx-device-access.md#descriptor-ownership).
 
 ## RTC, watchdog and raw NOR
 
 - Use `SystemTime::now()` for OS wall time and `Instant` for elapsed time.
-  [`time::open()`](../os/docs/clock.md) acquires system-clock mutation controls.
+  [`os::clock::open()`](../os/docs/clock.md) acquires system-clock mutation controls.
   Profiles select `time = "nuttx"`. Software slew requires the repaired
   `CLOCK_TIMEKEEPING` and `CLOCK_ADJTIME` configuration.
 - `rtc::open()` accesses the hardware clock directly when an application needs
@@ -478,51 +348,21 @@ the HAL retains descriptor ownership, termios rollback and per-receiver faults.
   consumers. Respect the reported program and erase sizes. The flash operation
   can stall other work while the chip is busy.
 
-The nRF53 QSPI lower half uses one 512-byte aligned DMA buffer, retained until
-the matching READY interrupt. A missing event times out after 100 ms and
-quarantines the buffer until a late completion. The MX25R MTD driver checks
-write/erase status and failure flags, propagates native errors, and waits on
-scheduler timers between busy-status reads. At 8 MHz quad I/O, transferring
-256 bytes needs at least 64 µs, while MX25R6435F specifies up to 10 ms page
-programming and 240 ms sector erase in low-power operation. Recording must
-budget that media stall explicitly. The existing patch-series tests exercise
-native register and status models, including late DMA, failed media operations
-and recovery. The same nRF5340 recording lab profile and effective native
-configuration linked with 137,172 bytes of flash and 7,704 bytes of static RAM,
-an increase of 1,136 flash bytes and 512 bytes of reserved DMA RAM from its
-previous link. All 134 ABI checks passed. Physical flash timing and larger
-address modes remain separate qualification. See the [Nordic QSPI specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/qspi.html)
-and [MX25R6435F datasheet](https://www.macronix.com/Lists/Datasheet/Attachments/8868/MX25R6435F%2C%20Wide%20Range%2C%2064Mb%2C%20v1.6.pdf).
-
-On the nRF5340 DK, `CONFIG_NRF5340_DK_QSPI_CONFIG_SIZE` explicitly reserves
-an erase-aligned NVS prefix (at least two complete NVS blocks) and exposes only
-the remaining raw partition at `/dev/mtdqspi0`. Zero keeps the stock board
-layout. Partition mode never mounts or reformats the raw partition, and normal
-NVS recovery is confined to its prefix. The stock MTD partition checks enforce
-complete ranges before translating parent offsets. The board registers both
-partitions during late initialization and rolls back the raw node if NVS
-registration fails. Since native partitions have board lifetime, a failed
-initialization can be retried only after reboot. See the [DK voice reference
-profile](../app/voice-wearable/README.md#nrf5340-dk-reference-build).
-
-The [peripheral fixture](../tests/nuttx-std/peripherals/README.md) uses
-the WROOM and Pico 2 W BSP registrations and dedicated scratch partitions.
+The Nordic QSPI driver holds DMA storage until matching completion, reports timeout and
+quarantines uncertain transfers. NOR programming and erasing may stall the owner; size recording
+buffers from the actual media bounds. `CONFIG_NRF5340_DK_QSPI_CONFIG_SIZE` reserves an
+erase-aligned NVS prefix and exposes the remaining raw partition. It must remain unmounted and
+separate from settings. See the [voice reference
+profile](../app/voice-wearable/README.md#nrf5340-dk-reference-build), [peripheral
+fixture](../tests/nuttx-std/peripherals/README.md) and [original measured
+configuration](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/nuttx-device-access.md#rtc-watchdog-and-raw-nor).
 
 ## Native system logging
 
-The [logging service](../os/docs/syslog.md) formats bounded Rust `log` records
-and calls the shared standard `libc::syslog()` with a fixed string format and
-mapped severity. Native Rust and C logging use the same RAMLOG channel. The
-verified effective Kconfig supplies `CONFIG_SYSLOG_DEVPATH` and admits the
-RAM-only routing and bounded native formatter buffer.
-
-The provider opens the registered RAMLOG endpoint with Rust `File` and clamps
-each read to 96 bytes. Native empty reads become `WouldBlock`, not permanent
-EOF. One application reader is acquired during setup and released after its
-communications owner joins. RAMLOG's reader allocation and file resources are
-startup/teardown costs. The statically reserved ring overwrites old bytes;
-native C calls can interleave at their buffered-write boundaries. Neither a
-newline nor a telemetry chunk proves a complete, uninterrupted native record.
+Use the [native system log contract](../os/docs/syslog.md) for RAM-only routing and bounded
+nonblocking retrieval. The logging facade and native callers use the same syslog sink. Acquire
+one reader at startup, keep it through communications work and release after join. Ring
+overwrite and framing loss remain explicit; a chunk may split a line.
 
 ## GPIO, PWM and ADC resources
 
@@ -537,3 +377,83 @@ contract. The BSP configures the pin and edge.
 plain reads with a streaming endpoint. Sample values use the lower half's
 units. A consumer that needs voltage supplies the device-specific conversion.
 Native timer and ADC controls stay private to each driver.
+
+<span id="descriptor-ownership-nuttx-descriptor-ownership-and-failed-close"></span>
+<span id="descriptor-ownership"></span>
+
+## Descriptor ownership and failed close
+
+
+**Can a failed close be retried safely?** At the inspected NuttX boundary, the descriptor number has already been consumed when the lower driver reports an error. Retrying that number can close an unrelated resource that reused it. Consume Rust ownership once, retain the error, and handle uncertain device cleanup separately.
+
+This note explains the specific native lifetime rule and its regression witness. It is not a general close rule for every OS. See [NuttX device access](nuttx-device-access.md) for current provider design.
+
+<span id="descriptor-ownership-the-reviewed-bug"></span>
+
+### The reviewed bug
+
+The initial Rust OwnedFd retained its descriptor number when close returned
+an error. That assumed the number still referred to the original resource.
+At the pinned NuttX revision this is false: fdlist_close uninstalls the fd
+before file_put reports a driver close error. Retrying the number, including
+from Drop, can close a different application's newly opened resource.
+
+Source inspected: NuttX `89434949d51104c8363111d23dcdaf22e7d499ab`,
+`fs/inode/fs_files.c` (fdlist_close/file_put) and `fs/vfs/fs_close.c`.
+This conclusion is tied to that implementation, not a universal claim about
+all POSIX systems or every future NuttX version.
+
+<span id="descriptor-ownership-repaired-semantics"></span>
+
+### Repaired semantics
+
+The legacy `OwnedFd` and read-device `DeviceCamera` now live under
+`tests/nuttx/support`, alongside their core-only qualification. Production video
+capture owns its `File` in Rust and uses camera-local `close.c` only to return
+the status of an explicitly consumed close. The legacy fixture's measured
+results are not qualification of a newly changed platform implementation.
+
+OwnedFd consumes its number before calling the C bridge, whether the call
+succeeds or fails. It stores any close error. Repeated close requests return
+that error without another syscall; access to a consumed descriptor also
+fails before entering C. Drop never retries a consumed number.
+
+A DeviceCamera close failure therefore remains terminal and visible. The
+owner cannot restart the same failed instance, and a service waiting for
+successful shutdown must not reinterpret repeated failure as completion.
+This does not prove that a failing physical driver cleaned up its resources;
+a supervisor must escalate terminal cleanup failure rather than loop forever.
+The portable Camera stop contract permits retryable failures, but a retry
+cannot resurrect a consumed OS descriptor. Kernel/driver lifetime and Rust
+handle lifetime must be treated separately.
+
+<span id="descriptor-ownership-shared-sim-and-qemu-regression"></span>
+
+### Shared sim and QEMU regression
+
+A small test-only probe is registered as a genuine NuttX read device. Its
+normal close succeeds, releasing its inode and descriptor. The test build
+interposes only the bridge's close symbol, calls the real bridge/target close,
+opens /dev/null to reuse the exact released number, then returns a synthetic
+I/O error. The number must actually be reused; the test cannot pass vacuously.
+This models the real consumed-descriptor/error case without creating a
+lower-half close failure that leaks an inode in the pinned kernel.
+
+The Rust test then checks that reads fail without modifying the destination,
+restart is rejected, four stop retries preserve the error, and Drop leaves
+the sentinel open. Only one bridge close invocation is permitted. Finally,
+the C verifier deliberately closes the sentinel and requires EBADF as a
+negative control. The probe is unregistered, so the second same-kernel
+invocation exercises fresh registration and cleanup.
+
+The Python transcript oracle requires exactly one RC_TARGET_CLOSE result per
+invocation in both sim and QEMU. Self-tests reject missing/duplicate results,
+unobserved descriptor reuse, multiple close attempts, lost sentinel ownership,
+and a broken negative control. Existing sensor open/close counters and frame
+expectations are unchanged because the probe is a separate device.
+
+All fault controls live in tests/nuttx/c and tests/nuttx's qualification
+module, not the portable HAL/services. The production bridge source still
+calls normal NuttX close; test-build symbol interposition is explicit in the
+fixture Makefile. This is descriptor-lifetime qualification, not physical
+driver teardown, persistent-storage failure or power-loss qualification.

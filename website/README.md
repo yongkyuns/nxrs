@@ -95,7 +95,7 @@ node docs/assets/render-architecture.mjs --check
 
 Keep the approved architecture's typography, rounded containers, muted connectors, and blue/orange accents. Each figure should answer one question, with a caption explaining its scope and meaningful alternative text. Use prose or a table for a short path inventory or a simple mapping. Reserve code blocks for commands, source, configuration, and actual output.
 
-Reference Markdown can use a `<picture>` with a dark source so it also reads on GitHub. The site's theme control updates these sources to match the reader's selected theme. Guide figures can use the existing `theme-light` and `theme-dark` image classes. Keep an SVG link in the caption when a detailed diagram needs a larger view. The Website workflow checks reproducibility and rejects missing or stale SVGs without changing files. The message-comparison chart reads the recorded physical-results table; changes to that source also trigger the existing website check.
+Use a single theme-aware SVG image per figure. A `<picture>` is only needed for a different layout at phone widths. Keep an SVG link in the caption when a detailed diagram needs a larger view. The Website workflow checks reproducibility and rejects missing or stale SVGs without changing files. The message-comparison chart reads the recorded physical-results table; changes to that source also trigger the existing website check.
 
 ## Links and examples
 

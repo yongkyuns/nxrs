@@ -30,11 +30,15 @@ emulator and UART preview path, so use the native measurements for throughput.
 
 ## Follow the profile into the firmware
 
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-home-cam-product.svg" alt="The profile supplies camera settings and native Kconfig. Home Cam composes a camera capture session and stream server. The browser fixture supplies recorded raw frames and a TCP loopback peer. On physical hardware the camera HAL uses the NuttX video driver and the TLS worker sends video over Wi-Fi.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-home-cam-product-dark.svg" alt="The profile supplies camera settings and native Kconfig. Home Cam composes a camera capture session and stream server. The browser fixture supplies recorded raw frames and a TCP loopback peer. On physical hardware the camera HAL uses the NuttX video driver and the TLS worker sends video over Wi-Fi.">
+<details class="diagram-detail">
+  <summary>Show the profile and resource wiring</summary>
+
+<figure class="architecture-art architecture-art--detail">
+  <img src="../../docs/assets/nxrs-home-cam-product.svg" alt="The profile supplies camera settings and native Kconfig. Home Cam composes a camera capture session and stream server. The browser fixture supplies recorded raw frames and a TCP loopback peer. On physical hardware the camera HAL uses the NuttX video driver and the TLS worker sends video over Wi-Fi.">
   <figcaption>The browser replay uses Home Cam's <code>LiveCamera</code> and the same reusable capture and stream implementation as the physical camera. The fixture supplies the raw source and the loopback viewer. The physical profile instead brings up the video interface and Wi-Fi, and the production entry creates the TLS output. <a href="../../docs/assets/nxrs-home-cam-product.svg">Open the system diagram</a>.</figcaption>
 </figure>
+
+</details>
 
 The [ESP32-S3 qualification profile](../../tests/profiles/esp32s3-qemu-camera-pil.toml)
 selects a small software JPEG camera configuration. These values determine the
@@ -90,9 +94,8 @@ into pixels. The JPEG encoding and HTTP delivery took place in NuttX.
 
 ### How capture, inference and streaming communicate
 
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-home-cam-software.svg" alt="The production runtime polls the camera HAL and the connectivity service. LiveCamera offers the latest JPEG and detection metadata to a one-buffer handoff for an independent TLS output worker. The optional detection service offers one owned image to its worker, which calls the detector HAL and returns an observation to the detection session for policy and publication. The TLS worker drives the media-stream service and TLS HAL to deliver video and metadata to a gateway.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-home-cam-software-dark.svg" alt="The production runtime polls the camera HAL and the connectivity service. LiveCamera offers the latest JPEG and detection metadata to a one-buffer handoff for an independent TLS output worker. The optional detection service offers one owned image to its worker, which calls the detector HAL and returns an observation to the detection session for policy and publication. The TLS worker drives the media-stream service and TLS HAL to deliver video and metadata to a gateway.">
+<figure class="architecture-art architecture-art--detail">
+  <img src="../../docs/assets/nxrs-home-cam-software.svg" alt="The production runtime polls the camera HAL and the connectivity service. LiveCamera offers the latest JPEG and detection metadata to a one-buffer handoff for an independent TLS output worker. The optional detection service offers one owned image to its worker, which calls the detector HAL and returns an observation to the detection session for policy and publication. The TLS worker drives the media-stream service and TLS HAL to deliver video and metadata to a gateway.">
   <figcaption>On a physical camera, <code>LiveCamera</code> drives the capture session and transfers bounded copies to the independent output and inference workers. The browser fixture exercises the same capture and plain stream service through TCP loopback. <a href="../../docs/assets/nxrs-home-cam-software.svg">Open the software diagram</a>.</figcaption>
 </figure>
 

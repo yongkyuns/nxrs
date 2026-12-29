@@ -9,7 +9,7 @@ The hash-pinned, unmodified Mbed TLS 4.3.0 / TF-PSA-Crypto 1.3.0 source builds
 offline after `python3 upstream/mbedtls/fetch.py`.
 The SDK uses CMake's size-optimized `MinSizeRel` build to match the embedded
 product's code-size priority; device execution and memory peaks still need qualification.
-The [ESP32-S3 resource breakdown](../../docs/esp32s3-tls-resources.md) separates
+The [ESP32-S3 resource breakdown](../../docs/camera-performance.md#esp32s3-tls-resources) separates
 kernel, radio, TLS, Rust and image alignment costs and describes the device probe.
 
 Select `linux-tls` or `macos-tls` for host qualification, or `pico2-tls` and
@@ -178,7 +178,7 @@ at boot. The vendor's synchronous, cycle-paced sampling is unchanged. Native
 fault controls and target builds do not qualify physical source health or
 execution latency bounds. Physical pre-radio refusal, associated reads and
 stopped-radio refusal have been observed. Controlled physical TLS, playback and
-recording measurements are in [resource qualification](../../docs/esp32s3-tls-resources.md).
+recording measurements are in [resource qualification](../../docs/camera-performance.md#esp32s3-tls-resources).
 This does not establish an autonomous shipping device. See
 [Espressif's RNG requirements](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/system/random.html).
 ## Physically commissioned pairing

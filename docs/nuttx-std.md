@@ -59,7 +59,7 @@ Thread lifecycle matters too. Flat NuttX built-ins can enter a shared Rust image
 | NuttX/QEMU execution | Runtime startup, thread progress, cleanup and selected I/O/fault paths | Emulator timing is not MCU timing |
 | Physical WROOM and Pico checks | Recorded messaging, memory, timer and recovery observations | Applies to those images and exercised cases |
 
-Use [QEMU integration](nuttx-qemu.md), [native heap/stack qualification](nuttx-memory-qualification.md) and the [physical campaign](../tests/rtos-characterization/PHYSICAL-RESULTS.md) for their respective results. A physical channel run does not qualify every libc API, peripheral or protection mode.
+Use [QEMU integration](emulation.md#nuttx-qemu), [native heap/stack qualification](nuttx-memory-qualification.md) and the [physical campaign](../tests/rtos-characterization/PHYSICAL-RESULTS.md) for their respective results. A physical channel run does not qualify every libc API, peripheral or protection mode.
 
 <a id="reproduce"></a>
 

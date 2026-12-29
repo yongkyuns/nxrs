@@ -44,14 +44,15 @@ kbd{border:1px solid var(--line);border-radius:5px;padding:0 .3rem;font-size:.72
 .primary:hover{opacity:.88;text-decoration:none}
 .secondary{background:var(--surface);border-color:var(--line);color:var(--ink)}
 .secondary:hover{border-color:var(--muted);text-decoration:none}
-.architecture-art{max-inline-size:44rem;margin-inline:auto;border:1px solid var(--line);border-radius:20px;background:var(--surface);overflow:hidden;padding:1rem}
+.architecture-art{max-inline-size:37rem;margin-inline:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden;padding:.65rem}
 .architecture-art img{display:block;width:100%}
-.project-home .architecture-art{max-inline-size:52rem;margin-block:1.5rem}
+.project-home .architecture-art{max-inline-size:43rem;margin-block:1.5rem}
 .prose .architecture-art{margin:1.5rem auto}
-.prose .architecture-art--compact{max-inline-size:37rem}
+.prose .architecture-art--compact{max-inline-size:30rem}
+.prose .architecture-art--detail{max-inline-size:40rem}
+.diagram-detail{margin:1.25rem 0;color:var(--muted)}
+.diagram-detail summary{cursor:pointer;font-size:.92rem;font-weight:600;color:var(--ink)}
 .architecture-art figcaption{margin-top:.8rem;color:var(--muted);font-size:.82rem}
-.theme-dark,html[data-theme=dark] .theme-light{display:none!important}
-html[data-theme=dark] .theme-dark{display:block!important}
 .docs-layout{display:grid;grid-template-columns:230px minmax(0,1fr) 205px;gap:3rem;max-width:1440px;padding:2.5rem 2rem 5rem;margin:auto;align-items:start}
 .sidebar,.toc{position:sticky;top:100px;max-height:calc(100vh - 120px);overflow:auto;scrollbar-width:thin}
 .sidebar a,.toc a{display:block;color:var(--muted);text-decoration:none;font-size:.8rem;line-height:1.45;padding:.45rem .65rem;border-radius:7px;margin:2px 0}

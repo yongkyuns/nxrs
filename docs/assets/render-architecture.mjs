@@ -1,5 +1,5 @@
 // Regenerate: node docs/assets/render-architecture.mjs
-// Generate matching light and dark SVGs with editable labels and accessible descriptions.
+// Generate theme-aware SVGs with editable labels and accessible descriptions.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const palettes = {
@@ -14,6 +14,10 @@ const palettes = {
     blue: '#83C5EA', orange: '#F2A06A', shadow: '#000000',
   },
 };
+
+const palette = Object.fromEntries(Object.keys(palettes.light).map(key => [key, `var(--${key})`]));
+const paletteRules = Object.entries(palettes.light).map(([key, value]) => `--${key}: ${value};`).join(' ');
+const darkPaletteRules = Object.entries(palettes.dark).map(([key, value]) => `--${key}: ${value};`).join(' ');
 
 const edge = (from, to, d, dashed = false) =>
   `<path id="edge-${from}-${to}" data-from="${from}" data-to="${to}" d="${d}" class="edge"${dashed ? ' stroke-dasharray="4 6"' : ''}/>`;
@@ -38,6 +42,8 @@ function definitions(p, subtitleSize = 19) {
       <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <style>
+      :root { ${paletteRules} }
+      @media (prefers-color-scheme: dark) { :root { ${darkPaletteRules} } }
       text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
       .card { fill: ${p.surface}; stroke: ${p.border}; stroke-width: 1.2; }
       .label { fill: ${p.ink}; font-weight: 500; letter-spacing: -0.4px; }
@@ -1121,26 +1127,23 @@ const checkOnly = process.argv.includes('--check');
 if (process.argv.slice(2).some(arg => arg !== '--check')) throw new Error('Usage: node docs/assets/render-architecture.mjs [--check]');
 const stale = [];
 let outputCount = 0;
-for (const [theme, palette] of Object.entries(palettes)) {
-  const suffix = theme === 'light' ? '' : '-dark';
-  for (const [name, render] of [
-    ['nxrs-architecture', diagram],
-    ['nxrs-event-communication', eventCommunication],
-    ...guideDiagrams,
-  ]) {
-    const file = new URL(`${name}${suffix}.svg`, import.meta.url);
-    const output = render(palette).replace(/[ \t]+$/gm, '');
-    if (checkOnly) {
-      let current;
-      try { current = readFileSync(file, 'utf8'); } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-      if (current !== output) stale.push(`${name}${suffix}.svg`);
-    } else {
-      writeFileSync(file, output);
+for (const [name, render] of [
+  ['nxrs-architecture', diagram],
+  ['nxrs-event-communication', eventCommunication],
+  ...guideDiagrams,
+]) {
+  const file = new URL(`${name}.svg`, import.meta.url);
+  const output = render(palette).replace(/[ \t]+$/gm, '');
+  if (checkOnly) {
+    let current;
+    try { current = readFileSync(file, 'utf8'); } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
     }
-    outputCount += 1;
+    if (current !== output) stale.push(`${name}.svg`);
+  } else {
+    writeFileSync(file, output);
   }
+  outputCount += 1;
 }
 
 if (stale.length) {
