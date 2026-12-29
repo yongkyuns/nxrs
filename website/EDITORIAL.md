@@ -50,7 +50,12 @@ Interpret the result rather than restating the table. Identify the dominant meas
 
 Keep current explanations at their established routes. Keep original investigations accessible under `docs/history/` or through an exact Git revision, and link them from the maintained summary. Original numbers, failed controls and provenance remain intact. Do not combine different firmware, workloads or observers into a new apparent result, or turn historical “pending” statements into current status.
 
-Reference navigation separates findings, measurement methods and historical evidence. Give each entry a short description of the question it answers in `site.json`; a filename alone is not a useful introduction. Add results to the appropriate summary instead of appending a new chronology to the reader's main path.
+Reference navigation separates findings, measurement methods and historical evidence. Give each
+entry a short description of the question it answers in `site.json`; a filename alone is not a
+useful introduction. Add results to the appropriate summary instead of appending a new
+chronology to the reader's main path. Keep detailed implementation contracts with their owning
+reference or crate, and link from other guides. For small fixes and experiments, record the
+durable conclusion and a test or issue link.
 
 Charts use the existing SVG generator and themes, with named units, readable values, a source and a nearby textual/table equivalent. Use a zero baseline for magnitude bars. Conceptual flow diagrams must not imply measured durations. A documentation or chart refresh never implies a new hardware run.
 
