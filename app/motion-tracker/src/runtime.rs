@@ -869,7 +869,7 @@ fn track(
                 }
                 next = now + interval;
             }
-            if let Some(active) = screen.as_mut().filter(|_| plot_due || redraw) {
+            if let Some(active) = screen.as_mut().filter(|screen| screen.redraw_due(now, redraw)) {
                 let snapshot = Snapshot::from(sensors.snapshot(now));
                 if let Err(error) = active.draw(
                     view.link,
@@ -879,8 +879,10 @@ fn track(
                     || sensors.satellites(now),
                     |wanted| communications.as_ref().and_then(|links| links.map(wanted)),
                 ) {
-                    log::warn!("motion-tracker display disabled: {error:?}");
-                    screen = None;
+                    if error != display::Error::Io {
+                        log::warn!("motion-tracker display disabled: {error:?}");
+                        screen = None;
+                    }
                 }
                 redraw = false;
             }

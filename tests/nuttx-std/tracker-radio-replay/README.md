@@ -120,10 +120,12 @@ before the full radio coexistence test. The shared SPI2/SPI3 master driver
 uses one internal staging buffer per enabled bus with PSRAM, sized by the
 existing `ESP32S3_SPI_DMA_BUFSIZE` (5,120 bytes on the CoreS3). It uses direct
 DMA for suitable internal buffers and polling for unsuitable buffers when
-PSRAM is disabled. The SPI interface returns no transfer status. A failed DMA
-wait stops the engines before any staged receive data is copied. Enable native
-SPI error diagnostics to see the recoverable error report. A non-quiescent
-engine triggers a fatal error to protect caller memory.
+PSRAM is disabled. The checked SPI interface returns DMA and descriptor
+errors to callers, including the normal display and card drivers. A failed DMA
+wait stops the engines before any staged receive data is copied. A hardware
+command that does not complete within its wire-time deadline and a 50 ms
+allowance, or a DMA engine that cannot be retired, triggers a retained fatal
+error to protect shared bus ownership and caller memory.
 
 In the current CoreS3 qualification, four boot runs passed the 160 exchanges
 each. The 390-second recording delivered all 78,139 inputs with zero fusion
@@ -135,6 +137,22 @@ timed out. The automated iPhone harness below checks authenticated export and
 recording continuity during the same reconnect sequence. A separate ESP32-S3 DevKit
 build compiled both SPI masters and the legacy cache interrupt with one CPU
 and PSRAM disabled. Only CoreS3 was tested on hardware.
+
+## Physical peripheral failure recovery
+
+Use the production sensor bindings without a playback overlay. Add the
+`native/cores3-peripheral-faults.c` and `../tracker-sim/display_fault.c` sources
+to the SPI startup fixture and add `--wrap=ft5x06_register --wrap=spi_transfer`
+to the existing `EXTRALINKCMDS`. Build using
+`cores3_radio_rapid_replay` for three Wi-Fi reconnects and a 200-second run.
+The fixture checks a real I²C NACK followed by a successful PMIC read. A
+fixture-only touch bus adapter then returns one isolated error and four
+consecutive errors to the production touchscreen driver. All other I²C
+operations continue on the physical controller. Require `NXRS_NATIVE_I2C PASS`,
+read recovery at 5 and 504, exactly one sustained touch failure and recovery
+report, 160 passing SPI exchanges, and zero phone export misses through all
+three reconnects. The display fixture also rejects one strip and checks for
+`motion-tracker display recovered` after a complete redraw. The phone harness described below requires no pairing scan.
 
 ## Use the iPhone without scanning
 

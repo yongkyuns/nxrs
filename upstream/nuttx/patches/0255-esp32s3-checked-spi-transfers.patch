@@ -1,0 +1,308 @@
+Subject: [PATCH] esp32s3: report checked SPI transfer failures and bound command waits
+
+Propagate descriptor and DMA errors to the existing checked SPI interface.
+Do not publish staged receive data after a failed wait. Bound hardware
+command completion in the PIO and DMA paths. Retain the fatal policy when
+an active controller cannot safely be handed to another device.
+
+diff --git a/arch/xtensa/src/esp32s3/Kconfig b/arch/xtensa/src/esp32s3/Kconfig
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -675,6 +675,7 @@
+ config ESP32S3_SPI
+ 	bool
+ 	default n
++	select SPI_EXCHANGE_CHECKED if SPI_EXCHANGE
+ 
+ config ESP32S3_EFUSE
+ 	bool
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_spi.c b/arch/xtensa/src/esp32s3/esp32s3_spi.c
+--- a/arch/xtensa/src/esp32s3/esp32s3_spi.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_spi.c
+@@ -208,6 +208,9 @@
+                                   spi_hwfeatures_t features);
+ #endif
+ static uint32_t esp32s3_spi_send(struct spi_dev_s *dev, uint32_t wd);
++static int esp32s3_spi_exchange_checked(struct spi_dev_s *dev,
++                                 const void *txbuffer,
++                                 void *rxbuffer, size_t nwords);
+ static void esp32s3_spi_exchange(struct spi_dev_s *dev,
+                                  const void *txbuffer,
+                                  void *rxbuffer, size_t nwords);
+@@ -215,12 +218,12 @@
+ static int esp32s3_spi_interrupt(int irq, void *context, void *arg);
+ static int esp32s3_spi_sem_waitdone(struct esp32s3_spi_priv_s *priv,
+                                      uint32_t bytes);
+-static void esp32s3_spi_dma_exchange(struct esp32s3_spi_priv_s *priv,
++static int esp32s3_spi_dma_exchange(struct esp32s3_spi_priv_s *priv,
+                                      const void *txbuffer,
+                                      void *rxbuffer,
+                                      uint32_t nwords);
+ #endif
+-static void esp32s3_spi_poll_exchange(struct esp32s3_spi_priv_s *priv,
++static int esp32s3_spi_poll_exchange(struct esp32s3_spi_priv_s *priv,
+                                       const void *txbuffer,
+                                       void *rxbuffer,
+                                       size_t nwords);
+@@ -306,6 +309,9 @@
+   .trigger           = esp32s3_spi_trigger,
+ #endif
+   .registercallback  = NULL,
++#ifdef CONFIG_SPI_EXCHANGE_CHECKED
++  .exchange_checked  = esp32s3_spi_exchange_checked,
++#endif
+ };
+ 
+ #ifdef CONFIG_ESP32S3_SPI_DMA
+@@ -408,6 +414,9 @@
+   .trigger           = esp32s3_spi_trigger,
+ #endif
+   .registercallback  = NULL,
++#ifdef CONFIG_SPI_EXCHANGE_CHECKED
++  .exchange_checked  = esp32s3_spi_exchange_checked,
++#endif
+ };
+ 
+ #ifdef CONFIG_ESP32S3_SPI_DMA
+@@ -569,6 +578,36 @@
+     }
+ 
+   return ret;
++}
++
++static int esp32s3_spi_wait_command(struct esp32s3_spi_priv_s *priv,
++                                    uint32_t mask, uint32_t bits)
++{
++  uintptr_t reg = SPI_CMD_REG(priv->config->id);
++  if ((getreg32(reg) & mask) == 0)
++    {
++      return OK;
++    }
++
++  uint32_t msec = (bits * 1000 + priv->actual - 1) / priv->actual + 50;
++  clock_t start = clock_systime_ticks();
++  clock_t budget = MSEC2TICK(msec);
++  do
++    {
++      /* PIO normally finishes in microseconds. Amortize clock reads. */
++      for (int i = 0; i < 16; i++)
++        {
++          if ((getreg32(reg) & mask) == 0)
++            {
++              return OK;
++            }
++        }
++    }
++  while (clock_systime_ticks() - start < budget);
++
++  /* A task may have been preempted just before the deadline check. */
++
++  return (getreg32(reg) & mask) == 0 ? OK : -ETIMEDOUT;
+ }
+ 
+ /****************************************************************************
+@@ -913,7 +952,7 @@
+          esp32s3_ptr_dma_capable((const uint8_t *)buffer + len - 1);
+ }
+ 
+-static void esp32s3_spi_dma_exchange(struct esp32s3_spi_priv_s *priv,
++static int esp32s3_spi_dma_exchange(struct esp32s3_spi_priv_s *priv,
+                                      const void *txbuffer,
+                                      void *rxbuffer,
+                                      uint32_t nwords)
+@@ -933,7 +972,7 @@
+   DEBUGASSERT(tp != NULL || rp != NULL);
+   if (bytes == 0)
+     {
+-      return;
++      return OK;
+     }
+ 
+   stage_tx = !esp32s3_spi_dma_buffer(tp, total) || tp == rp;
+@@ -960,15 +999,13 @@
+     {
+       /* Targets without external RAM need no additional static buffer. */
+ 
+-      esp32s3_spi_poll_exchange(priv, txbuffer, rxbuffer, nwords);
+-      return;
++      return esp32s3_spi_poll_exchange(priv, txbuffer, rxbuffer, nwords);
+     }
+ #endif
+ 
+   if (capacity == 0)
+     {
+-      esp32s3_spi_poll_exchange(priv, txbuffer, rxbuffer, nwords);
+-      return;
++      return esp32s3_spi_poll_exchange(priv, txbuffer, rxbuffer, nwords);
+     }
+ 
+   while (bytes > 0)
+@@ -1007,7 +1044,7 @@
+                            source, chunk, true, channel) != chunk)
+         {
+           spierr("SPI DMA transmit descriptor capacity exceeded\n");
+-          return;
++          return -EIO;
+         }
+ 
+       if (dest != NULL)
+@@ -1018,7 +1055,7 @@
+                                dest, chunk, false, channel) != chunk)
+             {
+               spierr("SPI DMA receive descriptor capacity exceeded\n");
+-              return;
++              return -EIO;
+             }
+         }
+ 
+@@ -1050,13 +1087,12 @@
+         }
+ 
+       esp32s3_spi_set_regbits(SPI_CMD_REG(id), SPI_UPDATE_M);
+-      while ((getreg32(SPI_CMD_REG(id)) & SPI_UPDATE_M) != 0)
+-        {
+-          ;
+-        }
+-
+-      esp32s3_spi_set_regbits(SPI_CMD_REG(id), SPI_USR_M);
+-      ret = esp32s3_spi_sem_waitdone(priv, chunk);
++      ret = esp32s3_spi_wait_command(priv, SPI_UPDATE_M, 0);
++      if (ret == OK)
++        {
++          esp32s3_spi_set_regbits(SPI_CMD_REG(id), SPI_USR_M);
++          ret = esp32s3_spi_sem_waitdone(priv, chunk);
++        }
+ 
+       flags = enter_critical_section();
+       priv->dma_active = false;
+@@ -1083,14 +1119,14 @@
+           spierr("SPI DMA exchange failed: %d\n", ret);
+           if (!esp32s3_dma_is_idle(channel, true) ||
+               !esp32s3_dma_is_idle(channel, false) ||
+-              (getreg32(SPI_CMD_REG(id)) & SPI_USR_M) != 0)
++              (getreg32(SPI_CMD_REG(id)) & (SPI_USR_M | SPI_UPDATE_M)) != 0)
+             {
+               /* Returning an active DMA buffer is unsafe. */
+ 
+               PANIC();
+             }
+ 
+-          return;
++          return ret;
+         }
+ 
+ #ifdef CONFIG_ESP32S3_SPIRAM
+@@ -1112,6 +1148,7 @@
+ 
+       bytes -= chunk;
+     }
++  return OK;
+ }
+ #endif
+ 
+@@ -1159,18 +1196,20 @@
+ 
+   esp32s3_spi_set_regbits(SPI_CMD_REG(priv->config->id), SPI_UPDATE_M);
+ 
+-  while ((getreg32(SPI_CMD_REG(priv->config->id)) & SPI_UPDATE_M) != 0)
+-    {
+-      ;
++  if (esp32s3_spi_wait_command(priv, SPI_UPDATE_M, 0) < 0)
++    {
++      PANIC();
++      return UINT32_MAX;
+     }
+ 
+   esp32s3_spi_set_regbits(SPI_CMD_REG(priv->config->id), SPI_USR_M);
+ 
+   /* Wait for the user-defined transaction to finish. */
+ 
+-  while ((getreg32(SPI_CMD_REG(priv->config->id)) & SPI_USR_M) != 0)
+-    {
+-      ;
++  if (esp32s3_spi_wait_command(priv, SPI_USR_M, priv->nbits) < 0)
++    {
++      PANIC();
++      return UINT32_MAX;
+     }
+ 
+   val = getreg32(SPI_W0_REG(priv->config->id));
+@@ -1224,7 +1263,7 @@
+  *
+  ****************************************************************************/
+ 
+-static void esp32s3_spi_poll_exchange(struct esp32s3_spi_priv_s *priv,
++static int esp32s3_spi_poll_exchange(struct esp32s3_spi_priv_s *priv,
+                                       const void *txbuffer,
+                                       void *rxbuffer,
+                                       size_t nwords)
+@@ -1298,18 +1337,20 @@
+       esp32s3_spi_set_regbits(SPI_CMD_REG(priv->config->id),
+                               SPI_UPDATE_M);
+ 
+-      while ((getreg32(SPI_CMD_REG(priv->config->id)) & SPI_UPDATE_M) != 0)
+-        {
+-          ;
++      if (esp32s3_spi_wait_command(priv, SPI_UPDATE_M, 0) < 0)
++        {
++          PANIC();
++          return -ETIMEDOUT;
+         }
+ 
+       esp32s3_spi_set_regbits(SPI_CMD_REG(priv->config->id), SPI_USR_M);
+ 
+       /* Wait for the user-defined transaction to finish. */
+ 
+-      while ((getreg32(SPI_CMD_REG(priv->config->id)) & SPI_USR_M) != 0)
+-        {
+-          ;
++      if (esp32s3_spi_wait_command(priv, SPI_USR_M, transfer_size * 8) < 0)
++        {
++          PANIC();
++          return -ETIMEDOUT;
+         }
+ 
+       if (rp != NULL)
+@@ -1343,6 +1384,7 @@
+ 
+       bytes_remaining -= transfer_size;
+     }
++  return OK;
+ }
+ 
+ /****************************************************************************
+@@ -1366,7 +1408,7 @@
+  *
+  ****************************************************************************/
+ 
+-static void esp32s3_spi_exchange(struct spi_dev_s *dev,
++static int esp32s3_spi_exchange_checked(struct spi_dev_s *dev,
+                                  const void *txbuffer,
+                                  void *rxbuffer,
+                                  size_t nwords)
+@@ -1378,12 +1420,23 @@
+ 
+   if ((nwords * priv->nbits) / 8 > thld)
+     {
+-      esp32s3_spi_dma_exchange(priv, txbuffer, rxbuffer, nwords);
++      return esp32s3_spi_dma_exchange(priv, txbuffer, rxbuffer, nwords);
+     }
+   else
+ #endif
+     {
+-      esp32s3_spi_poll_exchange(priv, txbuffer, rxbuffer, nwords);
++      return esp32s3_spi_poll_exchange(priv, txbuffer, rxbuffer, nwords);
++    }
++}
++
++static void esp32s3_spi_exchange(struct spi_dev_s *dev,
++                                 const void *txbuffer,
++                                 void *rxbuffer, size_t nwords)
++{
++  int ret = esp32s3_spi_exchange_checked(dev, txbuffer, rxbuffer, nwords);
++  if (ret < 0)
++    {
++      spierr("SPI exchange failed: %d\n", ret);
+     }
+ }
+ 

@@ -212,7 +212,10 @@
       "0249-mmcsd-spi-lock-errors.patch",
       "0250-mmcsd-release-bus-during-programming.patch",
       "0251-esp32s3-sdmmc-attach-result.patch",
-      "0252-mmcsd-verify-data-and-card-status.patch"
+      "0252-mmcsd-verify-data-and-card-status.patch",
+      "0253-esp32s3-spi-check-lifecycle-lock.patch",
+      "0254-touchscreen-failure-recovery.patch",
+      "0255-esp32s3-checked-spi-transfers.patch"
     ]
   },
   "mcuboot": {
