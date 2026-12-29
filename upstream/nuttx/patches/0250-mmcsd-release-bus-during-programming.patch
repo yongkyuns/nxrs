@@ -1,0 +1,227 @@
+Subject: [PATCH] mmcsd: release shared SPI bus while programming
+
+Retain the slot mutex, but deselect the card with release clocks and
+release SPI ownership between write-busy polls. Restore the bus
+configuration after each acquisition. Quarantine an uncertain write
+and return its error without resetting or retrying the mounted card.
+
+diff --git a/drivers/mmcsd/mmcsd_spi.c b/drivers/mmcsd/mmcsd_spi.c
+--- a/drivers/mmcsd/mmcsd_spi.c
++++ b/drivers/mmcsd/mmcsd_spi.c
+@@ -379,40 +379,45 @@
+  ****************************************************************************/
+ 
+ /****************************************************************************
+- * Name: mmcsd_lock
+- ****************************************************************************/
+-
+-static int mmcsd_lock(FAR struct mmcsd_slot_s *slot)
+-{
+-  int ret;
+-
+-  /* Get exclusive access to the MMC/SD device (possibly unnecessary if
+-   * SPI_LOCK is also implemented as a mutex).
+-   */
+-
+-  ret = nxmutex_lock(&slot->lock);
++ * Name: mmcsd_buslock
++ ****************************************************************************/
++
++static int mmcsd_buslock(FAR struct mmcsd_slot_s *slot)
++{
++  int ret = SPI_LOCK(slot->spi, true);
+   if (ret < 0)
+     {
+       return ret;
+     }
+ 
+-  /* Get exclusive access to the SPI bus (if necessary) */
+-
+-  ret = SPI_LOCK(slot->spi, true);
+-  if (ret < 0)
+-    {
+-      nxmutex_unlock(&slot->lock);
+-      return ret;
+-    }
+-
+-  /* Set the frequency, bit width and mode, as some other driver could have
+-   * changed those since the last time that we had the SPI bus.
+-   */
++  /* Another device may have changed the bus configuration. */
+ 
+   SPI_SETMODE(slot->spi, CONFIG_MMCSD_SPIMODE);
+   SPI_SETBITS(slot->spi, 8);
+   SPI_HWFEATURES(slot->spi, 0);
+   SPI_SETFREQUENCY(slot->spi, slot->spispeed);
++  return OK;
++}
++
++/****************************************************************************
++ * Name: mmcsd_lock
++ ****************************************************************************/
++
++static int mmcsd_lock(FAR struct mmcsd_slot_s *slot)
++{
++  int ret;
++
++  ret = nxmutex_lock(&slot->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = mmcsd_buslock(slot);
++  if (ret < 0)
++    {
++      nxmutex_unlock(&slot->lock);
++    }
+ 
+   return ret;
+ }
+@@ -483,6 +488,47 @@
+   finfo("Card still busy, last response: %02x\n", response);
+   return -EBUSY;
+ }
++
++#if !defined(CONFIG_MMCSD_READONLY)
++/* During accepted write programming the card may be deselected (SD Physical
++ * Layer, SPI data write). Keep the card mutex, release the shared bus and
++ * poll again after sleeping. Return with the bus selected and locked on
++ * success, or deselected and unlocked on failure.
++ */
++
++static int mmcsd_waitwrite(FAR struct mmcsd_slot_s *slot)
++{
++  FAR struct spi_dev_s *spi = slot->spi;
++  clock_t start = START_TIME;
++  int ret;
++
++  for (;;)
++    {
++      if (SPI_SEND(spi, 0xff) == 0xff)
++        {
++          return OK;
++        }
++
++      SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
++      SPI_SEND(spi, 0xff);
++      SPI_LOCK(spi, false);
++
++      if (ELAPSED_TIME(start) >= MMCSD_DELAY_500MS)
++        {
++          return -ETIMEDOUT;
++        }
++
++      nxsched_usleep(1000);
++      ret = mmcsd_buslock(slot);
++      if (ret < 0)
++        {
++          return ret;
++        }
++
++      SPI_SELECT(spi, SPIDEV_MMCSD(0), true);
++    }
++}
++#endif
+ 
+ /****************************************************************************
+  * Name: mmcsd_sendcmd
+@@ -1159,6 +1205,12 @@
+             }
+         }
+ 
++      if (slot->state & MMCSD_SLOTSTATUS_NOTREADY)
++        {
++          ret = -ENODEV;
++          goto errout_with_lock;
++        }
++
+       /* Make sure that the card is ready */
+ 
+       SPI_SELECT(spi, SPIDEV_MMCSD(0), true);
+@@ -1271,6 +1323,12 @@
+   if (ret < 0)
+     {
+       return (ssize_t)ret;
++    }
++
++  if (slot->state & MMCSD_SLOTSTATUS_NOTREADY)
++    {
++      mmcsd_unlock(slot);
++      return -ENODEV;
+     }
+ 
+ retry:
+@@ -1485,6 +1543,12 @@
+       return (ssize_t)ret;
+     }
+ 
++  if (slot->state & MMCSD_SLOTSTATUS_NOTREADY)
++    {
++      mmcsd_unlock(slot);
++      return -ENODEV;
++    }
++
+ retry:
+   SPI_SELECT(spi, SPIDEV_MMCSD(0), true);
+ 
+@@ -1553,10 +1617,10 @@
+ 
+           buffer += SECTORSIZE(slot);
+ 
+-          if (mmcsd_waitready(slot) != OK)
++          ret = mmcsd_waitwrite(slot);
++          if (ret < 0)
+             {
+-              ferr("ERROR: Failed: card is busy\n");
+-              goto errout_with_lock;
++              goto errout_programming;
+             }
+         }
+ 
+@@ -1567,10 +1631,10 @@
+ 
+   /* Do not report a successful write while the card is still busy. */
+ 
+-  if (mmcsd_waitready(slot) != OK)
+-    {
+-      ferr("ERROR: Card busy at write completion\n");
+-      goto errout_with_lock;
++  ret = mmcsd_waitwrite(slot);
++  if (ret < 0)
++    {
++      goto errout_programming;
+     }
+ 
+   SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
+@@ -1580,6 +1644,17 @@
+   /* The success return value is the number of sectors written */
+ 
+   return nsectors;
++
++errout_programming:
++  /* The write outcome is unknown. The shared bus has already been
++   * released. Do not reset or retry a possibly committed write.
++   */
++
++  slot->state |= MMCSD_SLOTSTATUS_NOTREADY;
++  nxmutex_unlock(&slot->lock);
++  syslog(LOG_ERR, "MMCSD write completion failed: sector=%" PRIuOFF
++         " count=%u error=%d\n", start_sector, nsectors, ret);
++  return ret;
+ 
+ errout_with_lock:
+   SPI_SELECT(spi, SPIDEV_MMCSD(0), false);
+@@ -1652,6 +1727,12 @@
+   if (ret < 0)
+     {
+       return ret;
++    }
++
++  if (slot->state & MMCSD_SLOTSTATUS_NOTREADY)
++    {
++      mmcsd_unlock(slot);
++      return -ENODEV;
+     }
+ 
+   SPI_SELECT(spi, SPIDEV_MMCSD(0), true);

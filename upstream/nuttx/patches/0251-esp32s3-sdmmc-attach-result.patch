@@ -1,0 +1,26 @@
+Subject: [PATCH] esp32s3: return SDIO attach status instead of CPU IRQ number
+
+esp_setup_irq returns the allocated CPU interrupt on success. SDIO_ATTACH
+requires zero. Preserve the setup error and return OK after enabling it.
+
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_sdmmc.c b/arch/xtensa/src/esp32s3/esp32s3_sdmmc.c
+--- a/arch/xtensa/src/esp32s3/esp32s3_sdmmc.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_sdmmc.c
+@@ -1639,7 +1639,7 @@
+                       dev);
+   if (ret < 0)
+     {
+-      return -ENOMEM;
++      return ret;
+     }
+ 
+   /* Disable all interrupts at the SD card controller and clear static
+@@ -1665,7 +1665,7 @@
+ 
+   up_enable_irq(ESP32S3_IRQ_SDIO_HOST);
+ 
+-  return ret;
++  return OK;
+ }
+ 
+ /****************************************************************************

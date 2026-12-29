@@ -522,7 +522,19 @@ mod tests {
             reply: io::Cursor::new(acknowledgement(2).to_vec()),
             writable: BATCH_BYTES,
         };
-        assert!(replay.service(&mut healthy, Instant::now()).unwrap());
+        // Receiving a valid receipt does not guarantee that the storage
+        // worker's nonblocking buffer handoff can finish on this turn.
+        let exchange = Arc::clone(&replay.exchange);
+        let guard = exchange.lock().unwrap();
+        assert!(!replay.service(&mut healthy, Instant::now()).unwrap());
+        assert!(replay.in_flight());
+        drop(guard);
+
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !replay.service(&mut healthy, Instant::now()).unwrap() {
+            assert!(Instant::now() < deadline && !recorder.is_finished());
+            thread::sleep(Duration::from_millis(10));
+        }
         assert!(!replay.in_flight());
         assert_eq!(healthy.sent, lost.sent);
         assert_eq!(recorder.stop().unwrap(), 0);

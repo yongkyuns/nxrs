@@ -186,7 +186,18 @@ injects one write failure before two successful renders.
 The default Motion Tracker profile shares SPI2 between the LCD and the
 microSD card. NuttX serializes transactions with a priority-inheriting mutex.
 The board switches GPIO35 between LCD D/C and SD MISO under that lock and
-leaves it as an input until the SD driver has sent the release clocks.
+leaves it as an input until the SD driver has sent the release clocks. If the
+MMCSD driver's bus lock is interrupted, it releases its slot lock and returns
+the original error before changing SPI configuration or pins.
+
+The card has its own 3.3 V rail (AXP2101 ALDO4), which can remain powered
+during a processor reset. The CoreS3 schematic connects 10 kΩ pull-ups on
+MOSI, SCK and MISO to the unswitched 3.3 V rail. The board deselects a powered
+card and supplies release clocks, then drives all four SD signals low during
+the 50 ms rail-off interval. It allows 40 ms for power to stabilize and
+restores MISO as an input before clocking the card. Only the boot sequence
+resets card power. A mounted filesystem must never
+lose power as part of an automatic I/O retry.
 
 The effective configuration uses both CPUs, a 1 ms scheduler tick, 400 kHz
 card identification and 20 MHz SPI transfers in mode 0.
@@ -194,12 +205,36 @@ card identification and 20 MHz SPI transfers in mode 0.
 of at least 64 bytes. FAT uses indirect sector transfers
 (`FAT_FORCE_INDIRECT`) so a filesystem operation does not retain the bus
 for an arbitrarily large multi-block request. MMCSD automatic reinitialization
-on I/O failure is disabled. The driver stops an interrupted single-sector read and retries the same
-sector once after a data-token timeout. It also reports a final write-busy
-failure. SPI DMA waits use the actual
-transfer length and clock, with a 50 ms interrupt-delivery allowance.
+on I/O failure is disabled. The driver enables SD command and data CRC,
+uses checked SPI exchanges when available and verifies a write's final card
+status. It retries a failed single-sector read once, after stopping an
+incomplete transfer or consuming a complete block with a bad CRC.
+During accepted write programming,
+the driver retains the card mutex, deselects the card, sends release clocks
+and releases SPI ownership between 1 ms readiness polls. Each acquisition
+restores the SD mode, word width and clock. The 500 ms programming deadline
+remains in place. An uncertain write reports the sector range and error,
+marks the card unavailable and returns without resetting or retrying it.
+SPI DMA waits use the actual transfer length and clock, with a 50 ms
+interrupt-delivery allowance.
 
 The file owner batches small sequential writes and historical reads separately
 from live acquisition and BLE. A card can still have its own internal write
 latency or fail. The system keeps a bounded separate capture pool and reports
-errors and overflows explicitly.
+errors and overflows explicitly. The LCD can acquire SPI while the card
+programs a block. Command and data-token waits still hold SPI, so their
+native timeouts remain part of the worst-case display latency.
+
+The native regressions cover interrupted lock acquisition, programming
+completion and timeout, checked transfer failures and CRC rejection.
+During CoreS3 qualification, a card accepted sector writes but remained
+busy past 500 ms at both 20 MHz and 10 MHz. It subsequently remained in its
+initialization state even with a separate CRC-enabled, polled SPI sequence
+and the ESP32-S3 one-bit SDMMC controller. A long card-power interruption,
+a temporary 3.4 V regulator setting and a complete PMIC power-on reset
+did not recover it. The normal firmware reports the initialization failure
+and starts the tracker without persistent storage. The exact electrical or
+media cause requires a known-good card or measurement of the SD supply.
+The current card cannot be formatted until it becomes ready.
+Concurrent SD/LCD lock-hold time and touch response with sustained logging
+remain unqualified.
