@@ -149,6 +149,32 @@ class PatchSeriesTests(unittest.TestCase):
                         "-o", str(executable)], check=True, timeout=30)
         subprocess.run([str(executable)], check=True, timeout=10)
 
+    def test_uart_empty_receive_interrupt_does_not_report_input(self):
+        relative = Path("drivers/serial/serial_io.c")
+        source = self.base / "serial-rx"
+        native = source / relative
+        native.parent.mkdir(parents=True)
+        revision = json.loads((ROOT / "upstream/nuttx/release.json").read_text())["revision"]
+        baseline = subprocess.check_output([
+            "git", "-C", str(ROOT / "external/nuttx"), "show", f"{revision}:{relative}",
+        ]).decode()
+        native.write_text(baseline)
+        patch = ROOT / "upstream/nuttx/patches/0258-serial-rx-notify-only-with-buffered-data.patch"
+        subprocess.run(["git", "apply", "--no-index", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        for label, implementation in (("baseline", baseline), ("patched", native.read_text())):
+            (self.base / "serial-rx-function.h").write_text(
+                function_definition(implementation, "void uart_recvchars("))
+            executable = self.base / f"serial-rx-{label}"
+            subprocess.run([
+                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-Wno-unused-but-set-variable", "-Wno-sign-compare",
+                *(["-DEXPECT_EMPTY_NOTIFICATION"] if label == "baseline" else []),
+                "-I", str(self.base), str(ROOT / "tests/nuttx-std/serial-rx.c"),
+                "-o", str(executable),
+            ], check=True, timeout=10)
+            subprocess.run([str(executable)], check=True, timeout=10)
+
     def test_cmsdk_uart_rearms_buffered_receive(self):
         relative = Path("drivers/serial/serial_cmsdk.c")
         source = self.base / "cmsdk"

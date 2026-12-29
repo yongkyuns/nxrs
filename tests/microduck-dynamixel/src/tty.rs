@@ -23,6 +23,7 @@ pub(super) struct Serial {
 impl Serial {
     pub(super) fn open() -> io::Result<Self> {
         if PORT_OWNED.swap(true, Ordering::AcqRel) {
+            eprintln!("UART ownership retained until reboot");
             return Err(io::ErrorKind::ResourceBusy.into());
         }
         let file = OpenOptions::new()
@@ -40,8 +41,16 @@ impl Serial {
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => return Err(error),
         }
-        if acquisition::nuttx::poll_device(file.as_raw_fd(), false, 0)? {
-            return Err(io::ErrorKind::ResourceBusy.into());
+        // Readiness is a hint. Confirm that the UART has no remaining bytes
+        // rather than treating a stale receive notification as bus traffic.
+        match (&file).read(&mut [0; 1]) {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) => return Err(error),
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(_) => {
+                eprintln!("UART still has pending input");
+                return Err(io::ErrorKind::ResourceBusy.into());
+            }
         }
         Ok(Self {
             file,
