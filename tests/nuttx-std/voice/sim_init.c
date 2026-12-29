@@ -19,20 +19,51 @@ static uint8_t g_settings[16384];
 static uint8_t g_records[65536];
 static bool g_indicator;
 
-/* AXP2101 status: explicit external power, no battery fitted. */
+/* Read the host-controlled power state through the modeled PMIC registers.
+ * The real I2C adapter, chip driver, battery HAL and voice owner all run. */
 static int transfer(struct i2c_master_s *dev, struct i2c_msg_s *msgs,
                     int count)
 {
   if (count != 2 || msgs[0].addr != 0x34 || msgs[0].length != 1 ||
-      (msgs[0].flags & I2C_M_READ) || msgs[0].buffer[0] != 0 ||
-      msgs[1].addr != 0x34 || msgs[1].length != 2 ||
+      (msgs[0].flags & I2C_M_READ) || msgs[1].addr != 0x34 ||
       !(msgs[1].flags & I2C_M_READ))
     {
       return -EINVAL;
     }
 
-  msgs[1].buffer[0] = 0x20;
-  msgs[1].buffer[1] = 0;
+  uint8_t mode;
+  int fd = open("/audio-fixture/power.bin", O_RDONLY);
+  if (fd < 0)
+    {
+      return -EIO;
+    }
+  ssize_t length = read(fd, &mode, 1);
+  close(fd);
+  if (length != 1 || mode > 3)
+    {
+      return -EIO;
+    }
+
+  uint8_t reg = msgs[0].buffer[0];
+  uint8_t *data = msgs[1].buffer;
+  if (reg == 0 && msgs[1].length == 2)
+    {
+      /* 0: external only, 1: charged cell, 2: depleted, 3: charging. */
+      data[0] = mode == 0 ? 0x20 : mode == 3 ? 0x28 : 0x08;
+      data[1] = mode == 0 ? 0 : mode == 3 ? 0x20 : 0x40;
+    }
+  else if (reg == 0x18 && msgs[1].length == 1)
+    {
+      data[0] = 8;
+    }
+  else if (reg == 0xa4 && msgs[1].length == 1)
+    {
+      data[0] = mode == 1 ? 60 : 5;
+    }
+  else
+    {
+      return -EINVAL;
+    }
   return 0;
 }
 

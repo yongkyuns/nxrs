@@ -115,7 +115,9 @@ def validate(captured, recording, report_path):
     result = re.search(r"PIL_QEMU_PASS delivered=(\d+) captured=(\d+) elapsed_ms=(\d+)", transcript)
     assert result and "PIL_QEMU_STOPPED" in transcript, "pipeline did not complete"
     delivered, produced, elapsed = map(int, result.groups())
-    assert delivered == 40 and produced >= delivered
+    assert delivered == 40 and produced >= delivered + 3
+    assert transcript.count("PIL_QEMU_OLD_CLIENT_CLOSED") == 1
+    assert transcript.count("PIL_QEMU_OFFLINE_CAPTURE detection=unavailable") == 1
     heaps = re.findall(r"^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+\s+\d+\s+Umem\s*$", transcript, re.MULTILINE)
     assert len(heaps) == 2, "missing heap size evidence"
     fields = ("total_bytes", "used_bytes", "free_bytes", "peak_used_bytes", "largest_free_bytes")
@@ -143,8 +145,10 @@ def validate(captured, recording, report_path):
         assert psnr >= 20
         samples.append({"sequence": seq, "capture_ms": stamp, "source_index": marker, "psnr_db": psnr})
     assert len(samples) == 6, "missing independently decoded JPEGs"
+    assert all(a["sequence"] < b["sequence"] and a["capture_ms"] < b["capture_ms"]
+               for a, b in zip(samples, samples[1:])), "stale or repeated frames after reconnect"
     report = {"boot": "pass", "delivered": delivered, "encoded": produced, "elapsed_ms": elapsed,
-              "decoded_samples": samples, "joined_shutdown": True,
+              "decoded_samples": samples, "joined_shutdown": True, "network_recovery": True, "detection_failure_recovery": True,
               "heap_before": before, "heap_after": after}
     report_path.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

@@ -100,6 +100,12 @@ def main(image, records_output=None):
         )
         root.joinpath("pressed.bin").write_bytes(struct.pack("<I", 1))
         root.joinpath("released.bin").write_bytes(struct.pack("<I", 0))
+        def power(mode):
+            pending = root / "power.next"
+            pending.write_bytes(bytes([mode]))
+            pending.replace(root / "power.bin")
+
+        power(0)
 
         with subprocess.Popen(
             [str(image.resolve())], cwd=root, stdin=subprocess.PIPE,
@@ -174,6 +180,49 @@ def main(image, records_output=None):
                 print(f"voice-lab heap: idle={idle_used} warm={warm_used} "
                       f"active={active_used} active_peak={active_peak} "
                       f"final={final_used} peak={peak} bytes (whole SIM)")
+            finally:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+        # A fresh kernel keeps the recording-capacity oracle independent of
+        # power-loss testing. The same firmware and device models are used.
+        power(0)
+        with subprocess.Popen(
+            [str(image.resolve())], cwd=root, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        ) as process:
+            console = Console(process)
+            try:
+                console.until(b"nsh> ")
+                time.sleep(0.1)
+                # Use the actual PMIC register path. Active capture must stop
+                # within the power refresh bound, and a held button must not
+                # restart it when charging resumes.
+                power(1)
+                console.led(True, console.level(True))
+                power(2)
+                console.led(False, console.until(LED_OFF, timeout=3))
+                power(3)
+                console.quiet(1.3, LED_ON)
+                console.level(False)
+                console.quiet(0.15, LED_ON)
+                console.led(True, console.level(True))
+                console.led(False, console.level(False))
+                # A failed bus snapshot is treated as unavailable power.
+                power(4)
+                assert LED_ON not in console.level(True)
+                console.quiet(1.3, LED_ON)
+                console.level(False)
+                console.quiet(0.15, LED_ON)
+                power(0)
+                console.led(True, console.level(True))
+                console.led(False, console.level(False))
+                assert b"microphone" not in console.command(b"ps")
+                print("VOICE_POWER_PASS depletion charging gauge-failure restored")
             finally:
                 process.terminate()
                 try:

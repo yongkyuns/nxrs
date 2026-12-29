@@ -112,6 +112,9 @@ qualification; the concurrency qualification remains in
 
 ### Test firmware with emulated devices
 
+The [firmware test coverage matrix](test-coverage.md) maps the driver, HAL,
+service and application inventory to CI fixtures and physical qualification.
+
 Run production code on the target with controlled device inputs when a host test
 cannot show whether the firmware meets its timing or memory budget. Choose the
 device boundary based on the path the test needs to exercise.

@@ -69,7 +69,7 @@ fn expect_empty(adc: &mut adc::Adc) {
     assert!(matches!(adc.read(), Err(error) if error.kind() == ErrorKind::WouldBlock));
 }
 
-fn qualify_scans(path: &str, channels: &[u8]) {
+fn qualify_scans(path: &str, channels: &[u8], check_modeled_values: bool) {
     const OPENS: usize = 3;
     const SCANS_PER_OPEN: usize = 32;
     assert!(channels.len() > 1, "expected at least two ADC channels");
@@ -78,12 +78,18 @@ fn qualify_scans(path: &str, channels: &[u8]) {
         expect_empty(&mut adc);
         for _ in 0..SCANS_PER_OPEN {
             adc.trigger().unwrap();
-            assert_eq!(read_sample(&mut adc).channel, channels[0]);
+            let abandoned = read_sample(&mut adc);
+            assert_eq!(abandoned.channel, channels[0]);
             // Leave the rest of the previous scan queued. A fresh scan must
             // start at the first channel again and contain exactly one record per channel.
             adc.trigger().unwrap();
             for &channel in channels {
-                assert_eq!(read_sample(&mut adc).channel, channel);
+                let sample = read_sample(&mut adc);
+                assert_eq!(sample.channel, channel);
+                if check_modeled_values {
+                    let expected = if channel == 0 { abandoned.value + 1 } else { -abandoned.value - 1 };
+                    assert_eq!(sample.value, expected);
+                }
             }
             expect_empty(&mut adc);
         }
@@ -185,9 +191,9 @@ pub fn run(command: &str, mut args: impl Iterator<Item = String>) {
                 sample.channel, sample.value
             );
         }
-        "adc-scan" => {
+        "adc-scan" | "adc-scan-values" => {
             let channels: Vec<_> = args.map(|channel| channel.parse().unwrap()).collect();
-            qualify_scans(&path, &channels);
+            qualify_scans(&path, &channels, command == "adc-scan-values");
         }
         _ => unreachable!(),
     }

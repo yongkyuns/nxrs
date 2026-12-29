@@ -1,5 +1,13 @@
 # WROOM and Pico 2 W peripheral qualification
 
+The same qualification command also runs in the native NuttX SIM CI job
+(`python3 tests/nuttx-std/peripherals/sim.py --build-dir <output>`). It uses
+NuttX's RTC and GPIO, ADC/PWM/watchdog lower halves defined in the fixture, and
+a RAM-backed MTD partition through the production HAL. The runner executes each
+case twice in one kernel and checks exact results and zero exit status.
+SIM verifies API behavior and reopen; physical timing, watchdog reset cause
+and retention across real power removal require the board procedure below.
+
 ```sh
 cargo nxrs build --manifest-path tests/nuttx-std/peripherals/Cargo.toml \
   --target esp32s3_peripherals

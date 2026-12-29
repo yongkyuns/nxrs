@@ -44,6 +44,12 @@ nRF5340 NVMC or the NuttX boot handoff.
 
 ## Reproduce
 
+The Nordic CI driver job runs `bash tests/nuttx-std/nordic-boot/qualify.sh <output>`
+with the pinned source revisions and a disposable signing key. The script
+retains the native build and independent simulator test results. It never
+programs a device.
+
+
 Use disposable archives of NuttX `4268617f28ad0ed7e900a081ea1b33c9347458b3`
 and NuttX Apps `3c772ea35b9245972e18999828f7b533e6fc57cc` named `nuttx` and
 `apps` in the same directory. Apply the declared upstream series with
