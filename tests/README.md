@@ -16,6 +16,10 @@ device interfaces. Use QEMU or Renode for MCU-specific execution.
 | Voice Wearable recording | `python3 tests/nuttx-std/voice/sim.py --build-dir target/nuttx-sim-voice` |
 | IMU on ESP32-S3 QEMU | `python3 tests/nuttx-std/imu-qemu/run.py --build-dir target/imu-qemu --sensor bmi270 --bus i2c` |
 | Compact Home Cam on Cortex-M33 QEMU | [Prepare the clip, build and run](nuttx-std/camera-pil/README.md#cortex-m33-qemu-check) |
+| Tracker storage under BLE, display and cellular load | [Archive fault and recovery](../app/motion-tracker/README.md#persistent-logs-on-microsd) (`persistent_logs.py --storage-fault io` or `full`) |
+| Microduck UART and MuJoCo controller | [Emulated UART and closed loop](microduck-dynamixel/README.md#run-with-emulated-devices) |
+| Nordic dual-core transport | [Native two-process RPMsg HCI](nuttx-std/nordic-rptun/README.md#native-rptun-startup-and-reconnect-test) |
+| Browser NuttX SIM | [Build and verify the complete recorded drive](browser/tracker-demo/README.md#build-the-recorded-drive) |
 | Nordic native drivers | `bash tests/nuttx-std/renode/qualify.sh drivers` |
 | Nordic wearable products | `bash tests/nuttx-std/renode/qualify.sh wearables` |
 
@@ -26,7 +30,11 @@ or [Renode tools](nuttx-std/renode/README.md) first. For QEMU, source
 The board profile and overlays select devices. Fixtures supply model inputs,
 drive the scenarios and verify results independently of the firmware.
 CI runs the native tracker and wearable cases in the NuttX simulator workflow,
-and the compact camera fixture in the Pico 2 build and ABI workflow.
+including the two-process RPMsg test. The ESP32-S3 QEMU workflow runs the
+tracker archive under capacity pressure and injected write faults. The Microduck
+workflow runs native UART and MuJoCo tests for both buses. The Pico 2 workflow
+runs the compact camera fixture, and the Website workflow rebuilds and verifies
+the browser firmware from the pinned source recording.
 
 ## Current measurement and qualification paths
 
