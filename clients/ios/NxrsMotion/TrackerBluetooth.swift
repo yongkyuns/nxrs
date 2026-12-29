@@ -475,6 +475,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var capture = TrackerHistory()
     private var recording: TrackerRecording?
     private var recordingPaused = false
+    private var recordingRecoveryDeadline: ContinuousClock.Instant?
+    private static let recordingRecoverySeconds = 30
     private var lastPlot: ContinuousClock.Instant?
     private var notifying = false
     private var requestedExport = false
@@ -587,6 +589,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             self?.dispatch { connection in
                 connection.recording = nil
                 connection.recordingPaused = false
+                connection.recordingRecoveryDeadline = nil
                 switch result {
                 case let .success(archive): connection.presentation.recording = .saved(archive)
                 case .failure(let error as TrackerRecording.WriteError) where error == .noSamples:
@@ -615,15 +618,38 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     #endif
 
     func finishRecording(_ reason: TrackerRecording.End) {
-        guard let recording else { return }
+        guard let recording, case .recording = presentation.recording else { return }
+        recordingRecoveryDeadline = nil
+        recordingPaused = false
         presentation.recording = .saving
         recording.finish(reason)
     }
 
-    private func interruptRecording(_ reason: TrackerRecording.Interruption) {
-        guard let recording, !recordingPaused else { return }
-        recordingPaused = true
-        recording.interrupt(reason)
+    func interruptRecording(_ reason: TrackerRecording.Interruption, at now: ContinuousClock.Instant = .now) {
+        guard let recording, case .recording = presentation.recording else { return }
+        if !recordingPaused {
+            recordingPaused = true
+            recording.interrupt(reason)
+        }
+        if reason == .backgrounded {
+            recordingRecoveryDeadline = nil
+        } else {
+            startRecordingRecovery(at: now)
+        }
+    }
+
+    private func startRecordingRecovery(at now: ContinuousClock.Instant) {
+        guard foreground, recordingPaused, recordingRecoveryDeadline == nil else { return }
+        recordingRecoveryDeadline = now.advanced(by: .seconds(Self.recordingRecoverySeconds))
+        queue.asyncAfter(deadline: .now() + .seconds(Self.recordingRecoverySeconds)) { [weak self] in
+            self?.expireRecordingRecovery(at: .now)
+        }
+    }
+
+    func expireRecordingRecovery(at now: ContinuousClock.Instant) {
+        if let deadline = recordingRecoveryDeadline, now >= deadline {
+            finishRecording(.disconnected)
+        }
     }
 
     func stop(_ message: String = "Disconnected", keepExport: Bool = false,
@@ -656,6 +682,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         if voiceSession != nil { return }
         if value {
             retries = 0
+            startRecordingRecovery(at: .now)
             connect()
         } else {
             interruptRecording(.backgrounded)
@@ -824,7 +851,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             }
             if !self.refreshTelemetry(at: now) {
                 if self.requestedExport {
-                    self.stop("Sensor export incomplete. Sensor samples stopped.", keepExport: true)
+                    self.recover("Sensor samples stopped")
                 } else {
                     self.recover("\(self.deviceTitle) data stopped")
                 }
@@ -968,9 +995,11 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         }
         if !measurements.isEmpty {
             lastExportData = now
-            if let recording {
+            expireRecordingRecovery(at: now)
+            if let recording, case .recording = presentation.recording {
                 if recordingPaused {
                     recordingPaused = false
+                    recordingRecoveryDeadline = nil
                     recording.resume()
                 }
                 recording.append(measurements)

@@ -20,6 +20,7 @@ const LEGACY_CHUNK: usize = 20;
 const STREAM_CHUNK: usize = 244;
 const OFFSET_BYTES: usize = 4;
 const REPLAY_AFTER: Duration = Duration::from_millis(180);
+const PROGRESS_TIMEOUT: Duration = Duration::from_secs(3);
 // Keep the per-poll ceiling high enough to drain a replay backlog even on a
 // controller that can carry only 16 ciphertext bytes per ACL packet.
 const NOTIFY_BURST: usize = 16;
@@ -45,6 +46,7 @@ static OUTPUT: Mutex<Output> = Mutex::new(Output {
     next: 0,
     sent: 0,
     replay_at: None,
+    progress_deadline: None,
     repair: None,
     probe: probe::Tx::new(),
 });
@@ -95,6 +97,7 @@ struct Output {
     next: usize,
     sent: usize,
     replay_at: Option<Instant>,
+    progress_deadline: Option<Instant>,
     repair: Option<usize>,
     probe: probe::Tx,
 }
@@ -125,6 +128,18 @@ impl Output {
             }
         }
         self.replay_at = (self.sent != 0).then_some(now + REPLAY_AFTER);
+        self.progress_deadline = (!self.queue.bytes.is_empty()).then_some(now + PROGRESS_TIMEOUT);
+        Ok(())
+    }
+
+    // Only forward cumulative acknowledgments renew a pending stream.
+    // Replays and controller admission alone cannot prove delivery.
+    fn check_progress(&mut self, now: Instant) -> io::Result<()> {
+        if self.queue.bytes.is_empty() {
+            self.progress_deadline = None;
+        } else if now >= *self.progress_deadline.get_or_insert(now + PROGRESS_TIMEOUT) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         Ok(())
     }
 
@@ -179,6 +194,7 @@ fn output(stamp: u32) -> io::Result<MutexGuard<'static, Output>> {
         output.next = 0;
         output.sent = 0;
         output.replay_at = None;
+        output.progress_deadline = None;
         output.repair = None;
         output.probe = probe::Tx::new();
     }
@@ -462,10 +478,12 @@ impl Listener for Peripheral {
         let Ok(output) = output(stamp) else {
             return Some(poll);
         };
-        if output.repair.is_none() && output.next < output.queue.bytes.len() {
-            return Some(output.replay_at.map_or(poll, |replay| replay.min(poll)));
-        }
-        output.replay_at
+        let retry = if output.repair.is_none() && output.next < output.queue.bytes.len() {
+            Some(output.replay_at.map_or(poll, |replay| replay.min(poll)))
+        } else {
+            output.replay_at
+        };
+        retry.into_iter().chain(output.progress_deadline).min()
     }
 
     fn service(&mut self) -> io::Result<()> {
@@ -508,6 +526,18 @@ impl Listener for Peripheral {
         };
         let now = Instant::now();
         output.acknowledge(ACKNOWLEDGED.load(Ordering::Acquire), now)?;
+        if let Err(error) = output.check_progress(now) {
+            let queued = output.queue.bytes.len();
+            let sent = output.sent;
+            drop(output);
+            if STAMP
+                .compare_exchange(stamp, stamp | RETIRED, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                probe::timed_out(&peer, queued, sent);
+            }
+            return Err(error);
+        }
         if output.replay_at.is_some_and(|deadline| now >= deadline) {
             // A queued original has not yet had a chance to reach the phone.
             // Let the native connection drain before retrying the oldest
@@ -657,3 +687,7 @@ impl Drop for Transport {
         self.abort();
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/fixtures/notification_progress.rs"]
+mod progress_tests;

@@ -138,3 +138,8 @@ pub(super) fn interval(units: u16) {
 pub(super) fn interval_request(status: i32) {
     log::info!("BLE interval request: status={status}");
 }
+
+pub(super) fn timed_out(peer: &Peer, queued: usize, sent: usize) {
+    let [iob, credits, queued_acl, pending, total] = peer.pressure();
+    log::warn!("BLE notification progress timed out: queued={queued} sent={sent} iob={iob} credits={credits} acl_queued={queued_acl} acl_pending={pending}/{total}");
+}

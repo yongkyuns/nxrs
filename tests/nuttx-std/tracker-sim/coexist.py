@@ -387,6 +387,35 @@ class Scenario:
         await asyncio.wait_for(retired.wait(), 5)
         print('PASS: tracker retires the link after an invalid export request', flush=True)
 
+    async def stall_export(self, guest, phone, key):
+        _, stream, disconnected = await authenticated_link(phone, key)
+        await asyncio.wait_for(stream.sample(), BLE_READ_TIMEOUT)
+        await stream.sendall(b'NXRS\x03')
+        while isinstance(record := await asyncio.wait_for(stream.export_record(), BLE_READ_TIMEOUT), dict):
+            check_live(record)
+        # Withhold every cumulative ACK after useful export has started. The
+        # radio can still complete ACL packets, but ciphertext cannot retire.
+        link = guest.ble_link
+        offset = len(guest.buffer)
+        started = guest.samples[-1]['imu'][0]['received_ms']
+        link.acknowledgements_to_drop = 1_000_000
+        peer = asyncio.create_task(stream.idle(EXPORT_RECORD_WATCHDOG))
+        try:
+            await guest.wait_text(b'BLE notification progress timed out', offset, EXPORT_RECORD_WATCHDOG)
+            await asyncio.wait_for(disconnected.wait(), BLE_READ_TIMEOUT)
+            assert link.acknowledgements_to_drop < 1_000_000
+            elapsed = guest.samples[-1]['imu'][0]['received_ms'] - started
+            assert 0 < elapsed <= EXPORT_RETENTION_MS + INTERVAL_MS, elapsed
+            metrics = re.compile(rb'motion-tracker BLE export: high_water=(\d+) samples max_service_gap=(\d+) us capacity=(\d+) samples')
+            await wait_until(lambda: metrics.search(guest.buffer[offset:]), 'stalled export metrics')
+            peak, _, capacity = map(int, metrics.search(guest.buffer[offset:]).groups())
+            check_capture_capacity(peak, capacity)
+            print(f'PASS: sustained ACK loss retired the link in {elapsed} ms (capture {peak}/{capacity})', flush=True)
+        finally:
+            peer.cancel()
+            await asyncio.gather(peer, return_exceptions=True)
+            link.acknowledgements_to_drop = 0
+
     async def heap_window(self, guest, panel, label, samples=HEAP_SAMPLE_COUNT):
         window = self.resources['active'].setdefault(label, [])
         assert not window, f'duplicate heap window {label}'
@@ -426,6 +455,7 @@ class Scenario:
         collector_connection = 1
         for minimum in (100 * seconds, 200):
             if previous is not None:
+                await self.stall_export(guest, phone, key)
                 await self.reject_export(phone, key)
             connection, stream, disconnected = await authenticated_link(
                 phone, key, retain_out_of_order=previous is None)

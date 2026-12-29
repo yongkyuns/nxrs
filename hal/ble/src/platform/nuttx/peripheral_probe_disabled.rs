@@ -20,3 +20,5 @@ pub(super) fn report(_: Option<Report>, _: &Peer) {}
 
 pub(super) fn interval(_: u16) {}
 pub(super) fn interval_request(_: i32) {}
+
+pub(super) fn timed_out(_: &Peer, _: usize, _: usize) {}
