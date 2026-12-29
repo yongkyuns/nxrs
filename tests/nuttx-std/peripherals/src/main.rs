@@ -43,7 +43,7 @@ fn main() {
     match std::env::args().nth(1).as_deref() {
         #[cfg(target_os = "nuttx")]
         Some(
-            command @ ("io" | "gpio-readback" | "gpio-loop" | "pwm-loop" | "adc" | "adc-scan" | "adc-scan-values"),
+            command @ ("io" | "gpio-readback" | "gpio-loop" | "gpio-irq" | "pwm-loop" | "adc" | "adc-scan" | "adc-scan-values"),
         ) => {
             io::run(command, std::env::args().skip(2));
             return;

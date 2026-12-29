@@ -132,23 +132,7 @@ jobs:
             target/nuttx-sim-tracker/provenance.txt
             target/nuttx-sim-tracker/console.log
             target/nuttx-sim-tracker/replay-console.log
-      - name: Exercise native peripheral lifecycle and data paths
-        run: |
-          set -o pipefail
-          out=target/nuttx-sim-peripherals
-          mkdir -p "$out"
-          python3 tests/nuttx-std/peripherals/sim.py --build-dir "$out/firmware" 2>&1 | tee "$out/console.log"
-      - name: Retain peripheral execution evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: nuttx-sim-peripherals
-          path: |
-            target/nuttx-sim-peripherals/console.log
-            target/nuttx-sim-peripherals/firmware/resolved.config
-            target/nuttx-sim-peripherals/firmware/abi-report.json
-            target/nuttx-sim-peripherals/firmware/provider-selection.json
-      - name: Exercise smartwatch activity, optical sensing, history and voice recording
+      - name: Exercise peripherals, smartwatch activity, optical sensing, history and voice recording
         shell: bash
         run: |
           set -euo pipefail
@@ -163,6 +147,7 @@ jobs:
             cp "$out/firmware/"{provider-selection.json,resolved-profile.json,resolved.config,abi-report.json,provenance.txt} "$report/"
             cp "$out/firmware/nuttx/nuttx" "$report/nuttx"
           }
+          run_case peripherals "$fixture/peripherals/sim.py"
           run_case activity "$fixture/smartwatch/sim.py" --activity
           run_case optical "$fixture/smartwatch/sim.py" --optical
           run_case history "$fixture/smartwatch/sim.py" --history
@@ -173,6 +158,7 @@ jobs:
         with:
           name: nuttx-sim-wearables
           path: |
+            target/nuttx-sim-wearables/peripherals/
             target/nuttx-sim-wearables/activity/
             target/nuttx-sim-wearables/optical/
             target/nuttx-sim-wearables/history/

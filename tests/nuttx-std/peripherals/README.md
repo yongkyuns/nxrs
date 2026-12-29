@@ -4,7 +4,8 @@ The same qualification command also runs in the native NuttX SIM CI job
 (`python3 tests/nuttx-std/peripherals/sim.py --build-dir <output>`). It uses
 NuttX's RTC and GPIO, ADC/PWM/watchdog lower halves defined in the fixture, and
 a RAM-backed MTD partition through the production HAL. The runner executes each
-case twice in one kernel and checks exact results and zero exit status.
+case twice in one kernel, including GPIO interrupt reopen and modeled ADC
+values, and checks exact results, zero exit status and stable warm heap use.
 SIM verifies API behavior and reopen; physical timing, watchdog reset cause
 and retention across real power removal require the board procedure below.
 

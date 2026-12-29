@@ -115,14 +115,22 @@ def validate(captured, recording, report_path):
     result = re.search(r"PIL_QEMU_PASS delivered=(\d+) captured=(\d+) elapsed_ms=(\d+)", transcript)
     assert result and "PIL_QEMU_STOPPED" in transcript, "pipeline did not complete"
     delivered, produced, elapsed = map(int, result.groups())
-    assert delivered == 40 and produced >= delivered + 3
+    assert delivered == 40 and produced >= delivered + 2
     assert transcript.count("PIL_QEMU_OLD_CLIENT_CLOSED") == 1
-    assert transcript.count("PIL_QEMU_OFFLINE_CAPTURE detection=unavailable") == 1
+    offline = re.findall(r"PIL_QEMU_OFFLINE_CAPTURE before=(\d+) after=(\d+) detection=unavailable", transcript)
+    assert len(offline) == 1
+    before_offline, after_offline = map(int, offline[0])
+    assert after_offline >= before_offline + 3
     heaps = re.findall(r"^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+\s+\d+\s+Umem\s*$", transcript, re.MULTILINE)
     assert len(heaps) == 2, "missing heap size evidence"
     fields = ("total_bytes", "used_bytes", "free_bytes", "peak_used_bytes", "largest_free_bytes")
     before, after = [dict(zip(fields, map(int, values))) for values in heaps]
     assert 0 < before["total_bytes"] == after["total_bytes"] <= 532480, "heap exceeds Pico SRAM budget"
+    # The measured warm-up retained 56 bytes. Allow 512 bytes for small
+    # native one-time bookkeeping while guarding joined worker/buffer leaks.
+    assert after["used_bytes"] <= before["used_bytes"] + 512, "camera resources leaked"
+    assert after["largest_free_bytes"] >= before["largest_free_bytes"] - 512, "camera heap fragmented"
+
     epoch = int(re.search(r"PIL_QEMU_EPOCH epoch_ms=(\d+)", transcript)[1])
     raw = recording.read_bytes()
     _, width, height, _, count, _, _ = HEADER.unpack_from(raw)

@@ -79,7 +79,8 @@ PY
     make olddefconfig KCONFIG_OLDDEFCONFIG=olddefconfig
     make -j4
     mkdir -p "$out/$role"
-    cp .config nuttx nuttx.bin nuttx.map "$out/$role/"
+    cp .config "$out/$role/effective.config"
+    cp nuttx nuttx.bin nuttx.map "$out/$role/"
     arm-none-eabi-size nuttx
   )
 }
@@ -90,7 +91,7 @@ arm-none-eabi-nm --defined-only "$out/loader/nuttx" > "$out/loader/symbols.txt"
 for symbol in bootutil_verify_sig bootutil_keys uECC_verify boot_go; do
   grep -Eq "[[:space:]]$symbol$" "$out/loader/symbols.txt"
 done
-grep -qx 'CONFIG_MCUBOOT_SIGN_EC256=y' "$out/loader/.config"
+grep -qx 'CONFIG_MCUBOOT_SIGN_EC256=y' "$out/loader/effective.config"
 
 rm -rf "$work/nuttx" "$work/apps"
 prepare

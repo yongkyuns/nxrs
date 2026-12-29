@@ -363,6 +363,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-qemu-tracker-headless"] = {"imu": "nuttx"}
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
                 expected["nuttx-sim"] = {}
+                expected["nuttx-sim-peripherals"] = dict.fromkeys(
+                    ("boot", "flash", "rtc", "watchdog"), "nuttx")
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
                 expected["nuttx-sim-smartwatch"] = {"display": "nuttx", "touch": "nuttx"}

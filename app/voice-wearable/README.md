@@ -205,13 +205,19 @@ worker. The host fixture verifies provisioned identity and custody, offline
 capture, gesture admission, explicit lease reopen and power failure including
 the active deadline. A NuttX SIM qualification uses the same ordinary
 firmware entry with a file-backed microphone, native UINPUT button and USERLED
-drivers, a register-level external-power gauge, and separate RAMMTD recording
-and settings regions. The independent runner reads each committed record from
+drivers, a register-level gauge with charged, depleted, charging and bus-error
+states, and separate RAMMTD recording and settings regions. The independent runner reads each committed record from
 flash and checks exact encoded block bytes and terminal sample counts.
 
 ```sh
 python3 tests/nuttx-std/voice/sim.py --build-dir target/nuttx-sim-voice
 ```
+
+The current fixture also starts a fresh kernel for a power-transition test.
+It checks retirement during depletion, no resumption while the button is held,
+new admission after charging, denial on a failed gauge read and recovery after
+external power returns. The original recording oracle retains its separate
+storage budget.
 
 Two AArch64 NuttX SIM runs verified three clips each from PTT, memo and
 extended capture with consecutive sample offsets, exact IMA bytes and

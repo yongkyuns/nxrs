@@ -3,14 +3,18 @@
 #include <nuttx/analog/adc.h>
 #include <nuttx/analog/ioctl.h>
 #include <nuttx/fs/fs.h>
+#include <nuttx/ioexpander/gpio.h>
 #include <nuttx/mtd/mtd.h>
 #include <nuttx/timers/pwm.h>
 #include <nuttx/timers/watchdog.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
 
 static uint8_t memory[64 * 1024];
 static const struct adc_callback_s *adc_callback;
@@ -143,6 +147,21 @@ int nsh_main(int argc, char *argv[]);
 
 int peripheral_sim_init(int argc, char *argv[])
 {
+  /* The SIM BSP exposes a generic interrupt pin. Select explicit rising
+   * polarity as a hardware BSP would, before Rust opens the endpoint. */
+  int irq = open("/dev/gpio2", O_RDONLY);
+  if (irq < 0)
+    {
+      return -errno;
+    }
+  int ret = ioctl(irq, GPIOC_SETPINTYPE, GPIO_INTERRUPT_RISING_PIN);
+  int saved = errno;
+  close(irq);
+  if (ret < 0)
+    {
+      return -saved;
+    }
+
   memset(memory, 0xff, sizeof(memory));
   struct mtd_dev_s *mtd = rammtd_initialize(memory, sizeof(memory));
   if (mtd == NULL)
@@ -150,7 +169,7 @@ int peripheral_sim_init(int argc, char *argv[])
       return -ENOMEM;
     }
 
-  int ret = register_mtddriver("/dev/peripheral-raw", mtd, 0666, NULL);
+  ret = register_mtddriver("/dev/peripheral-raw", mtd, 0666, NULL);
   if (ret >= 0)
     {
       ret = register_mtdpartition("/dev/peripheral-flash", 0666,

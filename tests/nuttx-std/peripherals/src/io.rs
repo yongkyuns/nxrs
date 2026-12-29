@@ -148,6 +148,15 @@ pub fn run(command: &str, mut args: impl Iterator<Item = String>) {
             pin.set_low().unwrap();
             println!("GPIO EDGE PASS");
         }
+        "gpio-irq" => {
+            // The simulated input changes independently of Rust. Reopen the
+            // real NuttX IRQ registration after the worker has joined.
+            for _ in 0..2 {
+                let irq = gpio::Interrupt::open_rising(&path, || {}).unwrap();
+                edges(irq, 2, || {});
+            }
+            println!("GPIO IRQ PASS edges=4 opens=2");
+        }
         "pwm-loop" => {
             let input = args.next().expect("IRQ path");
             let mut level = gpio::Input::open(&input).unwrap();

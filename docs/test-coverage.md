@@ -35,12 +35,12 @@ points. The workflow files are the authority for job triggers and exact commands
 
 | Directory | Automated coverage | Physical or additional provider qualification |
 | --- | --- | --- |
-| `adc` | SIM: multichannel trigger, FIFO replacement, read and reopen | Calibrated voltage, conversion timing |
+| `adc` | SIM: multichannel trigger, FIFO replacement, sample values and reopen | Calibrated voltage, conversion timing |
 | `axp2101` | Portable: register decoding and bus errors. SIM: voice power transitions through I²C | Charge/discharge thresholds, brownout |
 | `bmi270` | Portable: configuration and FIFO. QEMU: tracker bus and acquisition | Electrical/timing and temperature qualification per board |
 | `dynamixel` | Robot: serial framing, feedback, timeout, CRC and closed-loop control | Motor load, mechanical limit and timing |
 | `feetech` | Robot: protocol and the same control cases | Motor load and timing |
-| `gpio` | Portable: registration and lifecycle. SIM: output/readback. QEMU: sensor IRQ; Controller: pulse | Pin routing, signal levels, edge latency |
+| `gpio` | Portable: registration and lifecycle. SIM: output/readback and IRQ reopen. QEMU: sensor IRQ; Controller: pulse | Pin routing, signal levels, edge latency |
 | `i2c` | Portable: bus and FFI tests. QEMU and SIM: real bus API, sensor/PMIC peers | Bus timing, recovery and electrical noise |
 | `ili9342c` | Portable: display command/transfer tests. QEMU: tracker display fixture | Actual panel and bus contention |
 | `linux/gio` | Portable: Linux Wi-Fi and BLE over private D-Bus peers | OS daemon and radio interoperability |
