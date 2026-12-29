@@ -417,6 +417,23 @@ async def qualify(args):
     else:
         commands.append("sysbus.twi0.skin Temperature 36.25")
 
+    if os.environ.get("NXRS_NATIVE_TRACE"):
+        baseline = "baseline" in args.image.parts
+        for address, label in (
+            (0xa048, "PDM_REQUEST_STOP"),
+            (0xa084, "PDM_STOP"),
+            (0xa412, "PDM_STARVED"),
+            (0xff44 if baseline else 0xffbc, "CAPTURE_JOINED"),
+            (0xfe84 if baseline else 0xfefc, "VOICE_REQUEST_STOP"),
+        ):
+            commands.append(
+                f"sysbus.cpu AddHook 0x{address:x} "
+                + chr(34) + f"print('{label} %s r0=%x r1=%x r2=%x r3=%x lr=%x' % "
+                + "(machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds, "
+                + ", ".join(f"machine['sysbus.cpu'].GetRegister({reg}).RawValue" for reg in (0, 1, 2, 3, 14))
+                + "))" + chr(34)
+            )
+
     async with session(args, platform, models, commands, args.out / "run") as (process, console, writer, phone, _):
         entropy.unlink()
         await monitor(process, "start")

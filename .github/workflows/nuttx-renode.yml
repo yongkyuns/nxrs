@@ -43,7 +43,7 @@ jobs:
           run_case() {
             local case_name=$1 image=$2
             shift 2
-            local out=target/comparison/$case_name
+            local out="$PWD/target/comparison/$case_name"
             mkdir -p "$out"
             set +e
             env "$@" python tests/nuttx-std/renode/wearable-peer/qualify.py --app voice \
@@ -58,8 +58,8 @@ jobs:
           }
           run_case baseline target/baseline/voice-peer/nuttx
           run_case current target/current/firmware/nuttx/nuttx
-          run_case baseline-trace target/baseline/voice-peer/nuttx NXRS_PDM_TRACE=1
-          run_case current-trace target/current/firmware/nuttx/nuttx NXRS_PDM_TRACE=1
+          run_case baseline-trace target/baseline/voice-peer/nuttx NXRS_PDM_TRACE=1 NXRS_NATIVE_TRACE=1
+          run_case current-trace target/current/firmware/nuttx/nuttx NXRS_PDM_TRACE=1 NXRS_NATIVE_TRACE=1
           cat target/comparison/results
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
