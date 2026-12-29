@@ -394,7 +394,8 @@ windows use the same recovery requirements as the long export. The joined
 `/proc/meminfo` samples are taken after the stack monitor task has retired.
 Both heaps must return to the warm used and free bytes and allocation-block
 count, with no smaller largest free block or increase in free-block count. The historical peaks must stay within explicit
-28 KiB SRAM and 292 KiB PSRAM budgets throughout the test. These budgets
+28 KiB SRAM and 294 KiB PSRAM budgets throughout the test (including the extra 2 KiB
+for the common communications stack). These budgets
 allow modest transient variation above the measured 25.3 KiB and 286.5 KiB
 peaks. The largest free PSRAM block must remain at least 44 KiB for the next capture
 reservation. The structured observations and stack peaks are retained in

@@ -272,8 +272,9 @@ withheld, the transport retired the link in 3,000 ms of source time with
 505 of 992 capture slots occupied. A fresh session with the same pairing key
 then exported at full rate without gaps. Three checked restart and recovery
 cycles returned both heaps to their warm allocation and largest-free-block
-measurements. The communications worker had at least 3,640 of 19,224 stack
-bytes free (18.9%), above the 15% minimum and below the 20% warning target.
+measurements. With the previous 19 KiB reservation the communications worker
+had at least 3,640 of 19,224 stack bytes free (18.9%), above the 15% minimum
+and below the 20% warning target.
 The 256-byte stack guard detected an intentional overwrite.
 
 The map test transferred 14,666 bytes over the paired phone path while PPP
@@ -284,8 +285,18 @@ GNSS without gaps. The PPP collector received no map traffic.
 The progress deadline added 120 B to the linker's ROM usage and 16 B to
 static RAM in the matched diagnostic QEMU build, with identical effective
 Kconfig. The extra TUN slot is specific to the startup control. The physical
-CoreS3 profile uses its normal Wi-Fi interface and PPP connection. Physical
-qualification of the progress deadline remains open.
+CoreS3 profile uses its normal Wi-Fi interface and PPP connection.
+
+A physical CoreS3 test with the Mac BLE peer delivered 10,152 and 10,052 IMU
+samples and 200 GNSS samples in 100 seconds of full-rate export with contiguous
+sequences across three WPA2 reconnects. Negotiated transmit and receive lengths
+were 251 bytes. Injecting a five-second notification admission stall retired
+the link in three seconds at 535 of 992 capture slots and permitted fresh
+authenticated export. A subsequent 50-second stall retired the link before the
+capture filled and a fresh session resumed full-rate delivery after the stall. The physical run measured a peak of 16,640 bytes for the
+communications worker, establishing the common 21 KiB stack reservation.
+The iPhone recording recovery deadline is qualified by the native simulator
+tests; physical iPhone archive qualification remains separate.
 
 A matched release build of Motion Tracker on `m5stack-cores3-stamp-catm`
 compares main at `75248859` with the route admission and pairing changes.

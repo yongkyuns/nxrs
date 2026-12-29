@@ -476,13 +476,13 @@ a separate qualification step.
 
 With bounded native TCP send buffers and the measured communications stack
 adjustment, the matched production build added 2,224 linked text bytes,
-728 static DRAM bytes and 2 KiB of worker stack reservation for the full-rate
-gateway and archive upload paths. Ordinary BLE and summary delivery reserve
-the existing 19 KiB stack; the extended paths reserve 21 KiB. The matched
-SIL coexistence test retained the original 292 KiB PSRAM peak limit with a
-measured 298,584-byte peak and 19.4% minimum communications stack headroom.
-The packed
-firmware image grew by eight bytes because of section alignment.
+728 static DRAM bytes. The communications worker reserves a common 21 KiB
+stack, including the full-rate gateway, archive, BLE and summary delivery
+paths. Physical CoreS3 radio qualification measured a 16,640-byte peak with
+the previous 19 KiB reservation. The SIL coexistence budget includes the
+additional 2 KiB in PSRAM (294 KiB total) and retains the 28 KiB SRAM limit.
+The packed firmware image for the gateway change grew by eight bytes
+because of section alignment.
 
 ## System logs through telemetry
 
