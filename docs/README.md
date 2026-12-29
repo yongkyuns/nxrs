@@ -38,15 +38,7 @@ Host checks, target builds, emulator execution and physical observations establi
 
 ## Historical measurements
 
-These reports preserve the original investigation and evidence. Read the summaries above first; older results do not describe every later firmware build.
-
-| Study | Question at the time |
-| --- | --- |
-| [Formatting and failure paths](history/2026-11-29-formatting-failure-paths.md) | Which formatting, error and panic dependencies affect embedded reliability, and what did the first hardening change? |
-| [ESP32-S3 std channel campaign](history/std-channel-campaign.md) | Which queue, wakeup and placement changes address the observed transport gap? |
-| [Native-adapter RTOS study](history/native-rtos-study.md) and [resource ledger](rtos-comparison-accounting.md) | How do native threaded services and a cooperative executor compare at equal event capacity? |
-| [C/Rust footprint study](history/rust-footprint-study.md) | Which startup, output and transport choices retain code and storage? |
-| [Thread-Metric foundation](rtos-benchmarking.md) | What can be reproduced and compared with an external RTOS report? |
+Original studies are in [history/](history/) and linked from the current result summaries. Earlier design work and test campaigns remain available through the precise source revisions cited in each reference. Use the active contracts above for implementation decisions.
 
 ## Application-specific notes
 
@@ -62,4 +54,4 @@ Find runnable projects in the [examples guide](../website/guide/examples.md). Th
 | Connect a camera to Matter | [Camera integration](../gateway/matter/integration.md) and [Bridge configuration](../gateway/matter/README.md) |
 | Check controller compatibility and production requirements | [Matter validation](../gateway/tests/matter/README.md) and [Camera conformance](../gateway/tests/matter/conformance.md) |
 
-Implementation plans and historical reports remain in this directory. For current work on peripheral composition, see the [implementation plan](peripheral-composition-plan.md) and its linked issues.
+For peripheral changes, see the [composition qualification checklist](peripheral-composition-plan.md).

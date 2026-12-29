@@ -123,12 +123,12 @@
       </nav>
       {% set grouped = namespace(sources=[]) %}
       {% for group in config.reference_groups %}
-      <section class="reference-category"><h2 id="reference-group-{{ loop.index }}">{{ group.title }}</h2>{% if group.description is defined %}<p>{{ group.description }}</p>{% endif %}<div class="reference-list">
+      <section class="reference-category"><h2 id="reference-group-{{ loop.index }}">{{ group.title }}</h2>{% if group.description is defined %}<p>{{ group.description }}</p>{% endif %}{% if group.get('archive') %}<details><summary>Browse archived reports</summary>{% endif %}<div class="reference-list">
         {% for name in group.pages %}{% for item in all_references if item.source.removeprefix('docs/') == name %}
         {% set grouped.sources = grouped.sources + [item.source] %}
         <a href="{{ url(item.route) }}"><strong>{{ item.title }}</strong><span>{{ config.get('reference_descriptions', {}).get(name, item.source) }}</span></a>
         {% endfor %}{% endfor %}
-      </div></section>
+      </div>{% if group.get('archive') %}</details>{% endif %}</section>
       {% endfor %}
       <section class="reference-category"><h2 id="additional-notes">Additional engineering notes</h2><div class="reference-list">
         {% for item in all_references if item.source not in grouped.sources %}<a href="{{ url(item.route) }}"><strong>{{ item.title }}</strong><span>{{ config.get('reference_descriptions', {}).get(item.source.removeprefix('docs/'), item.source) }}</span></a>{% endfor %}

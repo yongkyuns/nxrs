@@ -272,120 +272,39 @@ retained as evidence.
 
 ## Persistent identity on ESP32-S3
 
-A Freenove ESP32-S3 N16R8 lab build from `e5b0ab4a` used NuttX's native SPI
-flash MTD and LittleFS on a 64 KiB partition. The fixture provisioned the
-ECDSA host key and password database once, verified a pinned OpenSSH login
-and Rust terminal I/O, then stopped and joined the server and Wi-Fi and
-unmounted the volume. After a hardware reset, it mounted the same volume
-read-only. A directory creation attempt failed, and OpenSSH accepted the
-original pinned host key and password again without reprovisioning. The
-second terminal and joined shutdown checks passed.
+The target must preserve its provisioned key and authenticated account across restart of the SSH owner. The WROOM tests checked pinned identity and credential behavior on the selected storage. Persistent deployment needs a real mounted persistent filesystem.
 
-The [LittleFS procedure](../tests/nuttx-std/ssh/README.md#verify-persistence-on-esp32-s3)
-records the configuration and commands. This run covers clean reboot and
-read-only use on the stated board. Interrupted provisioning and the remaining
-device cases are tracked in [issue #327](https://github.com/yongkyuns/nxrs/issues/327).
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/dropbear-ssh.md#persistent-identity-on-esp32-s3).
 
 ## Invalid credentials on ESP32-S3
 
-With provisioned credentials on LittleFS, the Freenove ESP32-S3 refused
-startup when the host key was missing, malformed, or a directory. It also
-refused startup when the password database was missing, empty, or a
-directory. Each rejected start exited, reported a native failure, and left
-the SSH port unreachable. Missing paths stayed absent.
+The WROOM credential-storage qualification checked invalid, missing and unreadable credentials and recovery after valid provisioning. Startup must fail closed and must not replace identity or create an implicit account.
 
-A nonempty malformed password record allowed the listener to start. NuttX
-rejected login with the original password when it read that record. An
-unknown username was also rejected with a valid database. Restoring both
-original files restored login with the same pinned host key and password.
-
-To reproduce on the disposable lab volume, stop the fixture before each
-change, move the original file aside, and introduce one bad input at a time.
-A short text file is a malformed host key. For the password database, use
-an empty file or a line containing the test username followed by
-`:invalid`. Check the local daemon status and whether the SSH port is open.
-Restore the original file before starting the next case. Permission and
-storage I/O errors still need separate device checks.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/dropbear-ssh.md#invalid-credentials-on-esp32-s3).
 
 ## Recovering after Wi-Fi loss
 
-The SSH lab uses the Wi-Fi connectivity service to rejoin. When the station
-loses its address, the local owner stops and reaps Dropbear. Once DHCP
-restores the address, the owner starts a new listener with the existing
-LittleFS host key and password database. Clients open a new SSH session
-using the pinned host key. The fixture uses a reserved IPv4 address.
+The native listener and session must retire with the link, then reopen after the network is ready. The WROOM reconnect tests exercised this with the camera pipeline active.
 
-The [focused reconnect case](../tests/nuttx-std/ssh/README.md) exercises a
-controlled station disconnect and rejoin. The earlier Freenove ESP32-S3
-`ifdown wlan0` test verified same-boot recovery with a manual restart.
-The harness also offers `--case wifi-outage` for a dedicated access point
-that can be turned off independently. Physical access-point recovery
-remains unqualified.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/dropbear-ssh.md#recovering-after-wi-fi-loss).
 
 ## Session deadlines on ESP32-S3
 
-On the Freenove ESP32-S3, the listener returned about 29 seconds after the
-local console confirmed a session waiting at the password prompt. The
-authentication deadline was configured for 30 seconds. The
-authenticated client exited about 61 seconds after its last terminal command
-with a 60-second idle setting. Terminal input halfway through the first idle
-interval extended the session. A fresh pinned login succeeded on the same
-Dropbear process after the idle disconnect. The
-[focused deadline cases](../tests/nuttx-std/ssh/README.md) reproduce these checks.
+Session admission and stop use explicit deadlines. Join the retired session before reusing its resources. WROOM tests covered active-session shutdown and restart, including a fresh pinned login.
 
-With the wrong-password limit set to three, the earlier image let OpenSSH
-submit a fourth password. The corrected NuttX port closed the connection
-after the third wrong password, before the 30-second authentication
-deadline. A fresh pinned login succeeded on the same Dropbear process.
-Use `--case auth-attempts` to repeat the check.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/dropbear-ssh.md#session-deadlines-on-esp32-s3).
 
 ## Repeated SSH sessions on ESP32-S3
 
-After five warm-up sessions, the Freenove ESP32-S3 served 100 pinned OpenSSH
-sessions with a terminal command and clean logout. It rejected ten wrong
-passwords interleaved across the run. All sessions used the same Dropbear
-process in one boot. The listening snapshots both showed 10 tasks and 43
-file descriptor rows. After active stop, restart and joined shutdown, the
-stopped snapshot matched its baseline of 9 tasks and 39 descriptor rows.
+The repeated-connection tests check task and descriptor reclamation after each session and concurrent video progress. Use the original qualification for the observed sample counts and timing.
 
-Earlier runs with a listener status check before every login timed out on
-the serial console after 65, 86 and 89 authenticated sessions. A run that
-sampled status every tenth session passed. After the fixture began formatting
-each serial response before writing and the host accepted extra carriage
-returns on control replies, a fresh run passed all 100 sessions and ten
-password rejections with a status check before every login. The task and
-descriptor counts matched again. The source of the earlier timeouts remains
-unconfirmed.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/dropbear-ssh.md#repeated-ssh-sessions-on-esp32-s3).
 
 ## Two-core WROOM maintenance image
 
-The signed `esp32s3-camera-stream-ssh` image was tested on the WROOM with
-video and PICO running. OpenSSH verified the existing host key, authenticated
-with a password, ran shell commands during playback, and completed two rekeys.
-Both orderly logout and an abrupt client disconnect let a new client log in.
+The matched two-core WROOM fixture exercises stream delivery and maintenance on the selected scheduler configuration. Check heap contention, stack headroom and latency against the ordinary product workload. See the [SSH fixture](../tests/nuttx-std/ssh/README.md) where available.
 
-With the same 750 ms PICO sampling setting and unbuffered TCP, one 20-second
-viewer sample per case measured:
-
-| SSH activity | Single-core FPS | Two-core FPS | Single-core p95 gap | Two-core p95 gap |
-| --- | ---: | ---: | ---: | ---: |
-| Listener idle | 13.93 | 14.67 | 209 ms | 156 ms |
-| Active shell | 12.33 | 12.86 | 196 ms | 183 ms |
-
-The longest two-core gap with an active shell was 844 ms. These short samples
-measure decoded video through the gateway.
-
-A follow-up on the physical WROOM used the shared buffered TCP settings.
-The signed lab image passed three host-key-pinned interactive sessions and nine
-rekeys, with fresh logins after both a clean logout and a forced disconnect.
-During the ten-second SSH sample, the gateway received 153 timestamped frames
-with zero source retirements or freshness rejections. Firmware `0.0.6` was
-restored and the full flash matched its pre-test backup. The disposable
-credentials were erased and the camera resumed streaming.
-[Shared TCP profile change](https://github.com/yongkyuns/nxrs/pull/401)
-
-The WROOM maintenance profile schedules the SSH transport and shell below
-the camera TLS worker to prioritize video delivery during bulk terminal output.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/dropbear-ssh.md#two-core-wroom-maintenance-image).
 
 ## Qualification still required on hardware
 

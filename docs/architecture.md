@@ -28,7 +28,7 @@ The normative HAL/resource ownership rules are in
 [hal-platform-architecture.md](hal-platform-architecture.md). Physical NuttX
 device access, including the Rust `std` boundary and private device-control
 glue, is defined in [NuttX device access from Rust](nuttx-device-access.md).
-The [roadmap](architecture-and-roadmap.md) describes remaining migrations.
+The [design history](architecture-and-roadmap.md) links the original migration plan.
 
 The [concurrency and event communication guide](concurrency-event-communication.md)
 records the ownership, acquisition and typed-delivery requirements. Multi-queue
@@ -313,167 +313,23 @@ and worst-case inputs, allocations, stack and native throughput. See the
 [telemetry Protobuf export](../service/navigation/README.md#protobuf-sensor-export)
 for an implemented example.
 
-`camera::capture::Session` owns frame validation, fixed history and stop.
-The [connectivity service](../service/connectivity/README.md) exposes one
-IP session interface for system-managed networking and one or both managed
-Wi-Fi and cellular bearers, plus
-authenticated, expiring BLE byte streams. Wi-Fi and cellular HALs own native link
-recovery. The application configures the available bearers and supplies credentials,
-endpoints and per-operation route permission. It injects a bounded wake endpoint for its
-existing owner. The service retains readiness, terminal faults, route identity and deadlines.
-Each admitted route includes its session lifetime and generation. The caller
-retires affected pending and authenticated connections when admission changes.
-Managed IP bearers publish their actual interface index, and outbound dials
-bind that interface before connecting. Wi-Fi has deterministic preference
-when both managed links are eligible.
-The OS-managed route permits the ordinary OS route. Profiles enable
-the optional Wi-Fi and cellular adapters only when their HAL is bound.
-Home Cam composes the station session with streaming and detection.
+The following existing owners cover common reusable behavior. Check their contracts before introducing another service or worker.
 
-The [telemetry service](../service/telemetry/README.md) is generic over the
-caller’s message and owned frame. It owns bounded publication, partial writes,
-report cadence and optional TLS delivery. Its default core has no dependencies
-and creates no workers. Modules publish typed Protobuf log values through an
-injected `telemetry::logs::Sink<T>` and use the ordinary Rust log facade or OS
-syslog for text diagnostics. The producer owns the record schema and its bounds.
-Composition selects which sources to retain, their rates and destination routes.
-The existing communications owner encodes admitted records and reads native
-syslog into a common bounded `logs::Stream`. Both kinds share framing, partial
-writes and the authenticated transport. The gateway can archive unknown schema
-payloads unchanged. An unselected source needs no queue or worker. Ordinary
-records may use the typed bounded inbox; ordered high-rate capture reuses the
-shared messaging pool. BLE authentication and IP route admission use connectivity.
-
-The [health service](../service/health/README.md) owns reusable wearable
-activity, pulse and skin-temperature processing, freshness and coordinated
-source retirement. Applications supply typed IMU, PPG and temperature HAL
-references and one bounded wake callback. Processing runs on the existing
-HAL owners and the caller’s cooperative temperature deadline. The watch maps
-those observations to its display and product history format, using the UI,
-recording and connectivity services for their respective contracts.
-
-The [navigation service](../service/navigation/README.md) owns independent
-IMU/GNSS observation grouping, ordered fusion and optional navigation telemetry.
-Its telemetry module owns the navigation wire schema, capture policy, BLE export
-and map multiplexing. It uses generic telemetry delivery, connectivity's paired
-byte relay and logging's diagnostic codec. A one-IMU observation reader adapts
-to the fixed wire schema with the unused slot waiting. A telemetry-only navigation
-consumer disables default fusion. Generic telemetry has no navigation dependency.
-
-Motion Tracker owns its communications worker, collector dial/retry and
-phone/IP protocol operations for maps and GNSS assistance. It selects from
-one route snapshot per turn. Summaries and bounded assistance may use
-configured cellular, while direct map transfers require Wi-Fi or explicitly
-selected system routing. An independent authenticated phone relay is outside
-IP selection. It supplies BLE UUIDs, source
-rates, capture budgets, summary cadence and permitted endpoints. It reserves
-the export pool when BLE peripheral operation is selected or a full-rate
-gateway log route is explicitly configured. The worker advances BLE and pending TCP connections using bounded
-TLS operations. Full-rate export and limited collector summaries remain
-product policy.
+| Owner | Responsibility |
+| --- | --- |
+| [Connectivity](../service/connectivity/README.md) | Managed Wi-Fi/cellular session admission, route generations and authenticated BLE streams; HALs own native link recovery. Callers retire connections when route admission changes. |
+| [Telemetry](../service/telemetry/README.md) | Generic bounded publication, report cadence, partial writes and transport delivery. Composition selects sources, rates and routes. |
+| [Navigation](../service/navigation/README.md) | Ordered fusion, capture and navigation message schemas. Uses generic telemetry and connectivity. Required sensors are injected by the app. |
+| [Health](../service/health/README.md) | Wearable activity, pulse and temperature processing, freshness and coordinated source retirement. |
+| [UI](../service/ui/README.md) | Synchronous rendering, text, gestures and bounded chart mechanics. The application supplies page layout and actions. |
+| [Map](../shared/map/README.md) | Tile protocol, viewport calculation and bounded cache. Network and display policy belong to callers. |
+| [Enrollment](../shared/enrollment/src/lib.rs) and [firmware update](../shared/firmware-update/src/lib.rs) | Shared commissioning and bounded transport protocols. Admissions, deployment policy and trial health belong to the application and its peer. |
 
 <span id="sensor-and-diagnostic-telemetry"></span>
 
-For live delivery, production CoreS3 Motion Tracker has two telemetry paths. Sensor HAL acquisition
-tasks deliver typed measurements to the navigation capture pool (44 KiB
-requested-heap ceiling in Motion Tracker) and latest observation storage. The app-owned communications worker runs the navigation
-telemetry encoder. It uses Protobuf `SensorBatch` messages for full-rate BLE
-export and JSON for low-rate summaries. Navigation retains the active sensor
-batch. The generic telemetry service owns the separate summary/diagnostic
-publication slot and its partial-write handling.
+Producers publish capability-owned typed log records through an injected telemetry sink. The existing communications owner combines the admitted records and native RAM syslog fragments on a bounded stream, with explicit framing, rates, overload and partial-write behavior. Keep persistent storage I/O off acquisition threads. The [logging and telemetry guide](../website/guide/logging-telemetry.md) shows the complete composition, and the [Motion Tracker runtime](../app/motion-tracker/README.md#system-logs-through-telemetry) specifies its product budgets and log policy.
 
-Every logging caller formats its own diagnostic text through the Rust `log`
-facade or native `syslog()`. Both use standard `libc::syslog()` and the native
-4,096-byte RAMLOG payload on NuttX. For direct live delivery, the communications worker owns the reader
-and encodes each admitted fragment using the logging service's bounded Protobuf
-`LogChunk` codec. It reuses the existing summary/diagnostic publication slot.
-
-<figure class="architecture-art architecture-art--compact">
-  <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="assets/nxrs-motion-tracker-telemetry-mobile-dark.svg">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-motion-tracker-telemetry-dark.svg">
-    <source media="(max-width: 600px)" srcset="assets/nxrs-motion-tracker-telemetry-mobile.svg">
-    <img src="assets/nxrs-motion-tracker-telemetry.svg" alt="Typed sensor samples and native diagnostic bytes have independent storage paths. The same communications worker encodes both and admits logs after sensor work to an authenticated BLE peer or TLS collector." loading="lazy">
-  </picture>
-  <figcaption>Motion Tracker sensor export and diagnostic streaming share the existing communications owner. <a href="assets/nxrs-motion-tracker-telemetry.svg">Open SVG</a>.</figcaption>
-</figure>
-
-Admission gives sensor work and due summaries priority. A log read consumes at
-most 96 bytes per 100 ms, and an admitted binary frame occupies at most 113 bytes.
-Only one eligible destination receives a chunk. Partial frames retain their
-bytes through completion or stream failure. The ring overwrites old bytes under
-load and the native overwrite count is unknown. The selected codec and existing
-publisher require no extra worker or retained log queue. See the
-[Motion Tracker log delivery contract](../app/motion-tracker/README.md#system-logs-through-telemetry),
-[diagnostic wire contract](../service/navigation/README.md#diagnostic-byte-stream)
-and [system logging](../os/docs/syslog.md) for format negotiation, resource bounds
-and measured codec performance.
-
-An explicitly selected full-rate gateway route sends capability-owned Protobuf
-records and the same native log bytes through generic telemetry. When persistent
-retention is selected, the storage worker takes ownership of the reader and
-a separate bounded capture endpoint. It isolates blocking filesystem work from
-live acquisition, uses two capped rotating files, and hands one synchronized
-batch to the existing communications worker for durable acknowledgment. Archive
-replay defers new batches when live BLE export is backlogged. The storage worker
-starts only for an available selected directory. See
-[Logging and telemetry](../website/guide/logging-telemetry.md) for composition and delivery.
-
-The [map library](../shared/map/README.md) owns the bounded tile protocol,
-projection, viewport selection and four-tile cache. It has no display, network
-or worker dependency. Motion Tracker supplies the fetch preference and its
-communications owner progresses phone/IP transfer, then moves completed tiles
-to the presentation owner. The [UI service](../service/ui/README.md) owns
-synchronous strip rendering, text,
-gesture recognition and bounded chart mechanics. The application supplies the
-display, page layout, colors, input actions and deadlines. It continues rendering
-on its existing event loop; extracting a service does not introduce a thread.
-The IMU and GNSS HALs publish measurements and retain terminal faults in
-independent latest-value readers. Telemetry combines these readers for its wire
-contract. Navigation consumes ordered inputs for estimation and is optional for
-raw telemetry. Sensor publication executes in the existing HAL acquisition task.
-
-The [enrollment library](../shared/enrollment/src/lib.rs) shares commissioning,
-discovery and enrollment records. Home Cam owns the client workflow and gateway
-ingest owns the listener and certificate issuance.
-The [firmware upload library](../shared/firmware-update/src/lib.rs) handles
-bounded transfers to RAM or a streaming staging owner. Each application owns
-update admission, device qualification and trial boot. Home Cam retains its
-RAM transfer workflow.
-
-The same relay owner can acquire one bounded UTC hint for an active GNSS session
-before a fix. A separately configured time endpoint may use an already-online
-cellular route, with at most two started dials per GNSS session and no allowance
-reset on communications restart. Link generation changes retire an obsolete
-exchange. Map traffic retains its existing cellular restriction. The time source
-shares the relay slot and temporary dial task; cellular use makes that task and
-one socket/TLS context reachable alongside the collector and BLE.
-The GNSS HAL converts a qualified peer UTC sample and local exchange timing into
-the portable aiding input; its existing acquisition worker owns delivery.
-The source must supply an explicit clock error bound. Aiding does not set system
-time or feed the receiver's telemetry clock back as independent evidence. The
-[Motion Tracker source contract](../app/motion-tracker/README.md#gnss-time-aiding-through-the-relay)
-defines the wire format, policy bounds and current connectivity scope.
-The same owner can acquire live or predicted satellite assistance through
-Motion Tracker's bounded `AssistanceDownload`, optionally save predicted bytes through
-`ArtifactCache`, and move the complete artifact into the same GNSS request slot.
-The advertised format identifier stays opaque above HAL. Provider URLs,
-credentials and product mapping belong to the relay's source adapter; receiver
-validation, date selection, framing and pacing belong to the chip driver. The
-existing GNSS owner continues NAV/PPS acquisition throughout injection. Cache
-reuse requires fresh time separately and never assigns orbital validity from
-download time. Motion Tracker can hand off its clock owner's currently
-qualified reference through the existing communications control state; the
-original five-second expiry survives that handoff and Busy admission. Clock
-quality is not retained across tracker restart, and wall-clock state alone
-does not admit cached injection. This extends the existing source and receiver owners without a
-provider registry, new permanent worker or payload queue. See the
-[runtime assistance contract](../app/motion-tracker/README.md#live-and-predicted-satellite-assistance).
-Motion Tracker's single entry point requires a primary IMU and GNSS. The
-selected profile supplies processing capabilities and any optional display,
-touch or secondary IMU. The camera qualification's
-recording and packet-summary adapters live with that fixture. Network data paths
-use `std::net`.
+For Motion Tracker, remote map, UTC and satellite-aiding request policy belongs to the app's communications owner. Receiver parsing, validity and delivery belong to the GNSS HAL and chip driver. The same acquisition owner continues navigation during aiding. See the [runtime assistance contract](../app/motion-tracker/README.md#live-and-predicted-satellite-assistance).
 
 Keep OS adapters in their owning capability HAL, and keep adapters used only
 for qualification under `tests/`. Reserve the root `platform/` tree for
@@ -894,166 +750,19 @@ manifests and lockfiles.
 
 ## Event-demo boundary
 
-app/event-demo is the reference implementation for the target architecture.
-
-Its production graph is:
-
-| Dependency boundary | Consumer and selected dependency |
-| --- | --- |
-| Application composition | `app/event-demo` uses IMU, GNSS and navigation services |
-| Portable device access | The app opens each named sensor through its HAL; navigation accepts typed inputs |
-| Acquisition implementation | Each capability uses its build-selected provider |
-
-With `NXRS_PLATFORM=mock`, the IMU and GNSS HALs acquire synthetic devices.
-The app source and manifest use the same portable capability APIs.
-
-Tests exercise mock providers and test-only devices for controlled lifecycle
-failures. Callers acquire their selected devices through the HAL lifetime API.
-
-The acquisition and service-lifecycle graph has qualification evidence on:
-
-- native host execution;
-- ESP32-S3 NuttX/QEMU;
-- MPS2 AN521 ARMv8-M/Cortex-M33 NuttX/QEMU;
-- Raspberry Pi Pico 2 board build/link/ABI.
-
-Those deployments currently bind mock IMU/GNSS implementations, so they establish
-software portability rather than physical IMU/GNSS behavior. The numerical
-integration below still requires its own target qualification.
-
-See [event-driven-demo.md](event-driven-demo.md).
+The [event-driven navigation demo](event-driven-demo.md) composes the portable IMU, GNSS and navigation interfaces. The host and QEMU mock-device runs establish lifecycle and delivery behavior with controlled inputs. Use the device-specific qualification for physical sensor behavior.
 
 ## IMU/GNSS estimation
 
-`service/navigation::Estimator` adapts one ordered IMU stream and receiver fixes
-to the pinned `sensor_fusion::SensorFusion` API. Each physical IMU owns separate
-bias corrections, mounting, covariance, initialization and timestamp history.
-`FusionService` processes one or two such instances sequentially on one worker.
-Motion Tracker starts fusion with sensor acquisition. The selected profile
-determines the estimator count: one for the primary IMU and a second when a
-secondary IMU is configured. Its
-[application guide](../app/motion-tracker/README.md#vehicle-navigation) records
-normal startup and operating limits.
+Navigation owns sensor fusion, capture and published estimates. Each IMU has an independent estimator and input history; one worker processes the configured estimators. A sequence gap or inbox overflow resets the affected estimator. The worker publishes complete estimates and makes stale or failed output unavailable. Raw sensor delivery remains independent.
 
-The application connects the independent sensor callbacks directly to
-typed fusion inputs at setup. The same physical samples reach raw readers and capture independently
-of fusion admission. The fusion inbox retains every admitted physical IMU
-interval. Queue overflow or a sequence gap resets that sensor's estimator.
-The worker publishes its latest complete estimate. `FusionHandle::latest`
-checks freshness, input loss, estimator resets and retirement at read time.
-Intermediate estimates may coalesce while a reader is busy. Capture-clock
-conversion preserves the age of delayed FIFO samples. The worker wakes at the
-earlier of the source and numerical-solution expiry times.
+Use device-clock acquisition timestamps and actual 3D GNSS position, NED velocity and positive accuracy estimates. Late or invalid fixes are rejected explicitly. The selector retains a healthy source and switches when its solution is unavailable; it does not average correlated solutions. The numerical path, input requirements, budgets and tests are documented in [navigation](../service/navigation/README.md) and [Motion Tracker](../app/motion-tracker/README.md#vehicle-navigation). Qualify the full selected estimator count on the target.
 
-Each estimator retains five IMU samples and up to three pending GNSS fixes in
-fixed storage. It releases the oldest IMU interval as the next IMU sample arrives,
-submitting GNSS fixes through that endpoint before the IMU. The filter predicts
-through the interval and corrects at the reported GNSS acquisition epoch. Fixes
-at or before a released IMU endpoint are rejected as `GnssTooLate`; an exhausted
-receiver queue rejects the new fix as `GnssBufferFull`. Both leave the inertial
-trajectory intact. The library's delivery holdback is zero. The five-sample
-firmware holdback is approximately 50 ms at 100 Hz, independent of the estimated
-clock offset and its 100 ms initial standard deviation.
-
-The adapter requires finite WGS84 ellipsoid height,
-north/east/down velocity, positive receiver accuracy estimates and capture timing.
-It uses a documented diagonal approximation for the receiver's scalar accuracy
-estimates, without inventing full covariance or additional confidence. Ordinary
-movement course is never passed as an independent heading. UART reception time,
-missing height and unavailable velocity are explicit input problems. The UBX
-path preserves the actual 3D NAV-PVT data; 2D fixes remain useful to raw clients
-but do not become fictitious 3D filter observations.
-
-The selector initially prefers the primary sensor, keeps a healthy selected
-instance, and changes only when that result is unavailable. Eligibility requires
-fresh input, a nominal solution, acceptable filter health, and independent tilt
-and yaw readiness. Results use geodetic position and NED velocity/car attitude at
-the reported position, avoiding different local initialization origins. The
-selected source and every selection change are visible. This is availability
-selection, not bias-fault diagnosis or majority voting: two disagreeing IMUs
-cannot by themselves identify the wrong sensor. Shared GNSS also correlates the
-two solutions, so their positions/covariances are not averaged.
-
-Two instances reuse one numerical stack and need no raw-IMU resampling. Combining
-raw sensors would instead require common sample epochs and axes, separate bias
-calibration, sensor-separation handling and a model for changes in effective bias
-when a sensor disappears. It remains a distinct estimator design, not an
-integration shortcut.
-
-The dependency is pinned to merged source with explicit standard target math.
-Bare WebAssembly requires the service's explicit `portable-math` feature because
-that runtime has no system math library; native and NuttX builds keep standard
-target math. There is no implicit fallback, native sensor code, thread or heap
-allocator inside that numerical library. The service allocates its one or two
-persistent estimators and delivery storage at startup. Its default inbox has 64
-events, its single reader uses a triple buffer, and the numerical worker reserves 128 KiB in
-release (2 MiB for unoptimized debug frames). These are declared resource budgets,
-not demonstrated CoreS3 limits. Large construction/reset work runs on the
-numerical worker, outside the display task's existing 16 KiB stack. Output uses
-nominal state without constructing a full display covariance. The default
-publication interval is ten IMU samples; prediction still consumes every sample.
-The pin includes the merged compact prediction and observation algebra; the
-upstream correction-cadence work is not selected through an unmerged branch.
-
-The isolated `estimator_allocations` test measured the pinned revision on
-x86-64 Linux with Rust 1.100.0. `Estimator` occupied 15,224 bytes (30,448 bytes for
-two), `FusionSnapshot` 336 bytes, and `GnssFix` 128 bytes. The measured lifecycle
-included construction, two initializations, 220 IMU updates and 22 GNSS admissions
-after a solution existed, invalid input, numerical failure, missing-sample
-recovery, terminal failure and reset. It made zero Rust allocator calls. These
-counts exclude startup queues, thread/owner allocations, allocator overhead and
-native-library internals; host type sizes are not target RAM measurements.
-
-The first Xtensa upload fixture linked with the filter measured 1,008,687 bytes
-of loaded flash, a 1,032,388-byte packaged image and 94,180 bytes of static RAM
-([CI job](https://github.com/yongkyuns/nxrs/actions/runs/49300141896/job/151689983246),
-commit `b50c4edd`). Its older flash gate stopped the run before the full workload.
-The upload and coexistence fixtures now reserve an additional 256 KiB of flash
-for navigation code; their static RAM limits remain unchanged. This is a code
-budget with one measured linked image, not evidence that the new mandatory
-worker fits the runtime heap or meets its deadlines. Recorded playback data is
-a separate, build-selected flash payload; see the
-[playback guide](../tools/sensor-playback.md).
-
-Host unit tests check adapters, independent sample histories, receiver mapping,
-selection, loss, reset, lifecycle and capture continuity. Firmware linkage, actual
-stack high-water, worst observed work with coincident GNSS updates, sustained CPU,
-sensor timing and physical outage accuracy require target qualification before
-merge or release, using the selected profile's full estimator count. Raw readings
-and receiver fixes remain available during alignment or when no estimate is
-eligible. The current CoreS3 dual-IMU profile uses two BMI270s with existing
-hardware-derived capture timing. Reception-timed providers,
-including the current LSM6DSO driver, remain available to raw clients and are
-explicitly rejected by the navigation adapter.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/architecture.md#imugnss-estimation).
 
 ## Multi-app and multi-instance proof
 
-The demonstration binaries exercise service ownership independently of Motion
-Tracker's product runtime:
-
-| Application | Constructed services |
-| --- | --- |
-| `app/event-demo` | IMU, GNSS and fusion |
-| `app/dual-imu-demo` | Two independent IMU and fusion pipelines |
-
-Neither app depends on the other. The architecture checker continues to reject
-app-to-app production dependencies.
-
-The dual-IMU app proves that a capability may supply more than one resource
-instance when its selected provider supports that operation. The app passes
-`device::imu()` and `device::imu::secondary()`
-to `imu::stream::start`;
-each handle owns an exclusive session for its selected device. Opening two
-sessions on the same device returns Busy. Pausing one does not affect the other.
-
-The `host-imu` profile selects the scripted two-device mock IMU fixture; GNSS stays
-unbound. The event demo uses `mock`, which binds mock IMU and GNSS. Starting
-the dual app without an IMU binding is required to fail Unsupported, so no
-implicit mock fallback hides an unsupported image.
-
-The existing event-demo Cargo firmware builds separately prove that one
-unchanged app/service graph builds/runs against several product-platform
-profiles.
+The [event-demo](../app/event-demo/) and [dual-IMU demo](../app/dual-imu-demo/) are independent consumers of the same capability interfaces. Named device accessors refer to canonical devices; opening the same device twice returns Busy. Separate devices can acquire independently. Mock profiles are explicit fixtures. An unbound required capability must fail admission. See [the composition contract](static-device-composition.md).
 
 ## Camera stack
 

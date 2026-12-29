@@ -60,92 +60,13 @@ the Emscripten thread qualification; hardware HALs are unbound. Stock
 
 ## Nordic application-core link qualification
 
-The [nRF5340 DK profile](../platform/nuttx/nrf53/nrf5340/profile.toml) uses the pinned
-NuttX `nrf5340-dk:nsh_cpuapp` board and the existing Cortex-M33 hard-float
-Rust std toolchain. Use the ordinary ARM build path:
+The [nRF5340](../platform/nuttx/nrf53/nrf5340/profile.toml) and [nRF52840](../platform/nuttx/nrf52/nrf52840/profile.toml) profiles use the ARM hard-float Rust std path. The nRF5340 application core has 1 MiB flash and 512 KiB SRAM; nRF52840 has 1 MiB flash and 256 KiB SRAM. Native controller/host linkage is covered by the [Nordic RPTUN fixture](../tests/nuttx-std/nordic-rptun/README.md). The RTC qualification profile exercises tickless idle and long alarms. Link and emulator tests establish only the paths exercised. Physical Nordic wake latency, current, radio and peripheral behavior require board tests.
 
-```sh
-cargo nxrs build std_demo-nrf5340 --out target/firmware/std-demo/nrf5340-dk
-cargo nxrs build ao_stress-nrf5340 --out target/firmware/ao-stress/nrf5340-dk
-```
-
-The application core uses tickless SysTick and its independent UART NSH
-console. The current NuttX SysTick driver implements the timer API in
-scheduler ticks. The watchdog cancellation fix uses that same API, avoiding
-an unresolved timespec cancellation symbol. This BSP's SysTick idle loop
-does not enter WFI/WFE. The separate `nrf5340-dk-rtc` qualification profile
-selects RTC0 and its 32.768 kHz crystal, allowing the native idle path to
-enter WFI. The RTC driver uses absolute tick deadlines at 30.518 µs
-resolution and a bounded compare-programming path. Its 24-bit counter wraps
-every 512 seconds, so the overflow interrupt must run at least once per wrap.
-The register-model test covers long alarms, pending wrap, compare races and
-cancellation. The normal `std-demo` build with `--profile nrf5340-dk-rtc`
-links at 167,556 bytes of flash and 7,212 bytes of static SRAM, passes all
-134 target ABI checks and uses a single WFI instruction in its idle function.
-Clock accuracy, wake latency and idle current still need physical measurement
-before selecting RTC for products.
-See the [nRF5340 RTC specification](https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/rtc.html-compare_feature).
-
-The app-core linker window is 1 MiB flash and 512 KiB SRAM. The base profile
-does not start the network core or select RPTUN; enabling the latter reserves
-32 KiB of app-core SRAM. The separate [native controller link test](../tests/nuttx-std/nordic-rptun/README.md)
-builds the network-core controller and app-core Bluetooth host with NuttX
-RPMsg HCI. It verifies linking and memory placement for both images. HALs
-remain unbound until their concrete native resources
-are supported and selected. A link-checked ELF is evidence of compilation,
-ABI and memory placement. Boot, interrupt timing, RF, power and peripheral
-operation remain unqualified on Nordic hardware. Track further work in
-[#675](https://github.com/yongkyuns/nxrs/issues/675) and its
-[parent](https://github.com/yongkyuns/nxrs/issues/674).
-
-The [nRF52840 DK profile](../platform/nuttx/nrf52/nrf52840/profile.toml) uses the same
-ordinary ARM build and ABI checks with the existing `thumbv7em-nuttx-eabihf`
-target and Cortex-M4F. It sets the native NSH configuration's RAM size to
-256 KiB to match its linker window, and enables the single-precision FPU to
-match the hard-float ABI. The flash window is 1 MiB.
-
-```sh
-cargo nxrs build std_demo-nrf52840 --out target/firmware/std-demo/nrf52840-dk
-```
-
-This initial profile uses tickless SysTick and leaves optional HALs unbound.
-The clean native `std-demo` link at `96dcf289` used 166,700 B of flash and
-6,988 B of static SRAM and passed 142 ABI checks. Physical boot, radio,
-entropy, sensor and power qualification remain open.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/build-system.md#nordic-application-core-link-qualification).
 
 ## Accepted follow-up and current behavior
 
-The [declarative build/static-device decision](static-device-composition.md)
-moves HAL-local host work into shared build preparation. IMU and GNSS now use
-driver-owned catalogs, additive Cargo features, and canonical device instances.
-The full pre-Cargo configuration and native-helper handoff is tracked in
-[issue #246](https://github.com/yongkyuns/nxrs/issues/246).
-
-Extend the existing pre-Cargo preparation path. Package-owned catalogs declare supported implementations and resource
-constraints. Rust defines the configuration and constructor types. Shared resource
-rendering supplies validated configuration and
-concrete per-device declarations. There must be no chip-specific emitter,
-hardcoded sibling catalog inclusion, profile-provided Rust source or redundant
-`source` selector alongside ordinary feature-gated modules.
-
-Driver availability uses optional dependencies and additive Cargo features.
-Profiles choose physical instances; several instances may share one driver.
-Feature activation must use valid Cargo edges before target compilation and work
-for transitive/detached consumers without hardware choices in application or
-service source/manifests. Cargo remains the dependency resolver.
-
-Deleting HAL build scripts also requires replacing their `OUT_DIR` handoff,
-per-package provider flags, native compilation/link outputs and freshness
-tracking. Keep ABI source with its runtime owner and compile only consumed,
-feature-enabled helpers with the selected target context. One global provider
-flag cannot replace per-HAL selection.
-
-The [follow-up plan](peripheral-composition-plan.md#static-device-follow-up)
-requires a concrete generated-input contract for normal builds, plain Cargo
-build/check/test/doc, no-profile contracts and detached packages. Generated
-outputs stay outside source, carry target/configuration/schema/generator
-identity, and reject stale inputs and concurrent-build contamination. The
-existing native-header, helper-exclusion and incremental-evidence gates remain.
+[Static device composition](static-device-composition.md) defines the shared build preparation, additive driver features and canonical device ownership. The frontend prepares validated inputs before Cargo compiles the selected graph; package adapters consume them. Keep native source with its runtime owner and reject stale or cross-profile generated inputs. Use the same preparation path for in-tree and external applications.
 
 ## Shared declarative sensor preparation
 
@@ -705,34 +626,9 @@ The effective choice is recorded as `compact_inlining` in `provenance.txt`.
 
 ### Measured effect on Motion Tracker
 
-Two CoreS3 + Stamp CatM builds at NXRS revision `1311c022` used the same
-ESP Rust 1.100.0.0 toolchain and byte-identical resolved NuttX configuration.
-Changing the LLVM threshold saved **58,860 B of linked flash (6.5%)**.
-The original comparison reported a similar reduction. [Original measurement](https://github.com/yongkyuns/nxrs/pull/531)
+Compact inlining reduced linked flash by 58,860 B (6.5%) in the matched CoreS3 + CatM build at `1311c022` with the ESP Rust 1.100.0.0 toolchain. A later build using `opt-level = "s"` for Motion Tracker saved 6,176 B. Static RAM was unchanged in each pair. Inlining can change stack depth and runtime timing; compare the complete product with the same settings and measure both.
 
-| Measurement | Standard inlining | Compact inlining |
-| --- | ---: | ---: |
-| Executable flash | 756,928 B | 697,332 B |
-| Read-only flash | 67,600 B | 68,336 B |
-| Total linked flash | 905,032 B | 846,172 B |
-| Static RAM | 153,908 B | 153,908 B |
-
-The `.flash.text` section shrank by 59,596 B and `.flash.rodata` grew by
-736 B. The communications worker and tracker loop shrank by 18,796 B and
-17,580 B respectively. Those functions include inlined code from dependencies.
-In the compact build, nine sites share one 107-byte display bounds check, and
-six sites share one 119-byte telemetry cleanup function. [Display bounds check](../hal/display/src/graphics.rs) · [Telemetry cleanup](../service/navigation/src/telemetry/export.rs)
-
-The gain depends on the compiler settings and workload. A later matched
-CoreS3 + Stamp CatM comparison at `50260e5f` used `opt-level = "s"` for the
-tracker and saved 6,176 B of linked flash (842,368 B to 836,192 B). Static RAM
-was 158,036 B in both builds.
-
-In the `1311c022` comparison, the tracker loop's own stack frame grew from
-6,160 B to 6,288 B. The ESP32-S3 coexistence workflow checks stack usage and full-rate BLE export
-under cellular load in QEMU. CI also checks linked flash, unpadded image size,
-and static RAM for the ESP32-S3 RAM controls and CoreS3 sensor build. Peak
-stack use and timing on physical hardware remain separate measurements.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/build-system.md#measured-effect-on-motion-tracker).
 
 ### ESP32-S3 Simple Boot flash layout
 
@@ -849,7 +745,7 @@ report includes identifiable permanent device objects and their symbol sizes;
 it does not treat absent symbol names as sufficient driver-exclusion evidence.
 Evidence from both build directories and the report is retained in the
 `event-demo-esp32s3-nuttx` CI artifact. See the
-[D5 evidence scope](peripheral-composition-plan.md#paired-cores3-linked-device-evidence)
+[D5 evidence scope](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/peripheral-composition-plan.md#paired-cores3-linked-device-evidence)
 for the limits of this paired test.
 
 A separate job in the same workflow builds a finite composition matrix using
@@ -922,15 +818,7 @@ separate qualification gates.
 
 ### Concurrent profile qualification
 
-`tools/qualify-concurrent-builds.py` exercises two different resolved CoreS3
-configurations through the normal build frontend. The base profile selects a
-BMI270 at address `0x68` on `/dev/i2c0` at 400 kHz. The existing LSM6DSO overlay
-selects address `0x6a` on `/dev/i2c1` at 100 kHz. Both retain the UBX GNSS on
-`/dev/ttyS1` at 921600 baud. The firmware application and service code is identical.
-
-Prepare the pinned toolchain and NuttX submodules before starting the test,
-using the prerequisites of the existing ESP32-S3 CI job. Run from a clean Linux
-x86-64 checkout at the revision to be qualified:
+The [concurrent builds fixture](../tools/qualify-concurrent-builds.py) builds the same application against two sensor profiles in separate output directories. It checks overlapping execution, correct generated inputs and selected drivers, isolated native and Rust SDK state, and final artifacts. Run from a clean Linux x86-64 checkout with the pinned tools:
 
 ```sh
 python3 tools/qualify-concurrent-builds.py \
@@ -938,50 +826,9 @@ python3 tools/qualify-concurrent-builds.py \
   --revision "$(git rev-parse HEAD)"
 ```
 
-The output parent must be fresh, ignored by Git and below this checkout's
-`target/`. The runner first compiles one source-bound frontend with native
-Rust/Cargo 1.100.0, then launches both builds with two Cargo jobs and two NuttX
-jobs per build. Both children use the installed host toolchain for Cargo
-catalogue discovery. Each child owns its NuttX/apps trees, patched Rust SDK, generated
-configuration, native helpers, Cargo output and firmware. The installed tool
-bundle and pinned upstream source remain shared inputs. Shared Cargo-target and
-patched-sysroot overrides are rejected. Install or update tools before the pair,
-never while either child is running.
+The `event-demo-concurrent-profiles` CI artifact includes the evidence and [replay checker](../tools/check-concurrent-builds.py). Compilation overlap does not establish physical sensor concurrency.
 
-Qualification requires both child processes to remain alive before and after a
-complete observation of both prepared input sets. The checker compares each
-resolved graph and generated construction against fixed case expectations,
-checks native bus/pin configuration and helper ownership, and requires the
-observed inputs to remain unchanged after both builds succeed. It also checks the configuration actually
-consumed by Cargo, selected and excluded target drivers, private SDK and linker
-paths, source versions, final ELF types and file hashes. A shared path,
-wrong-profile configuration, early child exit, build failure or deadline expiry
-fails the test. Failed or interrupted orchestration retires both process
-groups and retains logs plus an incomplete diagnostic record.
-
-Successful runs publish `concurrent-builds.json` and a finite `evidence/` bundle
-only after the checker has replayed a copy of that bundle. The bundle contains
-the required receipts, generated and consumed configurations, native archives,
-referenced native inputs, frontend, logs and final firmware. It excludes the
-full SDK and Cargo intermediates. To replay a downloaded or moved bundle, use a
-clean checkout of the report's exact source revision and give both relocated
-output roots:
-
-```sh
-python3 tools/check-concurrent-builds.py \
-  --report /path/to/evidence/concurrent-builds.json \
-  --repo "$PWD" \
-  --bmi270-out /path/to/evidence/bmi270 \
-  --lsm6dso-out /path/to/evidence/lsm6dso
-```
-
-The event-demo ESP32-S3 CI job runs both profiles concurrently, applies the
-existing firmware footprint limits to the BMI270 image and checks device closure
-on both linked images. The `event-demo-concurrent-profiles` artifact retains the
-qualification bundle and its output ownership receipts. The test verifies
-that the builds overlap while their prepared inputs are isolated and that both
-link successfully. D5 and S8 cover CPU parallelism, speedup, static device
-sizes, runtime allocation and physical sensor concurrency separately.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/build-system.md#concurrent-profile-qualification).
 
 ## Native helper ownership
 

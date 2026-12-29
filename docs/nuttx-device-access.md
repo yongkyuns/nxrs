@@ -408,25 +408,7 @@ ordinary I/O.
 
 ## 11. Current repository migration direction
 
-The desired direction is already demonstrated by the NuttX standard UDP qualification,
-which uses `std::net::UdpSocket` directly and contains no socket wrapper layer.
-
-Some older camera/storage compatibility providers still route ordinary
-`open/read/write/close` operations through C bridges. Those paths were useful
-for earlier `no_std` and ABI qualification work, but they are not the template
-for new physical HALs.
-
-As each corresponding Rust `std` path is qualified, simplify those providers:
-
-| Operation | Migration direction |
-| --- | --- |
-| Ordinary open, read, write and close | Replace the C forwarding wrapper with qualified Rust std calls into NuttX |
-| Device controls requiring native ABI definitions | Retain a typed Rust method with a minimal private ioctl/ABI helper |
-| Capability lifecycle and errors | Keep ownership and error policy in Rust, including existing close/error guarantees |
-
-Existing special close/error qualification must be preserved where its stronger
-lifecycle semantics are part of a capability's requirements; migration must not
-silently weaken an already tested failure contract.
+Use the current [HAL rules](hal-platform-architecture.md) and [static composition](static-device-composition.md) for new work. Ordinary file and socket operations use Rust std. Capability-specific native controls remain with their HAL or resource adapter. Preserve the existing lifecycle, ABI and platform-selection checks.
 
 ## 12. Design invariants
 

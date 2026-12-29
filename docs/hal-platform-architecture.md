@@ -753,83 +753,9 @@ and a process-lifetime GIO wake context, avoiding a C thread/eventfd layer.
 
 ## Current radio qualification
 
-The hardware results below describe the previously qualified images. This
-behavior-preserving source refactor requires refreshed physical radio checks
-before claiming hardware qualification for newly built images.
+Wi-Fi and BLE own their native radio lifecycle, callback barriers and error reporting. Check the [Wi-Fi HAL](../hal/wifi/src/lib.rs), [BLE HAL](../hal/ble/src/lib.rs), [Wi-Fi fixture](../tests/nuttx-std/wifi/README.md) and [BLE fixture](../tests/nuttx-std/ble/README.md) for supported modes and exact qualification. Linux private D-Bus tests exercise IPC behavior without RF; macOS radio qualification is limited to recorded physical cases. Require evidence of native cleanup before releasing an interface lease. macOS saved Wi-Fi credentials require explicit `CredentialStorage::SystemManaged` opt-in; Linux activation uses volatile client-bound profiles.
 
-
-Qualification is capability- and image-specific; host tests are not radio
-proof. The linked fixtures retain the measured workload and limitations.
-
-- ESP32-S3 and Pico 2 W have completed Wi-Fi scans, station association/DHCP
-  and exact UDP round trips, including negative controls followed by reconnect.
-  The bounded ARP wait is not a packet-level root-cause proof or a reliability
-  guarantee. The combined-radio results below remain bounded functional checks.
-  The direct-entry WROOM camera assigns station control to NXRS with
-  `wifi.exclusive-station = true`. The builder excludes WAPI, boot-time DHCP,
-  and the shell's `ifconfig`, `ifup`, `ifdown`, and DHCP `renew` commands. On
-  ESP32-S3 this also enables the native association wait. The wait uses carrier
-  notifications and confirms that the radio has a live association before
-  completing. Stopping the interface retires a pending wait. If the worker's
-  DHCP lease expires, it clears IPv4 and confirms disassociation before
-  reporting the link down. The existing
-  reconnect controller can then join with the current credentials. The profile
-  declaration assumes no other station controller. Shared profiles, including
-  WROOM SSH maintenance, clear the expired address and leave the association
-  for its owner to manage.
-- BLE scanning and the bounded portable GATT client have device results on
-  both boards. The combined-radio images passed the versioned V1/V2 sequence
-  in both directions: eight cases and 600 exact write/read pairs, including
-  cancellation/value/error checks, without reboot or role-change reflashing.
-  The current images then passed all four portable-client Wi-Fi coexistence
-  cases (UDP/TCP on both boards) on the same boot. An earlier warm case missed
-  discovery before connection or traffic; the new pass does not resolve its
-  cause. Both original full flashes were restored and verified. Pairing and
-  notifications are outside the implemented client contract.
-- Pico USB recovery: the opt-in 1200-baud hook was verified at idle and during
-  a foreground command. It requires working USB/timer interrupts; it is not
-  a hardware watchdog and should be disabled in production unless intended.
-- macOS Wi-Fi's native bridge passed three read-only hardware scans after the
-  test application received Location permission. Scans returned 10, 12 and 12
-  networks, each including the current access point. Every context was released
-  with the host association unchanged. The earlier CLI attempt was refused by
-  permissions; the successful checks used a foreground test application, not
-  the CLI scan-owner fixture. Real association remains unqualified.
-  Joins remain disabled by default: [CoreWLAN stores joined-network passwords,
-  with no macOS join-once equivalent](https://developer.apple.com/forums/thread/805392).
-  `wifi::open_with_storage(..., CredentialStorage::SystemManaged)` explicitly
-  permits this storage; saved credentials may survive failed joins, disconnect
-  and stop. It requires exclusive control of the interface, not a race-free OS
-  lease. Linux/NuttX retain volatile credentials under either policy. SDK-backed
-  fake tests are not macOS association/keychain hardware qualification.
-- macOS BLE scanning passed a real eight-second scan and quiescent worker join.
-  Mac-to-ESP GATT cancellation, boundary/error values and a normal 100-pair
-  exchange passed local checks; these are not long-term reliability results.
-  A separate five-second scan missed the peer. The versioned Mac→Pico sequence
-  passed V1 compatibility and V2 cancellation, boundary/error values and normal
-  transfer: 300 exact pairs, confirmed teardown and original-flash restoration.
-  V1 preserves its original three-handle service; V2 owns the extended schema.
-  Earlier expanded-V1 discovery failures and unsuccessful device-only forget
-  attempts remain recorded. The V2 pass is not proof of old-cache recovery;
-  no global host reset is performed.
-- Linux Wi-Fi scan/link observation and open/WPA2 station activation are
-  tested with a private D-Bus service, not RF hardware. Activation uses only
-  [volatile, client-bound NetworkManager profiles](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html),
-  disables autoconnect and refuses an observed existing association. There is
-  no fallback to a persistent profile on older daemons. Shutdown deactivates
-  only the owned activation and verifies it is inactive; unfinished replies or
-  unproven cleanup retain the context and interface lease instead of reporting
-  `Stopped`. An ambiguous IPC failure fails closed and can require restarting
-  the application; bus closure is not treated as proof of rollback.
-  Linux BLE scan/GATT have private-bus tests, including the portable client's
-  legacy/cancel/value/full scenarios; no Linux radio hardware is qualified.
-  Native file/socket adapters
-  and host-injected radio tests do not establish other desktop radio support.
-
-See the [Wi-Fi fixture](../tests/nuttx-std/wifi/README.md),
-[BLE fixture](../tests/nuttx-std/ble/README.md), and
-[dependency patchsets](upstream-patchsets.md) for exact evidence and limitations.
-Radio fixtures are functional tests, not refreshed size/speed benchmarks.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/hal-platform-architecture.md#current-radio-qualification).
 
 ## Regression checks
 

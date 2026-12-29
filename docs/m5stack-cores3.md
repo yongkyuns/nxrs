@@ -227,17 +227,7 @@ native timeouts remain part of the worst-case display latency.
 
 The native regressions cover interrupted lock acquisition, programming
 completion and timeout, checked transfer failures and CRC rejection.
-During CoreS3 qualification, a card accepted sector writes but remained
-busy past 500 ms at both 20 MHz and 10 MHz. It subsequently remained in its
-initialization state even with a separate CRC-enabled, polled SPI sequence
-and the ESP32-S3 one-bit SDMMC controller. A long card-power interruption,
-a temporary 3.4 V regulator setting and a complete PMIC power-on reset
-did not recover it. The normal firmware reports the initialization failure
-and starts the tracker without persistent storage. The exact electrical or
-media cause requires a known-good card or measurement of the SD supply.
-The current card cannot be formatted until it becomes ready.
-Concurrent SD/LCD lock-hold time and touch response with sustained logging
-remain unqualified.
+The physical qualification encountered a card that remained busy after writes and later failed initialization. Normal firmware starts the tracker without persistent storage when the card is unavailable. Sustained SD/LCD contention and touch response require testing with a known-good card. [Recorded investigation](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/m5stack-cores3.md#shared-lcd-and-microsd-bus).
 
 ## Peripheral fault handling
 

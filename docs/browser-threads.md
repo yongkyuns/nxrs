@@ -28,68 +28,15 @@ recorded below; no runtime assertion was weakened to obtain the passing result.
 
 ## Initial scoped result (historical)
 
-[Run 36274987242][initial] passed at
-`7511b1cec08b4c92524b08fc7f1f21bf4281513f` on September 26, 2026.
-Native Rust 1.90.0 passed; actual Chrome 153.0.8010.52 on Linux and actual Safari
-26.6.1 on macOS 15.7.9 each passed three positive starts and two negative controls.
-Safari used Apple's safaridriver, not a substituted WebKit browser.
+The initial Chrome and Safari prototype passed functional thread, queue and UI responsiveness checks. The later probe added tagged TLS destructor and atomic progress checks; the older result does not cover those lifecycle requirements.
 
-Both browsers ran one compiled artifact. Each positive run checked one main,
-eight joins, distinct live thread IDs, TLS value isolation, 2,048 FIFO messages,
-eight queue-full rejections, blocking channels, timeout/disconnect and checksum
-394752. The UI heartbeat continued during 400 ms of Rust CPU work. Exit-7 and
-missing-isolation controls rejected false success. These were functional and
-responsiveness checks, not timing benchmarks.
-
-Artifacts: `pthread-probe` 10917380931, `pthread-chrome-results` 10916533252,
-and `pthread-safari-results` 10916538127. Their source-specific hashes are:
-
-- WASM: `da7cf9e83c3796422a9474f1a041322e49f6da241b787ced7139c5ff420102df`.
-- JavaScript: `f5b4382b27c35d91321e89dc55d83bbf929f2f88d4ee066b606c73c3de1ca42d`.
-- Probe: `f5f0ef60e481aee587755919c7af2dfcc2a59b36d6f5d47fbc219460574f028b`.
-
-This older probe did not test TLS destructors. Its success must not be used as
-evidence that every std facility or the stronger current probe works unchanged.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/browser-threads.md#initial-scoped-result-historical).
 
 ## Stronger lifecycle check and SDK defect
 
-The current shared probe additionally checks eight uniquely tagged TLS destructor
-calls after worker pairs are joined, and 64 atomic peer-handshake steps without
-sleep, yielding, I/O, clocks or blocking calls inside the handshake. Native
-execution passed. Browser/host parallel progress does not by itself qualify
-NuttX preemption; that inference requires the separate single-CPU target run.
+The expanded probe detected missing thread-local destructors in the pinned Emscripten std path. The private SDK experiment opts into the existing pthread-key cleanup guard for Emscripten with atomics. It applies a checked patch to a copied SDK and verifies the actual compiled source. The default retains upstream behavior; the workflow explicitly selects `BROWSER_STD_TLS_FIX=1`. Browser parallel progress does not prove single-core NuttX preemption.
 
-At `21bcace735d2571ee15de2e0a933ca78158bcc67`, [run 36287319894][tls-failure]
-failed in both actual browsers: after the first two joins, `TLS_DROPS` was 0
-instead of 2. Both failed the first positive case; later cases were not executed.
-These are retained runtime failures, not automation startup failures.
-
-The pinned [Rust TLS selection][tls-source] routes Emscripten through a generic
-WASM guard whose `enable()` does nothing and explicitly leaves TLS destructors
-unrun. Thread creation and TLS value isolation can therefore work while cleanup
-is missing. The probe assertions were retained rather than accepting that leak.
-
-### Explicit private-SDK experiment
-
-`BROWSER_STD_TLS_FIX=1` selects a small source-checked patch in a copied SDK.
-Only `target_os=emscripten` with atomics is removed from the no-op guard branch
-and admitted to the existing Unix pthread-key implementation. The existing
-[key cleanup guard][tls-key] then supplies the destructor-list/runtime cleanup
-callback. No custom app thread entry or manual destructor call is added.
-
-The historical experiment checked original blob
-`809ef5cfe9c60dd7ca99d587a9246751c1be338f`. The current `prepare-std.py` adapter
-checks blob `1c137e52d931972b717c5e7c121b5dcb6940abc8`,
-rejects missing/duplicate/already-patched anchors, and changes only the private
-copy. Six rejection controls cover drift/repatching. The build verifies Cargo's
-actual std source path and retains patch/source evidence in the artifact manifest.
-Installed SDK files and the workspace compiler remain unchanged.
-
-The default zero setting keeps upstream std for reproduction; it does not
-silently fall back to another concurrency model. The workflow explicitly opts
-into the experiment. The passing patched result is not an unmodified-SDK
-pass or approval for production adoption. Use the exact-head results recorded
-in [PR #5][pr] rather than inferring success from compilation or the initial run.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/browser-threads.md#stronger-lifecycle-check-and-sdk-defect).
 
 ## Current build profile
 
