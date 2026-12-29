@@ -16,7 +16,7 @@ import tempfile
 import capture_info_pb2
 from coexist import (Scenario, authenticated_link, read_active_heap, read_heap,
                      start_stack_monitor, stop_stack_monitor, COEXIST_STACK_TASKS,
-                     check_export_lag, tracker_exit)
+                     check_export_lag)
 from dashboard import decode_protobuf_batch, run, wait_until
 from ram_syslog import MARKERS
 from stack_headroom import check_stack_headroom
@@ -71,6 +71,14 @@ async def format_archive(guest, reserve=False):
         guest.command(command)
         await guest.wait_text(b'\nnsh>', offset)
         assert b'failed' not in guest.buffer[offset:], guest.buffer[offset:]
+
+
+async def archive_exit(guest, offset, timeout):
+    # This profile routes diagnostics to RAM syslog instead of the console.
+    await guest.wait_text(b'\nnsh>', offset, timeout)
+    offset = len(guest.buffer)
+    guest.command('echo archive-exit:$?')
+    await guest.wait_text(b'\narchive-exit:0\n', offset)
 
 
 class Persistent(Scenario):
@@ -185,11 +193,8 @@ class Persistent(Scenario):
         print(f'PASS: BLE {stream.sample_counts} at {rates} Hz; archive {archive_counts} at {archive_rates} Hz, '
               'zero sample gaps, lost receipt replayed, PPP recovered', flush=True)
         await connection.disconnect()
-        await guest.wait_text(b'\nnsh>', offset, args.timeout)
+        await archive_exit(guest, offset, args.timeout)
         assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
-        exit_offset = len(guest.buffer)
-        guest.command('echo archive-exit:$?')
-        await guest.wait_text(b'\narchive-exit:0\n', exit_offset)
         list_offset = len(guest.buffer)
         guest.command('ls -l /mnt/NXRSLOG')
         await guest.wait_text(b'\nnsh>', list_offset)
@@ -288,12 +293,15 @@ class StorageFault(Scenario):
         assert all(92 <= rate <= 108 for rate in rates[:2]) and 1.8 <= rates[2] <= 2.2, rates
         assert stream.max_batch_gap <= 2.5, stream.max_batch_gap
         rejected = await memory.word('tracker_archive_rejected_writes')
+        print(f'{args.storage_fault}: rejected {rejected} native writes, '
+              f'BLE {stream.sample_counts} at {rates} Hz; display and cellular progressed', flush=True)
         await connection.disconnect()
-        await tracker_exit(guest, offset, frames, args.timeout)
+        await archive_exit(guest, offset, 45)
         assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
         offset = len(guest.buffer)
         guest.command('cat /dev/kmsg')
         await guest.wait_text(b'motion-tracker persistent log stopped:', offset)
+        await guest.wait_text(f'{frames} frames, interval=500 ms, IMU 1 live, IMU 2 live, GNSS live'.encode(), offset)
         await guest.wait_text(b'\nnsh>', offset)
         print(f'PASS: {args.storage_fault} rejected {rejected} native writes; '
               f'BLE {stream.sample_counts} at {rates} Hz, display and cellular TLS continued', flush=True)
@@ -302,10 +310,13 @@ class StorageFault(Scenario):
         # Restore the device and start the existing app again on the same disk.
         await memory.write_word_at(memory.addresses['tracker_archive_write_error'], 0)
         before = await memory.word('tracker_archive_written_sectors')
+        reports_before = len(guest.samples)
         offset = len(guest.buffer)
         guest.command('motion_tracker --frames 12 --interval-ms 500 --stream-usb '
                       '--log-dir /mnt/NXRSLOG --log-segment-kib 64')
-        await tracker_exit(guest, offset, 12, args.timeout)
+        await archive_exit(guest, offset, 15)
+        assert len(guest.samples) > reports_before
+        assert all(reading['state'] == 'live' for reading in [*guest.samples[-1]['imu'], guest.samples[-1]['gnss']])
         assert await memory.word('tracker_archive_written_sectors') > before
         offset = len(guest.buffer)
         guest.command('cat /dev/kmsg')

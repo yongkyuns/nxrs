@@ -482,6 +482,7 @@ jobs:
             target/tracker-ram-syslog-build.log
             target/tracker-persistent-build.log
             target/tracker-persistent/persistent*.log
+            target/tracker-persistent/persistent*.failure.json
             target/tracker-persistent/persistent.resources.json
             target/tracker-ram-syslog/*upload*.log
             target/tracker-ram-syslog/*.collector.ndjson
