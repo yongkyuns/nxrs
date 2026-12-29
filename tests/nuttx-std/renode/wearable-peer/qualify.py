@@ -391,6 +391,14 @@ async def qualify(args):
         pcm.write_bytes(sample_pcm())
         commands.extend([f"sysbus.pdm SetInputFile {monitor_path(pcm)}",
                          *["sysbus.twi0.pmic EnqueueResponseByte 1"] * 100])
+        # Preserve guest interrupt and worker timing when a connected capture
+        # fails. On Cortex-M, r1 is the native stop function's fault argument.
+        for symbol in ("pdm_interrupt", "pdm_worker"):
+            commands.append(f'sysbus.cpu AddSymbolHook "{symbol}" '
+                            f'"print(\'{symbol} %s ms\' % machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds)"')
+        commands.append('sysbus.cpu AddSymbolHook "pdm_request_stop" '
+                        '"print(\'pdm_request_stop %s ms fault=%s\' % '
+                        '(machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds, cpu.GetRegister(1).RawValue))"')
     else:
         commands.append("sysbus.twi0.skin Temperature 36.25")
 
@@ -408,10 +416,14 @@ async def qualify(args):
                                             ack_interval=args.voice_ack_ms / 1000,
                                             history_notifications=args.voice_history_notifications)
             except Exception:
-                await shell(console, writer, "ps")
-                await shell(console, writer, "free")
-                await monitor(process, f'dump_file 0x60004000 65536 "{(args.out / "failed-records.bin").resolve()}"')
-                await asyncio.sleep(0.2)
+                try:
+                    await shell(console, writer, "ps")
+                    await shell(console, writer, "free")
+                    records = args.out / "failed-records.bin"
+                    await monitor_sequence(process, args.out / "run/renode.log",
+                                           ["pause", f'dump_file 0x60004000 65536 "{records.resolve()}"'])
+                except Exception as error:
+                    print(f"Could not collect capture failure diagnostics: {error!r}", flush=True)
                 raise
         else:
             expected = await watch_test(process, console, writer, phone)

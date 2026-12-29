@@ -292,7 +292,9 @@ interrupt monitor output. The button
 stays pressed until 16 complete blocks arrive, with a 1.5-second guest-time
 deadline. The guest still runs the native PDM, UART, TLS and application code
 at the normal modeled clock rates; the test checks 50 Hz guest timestamps,
-every sample and the committed history.
+every sample and the committed history. The voice peer saves native PDM
+interrupt, worker and stop-fault timestamps in its Renode log. A failed capture
+also retains the guest's committed recording for diagnosis.
 
 In Renode 1.17.1, voice delivered 5,440 contiguous samples at approximately 50 blocks/s,
 recovered all 2,788 committed audio bytes and verified its terminal record.
