@@ -184,6 +184,28 @@ No key is stored in the result or included in a process argument. The iPhone
 must be unlocked and have granted the Debug app Bluetooth access for the first
 run.
 
+## Physical BLE progress recovery
+
+Use the production sensors, Wi-Fi and display with the radio replay profile.
+Add `native/ble-progress-fault.c` as a target C source and
+`--wrap=bt_stop_advertising --wrap=bt_att_try_notify` to
+`EXTRALINKCMDS`. The wrapper leaves the first tracker lifetime untouched.
+On the second lifetime it returns temporary ATT admission failures for five
+seconds starting 15 seconds after the first notification, then for 50 seconds
+starting at 45 seconds. Both faults run in the existing notification owner.
+
+Build with `--target cores3_ble_progress_recovery`. This qualification
+profile starts two complete tracker lifetimes on one boot. Use a 100-second automated
+iPhone recording for the first lifetime, then a 105-second recording with
+the iPhone harness's `--expect-recovery` option for the second.
+The first recording must be complete at full rate through three addressed
+Wi-Fi reconnects. The second must contain two contiguous sensor segments,
+a reconnect and resume marker between them, and an incomplete end with
+reason `disconnected` after the prolonged stall. The phone harness checks
+the saved archive independently. Check the firmware's timed-out notification
+markers, capture high-water, and communications stack peaks. No fault wrapper
+is included in the production image.
+
 ## Controller receive-credit experiment
 
 The ESP32-S3 controller asserted during GATT discovery when it interpreted

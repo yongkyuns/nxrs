@@ -50,12 +50,66 @@ def verify_recording(path, status, *, seconds=0, minimum_imu_hz=0):
     return complete and all(counts.values()) and rate_ok
 
 
+def verify_recovery(path, status, minimum_imu_hz):
+    """Require two contiguous export segments, followed by a saved disconnect."""
+    if status.get("complete") is not False or status.get("interruptions", 0) < 2:
+        return False
+    expected = {("imu", "imu_primary"), ("imu", "imu_secondary"), ("gnss", "gnss")}
+    segments = []
+    samples = {}
+    paused = False
+    ended = False
+    with path.open() as recording:
+        for line in recording:
+            row = json.loads(line)
+            kind = row["type"]
+            if ended:
+                return False
+            if kind == "interruption":
+                if paused or row.get("reason") != "reconnecting":
+                    return False
+                paused = True
+                segments.append(samples)
+                samples = {}
+            elif kind == "resume":
+                if not paused:
+                    return False
+                paused = False
+            elif kind == "end":
+                if not paused or row.get("reason") != "disconnected" or row.get("complete") is not False:
+                    return False
+                ended = True
+            elif (source := (kind, row.get("source"))) in expected:
+                if paused or row.get("missed_before", 0):
+                    return False
+                sequence, tick = row["sequence"], row["received_ms"]
+                count, first, previous, _ = samples.get(source, (0, tick, sequence, tick))
+                if count and ((sequence - previous) & 0xffffffff) != 1:
+                    return False
+                samples[source] = (count + 1, first, sequence, tick)
+    if not ended or len(segments) != 2:
+        return False
+    for segment in segments:
+        if not all(source in segment for source in expected):
+            return False
+        for source in expected:
+            count, first, _, last = segment[source]
+            span = last - first
+            minimum = minimum_imu_hz if source[0] == "imu" else 1.8
+            if span < 2000 or (count - 1) * 1000 < minimum * span:
+                return False
+        print("Contiguous export segment:", {source[1]: segment[source][0] for source in sorted(expected)}, flush=True)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True, help="CoreDevice identifier for the test iPhone")
     parser.add_argument("--bundle", required=True, help="installed Debug app bundle identifier")
     parser.add_argument("--seconds", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--expect-recovery", action="store_true",
+                        help="require a resumed recording followed by a saved disconnect")
     parser.add_argument("--minimum-imu-hz", type=float, default=0,
                         help="minimum received IMU samples per wall-clock second, per source")
     args = parser.parse_args()
@@ -139,6 +193,8 @@ def main():
             recording = args.out / "phone.ndjson"
             copy_from(f"Library/Application Support/Motion Tracker/{archive}", recording)
             print(f"iPhone recording retrieved, complete={status.get('complete')}", flush=True)
+            if args.expect_recovery:
+                return 0 if verify_recovery(recording, status, args.minimum_imu_hz) else 1
             return 0 if verify_recording(recording, status, seconds=args.seconds, minimum_imu_hz=args.minimum_imu_hz) else 1
         if state not in ("pairing", "retrying", "starting", "recording", "saving"):
             raise RuntimeError(f"iPhone qualification ended in state {state}")

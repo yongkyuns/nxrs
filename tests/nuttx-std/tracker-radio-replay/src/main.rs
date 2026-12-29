@@ -279,7 +279,9 @@ mod physical {
                                             );
                                         }
                                     }
-                                    if name == "fusion-service" || persistent {
+                                    if matches!(name, "fusion-service" | "tracker-comms")
+                                        || persistent
+                                    {
                                         if let Ok(stack) =
                                             std::fs::read_to_string(path.join("stack"))
                                         {
@@ -386,14 +388,16 @@ mod physical {
             None => "1984".into(),
         };
         let schedule = std::env::args().nth(2);
-        let restart = matches!(
-            schedule.as_deref(),
-            Some("persistent-restarts" | "persistent-restarts-diagnostic")
-        );
+        let recovery = schedule.as_deref() == Some("ble-progress-recovery");
+        let restart = recovery
+            || matches!(
+                schedule.as_deref(),
+                Some("persistent-restarts" | "persistent-restarts-diagnostic")
+            );
         let diagnostic = schedule.as_deref() == Some("persistent-restarts-diagnostic");
         let reconnects = match schedule.as_deref() {
             None => [65, 223, 350],
-            Some("rapid-reconnects") => [20, 45, 65],
+            Some("rapid-reconnects" | "ble-progress-recovery") => [20, 45, 65],
             Some("persistent-reconnects") => [45, 90, 135],
             Some("persistent-restarts" | "persistent-restarts-diagnostic") => {
                 [20, u64::MAX, u64::MAX]
@@ -409,7 +413,13 @@ mod physical {
             .skip(3)
             .skip_while(|arg| arg != "--log-dir")
             .nth(1);
-        let cycles = if restart { 4 } else { 1 };
+        let cycles = if recovery {
+            2
+        } else if restart {
+            4
+        } else {
+            1
+        };
         if diagnostic && heap_sequence().is_none() {
             println!("NXRS_RESTART allocation sequence unavailable");
             return ExitCode::FAILURE;
