@@ -103,55 +103,7 @@ holdback is separate from the estimated clock offset, which starts at zero
 with 100 ms standard deviation. The device's packet lateness must fit the
 holdback for each fix to be used.
 
-On the physical CoreS3, 93 capture-timed GNSS fixes reached the firmware input
-57.1–72.5 ms after acquisition (64.3 ms mean). Both lanes rejected all 93 as
-late with three retained IMU samples. The numerical worker inbox delay stayed
-below 3 ms. This run could not initialize navigation. With eight retained
-samples, a 48-second stationary test observed 94 capture-timed fixes, zero
-late-fix rejections and zero continuity resets. Both estimators reached tilt
-alignment. Four startup fixes per estimator lacked capture timestamps. These
-tests used the former 38,400-baud receiver link.
-
-With the eight-sample FIFO at the 921,600-baud default, two 48-second CoreS3
-runs (one with BLE enabled) observed 185 capture-timed fixes and zero late
-rejections, invalid GNSS frames, missed capture epochs or continuity resets.
-Capture-to-submit latency was 24.2–39.6 ms with a mean of 30.9 ms, motivating
-the reduction to five retained samples. Two subsequent 90-second runs with
-five samples (one with BLE enabled) observed 355 capture-timed fixes and
-zero late rejections or continuity resets on either estimator. Mean delivery
-age was 31.4 ms, maximum 39.7 ms, and the largest lag relative to the latest
-IMU timestamp was 35.4 ms. Both estimators achieved tilt alignment while the
-device was stationary.
-
-With the library pinned at `7364032`, the five-sample dual-IMU CoreS3 hardware
-qualification build used 1,391,557 bytes of linked flash (+8,460), a 1,431,304-byte image (+88),
-and 181,148 bytes of static RAM (unchanged). The host allocation regression
-measured 528 additional bytes of fixed storage per estimator and zero allocator
-calls over its tested lifecycle. Runtime target peak stack still requires
-device measurements.
-
-SIL qualification uses the existing single-core `esp32s3-qemu-tracker-coexist`
-profile with 8 MiB of emulated PSRAM and a 240-second recorded replay through a
-GNSS outage. Both initialized estimators completed with zero continuity resets
-and dropped inputs. BLE delivered 22,852 and 22,851 samples for the two IMUs
-at about 99.5 Hz and 343 GNSS fixes at 2 Hz when available, including three
-PPP/TLS reconnects. The capture queue peaked at 55 of 969 samples. Joined SRAM
-and PSRAM heap use, free-block counts and largest free blocks were identical
-after warmup and after replay. Fusion had 21,248 of 61,216 stack bytes free at its peak. The IMU
-and GNSS acquisition workers retained at least 34.1% and 60.0% respectively.
-All product workers retained at least 20% stack headroom. The diagnostic
-`Stack_Monitor` reached 312 of 1,784 bytes free (17.5%), above the 256-byte guard. This verifies
-software behavior on the emulator; physical timing and multicore performance
-need their own target qualification.
-
-The matched synthetic coexistence build uses 879,659 bytes of linked flash
-(3,880 fewer than the previous sensor composition) and 143,244 bytes of static
-RAM (unchanged). Full-rate BLE delivered both 100 Hz IMUs and 2 Hz GNSS without
-sequence gaps during three PPP/TLS reconnects. Three checked restart, reconnect
-and failure cycles recovered identical joined heap usage (17,240 bytes SRAM,
-13,464 bytes PSRAM), the same free-block counts and largest free blocks. Peak
-heap usage was 25,872 bytes SRAM and 293,576 bytes PSRAM. The 256-byte
-stack guard also detected its deliberate overwrite.
+Physical CoreS3 tests at the current 921,600-baud GNSS setting observed a maximum capture-to-submit age of 39.7 ms. Two 90-second runs with the five-sample holdback, including BLE operation, admitted all 355 capture-timed fixes without late rejections or continuity resets. A separate 240-second QEMU replay through a GNSS outage exercised both estimators, BLE export and three PPP/TLS reconnects with no dropped inputs or continuity resets. These tests establish the stated workloads and configurations. [Recorded measurements and earlier holdback comparisons](https://github.com/yongkyuns/nxrs/blob/6e07d08d9ea03fb49a4acb1bdde8b03c76eb0817/app/motion-tracker/README.md#vehicle-navigation).
 
 The filter requires IMU capture epochs and captured 3D GNSS fixes with altitude,
 NED velocity and positive accuracy estimates. Missing timing or measurements are
@@ -190,22 +142,9 @@ lane and number of dropped offers; the existing terminal reset behavior still
 invalidates continuity. No additional thread, inbox or numerical history is
 needed for these diagnostics, and production builds omit the timing probe.
 
-For the qualified two-core CoreS3 replay with BLE and Wi-Fi active, the product
-profile reserves a 32 KiB instruction cache and 64 KiB data cache. The prior
-smaller cache configuration saturated the fusion inbox even after increasing
-its capacity. With the larger caches, a full 390-second recorded drive retained
-all 78,139 fusion inputs, including the GNSS outage and recovery; the connected
-iPhone recorded six minutes without missed samples across all three WPA2
-reconnects. The measured cost was 16 KiB of internal heap capacity, and the
-fusion stack peaked at 43,488 of 61,208 bytes. These measurements use simulated
-sensor acquisition on the physical board and retain the normal radio and
-presentation execution paths.
+The qualified two-core CoreS3 BLE/Wi-Fi replay uses a 32 KiB instruction cache and 64 KiB data cache. The larger cache costs 16 KiB of internal heap capacity but allowed all 78,139 fusion inputs to complete in the 390-second replay, including a GNSS outage. The connected iPhone recorded six minutes with no missing samples across three WPA2 reconnects. Fusion used 43,488 of 61,208 stack bytes at peak. Physical sensor timing is separate because this test used recorded inputs. [Measurement details](https://github.com/yongkyuns/nxrs/blob/6e07d08d9ea03fb49a4acb1bdde8b03c76eb0817/app/motion-tracker/README.md#vehicle-navigation).
 
-In the no-PSRAM CoreS3 playback test, stack usage at the active sample was
-16,928 bytes for the app and 48,848 bytes for the navigation worker. These
-measurements cover the recorded sensor workload; communications and later GNSS
-outages can exercise other paths. Per-IMU noise and mounting configuration are
-supplied through `FusionConfig` in Rust.
+Per-IMU noise and mounting configuration are supplied through `FusionConfig` in Rust.
 
 ### Recorded sensor playback
 
@@ -377,117 +316,16 @@ SD MISO under the native SPI lock. See the
 [CoreS3 storage configuration](../../docs/m5stack-cores3.md#shared-lcd-and-microsd-bus)
 for native transfer and timeout behavior.
 
-The two-core [SIL test](../../tests/nuttx-std/tracker-sim/persistent_logs.py)
-uses production NuttX FAT on a fixed 512 KiB PSRAM block device. A 128 KiB file
-outside the journal reduces available space. With 64 KiB segments, the journal
-retired the oldest two files, kept four segments, and preserved the unrelated
-file. A 60-second BLE capture delivered 6,006 and 6,007 IMU samples at 100 Hz
-and 119 GNSS samples at approximately 2 Hz, with zero sequence gaps. The collector
-received 6,081 and 6,021 IMU samples and 120 GNSS samples, also gap-free, through a
-lost receipt and a refused PPP redial. Heap peaks were 29,008 bytes SRAM and
-365,744 bytes PSRAM (excluding the fixed test disk). The storage task retained
-38.3% stack headroom and the communications task 28.4%. On restart the journal
-continued writing into segment 06 and preserved the free-space reserve. After two app lifetimes,
-settled SRAM and PSRAM were identical at 18,128 and 13,392 bytes respectively.
-The same fixture also rejects native FAT writes with `EIO` and `ENOSPC` while
-both IMUs, GNSS, display, BLE export and cellular summary uploads are active.
-It requires gap-free live delivery, a reported storage error and successful
-archive reopening on the same test disk after removing the fault. These
-controls complement the capacity-driven rotation test.
-Host tests also verify that startup scans only the active segment, that a torn index or
-interrupted retirement recovers safely, and that legacy logs remain readable.
+Qualification covers journal rotation, interrupted acknowledgment, restart, native FAT write failures (`EIO` and `ENOSPC`) and continued live export under concurrent BLE, display and cellular load. The [two-core SIL fixture](../../tests/nuttx-std/tracker-sim/persistent_logs.py) uses a bounded virtual disk and checks gap-free live delivery, reported storage errors and successful archive reopening after a fault. Host tests check torn index recovery, interrupted retirement and legacy records.
 
-Matched `cargo nxrs build motion_tracker-cores3` builds with both cores and PSRAM
-admitted measured 1,431,801 to 1,469,453 load-bearing flash bytes (+37,652 B),
-1,441,148 to 1,508,340 unpadded image bytes (+67,192 B, including image alignment),
-and 97,760 to 97,840 static DRAM bytes (+80 B). IRAM remained at 83,200 B. The
-new FAT and MMCSD code is linked into the board image; card formatting utilities
-are disabled. The additional capture and filesystem worker run only if the
-selected log directory is available. On the physical CoreS3 with an empty slot,
-NuttX reported `ENODEV` and the tracker reported the unavailable log directory.
-Both IMUs and GNSS then advanced with zero continuity gaps during startup, the
-touch task started, and no storage task was present.
-
-On the physical CoreS3, the mounted-card recovery fixture wrote one and four
-segments (2,031,616 and 8,323,072 retained bytes). With an equally sized active
-segment in both cases, recovery took 2,596 and 2,620 ms. Each run truncated a
-partial header across a FAT cluster boundary and verified the recovered sequence
-and length. Appending after recovery exercised the native FAT cluster-chain
-repair. The 2 MiB segment limit leaves time within the 992-sample acquisition
-reservation during restart. The available volume still determines total retention.
-
-The same CoreS3 completed four 60-second live-sensor lifetimes with four WPA2
-reconnects. Both IMUs delivered about 101.5 and 100.5 Hz with zero missed samples.
-No valid GNSS fixes were exported after a cold power cycle during this run. The gateway durably received sequences 0–9,351 in order across
-eight TLS sessions, including resumed uploads from the previous lifetimes.
-Settled SRAM use was 91,544–91,552 bytes and PSRAM use was exactly 33,984 bytes.
-The largest free blocks remained 133,552 bytes SRAM and 8,007,032 bytes PSRAM.
-
-The earlier physical qualification used the two-file journal. The CoreS3 also
-mounted a 16 GB FAT32 card with a blank FSINFO sector.
-The board enables the card's dedicated ALDO4 rail at 3.3 V; the native FAT driver
-uses the allocation table when FSINFO hints are invalid and leaves that sector
-untouched. The SPI driver restores full-duplex word transfers after LCD-only
-writes. The card was mounted at 20 MHz and the active archive grew from 27,667
-bytes to 358,331 bytes over 84 seconds (3.95 kB/s). Both IMUs and GNSS advanced
-with zero reported continuity gaps, the touch and storage tasks remained active,
-and both cores were running.
-
-The [physical radio fixture](../../tests/nuttx-std/tracker-radio-replay/README.md#physical-sd-recording-and-upload)
-exercised both cores, the display, SD recording, and authenticated BLE and
-Wi-Fi TLS upload together. The automated iPhone recorded 18,273 and 18,090 IMU
-samples (101.51 and 100.50 Hz) and 360 GNSS fixes (2 Hz) in 180 seconds with
-zero missed samples or interruptions. Three 12-second Wi-Fi outages recovered
-and the gateway received 5,428 contiguous archive records (1,086,419 bytes),
-including every phone sensor sequence and 198,930 syslog bytes. The tracker and Wi-Fi
-workers exited successfully.
-
-During the concurrent run, SRAM heap use ranged from 97,864 to 101,272 bytes
-(out of 235,192), and PSRAM heap use ranged from 358,624 to 361,128 bytes
-(out of 8,388,608). Minimum sampled largest free blocks were 132,992 and
-8,027,416 bytes respectively. The communications stack used 16,480 of
-21,280 available bytes, and storage used 7,296 of 12,056. After joining the
-tracker with Wi-Fi still connected, SRAM and PSRAM use were 4,216 and 4,648
-bytes above the pre-tracker snapshot.
-
-Allocation tracing across four same-boot restarts identified the main
-board-lifetime reservations. The first cross-core Espressif IPC call creates
-one native task on each CPU (two 1,280-byte stacks and their task control
-blocks). The kernel heap also retains the expanded task ID table, BLE
-advertising and message-queue state, and native Wi-Fi management state. The
-two 2 KiB BLE transport queues and synchronization state of the registered
-peripheral and static sensor devices are allocated once in PSRAM. These
-owners reuse their memory when the tracker restarts. Static pointer inspection
-confirmed the IPC task handles and BLE queue and device owners. With allocator
-backtraces enabled, the four completed lifetimes left 98,508–98,556 bytes of
-SRAM heap and exactly 35,308 bytes of PSRAM heap in use after the app and
-Wi-Fi had stopped. All four 40-second iPhone recordings were complete and
-gap-free through one WPA2 reconnect per lifetime.
-
-The standard allocator qualification after integrating the native Syslog
-Protobuf changes exposed BLE capture pressure during background archive replay.
-After adding batch-based admission, all four 40-second phone recordings passed
-at approximately 101.5 and 100.5 Hz for the IMUs and 2 Hz for GNSS, with zero
-missed samples. Settled SRAM use was 91,544–91,576 bytes and PSRAM use was
-33,984 bytes on every restart. The largest free blocks were unchanged at
-132,624 and 8,008,104 bytes respectively. The minimum product worker stack
-headroom was 21.9%. Each of the four WPA2 reconnects resumed acknowledged
-archive delivery.
+Physical CoreS3 tests also verified bounded recovery for one and four journal segments, gap-free live IMUs through Wi-Fi reconnects, and resumed archive upload across eight TLS sessions. A separate 180-second [physical radio test](../../tests/nuttx-std/tracker-radio-replay/README.md#physical-sd-recording-and-upload) recorded both IMUs and 2 Hz GNSS without sequence gaps while the gateway received 5,428 contiguous archive records through three Wi-Fi outages. Four repeated app lifetimes showed stable settled heap and a minimum product worker stack headroom of 21.9%. The native radio, static devices and board IPC retain board-lifetime memory; see the [measured allocation breakdown and original qualification](https://github.com/yongkyuns/nxrs/blob/6e07d08d9ea03fb49a4acb1bdde8b03c76eb0817/app/motion-tracker/README.md#persistent-logs-on-microsd).
 
 A recorder stop waits at most ten seconds. A timeout keeps the handle available
 for retry, leaves the tracker watchdog armed on a supported target, and retains
 the worker's file ownership until it has exited. Card power interruption remains
 a separate qualification step.
 
-With bounded native TCP send buffers and the measured communications stack
-adjustment, the matched production build added 2,224 linked text bytes,
-728 static DRAM bytes. The communications worker reserves a common 21 KiB
-stack, including the full-rate gateway, archive, BLE and summary delivery
-paths. Physical CoreS3 radio qualification measured a 16,640-byte peak with
-the previous 19 KiB reservation. The SIL coexistence budget includes the
-additional 2 KiB in PSRAM (294 KiB total) and retains the 28 KiB SRAM limit.
-The packed firmware image for the gateway change grew by eight bytes
-because of section alignment.
+The communications worker reserves a common 21 KiB stack for BLE, summary delivery, gateway and archive upload. The physical CoreS3 radio workload measured 16,656 of 21,272 bytes used (21.7% headroom). The SIL coexistence peak budget is 294 KiB of PSRAM and 28 KiB of SRAM. Measure headroom with the intended product workload.
 
 ## System logs through telemetry
 

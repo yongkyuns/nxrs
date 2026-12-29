@@ -6,28 +6,25 @@ Start by [inspecting a profile](#inspect-a-profile-before-changing-it). To edit 
 
 ## Application and target are separate inputs
 
-An application is a Cargo package. A target identifies the board or host OS. NXRS resolves the active configuration automatically. For a particular qualification build, this command plans an ESP32-S3 QEMU build of the standard-library demo.
+A Cargo application supplies code and dependencies. A target selects the board or OS and its
+default profile. An application can choose an existing alternative in `targets.toml`.
+Qualification profiles are explicit.
 
 ```sh
+cargo nxrs targets --all
+cargo nxrs build event_demo-cores3
 cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 ```
 
-The same application can be built with a different profile without adding board branches to its `main()` function.
+| Input | Location |
+| --- | --- |
+| Platform default | `platform/<os>/profile.toml` or `platform/nuttx/<family>/<board>/profile.toml` |
+| Product variant | Platform `profiles/` directory |
+| Test configuration | `tests/profiles/` |
+| Overlay | Ordered TOML change selected by profile or command |
 
-`cargo nxrs targets` lists app-target build targets. Use `cargo nxrs build event_demo-cores3` or `cargo nxrs build --app event-demo --target cores3`. An application can select a different target configuration in its `targets.toml`. Use a named qualification target such as `std_demo-esp32s3_qemu_mock` when testing a particular configuration. `cargo nxrs targets --all` lists these additional targets.
-
-| Selection | Meaning | Where to find it |
-| --- | --- | --- |
-| Platform | A supported host OS or board with a default configuration | Its directory’s `profile.toml` |
-| Named product profile | A specific board/product configuration, optionally inheriting another profile | Its platform’s `profiles/` directory |
-| Qualification profile | A deliberate input for a particular test or emulator setup | `tests/profiles/` |
-| Overlay | An ordered addition to profile settings or device composition | A TOML overlay selected by the profile or command |
-
-Host profiles live under `platform/<os>/`. NuttX board profiles live under
-`platform/nuttx/<mcu-family>/<board>/`. The board directory name, such as `cores3`,
-is the platform selector used in build commands.
-
-An NXRS profile selects platform inputs; it is unrelated to Cargo's `dev` and `release` optimization profiles. A name ending in `mock` describes the selected test inputs, not the implementation of every dependency in the image.
+The equivalent named build options are `--app event-demo --target cores3`. See [build
+selection](../../docs/build-system.md).
 
 ## Configuration responsibilities
 
@@ -58,47 +55,29 @@ The composition schema is implemented for the device families listed in the [com
 
 ## Find supported settings
 
-The [profile settings reference](../../docs/profile-settings.md) lists common
-keys, types, defaults and native resource choices. A name under `resources` or
-`devices` is chosen by the product. Its record contains common keys such as
-`binding`, `frequency` and `compatible`.
-
-Discover the available options for your board, then inspect a single field.
-The second command returns the resource bindings supported by CoreS3.
+The [profile settings reference](../../docs/profile-settings.md) describes keys, defaults and
+resource bindings. Discover the choices for the selected board:
 
 ```sh
 cargo nxrs profile discover --platform cores3
 cargo nxrs profile discover --platform cores3 --field resources.sensor_bus.binding
 ```
 
-The discovery report includes HAL providers, supported device and bus combinations,
-and the BSP's pin settings. Pass `--manifest-path` for a product-owned device
-catalogue and repeat the same `--overlay` selections as your build.
-
-In Zed or VS Code, use a TOML language server that supports JSON Schema, such as
-[Tombi](https://tombi-toml.github.io/tombi/) or [Taplo](https://taplo.tamasfe.dev/).
-The repository's schema associations provide completion, field descriptions and
-validation for profiles and overlays. The common schemas include the SDK's
-available hardware choices. To narrow the choices to a selected board or
-external product, export a contextual schema beside the TOML file:
+Use the same `--manifest-path` and `--overlay` selections as your build. Zed or VS Code can use
+the checked-in TOML JSON Schema associations. For board-specific completion, generate a
+contextual overlay schema:
 
 ```sh
 cargo nxrs profile schema --platform cores3 --overlay-schema > local-overlay.schema.json
 ```
 
-Put `#:schema ./local-overlay.schema.json` at the top of an overlay when the
-schema is in the same directory. Use `--manifest-path` if the product uses its
-own catalogue. Omit `--overlay-schema` for a full profile. Regenerate the file
-when its selected board or catalogue changes. The schema checks authored values,
-while the normal resolver checks inherited values, shared hardware claims and
-native settings. In `cargo nxrs config`, the profile inspector also shows field
-help and permitted values.
+Add `#:schema ./local-overlay.schema.json` to the overlay. Omit `--overlay-schema` for a full
+profile. Regenerate after changing the board or catalogue. The resolver validates the complete
+inherited configuration and physical claims.
 
 ## Inspect a profile before changing it
 
-Find which board, device, and resource settings the builder will use before
-you edit a file or compile. Run the same profile and overlay selection here
-that you plan to build.
+Run inspection with the same target and overlays that you will build.
 
 ```sh
 cargo nxrs platforms
@@ -106,59 +85,14 @@ cargo nxrs profile --platform esp32s3-qemu-mock
 cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
 ```
 
-The default configurations are under [the platform directories](../../platform/). Use [tests/profiles](../../tests/profiles/) to find a specific test or qualification input.
+Read the result in this order:
 
-The resolver validates device/resource bindings and records the resolved configuration with the build. Checked BSP mappings in each NuttX board’s `resources/` directory connect admitted native settings to Rust endpoints.
+1. Confirm the profile, target and board.
+2. Check `hardware.hal` for selected providers and `hardware` for controllers, devices, aliases and wake signals.
+3. Check `setting-sources` for the files supplying each value, `build-policy` for compiler and native choices, and `resource-budgets` for native entry stack and priority.
+4. Run `cargo nxrs config check` with the same selections to validate native Kconfig. After a build, inspect `resolved.config` and the [build outputs](build-system.md#read-the-build-output).
 
-Use `hardware.hal` to see the selected provider for each capability and the
-driver implementation for each composed device. For example,
-`cargo nxrs profile --platform m5stack-cores3-display` shows `nuttx` as the
-display provider. Set `[hal]` to choose the provider. Set a device's `compatible`
-and `bus` in the profile or an overlay to choose its driver binding and resource.
-`setting-sources` identifies the files that supplied those values.
-
-The `hardware` section groups declared devices under their controller paths.
-It covers composed devices and named NuttX endpoints.
-Each controller lists its resource IDs and available BSP binding and pin settings,
-with device addresses or chip selects and aliases underneath. Wake and PPS
-references point to the separate `signals` entries. Named native endpoints appear
-as leaves because their underlying bus connections are not described by the
-composition. Their profiles can be inspected without a composition header.
-
-Its `scope: "declared"` includes board devices the application may not use. The
-report describes the validated configuration; it is not a runtime device tree or
-proof that a device is present or linked into the firmware. The same view appears
-under `deployment.hardware` in build reports, including dry runs. It is built on
-the host and adds no runtime registry.
-
-After a NuttX build, `provider-selection.json` lists the exact sources under
-`native-resources[].sources`. A HAL that needs a private native adapter selects
-it from the configured board or chip. The source path shows the variant that was
-compiled. See the [HAL implementation boundaries](../../docs/hal-platform-architecture.md#required-implementation-boundaries).
-
-The report's `setting-sources` shows where each profile field was written.
-`build-policy` shows the selected NuttX build options and why they were selected;
-`resource-budgets` shows native application entry stack sizes and priorities.
-Rust worker stacks are owned by the components that create them and measured in
-target diagnostics. Use `--dry-run`
-with the actual build flags to include command settings and startup overrides.
-`config show` also includes the resulting native stack settings. Runtime tests
-are still needed to measure actual stack use and workers configured in code.
-
-Unknown top-level profile fields and unknown or mistyped `[build]` and Kconfig
-settings fail early. Product annotations belong in `[metadata]`. Most
-top-level tables, including `[build]`, replace the corresponding inherited
-table. Native settings, devices and resource records follow the merge rules below.
-
-Read the output in this order:
-
-1. Check the profile name, target, and board. Make sure this is the configuration you intend to build.
-2. Check capability bindings. Availability here does not prove the application actually depends on that capability.
-3. Follow the device's controller and aliases in `hardware`, then check its resource settings and any wake or PPS signal references.
-4. Check the source list and setting sources to see which profile or overlay supplied the final value.
-5. Use `cargo nxrs config check` with the same application and profile selections to check native Kconfig resolution. After a real NuttX build, inspect the effective `resolved.config` retained with the image.
-
-Profile inspection uses `--platform` even when the argument is an explicit profile name. Use `cargo nxrs profile --help` for profile inspection, `cargo nxrs config --help` for native settings, and `cargo nxrs build --help` for builds. A dry run validates selection; native resolution, compilation, and physical acquisition are separate checks.
+The report describes declared configuration and its sources. Required hardware still needs target testing. Profile inspection uses `--platform` even with an explicit profile name. Default profiles live under [platform](../../platform/), test profiles under [tests/profiles](../../tests/profiles/).
 
 ## Apply an overlay
 
@@ -270,36 +204,7 @@ provides the same combined report as JSON.
 
 ### Resource mutex defaults
 
-Normal NuttX builds enable kernel priority inheritance and select `INHERIT` for
-default pthread mutexes, including the pinned implementation used by ordinary
-`std::sync::Mutex`. These settings are owned by the build policy and stay
-read-only in the editor. `CONFIG_SEM_PREALLOCHOLDERS=0` gives each resource mutex
-an embedded holder record; it does not disable tracking. Notification and
-counting semaphores keep the `NONE` protocol.
-
-You can inspect the policy alongside the selected profile:
-
-```sh
-cargo nxrs config explain CONFIG_PTHREAD_MUTEX_DEFAULT_PRIO_INHERIT event_demo-cores3
-cargo nxrs build event_demo-cores3 --dry-run
-```
-
-The dry-run report includes `mutex_policy`. A real build retains the effective
-configuration and policy in `resolved.config` and `kconfig-requests.json`.
-Conflicting `.conf`, overlay or raw Kconfig requests fail instead of changing
-the normal policy.
-
-Deliberate negative controls use `--qualification-mutex-policy no-inherit` or
-`kernel-pi-disabled`, paired with `--qualification-mutex-reason`. They require a
-package explicitly marked `qualification-only = true`; selecting a test profile
-alone does not grant an exception. `no-inherit` selects `NONE` for default
-pthread/std mutexes while native `nxmutex` locks retain kernel PI. Use the
-[owner qualification workflow](../../tests/owner-qualification/README.md) for
-the maintained mutex controls, and the
-[build-system reference](../../docs/build-system.md#resource-mutex-policy) for
-the exact settings and evidence. Priority inheritance helps a mutex holder run
-when a higher-priority thread waits; lock ordering, bounded work and shutdown still need their
-own design and qualification.
+NuttX resources use the configured native mutex policy. Priority inheritance lets a higher-priority waiter donate priority to a lower-priority owner. Keep lock ordering, work under the lock and shutdown bounded. Use the [build policy reference](../../docs/build-system.md#resource-mutex-policy) for exact settings and qualification.
 
 ### Where settings are saved
 
@@ -408,134 +313,15 @@ startup and ownership retained after failed cleanup.
 
 ### Named display access
 
-Declare `nxrs-display` as a direct dependency for the HAL traits and enable the
-`display` feature on `nxrs-device`. Add these fields to the board's NuttX
-profile, using its registered display endpoint:
-
-```toml
-[composition]
-version = 1
-mode = "hardware"
-
-[hal]
-display = "nuttx"
-
-[display]
-device = "/dev/spi2"
-
-[aliases]
-display_panel = "display"
-```
-
-```rust,ignore
-use display::{Device, Display};
-
-let screen = device::display::panel().open()?;
-let size = screen.size();
-```
-
-`panel()`, `display()` and `primary_display()` return the same device with ID
-`display`. Their `open()` methods and `display::open()` share one owner; another
-open returns `Busy` until the handle drops. The current provider supports one
-panel on a dedicated SPI bus, and `[display].device` is required. The resolver
-rejects a path also claimed by another native endpoint or resource. See the
-[CoreS3 display setup](../../docs/m5stack-cores3.md#built-in-display) for its
-panel and wiring requirements.
-
-Profiles without a composition header retain `display()` and `primary_display()`;
-aliases require version 1 and the NuttX binding. An unbound build exposes the
-default accessors, whose `open()` returns `Unsupported`.
+Enable `display` on `nxrs-device` and depend on `nxrs-display` for capability traits. A NuttX profile selects its registered display endpoint and composition aliases. The [display HAL guide](../../hal/display/README.md) documents the complete profile, open and drawing contract.
 
 ### Named touch access
 
-Enable the `touch` feature on `nxrs-device` and declare `nxrs-touch` as a direct
-dependency for the HAL traits. Add the registered touch endpoint and an alias
-to the NuttX profile:
-
-```toml
-[composition]
-version = 1
-mode = "hardware"
-
-[hal]
-touch = "nuttx"
-
-[touch]
-device = "/dev/input0"
-
-[aliases]
-touch_front = "touch"
-```
-
-For example, receive one event and wait for the worker to finish:
-
-```rust,ignore
-use touch::{Device, Session};
-
-let (events, received) = std::sync::mpsc::sync_channel(1);
-let mut session = device::touch::front().open(move |event| {
-    let _ = events.try_send(event);
-    false
-})?;
-let first = received.recv()?;
-session.join()?;
-```
-
-`front()`, `touch()` and `primary_touch()` return the same device with ID `touch`.
-Obtaining that reference does no I/O. Opening it starts the existing touch
-worker, sharing ownership with `touch::open(sink)`. The sink runs in task context
-and must return promptly; returning false stops acquisition. Another open
-returns `Busy` until the sink, descriptor and worker have retired, including
-after the session is dropped. `join()` requests stop and waits for cleanup.
-
-The current provider supports one touchscreen. `[touch].device` is required;
-the resolver normalizes the path and rejects a conflicting resource or native
-endpoint claim. Aliases require composition version 1 and the NuttX binding.
-Profiles without that header retain `touch()` and `primary_touch()`. An unbound
-build exposes those defaults, whose `open()` returns `Unsupported`.
+Enable `touch` on `nxrs-device` and depend on `nxrs-touch`. Configure the registered input endpoint and logical aliases in the profile. See the [touch HAL API](../../hal/touch/src/lib.rs) for acquisition, event handling and shutdown.
 
 ### Named camera access
 
-Declare `nxrs-camera` as a direct dependency for the HAL traits and enable the
-`camera` feature on `nxrs-device`. Use the camera endpoint registered by the
-board's NuttX profile:
-
-```toml
-[composition]
-version = 1
-mode = "hardware"
-
-[hal]
-camera = "nuttx"
-
-[camera]
-device = "/dev/video0"
-
-[aliases]
-camera_front = "camera"
-```
-
-```rust,ignore
-use camera::Device;
-
-let camera = device::camera::front().open()?;
-```
-
-`front()`, `camera()` and `primary_camera()` return the same device with ID
-`camera`. Their `open()` methods and `camera::open()` share one owner. Another
-open returns `Busy` while the handle exists, including after `Camera::stop()`;
-the same handle can start capture again. Dropping it releases ownership after
-safe cleanup. If DMA cannot be stopped safely, ownership and buffers stay
-reserved until reboot. See the [camera HAL](../../hal/camera/README.md) for the
-capture lifecycle.
-
-The current provider supports one camera and requires `[camera].device`.
-Composition v1 validates the endpoint and aliases, including conflicts with
-other native endpoints and resources. Profiles without a composition header
-retain `camera()` and `primary_camera()`; aliases require version 1 and the
-NuttX binding. Mock and unbound builds expose the default accessors. Configured
-mock access shares the open/drop ownership rule; explicit `MockCamera::new(...)`
-fixtures and file replay remain independent. Unbound opens return `Unsupported`.
+Enable `camera` on `nxrs-device` and depend on `nxrs-camera`. Select a supported video endpoint and capture settings in the profile. The [camera HAL guide](../../hal/camera/README.md) covers named access, borrowed frames, configuration and cleanup.
 
 ## Required and optional devices
 

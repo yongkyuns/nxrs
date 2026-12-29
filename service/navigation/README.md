@@ -168,15 +168,7 @@ text, with identical static SRAM and read-only data. See the
 [coexistence fixture](../../tests/nuttx-std/tracker-sim/README.md) for the
 commands.
 
-The wide-link 60-second export qualification delivered 7,114 samples per IMU
-and 142 GNSS fixes, including a PPP/TLS reconnect, three credit stalls, 12
-lost notifications and two lost acknowledgments. All sequences were complete.
-Peak capture occupancy was 164 of 982 slots, source lag peaked at 1.2 seconds
-and returned to zero. Three checked restart cycles reclaimed both heaps with
-unchanged fragmentation and at least 23.5% free communications stack. The
-existing 256-byte stack guard fault test also passed. These are single-core
-SIL measurements. Physical packet handling, CPU and power savings remain to
-be measured.
+The 60-second wide-link SIL test delivered 7,114 samples per IMU and 142 GNSS fixes without gaps through reconnect, credit stalls and notification/acknowledgment loss. Peak capture occupancy was 164 of 982 slots. Three restarts reclaimed both heaps. Physical handling and power still need their own measurements. [Original test results](https://github.com/yongkyuns/nxrs/blob/6e07d08d9ea03fb49a4acb1bdde8b03c76eb0817/service/navigation/README.md#packet-aware-sensor-export).
 
 ### Protobuf sensor export
 
@@ -217,43 +209,9 @@ its encode-only Rust bindings into `OUT_DIR` from these inputs using the
 compiler is provided on the host. The independent Protobuf peer checks the
 wire contract.
 
-A matched 20-second SIL run on the ESP32-S3 coexistence profile delivered both
-100 Hz IMUs, 2 Hz GNSS and the 10 Hz position stream with no missing samples.
-The grouped Protobuf messages used 4,473 ciphertext bytes and 21.27
-notifications per 202 sensor readings, compared with 5,124 bytes and 22.55
-notifications for packet-aware version 4. The additional linked flash text
-and read-only data total 4,836 bytes and static RAM is identical. The bounded
-workspace increased active PSRAM use by approximately 1,648 bytes. The host
-capture allocation test observed zero allocation calls during first use and
-steady work, and the workspace was reclaimed on teardown. Its high-dynamic
-range and off-grid float workload used 33,274 framed Protobuf export bytes
-versus 29,600 version 4 bytes. Link admission must allow for the larger encoded size
-of these inputs. The previous wire formats remain available when required
-for a narrower bandwidth budget.
+In matched ESP32-S3 SIL runs, Protobuf used 4,473 ciphertext bytes and 21.27 notifications per 202 sensor readings versus 5,124 bytes and 22.55 notifications for packet-aware version 4. The codec added 4,836 linked bytes and about 1,648 bytes of active PSRAM. Encoding made zero allocator calls during the tested first-use and steady-state paths. High-dynamic-range float inputs can produce larger frames, so budget the worst supported encoding.
 
-The wide-link 60-second version 5 SIL qualification delivered 7,073 samples
-per IMU and 141 GNSS fixes with zero sequence gaps through the 4.8–5.5 kB/s
-link limit, three credit stalls, 12 dropped notifications, two lost
-acknowledgments and a PPP/TLS reconnect. The capture occupied at most 56 of
-982 slots and the source lag peaked at 450 ms before recovering to zero.
-The legacy reconnection and three checked restart cycles reclaimed the
-workspace and both heaps, with stable fragmentation and stack usage. The
-existing stack guard test passed.
-
-The two-core CoreS3 with PSRAM and display replayed recorded IMU and GNSS
-inputs through the production tracker and automated iPhone recorder. A passing
-80-second Protobuf recording contained 7,952 readings per IMU and 160 GNSS fixes,
-with zero gaps or interruptions during three WPA2 reconnects. The full fixture
-completed 49,503 fusion inputs with zero continuity resets, and BLE capture
-peaked at 32 of 978 slots. The internal heap had 148,912 bytes free before
-startup and 149,320 bytes free after shutdown. An earlier run reported LCD initialization failure
-and a BLE acknowledgment stall after alignment. The capture filled and only
-5,213 contiguous samples per IMU reached the recording in 80 seconds. A USB
-reset restored the display and the repeat passed on the same firmware. The
-cause of the intermittent first-run transport stall remains unconfirmed.
-The iPhone recorder now optionally checks counts against elapsed wall time, in
-addition to checking sequence continuity and the device's source cadence.
-
+The 60-second SIL run delivered every sensor sequence under link stalls, dropped notifications and reconnect. A physical CoreS3 recorded-input replay also delivered 7,952 samples per IMU and 160 GNSS fixes to the iPhone over 80 seconds with zero gaps during three WPA2 reconnects. An earlier run stalled and overflowed capture after a display initialization failure; a repeat passed after USB reset, and the intermittent cause remains unconfirmed. [Original measurements and controls](https://github.com/yongkyuns/nxrs/blob/6e07d08d9ea03fb49a4acb1bdde8b03c76eb0817/service/navigation/README.md#protobuf-sensor-export).
 
 ### Gateway log source
 

@@ -65,14 +65,14 @@
   },
   "reference_groups": [
     {"title": "Framework and build system", "pages": ["architecture.md", "build-system.md", "profile-settings.md", "nuttx-std.md", "hal-platform-architecture.md", "peripheral-composition.md", "static-device-composition.md", "concurrency-event-communication.md", "editor-setup.md", "upstream-patchsets.md", "assets/README.md"], "description": "Responsibilities, public contracts and the rules for extending NXRS."},
-    {"title": "Hardware and target integration", "pages": ["nuttx-device-access.md", "os/docs/syslog.md", "native-backend.md", "nuttx-sim.md", "nuttx-qemu.md", "m5stack-cores3.md", "nuttx-storage.md", "nuttx-ownership.md", "esp32s3-tls-resources.md", "buffer-placement.md", "browser-threads.md"], "description": "Target setup, device access and the boundaries each execution environment can validate."},
+    {"title": "Hardware and target integration", "pages": ["nuttx-device-access.md", "os/docs/syslog.md", "native-backend.md", "nuttx-sim.md", "nuttx-qemu.md", "m5stack-cores3.md", "cores3-microphone.md", "nuttx-storage.md", "nuttx-ownership.md", "esp32s3-tls-resources.md", "buffer-placement.md", "browser-threads.md", "peripheral-composition-plan.md"], "description": "Target setup, device access and the boundaries each execution environment can validate."},
     {"title": "Performance findings", "pages": ["rust-std-overhead.md", "rtos-comparison.md"], "description": "Test setup and assumptions, measured results and conclusions for each study."},
     {"title": "Measurement methods and qualification", "pages": ["rtos-characterization.md", "memory-qualification.md", "nuttx-memory-qualification.md", "rust-std-footprint.md", "std-channel-performance.md"], "description": "Choose a workload, observe allocation and resources, and reproduce the relevant checks."},
     {"title": "Application-specific notes", "pages": ["std-demo-and-ao-stress.md", "event-driven-demo.md", "app/motion-tracker/README.md", "service/navigation/README.md", "tools/tracker-map/README.md", "portable-services.md", "firmware-updates.md", "security.md", "dropbear-ssh.md"], "description": "Examples and deployment contracts for particular products and test compositions."},
     {"title": "Camera applications and clients", "pages": ["camera-detection-delivery.md", "camera-detector-alternatives.md", "client-camera-architecture.md", "ios-home-experience.md", "camera-pico-performance.md", "camera-smp.md"], "description": "Media, detection and client behavior, with separate device and model evidence."},
-    {"title": "Historical measurements", "pages": ["history/2026-11-29-formatting-failure-paths.md", "history/nuttx-std-integration.md", "history/std-channel-campaign.md", "history/native-rtos-study.md", "rtos-comparison-accounting.md", "history/rust-footprint-study.md", "history/camera-pico-study.md", "history/detector-screening-study.md", "rtos-benchmarking.md", "camera-detection-qualification.md", "camera-pico-qualification.md"], "description": "Original experiments and accounting. These retain their tested revisions and do not describe every later build."},
-    {"title": "Design history and implementation plans", "pages": ["architecture-and-roadmap.md", "component-cleanup.md", "peripheral-composition-plan.md", "remote-monitoring.md", "nuttx-wifi-issue.md", "ESP32S3_Camera_Driver_Changes.md"], "description": "Earlier decisions, resolved investigations and migration plans. Use the maintained references for current behavior."},
-    {"title": "Matter and smart home integration", "pages": ["website/examples/matter-led/README.md", "gateway/matter/integration.md", "gateway/matter/README.md", "gateway/tests/matter/README.md", "gateway/tests/matter/conformance.md"], "description": "Try a simulated light in Home Assistant, connect a camera, or look up the bridge setup and compatibility tests."}
+    {"title": "Historical measurements", "pages": ["history/2026-11-29-formatting-failure-paths.md", "history/nuttx-std-integration.md", "history/std-channel-campaign.md", "history/native-rtos-study.md", "rtos-comparison-accounting.md", "history/rust-footprint-study.md", "history/camera-pico-study.md", "history/detector-screening-study.md", "rtos-benchmarking.md", "camera-detection-qualification.md", "camera-pico-qualification.md", "gateway/tests/matter/README.md"], "description": "Original experiments and accounting. These retain their tested revisions and do not describe every later build.", "archive": true},
+    {"title": "Design history", "pages": ["architecture-and-roadmap.md", "component-cleanup.md", "remote-monitoring.md", "nuttx-wifi-issue.md", "ESP32S3_Camera_Driver_Changes.md"], "description": "Resolved investigations and earlier designs. Original reports are linked from the archive.", "archive": true},
+    {"title": "Matter and smart home integration", "pages": ["website/examples/matter-led/README.md", "gateway/matter/integration.md", "gateway/matter/README.md", "gateway/tests/matter/conformance.md"], "description": "Try a simulated light in Home Assistant, connect a camera, or look up the bridge setup and compatibility tests."}
   ],
   "reference_guides": {
     "profile-settings.md": "profiles",
@@ -131,6 +131,7 @@
     "native-backend.md": "Qualify software camera replay, directory recording and UDP on the host.",
     "nuttx-sim.md": "Core-only compatibility checks using the NuttX simulator.",
     "nuttx-qemu.md": "Emulated firmware integration and the limits of hardware conclusions.",
+    "cores3-microphone.md": "Connect and test the built-in CoreS3 stereo microphone.",
     "m5stack-cores3.md": "Wire the M135 navigation module, choose a CoreS3 profile, and find iPhone pairing and GNSS aiding instructions.",
     "os/docs/syslog.md": "Use standard task logging, native RAMLOG retention and bounded network delivery.",
     "app/motion-tracker/README.md": "Device composition, communications ownership, system-log budgets and deployment options for Motion Tracker.",
@@ -168,9 +169,9 @@
     "rtos-benchmarking.md": "Thread-Metric tools and unresolved correspondence with the external report.",
     "camera-detection-qualification.md": "Original VWW presence classifier accuracy and device observations.",
     "camera-pico-qualification.md": "Initial PICO accuracy, box localization and original streaming images.",
-    "architecture-and-roadmap.md": "Earlier architecture stages; current ownership is in the architecture reference.",
+    "architecture-and-roadmap.md": "Original architecture decisions and migration history.",
     "component-cleanup.md": "Recorded component-selection cleanup and its verification boundaries.",
-    "peripheral-composition-plan.md": "Composition migration sequence and tracked qualification work.",
+    "peripheral-composition-plan.md": "Required ownership, build and physical qualification checks.",
     "remote-monitoring.md": "Original monitoring design and handoff; follow current client and delivery contracts.",
     "nuttx-wifi-issue.md": "Resolved Wi-Fi authentication investigation.",
     "ESP32S3_Camera_Driver_Changes.md": "Camera driver bring-up changes and original board configuration.",

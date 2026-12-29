@@ -43,101 +43,25 @@ and when it releases the resource.
 The implemented [peripheral composition design](peripheral-composition.md)
 defines reusable sensor-specific drivers, embedded-hal resource adapters and
 validated device/alias bindings in profiles. The
-[implementation plan](peripheral-composition-plan.md) records the migration
-and its qualification evidence. Composition version 1 and ordered overlays
+[qualification checklist](peripheral-composition-plan.md) records the required tests.
+Composition version 1 and ordered overlays
 resolve the supported hardware bindings for physical IMU and GNSS aliases. Named
 test and qualification profiles can select explicit mock bindings.
 
 ## Declarative builds and static devices
 
-The [static-device decision](static-device-composition.md) defines the current
-device composition boundary. Shared tooling prepares configuration and
-consumed native helpers before Cargo compiles the target. Generic package
-adapters validate and consume that handoff. The remaining integration and
-physical qualification gates are tracked in
-[issue #246](https://github.com/yongkyuns/nxrs/issues/246).
+The [static-device contract](static-device-composition.md) defines one permanent object per
+configured physical endpoint. Aliases share its ownership; separate endpoints, including two of
+the same model, can acquire independently. Named access creates a reference; `open` creates a
+session. Retirement retains ownership through final delivery, callback and descriptor cleanup.
+See [supported capability
+coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints).
 
-This design keeps managed capability APIs, acquisition and native ABI source in
-their owning HALs. Shared synchronous device normalization belongs to driver
-implementations of the contracts in `driver/peripheral`. HAL build requirements are declarative.
-Shared tooling owns generic generation, package-specific provider selection,
-native compilation/link integration and input freshness. Cargo owns ordinary
-optional driver dependencies. Gate uniquely named implementation modules once
-with additive features; the existing OS/provider `selected` boundary does not
-require sensor implementations to be mutually exclusive.
-
-The validated device configuration gives each active physical endpoint one
-permanent static object with private configuration, instance storage and the
-state required by its capability. Aliases refer to that object. IMU and GNSS
-acquisition creates an exclusive session, with duplicate acquisition checked at
-runtime. Battery protects each status request and returns `Busy` on overlap.
-Different devices can run independently, including two of the same model;
-aliases cannot create new ownership guards. IMU implements this through `imu::Device` references returned by
-`device::imu()` and profile-defined `device::imu::<name>()`; acquisition uses
-`Device::open` or `Device::open_default`. Its worker retains storage and ownership through final
-delivery, sink destruction and resource cleanup. GNSS uses the same named-device
-pattern through `device::gnss`, with per-receiver UART restoration and quarantine.
-
-The [ownership contract](static-device-composition.md#permanent-device-objects-and-temporary-sessions)
-separates build validation, Rust type rules, runtime checks and repository rules.
-Public IMU/GNSS/battery constructors and direct native access remain outside a
-global exclusion guarantee. Named capability groups do not yet provide a
-complete physical hardware hierarchy.
-
-`device::led` and `device::display` expose the configured LED set and display
-through the same named-access pattern. Each HAL owns its static object so
-generated aliases and its existing default open share one ownership flag.
-Both capabilities remain synchronous. Named display access returns the existing
-handle directly, including its `draw_strip()` implementation.
-`device::touch` follows the same naming and default-open rule while retaining
-touch's existing event worker. Its session releases acquisition only after the
-sink and descriptor retire; dropping a session requests cancellation and
-`join()` waits for cleanup. Named access adds no owner, worker or queue. See
-[current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints)
-for supported capabilities and remaining work.
-
-`device::audio` uses the same permanent identity and admission for synchronous
-capture and the existing streaming worker. Failed native retirement keeps
-ownership across stop or Drop; a later open retries cleanup before acquisition.
-The [audio contract](../hal/audio/README.md) describes its asynchronous startup
-errors and existing buffer and worker costs.
-
-`device::camera` likewise shares acquisition with `camera::open()`. Stopping
-capture keeps the acquired handle reserved for another start. Drop releases
-ownership after safe cleanup; if DMA cannot be stopped, ownership and buffers
-remain reserved until reboot. Named access preserves the existing native camera
-handle and adds no worker, queue or second ownership flag.
-
-Opaque access does not require dynamic dispatch or heap boxing. IMU's named
-accessors preserve concrete driver and sink types. The generated-input and
-pre-Cargo native handoff contracts and their evidence gates are recorded in the
-[follow-up plan](peripheral-composition-plan.md#static-device-follow-up).
-Static instance storage and remaining thread/queue/backend allocation costs must
-be reported separately. Existing lifecycle, native-boundary and portability
-requirements continue to apply throughout migration.
-
-Resource adapters belong in `driver/<bus>`. `driver/i2c` implements
-`embedded_hal::i2c::I2c` for NuttX only and owns its native glue; IMU supplies
-resolved configuration and keeps acquisition and stream metadata policy.
-`driver/gpio` similarly owns NuttX interrupt registration and embedded-hal pin
-reads. Its task-context cleanup-failure hook lets the HAL retain quarantine even
-when setup or Drop fails. IMU, GNSS and audio reuse the NuttX poll/pipe binding
-in `shared/acquisition` and own their own sampling and delivery decisions.
-`driver/spi` provides bounded, single-CS `SpiDevice` transactions through the
-NuttX SPI character ABI. Chip drivers depend on bus traits, not these concrete adapters. There are no
-host bus backends, unavailable stubs or additional logical profile aliases.
-IMU drivers own version 2 `bindings.toml` declarations for supported resource
-combinations and checked-in implementation IDs. Device catalogues import them through
-declared normal Cargo path dependencies; IMU runtime has no concrete sensor dependency. Product profiles select actual wiring;
-shared tooling emits typed resource bindings and a selected factory implementation.
-For composed NuttX peripherals, BSP mappings derive required Kconfig and endpoint
-paths from the same profile resource selection. Resource `kconfig` tables name
-native pin symbols, with conflicts checked in the BSP's declared native namespace.
-A GPIO interrupt may declare `readback-of` for a PWM output on the same pin when
-the BSP supports readback. Both resources are available independently.
-NuttX owns port/mux encodings, electrical setup and numeric constraints.
-Explicit Kconfig cannot contradict
-those selections, and the effective NuttX configuration is checked after resolution.
+[Peripheral composition](peripheral-composition.md) defines driver-owned bindings, BSP resource
+mappings and profile validation. Build preparation activates only consumed drivers and native
+helpers through ordinary Cargo edges. Drivers consume existing Rust resource traits; HALs add
+acquisition, metadata and lifecycle. Concrete construction lives in the device catalogue. No
+runtime catalogue or heap boxing is required.
 
 ## Required implementation boundaries
 
@@ -201,8 +125,7 @@ injection for host unit tests belongs in separate test wiring. Test private
 behavior through its owning modules where possible, replacing native operations
 at that boundary rather than recompiling the API and acquisition sources.
 Cross-crate resource witnesses may retain explicit source injection under tests.
-All HAL selectors
-now name their exports explicitly; wildcard exports obscure implementation boundaries.
+HAL selectors name their exports explicitly.
 
 Shared OS implementations use APIs available across their supported targets.
 Choose the scope of a hardware dependency from the interface it needs.
@@ -273,7 +196,7 @@ entry wiring. It receives an application descriptor as input and contains no
 application identities, runtime crates or command-specific branches. Profiles
 supply resource configuration; capability HALs consume the applicable data.
 Console byte-stream ownership belongs to the console HAL; calling-thread
-scheduling belongs to the execution HAL. Standard Rust still owns files,
+scheduling controls belong to `os::execution`. Standard Rust still owns files,
 sockets, thread creation, waiting and joins. Device-specific qualification stays
 under `tests/`.
 
@@ -296,262 +219,64 @@ panic/OOM/ISR reporting API.
 
 ## One platform selection
 
-The developer selects the application and a complete product profile. For
-example, `pico2-mock` is an explicit NuttX qualification profile with mock IMU
-and GNSS providers.
+Choose the application and complete product profile. NuttX builds use the validated frontend:
 
 ~~~sh
 cargo nxrs build event_demo-pico2_mock
 ~~~
 
-The platform owns the OS, board, HAL bindings, native drivers and resource
-configuration. Rust `std` is available on production targets; it is not a
-platform or a selectable HAL implementation. Application/service manifests do not choose HAL providers.
-There are no per-capability Cargo provider features.
-
-For example, `tests/profiles/pico2w-wifi.toml` binds Wi-Fi to the
-NuttX implementation and configures the CYW43439 driver. The ESP32-S3 profile
-uses the same Rust implementation and different native driver configuration.
-Do not duplicate Rust adapters merely because the boards differ.
-
-For desktop/test builds, select one profile for the entire Cargo invocation.
-`mock` supplies scripted providers for portable tests and the navigation demo.
-`simulation` selects the coordinated seeded IMU/GNSS source.
-
-~~~sh
-NXRS_PLATFORM=linux cargo test --locked -p nxrs-native-integration
-NXRS_PLATFORM=mock cargo test --locked -p nxrs-simulator
-NXRS_PLATFORM=mock cargo run --locked -p nxrs-event-demo
-~~~
-
-Explicit platform builds use the shared Rust profile resolver.
-A build without `NXRS_PLATFORM`
-compiles portable contracts/common code, with no implicit hardware or mock.
-Explicit software functionality, such as camera file replay, may be requested
-through Cargo without hardware admission; it does not select a physical backend.
-The additive `recording` Cargo feature exposes `media_recording::recording`
-without selecting a hardware provider. Synchronous record files use
-`media_recording::recording::record_file(file, max_records, max_frame_bytes)` with an
-exclusively created empty `std::fs::File`. IP sockets use `std::net` directly.
-
-`NXRS_PLATFORM=macos` selects desktop Wi-Fi, BLE scanning and GATT. The radio
-providers reuse their capability's controller
-and worker. CoreWLAN calls are synchronous; CoreBluetooth callbacks stay on a
-serial SDK queue and the scan worker drains bounded reports. No additional
-service or Rust runtime is introduced.
-The platform is macOS-only. No-profile contract builds select no radio backend.
-`NXRS_PLATFORM=linux` selects NetworkManager-backed Wi-Fi scanning, link
-observation and temporary station activation, plus BlueZ BLE scanning. Both
-Linux bridges use GIO/D-Bus on their existing Rust workers; they refuse ambiguous
-adapters and do not change host radio power. The scanner uses fresh BlueZ report
-signals, local UUID filtering and daemon-scoped opaque peer identities. Cached
-device objects alone are not discoveries. Discovery is bounded/best-effort.
-Discovery start/stop retains ownership through uncertain replies; callbacks retire before release. Linux GATT uses the
-same public client API with a private native GIO executor, described below.
-Private-bus tests cover IPC and lifecycle, not Linux RF hardware.
-The shared `nxrs-linux-gio` package is a Linux target dependency of the two
-radio HALs. Its build script compiles one GLib helper archive only for a native
-radio binding; contract/mock builds need no GLib SDK. Other target graphs omit
-this package. Selected C/Objective-C helpers compile against their actual target
-SDK through the shared build support; embedded builds use their own NuttX helpers.
+Host fixtures may select `NXRS_PLATFORM=mock`, `linux` or another supported profile for one
+Cargo invocation. Without a profile, portable contracts compile with no implicit provider. The
+`simulation` binding is explicit for coordinated IMU/GNSS. `std` is the shared environment, not
+a selectable binding. Independent replay and recording features remain available without
+hardware admission. See [build selection](build-system.md) and
+[profiles](../website/guide/profiles.md).
 
 ## Source organization
 
-| Path inside `hal/wifi/` | Responsibility |
+| Path | Responsibility |
 | --- | --- |
-| `Cargo.toml` | Package and declared dependencies |
-| `src/lib.rs` | Public interface and selected exports |
-| `src/api.rs` | Portable traits, commands, events and errors |
-| `src/controller.rs` | Shared operation and lifecycle logic |
-| `src/worker/mod.rs` | Private std execution for blocking adapters |
-| `src/shared/` | Reusable Rust station ownership and contract |
-| `src/platform/mod.rs` | Capability admission and acquisition wiring |
-| `src/platform/nuttx/` | NuttX Rust implementation |
-| `src/platform/nuttx/ffi/` | Minimal target-header C helpers and their Rust declarations |
-| `src/platform/linux/` | Linux Rust implementation using `nxrs-linux-gio` |
-| `src/platform/macos/` | macOS Rust implementation |
-| `src/platform/macos/ffi/` | Minimal Objective-C SDK binding and its Rust declarations |
+| `hal/<capability>/src/lib.rs`, `api.rs` | Public capability and explicit exports |
+| `hal/<capability>/src/platform/mod.rs` | One provider selector with named exports |
+| `hal/<capability>/src/platform/<binding>/` | Private implementation, minimal ABI glue in `ffi/` |
+| Ordinary modules outside `src/platform/` | Shared Rust behavior, controllers, models and software functionality |
+| `driver/<resource>` and `driver/<device>` | Reusable resource access and chip protocols |
+| `shared/acquisition` | Worker lifetime, readiness and cancellation |
+| `platform/device/` | Typed construction from validated bindings |
+| `tools/build-support`, `tools/detector-build-support` | Host preparation and Cargo adapters |
 
-HALs own managed capability contracts and acquisition implementations.
-HALs and peripheral drivers may use Rust `std`; portability requires clean OS
-boundaries, not a `no_std` crate marker. The IMU HAL and BMI270/LSM6DSO drivers
-target the same std environment as their NuttX and host consumers. Core-only
-checks remain only for packages that intentionally support that environment.
-Reusable chip protocols belong in `driver/<device>` and expose sensor-specific
-APIs over existing bus traits and own their supported settings. The shared
-`driver/peripheral::imu` contract defines synchronous configuration resolution,
-physical measurements, buffering semantics and device errors. BMI270 and LSM6DSO
-implement it directly alongside their chip APIs. HAL IMU reuses its configuration
-types and adds sequence/reception metadata, readiness,
-acquisition and lifecycle errors. Its acquisition loop accepts a constructed
-`peripheral::imu::Imu`; chip constructors and qualification controls stay at the
-device catalogue boundary. Resolve requests before acquiring resources;
-do not duplicate supported-mode tables or normalization wrappers in the HAL.
-Drivers have no dependency on the capability HAL. Reusable OS resource adapters
-live in `driver/<bus>`, with native glue beside the actual OS implementation.
-The I²C adapter supports NuttX; host tests inject fake bus operations rather than
-selecting another production backend. Product profiles supply concrete resource bindings.
-The root `platform/` tree supplies product profiles and board setup. The
-`platform/device/` crate binds the selected devices and resources. Reusable device access belongs to `driver/`. The portable
-`shared/delay` adapter implements embedded-hal timing using Rust thread sleep.
-Shared acquisition readiness lives in `shared/acquisition`, and acquisition
-lifecycle belongs to the HAL.
-A profile's `[hal]` values name actual OS implementations:
-`linux`, `macos`, `windows`, or `nuttx`. The matching OS must equal Rust's
-`target_os`; a macOS profile cannot select Linux code. `mock` and `none` are
-explicit fixture/unbound states. There is no `std` or `native` platform/profile.
+Use one OS implementation for APIs available across its supported targets. Keep shared Rust
+behavior outside OS directories. Choose hardware-dependent private ABI variants at the boundary
+and keep Rust declarations beside native source. Reuse a common native protocol helper only when
+the contracts match (such as `driver/linux/gio` for Linux Wi-Fi and BLE).
 
-Shared code lives outside `src/platform/`. Examples include camera capture
-and replay, `media_recording::recording`, the Wi-Fi controller and reconnect policy,
-and detector models in `detector/src/model/`.
-An OS factory may directly reuse these modules; do not copy them into each OS
-folder or invent a shared platform. Private, platform-independent ESP-DL SDK
-compute bindings live beside their numerical adapter in
-`detector/src/compute/esp_dl/ffi/`; NuttX's compute-context lease remains in
-`detector/src/platform/nuttx/ffi/`.
-The TLS capability similarly keeps its shared PSA/X.509 SDK adapter and header
-glue under `tls/src/sdk/`. Its OS factories own entropy acquisition; SDK callbacks,
-key lifetime and enrollment requests stay in the shared Rust adapter.
+Drivers implement their own chip APIs and shared synchronous device contracts directly. The HAL
+owns lifecycle and stream metadata without introducing another chip constructor abstraction.
+App/services operate through portable contracts. See [peripheral
+construction](static-device-composition.md) and [NuttX ABI rules](nuttx-device-access.md).
 
-Use one Rust std implementation wherever the operating systems offer the same
-operation. IP sockets use `std::net`, and file/thread/synchronization/time
-handling needs no per-platform copy. Radio control is a separate capability:
-std TCP/UDP sockets do not provide Wi-Fi association, BLE discovery or GATT.
-Provider code should contain those native protocols, with generic behavior in
-shared Rust controllers/workers. The Linux providers intentionally share the
-same GIO/D-Bus resource/call protocol through the normal `nxrs-linux-gio` Cargo
-package under `driver/linux/gio/`. That package owns its one native ABI bridge;
-each HAL retains its schemas and device policy. IMU, GNSS and audio depend on
-`nxrs-acquisition` for worker lifetimes and readiness. These are ordinary Cargo
-dependencies. Capability errors and delivery decisions stay local.
+The crate root denies unsafe code; reviewed native adapters contain the required unsafe
+operations. Keep production code separate from qualification source injection. Portable host
+checks do not establish native ABI or hardware behavior.
 
-Private FFI is owned by the provider that consumes it and lives beside that
-provider's Rust implementation. Keep Rust foreign declarations in the same
-`ffi/` directory as the native glue. `shared/radio-types` supplies request
-identities and bounded payloads to Wi-Fi and BLE. Each HAL owns its errors.
-These are implementation details, not a second cross-platform HAL: CoreBluetooth,
-GLib and NuttX bindings may expose different operations. Share contracts and
-behavior in Rust when their consumers intentionally implement the same protocol;
-do not require matching C entry points or status enums across providers. The C
-headers under `tests/host/native_radio_abi` let SDK witnesses exercise the Rust
-backends; they are not production SDK interfaces.
+| Compile-time control | Owner and purpose |
+| --- | --- |
+| `platform` | Private HAL selector; actual validated binding or unbound fallback |
+| `target_os` | OS module/factory boundary |
+| Optional Cargo features | Independent software operations, algorithms, models and additive drivers |
+| `probe` | Optional diagnostics; select the coherent tracing implementation once |
 
-The IMU catalogue returns `&'static impl imu::Device`. Its generated statics use
-`imu::construction::Instance<S, R>` with separate resource-open and sensor-init
-callbacks. The HAL owns all state, readiness, delivery and retirement around them;
-concrete drivers and resource paths appear only in catalogue construction.
+Model-specific features belong to the detector HAL and are derived from the product profile.
+Explicit diagnostic features are selected through normal Cargo edges. Keep probe and provider
+conditions out of shared runtime algorithms. Use `cfg(test)` and named fixture targets for
+tests. Benchmark choices use validated typed cases, with instrumentation separated from primary
+measurements. Avoid redundant `nxrs_` prefixes on private names.
 
-`api.rs` is an ordinary module, not another crate. Provider modules import
-the contract from their own crate, so no contract/provider dependency cycle
-exists. Providers are not public namespaces. Product code uses the capability
-contract and `open()`; private provider contracts are typed Rust too.
-Some older capabilities still export selected types for qualification fixtures.
+Use the [camera API guide](../hal/camera/README.md) for optional replay and named/default
+access. Use [build-system](build-system.md) for package-specific generated inputs and native
+helper admission.
 
-The camera crate defines its `Device` contract and fixed public factory in
-`lib.rs`. Named access and `open() -> Result<impl Camera, DeviceError>` hide both
-live and unavailable implementation types and share acquisition state. Its
-selector contains only acquisition wiring and named
-exports; replay is not a desktop backend or an unavailable stub.
-The additive, opt-in `replay` Cargo feature exposes `camera::replay::open` and
-`camera::replay::ReplayCamera` on std-capable targets, independently of a camera
-binding. Contract-only builds and hardware consumers need not compile replay.
-Native qualification enables replay directly; the shared test composition and
-core-only fixtures do not enable software I/O features. Existing root replay names
-remain explicit compatibility aliases under that feature, not platform exports.
-See [camera organization and verification](../hal/camera/README.md).
-
-API/controller modules forbid unsafe Rust. The capability root denies unsafe
-code; only reviewed native adapter modules permit it. Unselected provider
-modules are excluded by conditional compilation. Host-injected unit tests
-may compile native source against fakes; that is not hardware qualification.
-
-Host build implementation and Cargo adapters live under `tools/`. Firmware
-manifests select those adapters through declared build dependencies. Generic
-profile/native support lives in `tools/build-support`; numerical SDK tooling
-lives in `tools/detector-build-support`. The deployment CLI reuses these packages,
-while firmware packages never depend
-on the CLI. Only build-dependency edges may enter these host support packages;
-runtime HAL edges to platform code remain forbidden. Apps may use only the portable
-device catalogue, and services receive devices from their caller.
-External profile builds supply `NXRS_SDK_ROOT`, independently of the consumer
-workspace. In-checkout builds can discover the SDK root.
-The resolver emits the exact validated binding as `platform` for each bound
-capability: `nuttx`, `linux`, `macos`, `windows`, `mock` or `simulation`. Hardware
-bindings must match Rust's `target_os` before emission; `hardware` is not a
-second category. An unbound capability emits no selector. Named simulation and mock
-profiles select their corresponding factories. Unbound capabilities compile
-their contract and unavailable factory. Keep this selection in HAL wiring so
-shared algorithms can use explicit resources and capability information.
-Product builds and detached Cargo consumers use the same resolver.
-
-Ordinary driver dependencies remain Cargo declarations; a HAL build script
-cannot enable an optional dependency after Cargo has resolved the graph.
-
-Keep conditional compilation at a small set of ownership boundaries:
-
-| Control | Owner | Purpose |
-| --- | --- | --- |
-| `platform` | HAL module/acquisition wiring | Select the resolved platform implementation or the unavailable factory |
-| `target_os` | OS module/factory wiring | Compile only the actual OS implementation |
-| `replay`, `recording`, `udp` | Owning HAL and its consumers' Cargo manifests | Include explicit std software operations; do not select or require a hardware backend |
-| `person-model`, `pico-model` | Detector HAL, derived by product builds | Include the profile-selected model and its optional compute dependencies; explicit only for HAL qualification |
-| `probe` | Owning crate and qualification fixtures | Enable optional measurements and test witnesses |
-
-Group selected exports and acquisition under one admission module in the HAL's
-`src/platform/mod.rs`; do not repeat the same condition on each fallback type,
-trait implementation and function. Shared std modules remain outside that
-directory. Keep test-only provider injection explicit at module boundaries.
-
-Services consume `detector::Detector` directly and have no model feature
-forwarding or model compatibility facade. A product profile's `[detector]` table
-selects `model = "pico"` or `"vww"` and `sample-ms`. The detector owns the
-stack requirement for each model. The firmware
-frontend asks Cargo for the selected production graph with the build's actual
-compiler, target, configuration, features and default-feature settings. It derives
-the required internal model feature only when Cargo selects the detector HAL.
-The application declares the detector as an enabled direct normal dependency;
-renamed dependencies and consumer-workspace inheritance work normally. Cargo
-cannot activate an arbitrary transitive dependency's feature from an external
-application, so a transitive-only detector produces an explicit composition error
-before compilation. Services do not forward model features. Products without the
-selected detector dependency do not acquire model dependencies just because a
-platform offers detection. App/service manifests and CLI switches do not select
-the model; the product profile owns that choice.
-An empty table disables the optional detection composition; the video baseline
-also unbinds its detector HAL. Missing or conflicting model dependencies in a
-configured product fail before model compilation. There is no generated model
-cfg. Cargo resolves dependencies before build scripts run, so the detector's two
-internal dependency features remain necessary. Explicit model features are
-supported for HAL evaluation, including unbound builds and paired comparisons;
-desktop OS profiles alone are qualification bindings without a product model.
-Model evaluation examples live beside the HAL's qualification code.
-
-Use `probe` as the single opt-in name for diagnostic instrumentation and SDK
-witnesses. Select coherent tracing implementations at a module boundary instead
-of repeating cfg conditions on their fields and methods. The IMU selects either
-instrumented tracing or a zero-sized no-op implementation; its ordinary
-acquisition code has no diagnostic cfg. Explicit observers remain available for
-qualification callbacks. On NuttX, a canonical source trace can instead write
-bounded scheduler notes, controlled by the native runtime trace filter. Product
-diagnostic builds opt consumed providers into their declared existing `probe`
-features. Ordinary builds retain the zero-sized path. Native glue only copies
-the event and bounded label; Rust owns scope lifetime and source naming.
-Ordinary tests use `cfg(test)` and named test targets; software-feature
-requirements such as replay belong in Cargo's `required-features`, not in OS
-or hardware-admission guards. Do not add a separate feature for each probe,
-test command, CLI or integration executable.
-
-Benchmark workloads use validated, typed experiment cases selected once by their
-build runner. Compile those choices into constants or concrete I/O types; do not
-emit generated boolean cfg aliases or scatter Cargo feature combinations through
-workload algorithms. Keep primary measurements free of probes and record the
-selected case with source hashes. Historical attribution variants remain in their
-original Git revisions instead of expanding the current build API.
-
-Use descriptive local names without a redundant `nxrs_` prefix for private Rust
-functions, native symbols and cfg names. Capability prefixes on C symbols avoid
-collisions in the final binary. Public package names, established protocol
-identifiers and environment variables retain their external namespacing.
+[Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/hal-platform-architecture.md#source-organization).
 
 ## Platform variants and validation
 
@@ -599,237 +324,45 @@ Dependency changes remain traceable patches under `upstream/`.
 
 ## Ownership and shared behavior
 
-The consuming application or service owns the capability. A HAL does not
-automatically become a service or get a thread/queue. For example,
-`wifi::Controller` owns its provider and handles operation identity, deadlines
-and lifecycle in the consumer's existing event loop. A connectivity service
-can own Wi-Fi/BLE and add network selection/reconnect policy when needed.
+A HAL manages its resource and lifecycle. Independent execution needs a reason; ordinary
+synchronous work uses the caller’s context. Reuse the existing owner for readiness, cancellation
+and recovery. `wifi::Controller` and the portable BLE GATT client own typed operation identity
+and deadlines. The connectivity service adds product-neutral route/session policy.
 
-`app/home-cam` composes a camera capture session with a caller-polled MJPEG
-server. It polls `wifi::Reconnector` from the same owner loop. Hardware, storage and time are injected, and
-platform configuration owns native driver resources. See the
-[local streaming qualification](../tests/nuttx-std/stream/README.md) for its
-resource budgets, reproduction steps and evidence limits.
+Wi-Fi and BLE scan workers isolate blocking native I/O. Stop admission, retire callbacks and
+join before releasing the resource. Failed cleanup retains the first terminal fault and native
+lease until successful retirement. Persistent failure requires recovery or reset; Drop requests
+cleanup without claiming completion.
 
-Wi-Fi and BLE scanning each use one private std worker thread when the
-adapter's OS calls may block. NuttX adapters supply normalized operations and
-native callback/interface leases, not a second controller or service.
-Native stack workers are separate. Stop admission
-does not preempt a blocking ioctl; finish/join belongs in explicit teardown,
-not normal event dispatch.
+BLE discovery is bounded and best-effort. Peer identifiers expire with the scanning session and
+discovered attributes with the connection generation. The GATT client integrates bounded
+requests and replies into the caller’s event loop using `poll` and the next deadline. Drain
+updates before waiting. Cancel or timeout closes admission until both link and callbacks retire.
+Remote ATT rejection can leave a valid connection usable.
 
-Wi-Fi cleanup is fallible and retains its driver on failure. Both radios retain
-the first terminal fault independently of Stopped and event-queue capacity.
-An explicit owner can retry failed teardown; after Drop the worker retries with
-capped backoff and retains native ownership until cleanup succeeds. Persistent
-native failure still prevents resource reclamation; Drop does not force it.
-Unexpected BLE worker unwind conservatively retains the callback lease rather
-than admitting another owner while callback quiescence is unknown.
+| Provider | Native execution and scope |
+| --- | --- |
+| NuttX | Existing LPWORK for GATT, flat build with one LPWORK consumer; one active client; values up to 64 bytes and complete reads only |
+| macOS | Serial CoreBluetooth queue; nonblocking submit/poll and explicit callback retirement |
+| Linux | Private GIO executor; bounded D-Bus replies and callback lifetime; requires exclusive control of the selected peripheral |
 
-`wifi::open_for_quiescence()` separately acquires exclusive maintenance control
-after normal sessions have disconnected, stopped and joined. Acquisition is
-read-only; explicit `quiesce()` requests native interface shutdown and verifies
-down state. Retain this owner through flash work and `resume()` before reopening
-a session. An uncertain transition is sticky and quarantines admission until
-reset; Drop does no blocking radio cleanup. The ESP32-S3 station-only NuttX
-provider uses the poll-thread join barrier and closes deferred reconnect
-admission under the native Wi-Fi mutex. Other peripherals have separate
-shutdown lifetimes.
+Private SDK callbacks own stable storage until detached. A full event queue must not prevent
+owner cleanup. Providers retain the underlying runtime’s actual errors and capabilities. Use
+[BLE qualification](../tests/nuttx-std/ble/README.md) and [Wi-Fi
+qualification](../tests/nuttx-std/wifi/README.md) for exact native behavior.
 
-The hardware-backed `ble::open` contract is scanning only. Scan events have no generic GATT
-value buffer. A full bounded peer registry emits `DiscoveryLimited` once per
-scan without failing the provider or silently recycling session-local IDs.
-`ble::gatt::Client` is a separate, allocation-free shared state machine for
-connect, UUID discovery, bounded read/acknowledged write and disconnect.
-The caller chooses the inline value capacity and drives it from the same event
-loop using `poll(now_ms)` and `next_deadline_ms()`. Drain until `Update::None`
-before waiting; an ignored stale event is still progress, not an empty queue.
-It adds no worker or queue.
-Peer IDs carry their scan session; discovered attributes carry their connection
-identity, so handles from a previous connection cannot be reused accidentally.
+`wifi::open_for_quiescence()` exclusively controls the interface after ordinary sessions join.
+Quiesce explicitly before flash work, verify down state, then resume before reopen. An uncertain
+transition quarantines admission until reset. The [firmware update guide](firmware-updates.md)
+covers the complete workflow.
 
-Timeout/cancel reports one outcome and starts recovery. Admission stays closed
-until the driver confirms that old callbacks are drained **and** the link is
-gone. A late completion or disconnect notification alone cannot release that
-barrier. Recovery has its own deadline; missing it produces a sticky failure,
-not an indefinite application wait or permission to recycle native storage.
-Ordinary remote ATT errors leave an established link usable.
-When an OS omits the raw ATT code, `Failure::Remote(Error)` preserves the remote
-rejection without inventing a number or treating it as a broken local transport.
-
-NuttX selects `ble::gatt::open::<N>(wake, recovery_timeout_ms)`. The native
-adapter uses the existing Bluetooth LPWORK queue, not unbounded central ioctls
-or another thread. Native callbacks retain results; a later work item publishes
-completion after those callbacks return. Timeout/drop retains native storage
-until cancellation, link teardown and callback removal are confirmed. A late
-connection after LE-create cancellation is disconnected before recovery ends.
-
-The NuttX backend requires flat builds, one LPWORK consumer and no user-work
-queue redirection; unsupported configurations fail compilation. Only one native
-GATT client can be active at a time. Values are
-bounded to at most 64 bytes. Reads use blob continuation until a short/empty
-response proves completion; oversized values fail instead of returning a prefix.
-Writes larger than the negotiated ATT payload are explicitly unsupported.
-UUID discovery stays inside the selected service and rejects duplicate matches.
-
-macOS selects the same `ble::gatt::open` API and private typed Rust executor
-contract. Commands and replies carry Rust enums and bounded values; owned Rust
-wake functions stay alive until native retirement completes.
-CoreBluetooth runs on a private serial SDK queue, not another Rust service or
-runtime. Consumer submit/poll never wait for that queue; cancellation/drop use
-priority control signals. Successful disconnect/recovery retires callbacks
-before publishing its barrier. A full event queue cannot prevent dropped-owner
-cleanup, and a contended poll re-arms the owner's wakeup. Desktop peer identities
-are copied at admission; characteristic handles are bounded local indices,
-never silently reused within a link. SDK tests cover these paths with fake
-central/peripheral objects; the device results and remaining gaps are listed below.
-
-Linux uses a private GIO executor for blocking D-Bus/BlueZ work; submit/poll
-remain nonblocking and wake the same owner event loop. UUID lookup is scoped
-to the chosen device and service, with bounded local characteristic handles.
-Read values must be complete and fit the requested capacity; writes use BlueZ's
-acknowledged `request` mode. Pending replies and signal callbacks remain alive
-through cancellation and teardown, including a connection arriving after an
-earlier disconnect. A full event queue cannot prevent dropped-owner cleanup.
-
-Unlike discovery sessions, [BlueZ device connections](https://bluez.readthedocs.io/en/latest/device-api/)
-are system-wide. The adapter refuses an observed existing connection or a
-rejected competing connect, but this is not an OS-wide lock. The application
-must exclusively control its target peripheral while using this client;
-concurrent use by another program is not supported. It does not pair, change
-trust/power or remove cached devices. BlueZ's named errors sometimes omit the
-original ATT number; those are normalized remote rejections, not guessed codes.
-This is a desktop-only executor/dependency, not another NuttX worker or runtime.
-
-Stop scanning before connecting. Keep its provider alive through connect
-admission: peer IDs expire when that scan provider closes, but an accepted
-connect owns its copied target independently. The owner supplies a nonblocking,
-coalescing-safe wake function (for example, `thread.unpark()`) and drains GATT
-updates in its existing event loop. The wake function has shared Rust ownership
-and is released only after native close is quiet; it must not block during
-destruction.
-
-The backend is sanitizer-tested and cross-compiled against both boards' real
-NuttX headers. ESP32-S3 and Pico 2 W clients have each passed the bounded
-[BLE-only device test](../tests/nuttx-std/ble/README.md#portable-gatt-client)
-against the other board's native peripheral. Both directions have also passed
-cancellation, complete bounded long reads, overflow rejection and subsequent
-re-acquisition without reboot. Separate
-[portable-client coexistence checks](../tests/nuttx-std/radio/README.md#what-a-pass-means)
-cover UDP/TCP on both boards, with an unresolved discovery miss.
-Older native fixture passes do not qualify this adapter. macOS BLE scanning
-uses the same controller/worker with opaque OS peer identities, not fabricated
-MAC addresses. Its SDK bridge is sanitizer-tested with fake central/peripheral
-objects, including UUID filtering, bounded reports and stale-callback isolation
-across restart. A real Mac scan also discovered peers and stopped/joined cleanly;
-that qualifies scanning only. macOS GATT has separate device checks below;
-Linux has separate private-bus scan/GATT tests, not RF qualification.
-
-Portable event contracts use bounded payloads and explicit request/session
-identities. Rejected commands are returned to their owner. Scan results and
-completion must preserve FIFO ordering; terminal state remains observable if
-delivery is temporarily full. Discovery is bounded/best-effort, not a claim
-that every radio report is delivered.
-
-Ordinary files, sockets, threads, time reads and waits use qualified Rust std facilities.
-UDP uses one shared std implementation across the native and NuttX platforms;
-only the existing constructors and empty-packet contracts differ. Device-control
-adapters retain target-header bindings rather than guessed numeric constants.
-Storage shares its RCAMREC1 record encoding while keeping each provider's
-validation, writing and commitment behavior.
-NuttX-specific controls stay behind small device-specific FFI boundaries; no
-generic POSIX wrapper, global HAL object or platform-wide service factory is
-introduced. The older core-only camera/storage adapters and their descriptor owner live
-under `tests/nuttx/support`; production NuttX storage uses Rust std files. See
-[NuttX device access](nuttx-device-access.md).
-
-The radio refactor preserves the SDK/private-bus and NuttX ABI witnesses. Rust
-owns stable callback storage until native delegate detachment or subscription
-destruction completes. SDK execution contexts remain explicit: LPWORK on NuttX,
-serial CoreBluetooth dispatch on macOS, and GIO contexts on Linux. CoreBluetooth
-references remain opaque and are pinned by native containers; Rust decides
-which resources to acquire, retire and release. Linux GATT uses a Rust thread
-and a process-lifetime GIO wake context, avoiding a C thread/eventfd layer.
+[Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/hal-platform-architecture.md#ownership-and-shared-behavior).
 
 ## Current radio qualification
 
-The hardware results below describe the previously qualified images. This
-behavior-preserving source refactor requires refreshed physical radio checks
-before claiming hardware qualification for newly built images.
+Wi-Fi and BLE own their native radio lifecycle, callback barriers and error reporting. Check the [Wi-Fi HAL](../hal/wifi/src/lib.rs), [BLE HAL](../hal/ble/src/lib.rs), [Wi-Fi fixture](../tests/nuttx-std/wifi/README.md) and [BLE fixture](../tests/nuttx-std/ble/README.md) for supported modes and exact qualification. Linux private D-Bus tests exercise IPC behavior without RF; macOS radio qualification is limited to recorded physical cases. Require evidence of native cleanup before releasing an interface lease. macOS saved Wi-Fi credentials require explicit `CredentialStorage::SystemManaged` opt-in; Linux activation uses volatile client-bound profiles.
 
-
-Qualification is capability- and image-specific; host tests are not radio
-proof. The linked fixtures retain the measured workload and limitations.
-
-- ESP32-S3 and Pico 2 W have completed Wi-Fi scans, station association/DHCP
-  and exact UDP round trips, including negative controls followed by reconnect.
-  The bounded ARP wait is not a packet-level root-cause proof or a reliability
-  guarantee. The combined-radio results below remain bounded functional checks.
-  The direct-entry WROOM camera assigns station control to NXRS with
-  `wifi.exclusive-station = true`. The builder excludes WAPI, boot-time DHCP,
-  and the shell's `ifconfig`, `ifup`, `ifdown`, and DHCP `renew` commands. On
-  ESP32-S3 this also enables the native association wait. The wait uses carrier
-  notifications and confirms that the radio has a live association before
-  completing. Stopping the interface retires a pending wait. If the worker's
-  DHCP lease expires, it clears IPv4 and confirms disassociation before
-  reporting the link down. The existing
-  reconnect controller can then join with the current credentials. The profile
-  declaration assumes no other station controller. Shared profiles, including
-  WROOM SSH maintenance, clear the expired address and leave the association
-  for its owner to manage.
-- BLE scanning and the bounded portable GATT client have device results on
-  both boards. The combined-radio images passed the versioned V1/V2 sequence
-  in both directions: eight cases and 600 exact write/read pairs, including
-  cancellation/value/error checks, without reboot or role-change reflashing.
-  The current images then passed all four portable-client Wi-Fi coexistence
-  cases (UDP/TCP on both boards) on the same boot. An earlier warm case missed
-  discovery before connection or traffic; the new pass does not resolve its
-  cause. Both original full flashes were restored and verified. Pairing and
-  notifications are outside the implemented client contract.
-- Pico USB recovery: the opt-in 1200-baud hook was verified at idle and during
-  a foreground command. It requires working USB/timer interrupts; it is not
-  a hardware watchdog and should be disabled in production unless intended.
-- macOS Wi-Fi's native bridge passed three read-only hardware scans after the
-  test application received Location permission. Scans returned 10, 12 and 12
-  networks, each including the current access point. Every context was released
-  with the host association unchanged. The earlier CLI attempt was refused by
-  permissions; the successful checks used a foreground test application, not
-  the CLI scan-owner fixture. Real association remains unqualified.
-  Joins remain disabled by default: [CoreWLAN stores joined-network passwords,
-  with no macOS join-once equivalent](https://developer.apple.com/forums/thread/805392).
-  `wifi::open_with_storage(..., CredentialStorage::SystemManaged)` explicitly
-  permits this storage; saved credentials may survive failed joins, disconnect
-  and stop. It requires exclusive control of the interface, not a race-free OS
-  lease. Linux/NuttX retain volatile credentials under either policy. SDK-backed
-  fake tests are not macOS association/keychain hardware qualification.
-- macOS BLE scanning passed a real eight-second scan and quiescent worker join.
-  Mac-to-ESP GATT cancellation, boundary/error values and a normal 100-pair
-  exchange passed local checks; these are not long-term reliability results.
-  A separate five-second scan missed the peer. The versioned Mac→Pico sequence
-  passed V1 compatibility and V2 cancellation, boundary/error values and normal
-  transfer: 300 exact pairs, confirmed teardown and original-flash restoration.
-  V1 preserves its original three-handle service; V2 owns the extended schema.
-  Earlier expanded-V1 discovery failures and unsuccessful device-only forget
-  attempts remain recorded. The V2 pass is not proof of old-cache recovery;
-  no global host reset is performed.
-- Linux Wi-Fi scan/link observation and open/WPA2 station activation are
-  tested with a private D-Bus service, not RF hardware. Activation uses only
-  [volatile, client-bound NetworkManager profiles](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html),
-  disables autoconnect and refuses an observed existing association. There is
-  no fallback to a persistent profile on older daemons. Shutdown deactivates
-  only the owned activation and verifies it is inactive; unfinished replies or
-  unproven cleanup retain the context and interface lease instead of reporting
-  `Stopped`. An ambiguous IPC failure fails closed and can require restarting
-  the application; bus closure is not treated as proof of rollback.
-  Linux BLE scan/GATT have private-bus tests, including the portable client's
-  legacy/cancel/value/full scenarios; no Linux radio hardware is qualified.
-  Native file/socket adapters
-  and host-injected radio tests do not establish other desktop radio support.
-
-See the [Wi-Fi fixture](../tests/nuttx-std/wifi/README.md),
-[BLE fixture](../tests/nuttx-std/ble/README.md), and
-[dependency patchsets](upstream-patchsets.md) for exact evidence and limitations.
-Radio fixtures are functional tests, not refreshed size/speed benchmarks.
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/hal-platform-architecture.md#current-radio-qualification).
 
 ## Regression checks
 
@@ -911,39 +444,16 @@ capture but does not by itself demonstrate efficient model execution.
 
 ## Consistent profile consumption
 
-All build adapters, including shared Linux GIO, validate the same optional
-`NXRS_RESOLVED_PROFILE` receipt. A receipt can select the profile without
-`NXRS_PLATFORM`; a conflicting name, stale input or wrong target fails.
+Use the same validated `NXRS_RESOLVED_PROFILE` receipt across adapters. Conflicting profile
+name, target or stale inputs fail. NuttX builds require prepared resource archives. Explicit
+host fixtures and portable contracts may use Cargo directly.
 
-IMU and GNSS catalogues import driver-owned bindings through renamed optional
-NuttX dependencies. Each dependency alias supplies an ordinary Cargo feature.
-Before target compilation, the product
-frontend asks Cargo which catalogues are consumed and enables the required
-features through direct catalogue dependencies, including renamed dependencies.
-Unused capability records do not activate packages. Mixed devices add features;
-there is no mutually exclusive chip selector. NuttX profile builds use
-`cargo nxrs build`; driver features are internal dependency switches. Cargo build
-adapters require its validated profile receipt and prepared resource archives.
-Portable library tests and explicit host fixtures may still use Cargo directly.
-Catalogue-owned `resource-features` metadata maps resource kinds to ordinary
-declared features. The frontend adds the mapped features required by the
-consumed capability's devices. I2C-only IMU products select the I2C adapter;
-SPI-only products select SPI; mixed products select both. Native helper
-preparation follows the resulting Cargo graph. Package/helper exclusion is
-separate from final linker dead-code elimination.
+[Static
+composition](static-device-composition.md#implementation-availability-and-static-selection) and
+the [build reference](build-system.md#cargo-component-selection) define additive chip/resource
+features, detached product catalogues and consumed helper selection.
 
-A product workspace may select its own composition package with
-`workspace.metadata.nxrs.device-catalogue`. That package and its driver bindings
-remain ordinary path dependencies, including Cargo workspace inheritance.
-Receipts record the selected workspace, catalogue and driver inputs so package
-adapters revalidate the same construction. The SDK catalogue remains the default.
-See the [composition guide](../platform/device/README.md) for the declaration contract
-and current source limitations.
-
-NuttX profiles explicitly supply `[camera].device`, `[display].device`,
-`[watchdog].device`, `[rtc].device`, `[flash].device` and `[wifi].interface` for selected capabilities,
-alongside console and LED configuration. These are
-registered OS resources, not new sensor drivers or pin descriptions. The build
-validates their form and emits private constants; NuttX still owns registration.
-A derived profile that switches away from a NuttX provider drops its inherited
-endpoint settings.
+Profile endpoint settings such as `[camera].device`, `[display].device`, `[watchdog].device`,
+`[rtc].device`, `[flash].device` and `[wifi].interface` select actual BSP registrations. Build
+validation emits private constants; endpoint settings do not create native drivers. Changing
+away from a native provider drops its inherited endpoint configuration.

@@ -227,17 +227,7 @@ native timeouts remain part of the worst-case display latency.
 
 The native regressions cover interrupted lock acquisition, programming
 completion and timeout, checked transfer failures and CRC rejection.
-During CoreS3 qualification, a card accepted sector writes but remained
-busy past 500 ms at both 20 MHz and 10 MHz. It subsequently remained in its
-initialization state even with a separate CRC-enabled, polled SPI sequence
-and the ESP32-S3 one-bit SDMMC controller. A long card-power interruption,
-a temporary 3.4 V regulator setting and a complete PMIC power-on reset
-did not recover it. The normal firmware reports the initialization failure
-and starts the tracker without persistent storage. The exact electrical or
-media cause requires a known-good card or measurement of the SD supply.
-The current card cannot be formatted until it becomes ready.
-Concurrent SD/LCD lock-hold time and touch response with sustained logging
-remain unqualified.
+The physical qualification encountered a card that remained busy after writes and later failed initialization. Normal firmware starts the tracker without persistent storage when the card is unavailable. Sustained SD/LCD contention and touch response require testing with a known-good card. [Recorded investigation](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/m5stack-cores3.md#shared-lcd-and-microsd-bus).
 
 ## Peripheral fault handling
 
@@ -294,54 +284,35 @@ flash code and read-only data grew by 920 bytes, with unchanged static IRAM
 and DRAM. The only effective NuttX configuration change was enabling the
 controller's existing checked SPI exchange interface. Both physical trials
 returned to 144,160 bytes of free internal heap, and their joined PSRAM usage
-differed by eight bytes. The final SIL run used 251 of 992 capture slots at
-its peak and passed the 15% stack-headroom requirement. The communications
-worker's lowest SIL headroom was 18.6%, below the 20% target.
+differed by eight bytes. The peripheral SIL run used 251 of 992 capture slots at its peak and
+passed the 15% stack-headroom requirement.
 
 ### BLE link throughput and weak-signal recovery
 
-A native HCI trace reproduced the capture overflow during normal live sensor
-export. The controller advertised 12 ACL buffers of 251 bytes, and the
-connection negotiated a 15 ms interval and 2 Mbps PHY. However, the effective
-link-layer transmit length was only 27 bytes while the receive length was
-251 bytes. Large notifications therefore occupied several radio packets.
-The NuttX host now suggests the largest useful transmit length during HCI
-initialization. The CoreS3 subsequently negotiated 251 bytes in both directions.
-The [Bluetooth HCI specification](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host-controller-interface/host-controller-interface-functional-specification.html)
-defines these separately negotiated limits and the suggested default length command.
+The native HCI trace found a 27-byte link-layer transmit length paired with a
+251-byte receive length, fragmenting each wide notification across multiple
+radio packets. The NuttX host suggests the largest supported transmit length
+during initialization, and the CoreS3 negotiated 251 bytes in both directions.
+See the [Bluetooth HCI specification](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/host-controller-interface/host-controller-interface-functional-specification.html).
 
-The trace also caught a weak-signal stall with the corrected data length. HCI
-commands still completed. Ten accepted ACL packets remained outstanding
-while both counters stopped changing. The host's pending count agreed, the I/O buffer pool remained free, and the controller reported
-no data-buffer overflow. Received signal strength fell from −75 to −94 dBm
-with the 2 Mbps PHY. Subsequent 1 Mbps connections reached −97 to −99 dBm, with supervision
-timeouts and another incomplete export. These measurements establish an RF
-link failure independently of the native credit accounting. The ESP32-S3
-[RF characteristics](https://documentation.espressif.com/esp32-s3_datasheet_en.pdf)
-list typical receiver sensitivities of −93.5 dBm at 2 Mbps and −97.5 dBm at
-1 Mbps at the specified packet-error threshold. Link-layer negotiation remains
-active, and any loss that exhausts the bounded capture storage remains explicit.
+The trace also captured a weak-signal stall with ten accepted ACL packets
+outstanding, healthy host credit accounting and no controller buffer overflow.
+RSSI approached the [ESP32-S3 receiver sensitivity limits](https://documentation.espressif.com/esp32-s3_datasheet_en.pdf).
+The transport retires a pending notification stream after three seconds without
+forward acknowledgments. The iPhone resumes a recording across short
+interruptions and saves its available segments if recovery exceeds 30 seconds.
 
-With the corrected data length, a separate 100-second dual-core CoreS3 test
-with live physical sensors and the display enabled completed three addressed
-WPA2 reconnects. The iPhone archive contained 10,153 and 10,053 IMU samples
-and 200 GNSS samples, with no missing sequences or recording interruptions.
-The subsequent six-minute recording delivered 36,542 primary IMU samples,
-36,180 secondary IMU samples and 720 GNSS samples, with no missing sequences
-or interruptions. Addressed WPA2 reconnects completed at 65, 223 and 350
-seconds. Both cores and the display remained active. At the end of the
-instrumented run, all 15,186 submitted ACL packets had completed. Outstanding
-packets never exceeded the 12 controller credits, and no HCI receive errors
-or data-buffer overflow events were observed. The measured RSSI varied from
-−105 to −67 dBm during the successful run, so an isolated RSSI reading is not
-an export-failure criterion. Sustained radio link loss still limits delivery.
-Internal free heap was 146,856 bytes before startup and 144,088 bytes after
-shutdown, and the corresponding PSRAM free values were 8,331,248 and
-8,335,032 bytes. The matched production image increased by 48 bytes, from
-1,511,356 to 1,511,404 bytes. Linked flash text and read-only data increased
-by 108 bytes, with identical static IRAM, DRAM and effective native configuration.
-The wide-link QEMU Protobuf export control also passed with zero sequence gaps
-and a peak capture depth of 14 of 992 slots. Communications stack headroom
-was 18.6%, above the existing 15% minimum, with the 20% warning retained.
+Physical dual-core qualification with the display enabled included a six-minute
+full-rate recording with 36,542 and 36,180 IMU samples, 720 GNSS samples and
+three WPA2 reconnects without sequence gaps. The instrumented run completed
+all 15,186 submitted ACL packets within the 12 controller credits. The later
+physical 100-second test verified zero missed samples during three WPA2
+reconnects, followed by injected five- and fifty-second stalls. Capture peaked
+at 564 of 992 slots, and joined SRAM and PSRAM use and largest free blocks
+matched exactly across app restarts. The common 21 KiB communications stack
+retained 21.7% headroom on the physical run and 26.4% in SIL. The matched
+production image is 1,511,404 bytes, an increase of 48 bytes.
+
 See the [radio replay fixture](../tests/nuttx-std/tracker-radio-replay/README.md#controller-transmit-data-length)
-for the data-length check and the automated phone recording.
+for the detailed data-length and recovery measurements. Sustained radio link
+loss can still interrupt the recording.

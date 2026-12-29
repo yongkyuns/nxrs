@@ -12,12 +12,8 @@ and GNSS instances. Small HAL Cargo adapters invoke that
 shared path and preserve provider/native build integration. See the
 [implementation and qualification plan](peripheral-composition-plan.md).
 
-The accepted [declarative build and static-device follow-up](static-device-composition.md)
-replaces local host emission with shared generic preparation, makes driver
-features additive, and gives each active physical device one canonical static
-opaque object. That work is tracked in [issue #246](https://github.com/yongkyuns/nxrs/issues/246).
-IMU and GNSS support simultaneous named instances.
-Sections below distinguish current v1 mechanics from the remaining target.
+See [static-device composition](static-device-composition.md) for the canonical object and lease
+contract and [profiles and overlays](../website/guide/profiles.md) for the build workflow.
 
 ## Ownership
 
@@ -82,46 +78,18 @@ only when multiple implementations actually need the same operations.
 
 | Source | Responsibility |
 | --- | --- |
-| `driver/peripheral/src/imu.rs` | Shared synchronous IMU device contract |
-| `driver/bmi270/` | Chip API and direct IMU contract implementation |
-| `driver/lsm6dso/` | Reusable tagged-FIFO IMU driver |
-| `driver/{bmi270,lsm6dso}/bindings.toml` | Supported resource combinations and implementation IDs |
-| `driver/ubx/` | Reusable M9 protocol driver |
-| `hal/imu/src/api.rs` | Application-facing IMU contract |
-| `hal/imu/src/session.rs` | Session contract implemented on the shared worker |
-| `hal/imu/src/platform/simulation/mod.rs` | Adapter to a coordinated simulation session |
-| `hal/imu/src/platform/mod.rs` | Selected acquisition exports |
-| `hal/imu/src/platform/nuttx/mod.rs` | Normalized acquisition and construction API |
-| `hal/imu/src/platform/nuttx/device.rs` | Ownership, stream metadata and acquisition |
-| `platform/device/src/nuttx/imu.rs` | Concrete IMU construction |
-| `driver/i2c/`, `driver/spi/` | NuttX-only embedded-hal resource adapters |
-| `driver/gpio/` | NuttX GPIO interrupt owner and embedded-hal input |
-| `shared/acquisition/` | Shared worker lifetimes, cancellation and native readiness |
-| `shared/acquisition/src/probe/` | Optional acquisition and I²C/SPI timing |
-| `platform/device/src/nuttx/gnss.rs` | Concrete GNSS construction |
-| `hal/gnss/` | UART acquisition, stream metadata and simulation adapter |
-| `shared/simulation/` | Seeded scenario and logical clock |
-| Platform leaf `profile.toml` | Platform default device and resource data |
-| `tests/profiles/` | Mock, simulation and qualification inputs |
-| `tools/build-support/` | Shared resolution and generic typed generation |
-| `tools/build/` | Build CLI and Cargo orchestration |
+| `driver/peripheral/` | Synchronous device contracts |
+| `driver/bmi270/`, `driver/lsm6dso/`, `driver/ubx/` | Chip protocols and binding declarations |
+| `driver/i2c/`, `driver/spi/`, `driver/gpio/` | NuttX resource adapters |
+| `hal/imu/`, `hal/gnss/`, `shared/acquisition/` | Acquisition, metadata, lifetime and shared readiness |
+| `platform/device/` | Concrete typed construction |
+| `platform/nuttx/<family>/<board>/` | Profiles and BSP resource mappings |
+| `tools/build-support/`, `tools/build/` | Shared validation, generated inputs and build orchestration |
 
-OS adapters stay under the actual OS. Boards using the same sensor share the
-sensor implementation. A board-specific factory is warranted when it implements
-additional behavior beyond supplying bindings. A macOS source can implement the
-capability directly through a native API or a supported external transport.
-Targeting macOS alone does not establish that an IMU source exists.
-
-`driver/i2c` owns reusable NuttX bus access, its ABI glue and qualification.
-`driver/gpio` owns rising-edge GPIO registration, rollback and descriptor access.
-A task-context cleanup-failure hook retains the owner's quarantine policy, including
-on failed setup and Drop. `nxrs-acquisition` owns shared worker/cancellation helpers
-and one NuttX poll/pipe binding for IMU and GNSS. Catalogues supply resolved resources; HALs own acquisition policy; chip drivers consume embedded-hal traits without
-depending on the concrete bus adapter. No macOS or
-Linux I²C backend is required. Host witnesses inject test-only bus operations.
-The root `platform/` directory owns profiles and BSP inputs. The SDK device
-catalogue lives in `platform/device/`. Acquisition policy stays in the HAL. Apps may use the portable catalogue; services
-receive device references and never depend on it.
+Chip drivers depend on resource traits; HALs depend on the shared device contract. Catalogue
+wiring imports concrete drivers. The [HAL
+architecture](hal-platform-architecture.md#source-organization) defines module and native
+ownership.
 
 ## Use existing Rust resource interfaces
 
@@ -268,22 +236,9 @@ full-scale requests. The device is named `imu`, so firmware can access it throug
 `device::imu::imu()`. This single-IMU profile needs no alias;
 `device::imu().open_default(sink)` acquires that same device.
 
-Composition version 1 is the migration boundary for physical sensor profiles.
-Move legacy IMU driver, address and wake settings into the device record,
-and move bus speeds, BSP selection and pins into resources. Replace raw resource
-`kind`/`device` declarations with a supported `binding` and its routing; remove
-their duplicated Kconfig assignments. Move legacy GNSS UART selection and baud
-settings into a UART resource. A sole IMU or GNSS device is
-the default automatically; with multiple devices of a capability, select its
-default through `[aliases]`. The capability HAL owns its acquisition worker stack.
-The resolver rejects unversioned sensor bindings and legacy physical fields
-before SDK setup.
-
-Existing profiles must rename `[roles]` to `[aliases]` and overlay
-`remove-roles` to `remove-aliases`. Old keys fail with migration guidance.
-The resolved graph reports aliases, including inferred single-device defaults.
-Replace experimental `pins`, `pinctrl` and `gpio` fields with the binding's native
-pin settings under the resource's `kconfig` table; retired fields fail with guidance.
+Composition v1 requires declared native resource bindings, devices and aliases. Retired legacy
+resource, pin, role and physical device settings fail resolution with migration guidance. A sole
+device supplies its capability’s default; several require an explicit default alias.
 
 For wired hardware, replace the whole wake table with `kind = "interrupt"` and
 `resource = "imu_irq"`. On DevKit, use the `gpio_irq` resource declaration above;
@@ -362,22 +317,10 @@ profile field changes require a named profile. Declared paths resolve
 against the profile file. Command-line paths resolve against the selected
 workspace root. See [NuttX configuration](build-system.md#nuttx-configuration).
 
-In the current v1 path, the build frontend writes `resolved-profile.json` into the owned build output
-and passes its path to Cargo through `NXRS_RESOLVED_PROFILE`. HAL build scripts
-verify the workspace, target, profile name and input fingerprints before using
-it. NuttX profile builds require this frontend receipt. Explicit host fixtures
-may select a named profile and its declared overlays through `NXRS_PLATFORM` and
-`NXRS_SDK_ROOT`. The composition crate uses one Cargo adapter.
-The driver binding declarations select
-checked-in implementations. Shared build support renders fixed typed I²C/SPI/UART
-resource contracts and an implementation import.
-
-The `resolved-composition` report includes ordered source hashes, field
-provenance, a semantic digest of the normalized graph and target, and a separate
-input fingerprint for the exact profile, overlay, manifest and catalog
-bytes plus the resolver revision. `binding-inputs` preserves each declared
-package's input paths and hashes, including both IMU and GNSS inputs.
-Use this report to inspect the device and resource binding before a build.
+The resolved report records ordered source hashes, setting sources, semantic graph/target
+identity and input fingerprints. `cargo nxrs build` passes the validated `resolved-profile.json`
+and prepared inputs to Cargo. See [build
+preparation](static-device-composition.md#preparation-and-generated-input-handoff).
 
 Apply the following merge rules in order.
 
@@ -460,114 +403,42 @@ The [SPI resource limitations](../driver/spi/README.md) still apply.
 
 ## Construction and Cargo
 
-Composition/overlay version 1 uses the
-[shared preparation and additive driver design](static-device-composition.md#preparation-and-generated-input-handoff).
-IMU and GNSS share the package-discovered generator and use canonical static
-instances in the composition crate. Chip and resource dependencies are selected
-before target compilation through ordinary additive Cargo features.
-The same generator exposes names for native LED, display, touch, audio and camera
-endpoints derived from each capability's existing `device` setting. These accessors
-refer to their HALs' existing static objects. See
-[current device coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints).
+The [shared preparation
+contract](static-device-composition.md#preparation-and-generated-input-handoff) defines typed
+generation, build identity and Cargo selection. The common renderer generates one canonical
+physical object and named accessors per active device. Native endpoints reuse existing HAL
+objects. [Current
+coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints)
+identifies the supported capabilities.
 
-Resolve once to a typed device/resource graph in `nxrs-build-support`. Both the
-CLI and shared Cargo adapter use that resolver. Emit inspectable resolved JSON and
-a semantic configuration digest over the normalized graph, mode and target.
-Keep an additional input fingerprint covering ordered source content hashes,
-binding schemas and resolver/emitter revision in the build/cache identity.
-Equivalent graphs share a semantic digest even if input spelling differs.
-Input/order changes still invalidate source-derived outputs through the input
-fingerprint. A common resource renderer generates canonical IMU/GNSS instances
-and accessors into an immutable pre-Cargo handoff. The generic composition
-adapter verifies its identity and hashes before copying the generated files to
-the package's OUT_DIR. Shared validation checks endpoint identity and aliases;
-the renderer validates identifiers and escapes literal values.
-There are no per-HAL emitters, Rust projection schemas or model-enum matches.
-
-Cargo resolves dependencies before running package adapters. Renamed optional
-NuttX dependencies in the catalogue register chip drivers. Catalogue-owned
-`resource-features` maps bus kinds to ordinary features. The frontend derives
-required chip/resource features only for consumed capabilities and verifies the
-result through Cargo's actual target graph. Native preparation compiles only
-selected helpers. Build scripts cannot enable optional dependencies. Feature
-activation uses declared Cargo edges, including aliases and workspace inheritance;
-a transitive catalogue without an addressable feature edge fails with a direct
-dependency diagnostic. Measure build cost separately from linked firmware size.
-
-A product workspace can select its own catalogue with
-`workspace.metadata.nxrs.device-catalogue`. Local path driver packages and
-workspace-inherited paths use the same discovery, generation and receipt
-validation as SDK packages. See the [composition guide](../platform/device/README.md).
-
-Retain `NXRS_PLATFORM` for explicit host Cargo fixtures and `NXRS_SDK_ROOT` for
-detached consumers. NuttX products use `cargo nxrs build` with their manifest. Ad hoc CLI
-overlays are normalized into a per-build resolved-profile file under the owned
-output directory, passed to HAL build scripts through the
-`NXRS_RESOLVED_PROFILE` input. If combined with a named profile, identities must
-agree. Validate the file version, both fingerprints and target by re-resolving
-the recorded inputs. Retain all input paths for Cargo rebuild tracking. Write
-atomically and never rewrite source profiles.
-Equivalent input selections through either entry point must produce the same
-typed graph and digest. Invalid/stale selections fail before native compilation.
-
-IMU/GNSS named accessors refer to per-device static objects; default aliases
-select among those objects. Their HALs own acquisition and cleanup. Contract-only
-builds retain explicit unavailable factories. Test fixtures require an explicit
-profile or test injection.
-Selected exports remain named and factory-local. Generated wiring needs audit
-coverage and cannot introduce OS branches into shared algorithms.
+Driver bindings use renamed optional path dependencies registered in the catalogue. Additive
+chip and resource features follow consumed capability requirements. The registered BSP mapping
+produces effective Kconfig and concrete endpoints from the same resource selection. The
+[composition README](../platform/device/README.md) demonstrates registration and product-owned
+catalogues. Verify resolved graph and linked target closure before claiming unused drivers are
+excluded.
 
 ## Simulation and other operating systems
 
-Simulation uses a separate profile with `composition.mode = "simulation"`.
-Hardware profiles reject simulated sources. Simulation profiles reject physical
-device claims. Mixed fault-injection images use separately classified test-only
-qualification profiles with `mode = "qualification"`, admitted only for an
-application marked `package.metadata.nxrs.qualification-only = true`. An overlay
-cannot change the mode. Independent scripted fixtures keep their named qualification entry points.
+A simulation profile selects `composition.mode = "simulation"`; hardware profiles reject
+simulated sources. Mixed fault injection uses an explicit `mode = "qualification"` test entry
+marked `qualification-only`. Overlays cannot change mode.
 
-The coordinated engine owns logical time, seeded scenario state and stable event
-ordering. HAL endpoints project the same world into IMU, GNSS and other supported
-observations. Put OS-independent engine behavior in `shared/simulation` and keep
-capability mappings in their HALs. Product wiring supplies scenario configuration.
-Factories obtain one owned simulation session through a platform-local runtime
-factory, with explicit lease/refcount and reset-after-join rules. Tests can pass
-an explicit session. The runtime factory must never return unrelated per-HAL
-clocks or retain mutable scenario state across completed runs.
+The shared simulation engine owns seeded scenario state and logical time. Its HAL endpoints
+observe the same scenario with exclusive leases, stable event keys, bounded loss and
+reset-after-join behavior. Time starts after expected endpoints register. Independent app
+workers still follow OS scheduling, so deterministic observations alone do not prove
+deterministic application execution.
 
-Readiness barriers must register all expected endpoints before time advances.
-Delivery uses stable event keys and bounded acknowledgement, cancellation and
-loss policies. Seeded samples alone do not make application execution
-deterministic. The event-demo supplies monotonic elapsed time to its pause,
-resume and stop schedule. A focused test supplies logical times and compares
-the ordered control decisions across different wake sequences. A test-only
-harness also advances the seeded source, injects normalized device messages
-through the IMU/GNSS stream inputs, exercises pause/resume, and compares
-FusionService transcripts and loss counters under reversed producer wake
-orders. Its bounded sequencer admits messages in canonical EventKey order and
-acknowledges each service result. Production service inboxes follow arrival
-order, so this evidence covers canonical admission only. The normal simulation
-workers remain wall-paced. Report deterministic source playback separately
-from deterministic application behavior until independent worker scheduling
-and end-to-end deadlines are qualified.
-Existing independent mock-session tests remain explicit fixture tests.
+```sh
+cargo nxrs build event_demo-simulation
+target/build/event_demo-simulation/cargo/release/event-demo
+```
 
-The `simulation` host profile declares a seed and the IMU and GNSS endpoint IDs.
-Run the existing navigation demo with `cargo nxrs build event_demo-simulation`
-and then `target/build/event_demo-simulation/cargo/release/event-demo`.
-One wall-paced logical clock starts after both endpoints register. They observe
-the same seeded east–west trajectory. Each endpoint is exclusive and uses a
-bounded drop-oldest queue with observable sequence gaps. A test harness can own
-a `Simulation` directly and advance it in integer microseconds.
-The independent scripted mocks remain available through the qualification
-profiles. Determinism covers generated observations and their event keys.
-The event-demo's services still use host scheduling.
+Native host providers may supply the same contracts through OS APIs when supported. See [device
+emulation](../website/guide/emulation.md) for higher and lower test boundaries.
 
-A native macOS or Linux source may satisfy an alias directly through an OS API.
-It supplies the same HAL contract and validates its own binding schema. Bus-based
-drivers are used where the source actually offers those operations. Platform
-selection must fail required-capability validation when no supported source is
-configured.
+[Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/peripheral-composition.md#simulation-and-other-operating-systems).
 
 ## Interrupts, protection and qualification
 
@@ -593,23 +464,10 @@ bus timing, physical IRQ wiring or worst-case device latency.
 
 ## Sources and compatibility boundaries
 
-Zephyr supplies the device-description, binding and overlay concepts. Its sensor
-drivers implement a common API. Nxrs IMU drivers similarly implement a shared
-synchronous device contract while retaining chip-specific APIs. HALs own managed
-acquisition and resource lifetime. These are deliberate implementation
-choices. [Zephyr bindings](https://docs.zephyrproject.org/latest/build/dts/bindings.html),
-[overlays](https://docs.zephyrproject.org/latest/build/dts/intro-input-output.html),
-[Kconfig relationship](https://docs.zephyrproject.org/latest/build/dts/dt-vs-kconfig.html),
-[sensor API](https://docs.zephyrproject.org/latest/hardware/peripherals/sensor/index.html).
-
-Rust's embedded ecosystem supplies portable I/O contracts. Resource configuration
-and capability lifecycle stay in Nxrs.
-[embedded-hal](https://docs.rs/embedded-hal/1.0.0/embedded_hal/),
-[SPI ownership](https://docs.rs/embedded-hal/1.0.0/embedded_hal/spi/index.html),
-[GPIO waits](https://docs.rs/embedded-hal-async/1.0.0/embedded_hal_async/digital/trait.Wait.html).
-
-Protected execution and user-level interrupt handling require OS-specific
-mechanisms and measurement. QNX demonstrates a userspace-driver model, but its
-interrupt service threads do not establish NuttX latency or ABI compatibility.
-[NuttX protected builds](https://nuttx.apache.org/docs/latest/guides/protected_build.html),
-[QNX interrupt handling](https://qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.getting_started/topic/s1_inter_Handling.html).
+Composition borrows bindings, overlays and aliases from [Zephyr
+devicetree](https://docs.zephyrproject.org/latest/build/dts/bindings.html). NuttX continues to
+own BSP configuration and registration. Reuse
+[embedded-hal](https://docs.rs/embedded-hal/1.0.0/embedded_hal/) for bus and pin semantics and
+Rust std for ordinary I/O. [Protected NuttX
+execution](https://nuttx.apache.org/docs/latest/guides/protected_build.html) requires explicit
+native ABI and timing qualification.

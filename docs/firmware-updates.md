@@ -176,65 +176,11 @@ preserved bits and repeated handoff; it does not qualify reset timing.
 
 ## Physical update trials
 
-Trial health requires capture, authenticated full-image write completion and
-any configured real-frame inference within five seconds. Consuming retirement
-joins TLS, camera and detection; the product then disconnects/stops/joins Wi-Fi,
-acquires its quiet owner, confirms and verifies Stable, resumes, and cancels the
-watchdog. Expired health or any failure prevents cancellation. A resume failure
-after confirmation cannot undo Stable metadata. After confirmation, the product
-reboots once into the verified Stable image. Normal startup then loads saved
-Wi-Fi settings, renews TLS enrollment and starts a fresh listener and camera
-pipeline. This avoids carrying network and capture state across confirmation.
-The startup profile has a separate signed-image class to exclude legacy
-candidates that cancel the deadline. Reversible unprotected ESP32-S3 qualification
-has passed Stable autostart and a changed-code Trial: joined confirmation, fresh
-TLS enrollment, camera/inference reacquisition and 200 seconds of sampled
-progress, with confirmed primary-image readback. A credential-input failure also
-led to restart and reversion to the previous confirmed image, verified by primary
-readback and 200 seconds of recovered TLS/inference progress. A single-core
-WROOM follow-up left commissioning incomplete with a 70-second test watchdog
-budget. With USB serial closed, a test loader recorded reset code `0x10`
-(RTC watchdog system reset) at entry to the first boot after the trial and
-recorded selection of the confirmed baseline. Primary flash readback verified
-the full signed baseline and its confirmation flag.
-Separately, after joining camera/TLS/detection and stopping Wi-Fi,
-the unprotected target staged a 2,000,000-byte prefix of its own signed image
-from the primary device into the inactive slot. Pending readback, subsequent
-Trial confirmation, confirmed primary readback and 200 seconds of recreated
-TLS/inference progress passed. A reset after one completed 256-byte staging
-write and readback left the rest of the checked prefix and trailer erased and
-the confirmed primary unchanged; TLS/inference recovered. Full 16 MiB restoration,
-digest verification and ordinary-camera recovery passed after each experiment.
-In the single-core, unencrypted WROOM campaign, a test MCUboot build
-injected one software reset during the forward swap and one during reversion. Each
-reset followed the primary-slot erase for the second 256 KiB swap block and
-preceded the copy from scratch. Both swaps resumed from the primary trailer. The bootloader
-selected trial `0.0.2` after the forward swap and confirmed `0.0.1` after
-reversion. Flash readback verified both signed images and the primary
-confirmation flag. The original 16 MiB flash was restored and verified.
-Two USB hub cycles at the erase trigger recorded erase completion and
-`USB_UART_CHIP_RESET`. A separate ROM diagnostic left the hub port off for
-12 seconds. The WROOM's RTC counter advanced by 13.44 seconds over 13.43
-seconds of host time, including reconnect. This setup kept the RTC domain
-powered despite the hub reporting the port off. Testing interrupted erase or
-programming requires a switch on the board's actual power supply and a
-measured rail drop. Physical bus quiescence and encrypted-write timing also
-remain unqualified.
-The separate `joined-update` qualification binary reuses the camera composition,
-then stages a complete externally supplied image after successful resource
-retirement. Build it with the startup profile and `build.sh --bin joined-update`;
-the ordinary camera binary contains no update receiver. Its trusted-USB frame is
-`NXUP`, a big-endian 32-bit length, the signed container, then `DONE`. Wait for
-`NXRS_UPDATE_READY` before the header and `NXRS_UPDATE_ACK offset=0` before data.
-Send at most 32 bytes before each `NXRS_UPDATE_RX` acknowledgement; each
-`NXRS_UPDATE_ACK` separately confirms the previous stager write/readback.
-Send `DONE` after the final write acknowledgement. Input waits have ten-second
-fragment and 300-second overall deadlines; native flash calls are synchronous.
-Successful staging requests a trial but does not authenticate the image;
-MCUboot checks signatures, class and counter on reboot. This is a temporary
-qualification tool, not network OTA delivery.
-The USB qualification reader returns at `NXRS_STARTUP_CONFIRMED`, preserving
-the next pipeline's CSR for a new enrollment reader on the same serial connection.
+A trial confirms only after capture, authenticated full-image write completion and any configured real-frame inference within five seconds. Join TLS, camera, detection and Wi-Fi before quiet flash operations. A failed check leaves the watchdog armed. Once Stable is verified, reboot into the confirmed image and start with fresh acquisition and enrollment.
+
+Reversible single-core WROOM tests verified successful trial confirmation, rollback on failed startup, interrupted staging and reset during forward and reverse swaps. Flash readback and resumed TLS/video/inference checked the original and candidate images. Power removal during erase/program and encrypted-write timing require separate hardware qualification. The USB staging tool is a qualification fixture; ordinary OTA uses the network path below.
+
+[Original measurements and test details](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/firmware-updates.md#physical-update-trials).
 
 ## OTA delivery
 
@@ -246,22 +192,7 @@ and Wi-Fi, quiesces the radio, stages through `hal/boot`, requests a trial and
 checks Pending. MCUboot authenticates the image after reset. A failed transfer
 does not request a trial; an unauthentic image is rejected by MCUboot.
 
-On the single-core, unencrypted WROOM, the gateway committed a 1,832,836-byte
-signed `home-cam` update over mutual TLS with an initially erased secondary slot.
-The candidate changed JPEG quality from 81 to 65. The test decoded camera
-frames directly over mutual TLS and observed fresh PICO results during trial,
-after confirmation, and after a separate reboot. The new JPEG quantization
-tables persisted across the reboot. Flash readback verified signed `0.0.2`
-and its primary confirmation flag before and after reboot. The original
-16 MiB flash was restored and verified.
-
-The WROOM also recovered from mutual-TLS disconnects after the sender sent
-64 KiB of the image and after the camera returned `NXOK` for the full image
-but before `CMIT`. Video and PICO observations advanced in the same boot
-after each disconnect. Full-slot readback matched the confirmed primary and
-an erased secondary. After the reboot used for readback, a fresh upload
-confirmed signed `0.0.2` and resumed video and PICO observations. The original
-16 MiB flash was restored and verified.
+Physical tests on the unencrypted single-core WROOM verified signed image installation, confirmation and persistent changes after reboot. Disconnects before commit preserved the confirmed primary and the running video pipeline; subsequent upload succeeded. [Recorded OTA trials](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/firmware-updates.md#ota-delivery).
 
 The default startup profile uses network enrollment below. Stop and join the
 normal ingest owner, then run `nxrs-camera-ingest INGEST_JSON --require-camera-tls

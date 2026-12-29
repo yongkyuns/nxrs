@@ -61,74 +61,15 @@ supply the hardware and OS resources it can use.
 
 ### Networking
 
-Use `std::net` once the target has a configured IP interface. Send to the
-address your application or configuration supplies. This example opens an
-ephemeral local UDP socket and sends one datagram.
-
-```rust
-use std::io;
-use std::net::{SocketAddr, UdpSocket};
-
-fn send_ready(peer: SocketAddr) -> io::Result<usize> {
-    let socket = UdpSocket::bind("0.0.0.0:0")?;
-    socket.send_to(b"ready", peer)
-}
-```
-
-Rust `std` calls POSIX `sendto`. NuttX routes the datagram through its IP
-stack and the selected network interface. If the link is Wi-Fi, its HAL
-handles setup and association separately. A successful send reports local
-acceptance. Your protocol decides whether a reply or retry is needed.
-The [networking guide](io.md#networking) has a runnable loopback example.
+`std::net::UdpSocket::send_to` calls POSIX `sendto`. NuttX routes the datagram through its IP stack and selected interface. Wi-Fi association belongs to its HAL. Local send completion is distinct from peer acknowledgement. See the runnable [networking example](io.md#networking).
 
 ### UART
 
-Once a UART has been configured and opened, the code that reads its bytes
-can take an ordinary Rust `Read` handle. For example, a protocol with a
-four-byte reply can use this helper with a configured blocking stream.
-
-```rust
-use std::io::{self, Read};
-
-fn read_reply(port: &mut impl Read) -> io::Result<[u8; 4]> {
-    let mut reply = [0; 4];
-    port.read_exact(&mut reply)?;
-    Ok(reply)
-}
-```
-
-For a UART-backed `File`, Rust uses POSIX `read` and NuttX dispatches through
-its virtual filesystem (VFS) to the serial driver. Baud rate and line settings
-belong to device setup. In the GNSS path, the profile selects the UART and
-the HAL configures it through a private `termios` binding. Its worker waits
-for input and the UBX driver parses the receiver’s messages. An application
-using the GNSS HAL receives typed events. Code that handles a raw stream
-still owns framing and its policy for timeouts or partial reads.
-See [NuttX device access](../../docs/nuttx-device-access.md) for these two paths.
+A configured UART can be read through an ordinary `File` and Rust `Read`. NuttX VFS dispatches the read to the serial driver. For GNSS, the HAL owns UART setup and readiness, while the UBX driver parses messages. Applications use typed events. See [NuttX device access](../../docs/nuttx-device-access.md).
 
 ### Storage
 
-If you need to append to an ordinary file, use `std::fs` and `std::io`.
-Pass a path on a mounted, writable filesystem.
-
-```rust
-use std::fs::OpenOptions;
-use std::io::{self, Write};
-use std::path::Path;
-
-fn append_record(path: &Path, record: &[u8]) -> io::Result<()> {
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    file.write_all(record)
-}
-```
-
-Rust opens and writes through the C/POSIX interface. NuttX VFS resolves
-the path and the filesystem writes to its backing storage. The application
-chooses the file and record format. If records must survive a reset, choose
-a synchronization point, such as `File::sync_all` on a supported filesystem,
-and check that behavior on the target. Use `media_recording::recording::record_file`
-when you need bounded frame records and rollback after a partial write.
-[Files and storage](io.md#files-and-storage) also covers settings records.
+Use `std::fs` and `std::io` for ordinary file operations. NuttX VFS selects the filesystem and backing storage. The caller owns record format and synchronization policy, including durability after reset. See [Files and storage](io.md#files-and-storage).
 
 ### IMU
 
@@ -182,27 +123,7 @@ the same interface with a simulated LED.
 
 ### Threads
 
-Use `std::thread` when work needs to run independently. The application
-owns the work and decides when to wait for it. In this one-shot example, the
-worker returns the sum of four bytes and the caller joins it for the result.
-
-```rust
-use std::{io, thread};
-
-fn sum_in_worker(bytes: [u8; 4]) -> io::Result<u32> {
-    let worker = thread::Builder::new()
-        .name("sum".into())
-        .spawn(move || bytes.into_iter().map(u32::from).sum())?;
-    worker.join().map_err(|_| io::Error::other("worker panicked"))
-}
-```
-
-Rust creates the native thread with `pthread_create`. NuttX schedules it
-according to the target policy. Rust uses `pthread_join` to wait for its exit
-and returns the worker’s result to the caller. For a long-lived worker, define
-what wakes it, how it learns to stop, and when the owner joins it. Include its
-stack in the RAM budget. [Services and concurrency](services.md) shows that
-lifecycle with a bounded inbox.
+`std::thread::Builder` starts a worker through the native pthread interface. NuttX schedules it; `join()` waits for its result. The worker owner sets its explicit stack budget and defines how work, cancellation and completion are delivered. [Services and concurrency](services.md) demonstrates a bounded worker.
 
 ## Concurrency
 
@@ -238,8 +159,4 @@ The [source ownership reference](../../docs/architecture.md) and [HAL architectu
 
 ## Developing and testing
 
-Begin with host execution and component tests. Build the same application model for a selected NuttX configuration, then test device access and resource use on the target. Existing tests cover host behavior, simulator/QEMU execution, and on-board performance and memory use.
-
-Host execution checks portable behavior. Target compilation and ABI checks establish a different boundary; on-board measurements establish the timing and resource behavior of an actual configuration. Keep those results distinct when choosing a component.
-
-Continue with [Choose an interface](interfaces.md) for the API map or [Services and concurrency](services.md) for a complete worker. [Why NXRS?](motivation.md) explains the design choices, and [Current status](status.md) links implementation and validation evidence.
+Begin with [host setup](getting-started.md), then build the same application model for [NuttX](firmware.md). Use [Testing and debugging](testing.md) to choose the host, emulator or physical test that covers your next change.

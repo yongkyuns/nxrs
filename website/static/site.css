@@ -96,10 +96,12 @@ html[data-theme=dark] .theme-dark{display:block!important}
 .imu-demo iframe,.camera-demo iframe{border-radius:8px}
 .reference-note{font-size:.76rem;color:var(--muted);background:var(--surface-soft);padding:.8rem 1rem;border-radius:8px;margin-bottom:1.5rem}
 .prose .reference-topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.25rem 1rem}
-.reference-list{display:grid;gap:.6rem;margin-top:2rem}
-.reference-list>a{display:flex;flex-direction:column;text-decoration:none;color:var(--ink);padding:.85rem 1rem;border:1px solid var(--line);border-radius:9px}
-.reference-list>a:hover{border-color:var(--sky)}
-.reference-list span{font-size:.82rem;color:var(--muted);line-height:1.5;margin-top:.3rem}
+.reference-list{display:grid;margin-top:.8rem}
+.reference-list>a{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:.75rem;text-decoration:none;color:var(--ink);padding:.55rem 0;border-bottom:1px solid var(--line)}
+.reference-list>a:hover strong{text-decoration:underline;color:var(--blue)}
+.reference-list span{font-size:.82rem;color:var(--muted);line-height:1.5}
+.reference-category summary{cursor:pointer}
+@media(max-width:600px){.reference-list>a{grid-template-columns:1fr;gap:.15rem}}
 .prose .api-catalog th[scope=row]{background:transparent;font-weight:500}
 .prose .api-catalog th[scope=row] code,.prose .api-catalog td:nth-child(2) code{white-space:nowrap}
 .prose .api-catalog td:last-child{min-width:180px}

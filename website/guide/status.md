@@ -16,23 +16,7 @@ Before choosing NXRS for a product, check the exact behavior your design depends
 
 ## Completed validation
 
-Existing validation includes host unit and integration tests, target build and ABI checks, firmware execution in the NuttX simulator and QEMU, and on-board evaluations. Measurements cover channel/event delivery, stacks, heap use, image size, and application workloads.
-
-| Area | Tests and results |
-| --- | --- |
-| Rust/NuttX integration | [Standard-library integration](../../docs/nuttx-std.md) |
-| Application and component behavior | [Repository test index](../../tests/README.md) |
-| Simulator execution | [NuttX simulator](../../docs/nuttx-sim.md) |
-| Emulated target execution | [NuttX QEMU](../../docs/nuttx-qemu.md) |
-| Event delivery | [Channel performance](../../docs/std-channel-performance.md) |
-| Resource use | [Memory and image size](../../docs/rust-std-footprint.md) |
-| Multicore diagnostic timing | [Physical CoreS3 shared SYSTIMER measurements](../../docs/nuttx-memory-qualification.md#shared-esp32-s3-diagnostic-clock) |
-| Recorded camera and navigation workloads | [Home Cam processor-in-the-loop](../../tests/nuttx-std/camera-pil/README.md), [Cortex-M33 recorded navigation](../../tests/nuttx-std/tracker-sim/README.md#cortex-m33-stack-and-navigation-regression) |
-| Reference comparisons | [Same-board RTOS results](../../docs/rtos-comparison.md) |
-
-Start with the [performance guide](performance.md) to distinguish a result summary, a measurement method and a historical report. Each report records its tested configuration. Application-specific results are linked from [Examples](examples.md).
-
-The [characterization campaign](../../tests/rtos-characterization/README.md) adds controlled messaging, memory, progress, and lifecycle observations. Read the results' source/image/configuration scope when using them. Historical reports retain their original cohorts; a later source change is not automatically covered by an earlier physical run.
+Use the [test index](../../tests/README.md) to locate the relevant host, ABI, emulator and hardware checks. The [performance guide](performance.md) links measured delivery, resource and application results. These are tied to the tested image and environment; qualify the actual workload before making a deployment claim.
 
 ## Target configuration
 
@@ -44,9 +28,9 @@ Run `cargo nxrs platforms` in the NXRS checkout to list the platform families. T
 | --- | --- | --- |
 | `linux`, `macos`, `windows` | Native host development and implemented host providers | OS-specific capability availability and prerequisites |
 | `wroom` | ESP32-S3 WROOM/Freenove NuttX products | The selected product, peripherals, memory, and boot configuration |
-| `cores3` | M5Stack CoreS3 NuttX configuration | Physical shared-clock validation passed. Recorded-video tests measured 6.34–9.97 decoded FPS with detection against a 10 FPS goal. Check the selected camera, sensor module and wiring. |
-| `pico2w` | Pico 2 W / RP2350 NuttX configuration | Recorded-frame TCP loopback and Wi-Fi video at steady 17 FPS passed on hardware. The corrected recorded-navigation path passes the Cortex-M33 emulator. A complete physical Pico navigation run remains open. |
-| `nrf5340` | nRF5340 DK application-core NuttX link qualification | Rust std cross-link and hard-float ABI passed. Nordic boot, radio, RTC and peripheral operation await qualification. |
+| `cores3` | M5Stack CoreS3 NuttX | Check the selected peripherals, wiring and [on-board tests](../../docs/m5stack-cores3.md). |
+| `pico2w` | Pico 2 W / RP2350 NuttX | Check the selected radio, sensor and [firmware tests](../../tests/README.md). |
+| `nrf5340`, `nrf52840` | Nordic NuttX | Cross-link and emulator fixtures exist; physical radio, sensors and power require device qualification. |
 | `web` | Emscripten thread qualification | Worker/thread setup; hardware HALs remain unbound |
 
 The ESP32-S3 and ARM QEMU profiles are explicit qualification inputs, separate from board-family defaults. Browser threading is a separate execution path from a stock `wasm32-unknown-unknown` build; blocking firmware entry points do not run on the browser UI thread. See [Browser threads](../../docs/browser-threads.md).
