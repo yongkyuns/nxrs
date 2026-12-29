@@ -83,6 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs libncurses-dev zlib1g-dev cmake
+          python -m pip install kconfiglib==14.1.0
           rustup component add rust-src --toolchain 1.100.0
           SDK="$PWD/target/emsdk"
           "$SDK/emsdk" install 7.0.1
