@@ -86,6 +86,19 @@ class WebsiteBuildTests(unittest.TestCase):
         self.assertTrue(all(x['url'].startswith(('/guide/', '/reference/')) for x in data))
         self.assertTrue(any('shutdown' in x['text'] for x in data))
 
+    def test_archive_search_uses_title_without_historical_text(self):
+        config = self.root / 'website/site.json'
+        data = json.loads(config.read_text())
+        data['reference_groups'] = [{'title': 'Archive', 'archive': True, 'pages': ['a.md']}]
+        config.write_text(json.dumps(data))
+        build.Site(self.root).build(self.out)
+        entries = json.loads((self.out / 'search.json').read_text())
+        archived = next(page for page in entries if page['url'].endswith('/reference/a/'))
+        self.assertEqual(archived['title'], 'Reference')
+        self.assertEqual(archived['text'], '')
+        self.assertEqual(archived['headings'], '')
+        self.assertIn('More text.', (self.out / 'reference/a/index.html').read_text())
+
     def test_safe_output_ownership(self):
         self.out.mkdir(); sentinel = self.out / 'important.txt'; sentinel.write_text('keep')
         with self.assertRaises(ValueError): build.Site(self.root).build(self.out)

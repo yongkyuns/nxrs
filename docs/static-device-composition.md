@@ -197,32 +197,7 @@ and whole-product resource measurements remain separate from the naming API.
 
 ## Current implementation and migration boundary
 
-The baseline inspected for this decision is
-[`15f547594512528db7cae43a7bd1293ee54668e3`](https://github.com/yongkyuns/nxrs/commit/15f547594512528db7cae43a7bd1293ee54668e3).
-Recheck the implementation branch before changing it.
-
-| Area | Baseline | Accepted target |
-| --- | --- | --- |
-| HAL host work | Local `build.rs`, IMU `build/emit.rs`, GNSS inline emission | Declarative HAL metadata processed by shared build tooling |
-| Resolver | Capability/model-specific projections and sibling binding-file inclusions | Package-discovered schemas and generic validated rendering |
-| IMU dependencies | Both sensor drivers are unconditional NuttX dependencies | Ordinary optional dependencies selected for required implementations |
-| IMU construction | One generated `MODEL`, `BINDING` and `STACK_BYTES`, then a model match | Concrete binding and instance declaration for each configured device |
-| IMU ownership | One global `OWNED`, including IRQ failure paths | Ownership and fault state per canonical device |
-| Public lifetime | `Imu` represents an active acquisition session | Permanent device identity plus the existing session lifecycle |
-
-See the baseline [IMU build script](https://github.com/yongkyuns/nxrs/blob/15f547594512528db7cae43a7bd1293ee54668e3/hal/imu/build.rs),
-[emitter](https://github.com/yongkyuns/nxrs/blob/15f547594512528db7cae43a7bd1293ee54668e3/hal/imu/build/emit.rs), [manifest](https://github.com/yongkyuns/nxrs/blob/15f547594512528db7cae43a7bd1293ee54668e3/hal/imu/Cargo.toml),
-[sensor modules](https://github.com/yongkyuns/nxrs/blob/15f547594512528db7cae43a7bd1293ee54668e3/hal/imu/src/sensors/mod.rs),
-[NuttX factory](https://github.com/yongkyuns/nxrs/blob/15f547594512528db7cae43a7bd1293ee54668e3/hal/imu/src/platform/nuttx/mod.rs),
-[device owner](https://github.com/yongkyuns/nxrs/blob/15f547594512528db7cae43a7bd1293ee54668e3/hal/imu/src/platform/nuttx/device.rs),
-[IRQ owner](https://github.com/yongkyuns/nxrs/blob/15f547594512528db7cae43a7bd1293ee54668e3/hal/imu/src/platform/nuttx/irq.rs),
-[session API](https://github.com/yongkyuns/nxrs/blob/15f547594512528db7cae43a7bd1293ee54668e3/hal/imu/src/api.rs), and
-[composition resolver](https://github.com/yongkyuns/nxrs/blob/15f547594512528db7cae43a7bd1293ee54668e3/platform/build-support/src/composition.rs).
-At that baseline, the IMU projection selected only the default alias despite the
-device map allowing multiple records. The current IMU generator and runtime
-implement simultaneous named instances; the table retains the migration baseline.
-A constant model match may optimize away; these source facts alone do not prove
-that both drivers remain in the linked firmware.
+The current IMU and GNSS paths use a shared renderer, driver-owned bindings, additive dependencies and named canonical instances. Earlier local emitters, model-enum tables and HAL-wide device guards were migration baselines. Extend the shared mechanism and preserve the current per-instance lifecycle and dependency boundaries. [Original design comparison](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/static-device-composition.md#current-implementation-and-migration-boundary).
 
 ## Source and build ownership
 

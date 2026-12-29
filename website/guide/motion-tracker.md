@@ -101,19 +101,7 @@ of these owners and joins their workers at shutdown.
 
 ### Sensor and diagnostic streams
 
-For direct live delivery on the physical CoreS3, Motion Tracker sends ordered
-sensor measurements and system logs through its communications worker. Sensor acquisition tasks deliver
-typed observations with sequence numbers and timestamps. The BLE capture pool
-reserves up to 44 KiB of requested heap, including pool control storage. With
-two 100 Hz IMUs, 2 Hz GNSS and temperature logging, CoreS3 reserves 992 capture
-slots. Latest observations provide the low-rate summaries. The navigation
-module encodes full-rate BLE export as Protobuf sensor batches and dashboard
-and collector summaries as JSON.
-
-Tasks format diagnostic text locally through `log` and `libc::syslog()`.
-NuttX stores it in a 4,096-byte RAMLOG ring. The communications worker reads
-admitted log chunks and encodes them using the logging service's separate
-Protobuf schema.
+The firmware exports raw observations and fused position through the [navigation telemetry contract](../../service/navigation/README.md). The Paired Phone receives the compact position stream and responds to map requests over the authenticated simulated BLE connection. Raw sensor recording, native system logging, pacing and offline retention belong to the same communications owner. For real deployment and diagnostic budgets, see [Motion Tracker runtime](../../app/motion-tracker/README.md#system-logs-through-telemetry) and [Logging and telemetry](logging-telemetry.md).
 
 <figure class="architecture-art architecture-art--compact" id="tracker-telemetry-flow">
   <picture>
@@ -125,79 +113,18 @@ Protobuf schema.
   <figcaption>Protobuf log streaming on CoreS3 shares the existing communications worker and transport. <a href="../../docs/assets/nxrs-motion-tracker-telemetry.svg">Open the telemetry diagram</a>.</figcaption>
 </figure>
 
-The worker services sensor batches and due summaries before offering logs. It
-reads up to 96 bytes only after admission succeeds, at most ten times per second.
-The framed Protobuf record occupies at most 113 bytes, and the current allowance
-carries up to 960 raw log bytes per second. BLE peers negotiate this format and
-compatible TLS collectors opt in. Each chunk goes to one eligible peer. An
-in-flight log frame can delay a newly ready sensor batch until the frame finishes
-or its stream is retired. Congestion can overwrite older logs in RAMLOG. The physical radio latency of direct BLE diagnostic streaming remains unmeasured.
-
-See [Motion Tracker system logs](../../app/motion-tracker/README.md#system-logs-through-telemetry),
-[the sensor export and log wire contracts](../../service/navigation/README.md#diagnostic-byte-stream),
-and [system logging](../../os/docs/syslog.md) for detailed limits and peer behavior.
-
-On the default CoreS3 profile, an available SD card also supports persistent
-logging. The full-rate gateway mode shares bounded delivery between Protobuf
-measurements and native system logs. An optional storage worker owns the rotating
-journal and hands synchronized batches to the same communications owner. See
-[Logging and telemetry](logging-telemetry.md) for composition, retention and
-acknowledged upload after reconnect.
-
 ### Follow the profile
 
-The quick [browser qualification profile](../../tests/profiles/esp32s3-esp-emu-tracker.toml)
-inherits the [modeled devices](../../tests/profiles/esp32s3-qemu-tracker-devices.toml)
-and [H4 dashboard configuration](../../tests/profiles/esp32s3-qemu-tracker-dashboard.toml).
-The DevKit proxy uses the same [CoreS3 sensor wiring and device declarations](../../platform/nuttx/esp32s3/cores3/profiles/gnss-imu.overlay.toml) and [dual-IMU and battery settings](../../platform/nuttx/esp32s3/cores3/profiles/dual-imu-battery.overlay.toml). A [fixture overlay](../../tests/nuttx-std/tracker-sim/devkit-bus.overlay.toml) changes the bus to the modeled lower half and the GNSS peer baud rate. The two BMI270 devices retain separate addresses and the physical board’s named aliases.
+The [browser profile](../../tests/profiles/esp32s3-esp-emu-tracker.toml) reuses the CoreS3 sensor declarations through [fixture overlays](../../tests/nuttx-std/tracker-sim/devkit-bus.overlay.toml). Two BMI270 devices at `0x69` and `0x68` retain their logical aliases. The modeled I²C controller registers `/dev/i2c0`, GNSS uses `/dev/ttyS1`, and the BLE H4 model uses UART2. NuttX also registers the display and input endpoints.
 
-```toml
-[resources.sensor_bus]
-binding = "qemu_i2c"
-frequency = 400000
-
-[devices.onboard]
-compatible = "bosch,bmi270"
-bus = "sensor_bus"
-address = 0x69
-wake = { kind = "periodic" }
-
-[devices.imu]
-compatible = "bosch,bmi270"
-bus = "sensor_bus"
-address = 0x68
-wake = { kind = "periodic" }
-
-[aliases]
-imu = "onboard"
-imu_secondary = "imu"
-```
-
-The [BSP mapping](../../platform/nuttx/esp32s3/wroom/resources/esp32s3-devkit.toml) translates
-`qemu_i2c` to `/dev/i2c0` and native `CONFIG_I2C_DRIVER`. The UART binding
-selects `/dev/ttyS1` for GNSS, and the dashboard profile enables the
-`CONFIG_BLUETOOTH_UART_SHIM` H4 controller on UART2. The profile also selects
-`/dev/input0` and `/dev/spi2` for touch and display. The build combines these
-requirements with the board defconfig and validates the resolved `.config`.
-
-In the current [application runtime](../../app/motion-tracker/src/runtime.rs),
-Rust code opens the same logical devices regardless of the board wiring.
+The same [application source](../../app/motion-tracker/src/runtime.rs) accesses the primary and secondary sensor:
 
 ```rust,ignore
 let primary = device::imu();
 let secondary = device::imu::secondary();
 ```
 
-The sensor composition opens these references through the IMU HAL, wiring the
-portable endpoints shown above.
-
-On the [physical CoreS3 profile](../../platform/nuttx/esp32s3/cores3/profiles/m5stack-cores3-dual-imu.toml),
-the default and secondary logical devices still select addresses `0x69` and `0x68`.
-The [board baseline](../../platform/nuttx/esp32s3/cores3/profile.toml) selects the actual I²C0
-controller and its SDA/SCL pins. The NuttX BSP initializes the hardware and
-registers the endpoint. The browser fixture uses a modeled `i2c_master_s` lower
-half, and the BLE connection uses UART2 rather than the physical radio.
-The [IMU bus tutorial](sensor-bus.md) follows each I²C transaction in detail.
+The [physical profile](../../platform/nuttx/esp32s3/cores3/profiles/m5stack-cores3-dual-imu.toml) selects the actual controller and pins, preserving the same application aliases. The [IMU bus tutorial](sensor-bus.md) shows the native and generated Rust paths.
 
 ### Build an ESP32-S3 image
 
@@ -256,70 +183,15 @@ physical device timing require the corresponding QEMU or board test.
 
 ### Move a contact through NuttX
 
-The canvas scales browser pointer coordinates to the firmware's 320 × 240 display.
-Pointer capture keeps a drag attached to the canvas when the pointer leaves
-its edge. The worker queues press, move and release states, coalesces pending
-moves and waits for the firmware's polling counter before advancing to the next
-state. This gives the firmware a chance to observe a quick click as a press and
-a release. [Pointer Events](https://www.w3.org/TR/pointerevents3/#pointer-capture)
-
-The ESP-EMU patch writes one aligned word to the address of the touch fixture
-symbol from the firmware ELF. NuttX SIM exposes the same mailbox through
-its WebAssembly memory. The [FT6336 board model](../../tests/nuttx-std/tracker-sim/devices.c)
-reports that contact through its I²C register response. NuttX's FT5x06 driver
-polls the model and the touch HAL delivers the event to the Rust tracker.
-The tracker recognizes the gesture, selects the tab, and redraws over its
-SPI display path. The worker reads a completed RGB565 panel frame from emulated
-RAM and copies it to the browser canvas. The tab bar, plots and QR are all
-rendered by the firmware.
+The browser translates pointer contacts into the modeled NuttX input device. The normal touch HAL and shared UI process that event to change the dashboard. The firmware renders its own pixels. See the [tracker simulation fixture](../../tests/nuttx-std/tracker-sim/README.md) for device models and input/output verification.
 
 ### Pair and exchange data
 
-Tapping **PAIR** tells the firmware to advertise its GATT service and draw a QR
-with a fresh pre-shared key. In both execution environments, the simulated
-entropy source uses Web Crypto through the selected backend. The browser worker decodes the firmware's actual
-pixels, discovers the tracker notification and write characteristics,
-then starts a TLS 1.2 PSK session with a Mbed TLS WebAssembly client.
-The [browser package](../../tests/browser/tracker-demo/README.md) documents
-the third-party inputs.
-
-The worker's controller and central exchange HCI H4 packets with the NuttX
-Bluetooth host through emulated UART2 in the quick demo or the RAM UART in
-the recorded drive. The ESP32-S3 interrupt matrix handles the quick demo
-UART interrupts. The GATT characteristics carry encrypted TLS
-records. The browser and iPhone clients prefer notification-based Protobuf
-export, using the [shared sensor schema](../../service/navigation/README.md#protobuf-sensor-export).
-The central acknowledges received ciphertext offsets, and the peer checks
-consecutive sequences for each source. The sensor-reading counter advances
-with the decoded samples after TLS authentication. Radio airtime and the
-phone OS Bluetooth stack are outside this browser model.
-
-When the MAP tab requests a tile, its coordinates arrive in an authenticated
-sensor summary. The [browser tile fixture](../../tests/browser/tracker-demo/map-tile.mjs)
-constructs an offline illustrative tile using the shared
-[map response format](../../shared/map/src/wire.rs). The companion sends it
-through the same TLS session and GATT write characteristic. The firmware
-receives, validates and displays the tile. The companion's map reply counter
-records completed writes. In the recorded drive the same companion sends
-pre-rendered map tiles using that wire format. The map tiles and full recording
-are available locally in the site bundle.
+The Paired Phone uses the displayed pairing code and the modeled BLE transport. For the live sensor scenario, the fixture models the H4 controller below the NuttX Bluetooth host; the recorded-drive scenario runs the host and device interface in NuttX SIM. The authenticated session, message decoding, map replies and position display exercise the firmware’s normal portable interfaces. Physical RF behavior, iPhone background operation and pairing with an actual phone require separate device tests. See the [simulation fixture](../../tests/nuttx-std/tracker-sim/README.md).
 
 ### Connect the sensor models
 
-| Firmware path | Quick ESP32-S3 demo | Recorded NuttX SIM drive |
-| --- | --- | --- |
-| Console | NSH UART0 input and serial output | Firmware console output |
-| IMU | I²C fixture models two BMI270s with opposite X readings | Two HAL playback sessions |
-| GNSS | UART1 peer answers configuration commands and sends UBX fixes | HAL playback session with recorded fixes and gaps |
-| Battery, touch and display | I²C AXP2101 and FT6336 models, SPI LCD model | Same native device models |
-| BLE | Emulated UART2 H4 controller | RAM UART H4 controller, same browser peer |
-| Settings | RAM-backed settings device | RAM-backed settings device |
-
-On a physical CoreS3, the [hardware profile](../../docs/m5stack-cores3.md)
-builds the same Rust application and Xtensa target with its own board and
-device bindings. The browser demo qualifies firmware behavior with modeled
-devices. Physical radio, electrical timing and flash retention require
-on-board tests.
+The firmware reads the modeled sensor bus and receiver messages using the selected HAL and driver. Replay supplies captured samples on their original timeline; the live scenario provides controlled model input. Use [device emulation](emulation.md) to choose the lowest boundary required for a test and the [tracker fixture](../../tests/nuttx-std/tracker-sim/README.md) to reproduce the integration.
 
 ## Rebuild and verify
 

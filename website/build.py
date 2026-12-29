@@ -122,6 +122,8 @@ class Site:
             raise ValueError('invalid source revision')
         self.revision = revision
         self.config = json.loads((self.root / 'website/site.json').read_text())
+        self.archived_references = {name for group in self.config.get('reference_groups', [])
+                                    if group.get('archive') for name in group['pages']}
         self.api_docs = api_docs
         self.wearable_artifact = wearable_artifact
         self.api_catalog = (load_catalog(self.root)
@@ -257,10 +259,15 @@ class Site:
                         child.attrSet(key, self.resolve(child.attrGet(key), page['source'], key == 'src'))
             if token.type in ('html_block', 'html_inline'):
                 token.content = self.rewrite_html(token.content, page['source'])
+        if page['source'].removeprefix('docs/') in self.archived_references:
+            # Keep archived pages findable by title without ranking old implementation details.
+            headings_for_search, text_for_search = '', ''
+        else:
+            headings_for_search = ' '.join(x['title'] for x in headings)
+            text_for_search = ' '.join(texts)
         self.search.append(dict(title=page['title'], url=self.url(page['route']),
                                 section=page['section'], description=page['description'],
-                                headings=' '.join(x['title'] for x in headings),
-                                text=' '.join(texts)))
+                                headings=headings_for_search, text=text_for_search))
         content = self.md.renderer.render(tokens, self.md.options, {})
         if page['source'] == tracker_demo.GUIDE:
             marker = '<!-- motion-tracker-demo -->'

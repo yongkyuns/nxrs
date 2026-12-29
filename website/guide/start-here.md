@@ -62,6 +62,6 @@ Read [Why NXRS?](motivation.md) for the reasoning behind the design. The [exampl
 
 ## Find a reference
 
-Use the [Rust API reference](../api.md) for types and methods. Use the [engineering reference index](../../docs/README.md) for design contracts, target setup, and measurement reports. On the site, **Reference** lists all the published engineering notes by topic.
+Use the [Rust API reference](../api.md) for types and methods. Use the [engineering reference index](../../docs/README.md) for design contracts, target setup, and measurement reports. On the site, **Reference** groups current contracts and measurement guides, with earlier investigations in the archive.
 
 Press `/` or use **Search** in the header. On a narrow screen, open **Documentation navigation** to switch pages or **On this page** to jump to a section.

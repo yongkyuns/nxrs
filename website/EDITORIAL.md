@@ -48,7 +48,7 @@ Define unfamiliar metrics and denominators before using them. Separate experimen
 
 Interpret the result rather than restating the table. Identify the dominant measured cost, the implementation mechanism that could explain a difference, and what is still unresolved. Distinguish measured effects, source inspection, hypotheses and calculated opportunities; do not turn correlation into a root-cause claim. Explain the consequence for the user's latency, memory or reliability budget. End with one or two prioritized follow-ups, stating which uncertainty each resolves and what evidence would justify the proposed improvement. Avoid an open-ended test catalogue.
 
-Keep current explanations at their established routes. Preserve long investigations under `docs/history/` with a prominent scope notice and a link back to the maintained summary. Original numbers, failed controls and provenance remain intact. Do not combine different firmware, workloads or observers into a new apparent result, or turn historical “pending” statements into current status.
+Keep current explanations at their established routes. Keep original investigations accessible under `docs/history/` or through an exact Git revision, and link them from the maintained summary. Original numbers, failed controls and provenance remain intact. Do not combine different firmware, workloads or observers into a new apparent result, or turn historical “pending” statements into current status.
 
 Reference navigation separates findings, measurement methods and historical evidence. Give each entry a short description of the question it answers in `site.json`; a filename alone is not a useful introduction. Add results to the appropriate summary instead of appending a new chronology to the reader's main path.
 
@@ -66,6 +66,6 @@ Keep the source-project workflow runnable. Add real behavior only when it helps 
 
 Pagination follows the entire guide across section boundaries. Reference-to-guide links help a reader who arrives through search recover the user-facing introduction. The mobile section index is native HTML and remains useful without JavaScript.
 
-The index renders every `docs/**/*.md` source once, including additional notes outside its curated groups. Do not delete historical test reports or change their results as part of an editorial revision.
+The index renders every `docs/**/*.md` source once. Collapse historical groups and index their titles and descriptions for search. Keep current decisions, practical commands and durable findings in the reader-facing references; link original results without duplicating intermediate controls or progress reports.
 
 Preserve existing routes and useful fragments when renaming headings. Browser tests cover the learning path, grouped navigation, reference coverage, search, themes, mobile layout, and no-JavaScript reading.

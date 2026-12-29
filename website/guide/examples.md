@@ -11,7 +11,7 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | Switch an output and confirm each command | [Controller application](#controller-application) | Yes, with the explicit LED mock on the host and in QEMU |
 | Control PWM and observe output notifications | [Pulse controller](pulse-controller.md) | Yes, with mock pulses. WROOM and Pico 2 W use GPIO readback |
 | Switch a light from Home Assistant | [Simulated Matter light](../examples/matter-led/README.md) | Yes, with the same LED mock and a Matter controller |
-| Try an ESP32-S3 touchscreen and BLE pairing | [Motion Tracker in the browser](motion-tracker.md) | Yes, with two NuttX cores and modeled peripherals |
+| Try an ESP32-S3 touchscreen and BLE pairing | [Motion Tracker in the browser](motion-tracker.md) | Yes, with NuttX SIM or two-core instruction emulation |
 | Preview Home Cam and compare JPEG quality | [Home Cam in the browser](home-cam.md) | Yes, using recorded raw frames and NuttX TCP loopback |
 | Try a wearable display, health readings, alarms and notifications | [Smartwatch in the browser](smartwatch.md) | Yes, portable Rust with modeled devices |
 | Try voice commands, capture, recording and sync | [Voice wearable in the browser](voice-wearable.md) | Yes, portable Rust with a modeled microphone and phone |
@@ -108,38 +108,19 @@ For file input and output, use the [camera replay](../../hal/camera/README.md) a
 
 ## IoT application structure
 
-A connected logger or controller commonly needs device access, processing, persistent records, and a connection manager. Those responsibilities can be separate components with explicit resource ownership and typed events.
-
-[Networking and storage](io.md#design-example-a-connected-data-logger) uses a logger as a design example. The application chooses record formats, retention policy, and behavior while disconnected. These are use cases for the framework rather than a required NXRS application model.
+The [application design guide](designing-applications.md) shows how to compose a connected logger or controller from device access, processing, storage and communication owners.
 
 <span id="experimental-iot-camera"></span>
 
 ## IoT camera
 
-Start with [Home Cam in the browser](home-cam.md) to run its capture and stream pipeline without a board.
-
-The existing [home-cam application](../../app/home-cam/) combines capture, detection, streaming, and gateway/client integration. Its [delivery reference](../../docs/camera-detection-delivery.md) describes the end-to-end protocol and ownership. Model-specific [evaluation results](../../docs/camera-detection-qualification.md) include streaming, accuracy, memory, and recovery tests.
-
-The [processor-in-the-loop test](../../tests/nuttx-std/camera-pil/README.md)
-feeds a repeatable raw recording into the ordinary camera codec and application
-runtime on CoreS3 or Pico 2 W. The physical board runs the codec, Wi-Fi and TLS
-delivery. The CoreS3 test also runs PICO detection. This measures the pipeline
-with controlled frame inputs. Qualify actual sensor capture and DMA for the
-selected board and camera separately.
-
-For a Matter integration, follow the [camera integration guide](../../gateway/matter/integration.md)
-for architecture diagrams and steps for Home Assistant, a custom Matter
-controller, or a client using the Nxrs gateway API.
-
-Read this material when working on a camera application. It is not required for learning the build system, service model, or hardware interfaces.
-
-## Other repository applications
+Run [Home Cam in the browser](home-cam.md) for the capture, JPEG and stream path. For deployment, use [Home Cam source](../../app/home-cam/), the [camera delivery contract](../../docs/camera-detection-delivery.md), the [physical recorded-video fixture](../../tests/nuttx-std/camera-pil/README.md) and the [Matter integration guide](../../gateway/matter/integration.md).
 
 <span id="navigation-and-service-composition"></span>
 
-The repository also contains [event-demo](../../app/event-demo/) and [dual-imu-demo](../../app/dual-imu-demo/), which exercise sensor-specific service composition and named devices. Their [application notes](../../docs/event-driven-demo.md) remain available as implementation examples rather than the default introduction to NXRS.
+## Other repository applications
 
-Read `main.rs` to see component construction and shutdown, then follow the linked service and HAL contracts. Copy a pattern only after deciding which component should own each resource in your own application. The application examples do not define a mandatory set of services or a required event bus.
+[event-demo](../../app/event-demo/) and [dual-IMU-demo](../../app/dual-imu-demo/) show named acquisition and reusable service composition. Read their `main.rs` for startup, wiring and shutdown. The [event-driven demo reference](../../docs/event-driven-demo.md) explains the contracts.
 
 ## Add a second sensor on CoreS3
 
