@@ -59,7 +59,7 @@ jobs:
   tracker:
     name: Native NuttX tracker (Apple Silicon)
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
@@ -132,3 +132,69 @@ jobs:
             target/nuttx-sim-tracker/provenance.txt
             target/nuttx-sim-tracker/console.log
             target/nuttx-sim-tracker/replay-console.log
+      - name: Exercise smartwatch activity, optical sensing, history and voice recording
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=target/nuttx-sim-wearables
+          fixture=tests/nuttx-std
+          run_case() {
+            local name=$1
+            shift
+            local report="$out/$name"
+            mkdir -p "$report"
+            python "$@" --build-dir "$out/firmware" 2>&1 | tee "$report/console.log"
+            cp "$out/firmware/"{provider-selection.json,resolved-profile.json,resolved.config,abi-report.json,provenance.txt} "$report/"
+            cp "$out/firmware/nuttx/nuttx" "$report/nuttx"
+          }
+          run_case activity "$fixture/smartwatch/sim.py" --activity
+          run_case optical "$fixture/smartwatch/sim.py" --optical
+          run_case history "$fixture/smartwatch/sim.py" --history
+          run_case voice "$fixture/voice/sim.py" --records-output "$out/voice/records.bin"
+      - name: Retain wearable firmware and execution evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nuttx-sim-wearables
+          path: |
+            target/nuttx-sim-wearables/activity/
+            target/nuttx-sim-wearables/optical/
+            target/nuttx-sim-wearables/history/
+            target/nuttx-sim-wearables/voice/
+            target/nuttx-sim-wearables/firmware/nuttx/nuttx
+            target/nuttx-sim-wearables/firmware/provider-selection.json
+            target/nuttx-sim-wearables/firmware/resolved-profile.json
+            target/nuttx-sim-wearables/firmware/resolved.config
+            target/nuttx-sim-wearables/firmware/abi-report.json
+            target/nuttx-sim-wearables/firmware/provenance.txt
+      - name: Exercise native RPMsg HCI startup and controller restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=tests/nuttx-std/nordic-rptun
+          out=target/nuttx-sim-rpmsghci
+          mkdir -p "$out"
+          for role in client controller; do
+            if [[ "$role" == client ]]; then
+              flags=(--kconfig-enable SIM_RPMSG_MASTER --kconfig-enable DRIVERS_VIRTIO_RNG --kconfig-enable DRIVERS_VIRTIO_RPMSG)
+            else
+              flags=(--kconfig-disable SIM_RPMSG_MASTER --kconfig-enable DRIVERS_VHOST_RNG --kconfig-enable DRIVERS_VHOST_RPMSG)
+            fi
+            cargo nxrs build --manifest-path app/std-demo/Cargo.toml --target nuttx_sim_rpmsghci \
+              --target-c-source "$fixture/sim_hci.c" "${flags[@]}" --out "$out/$role" \
+              2>&1 | tee "$out/$role-build.log"
+          done
+          python "$fixture/sim_hci.py" "$out/client/nuttx/nuttx" "$out/controller/nuttx/nuttx" \
+            2>&1 | tee "$out/console.log"
+      - name: Retain RPMsg firmware and restart evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nuttx-sim-rpmsghci
+          path: |
+            target/nuttx-sim-rpmsghci/*.log
+            target/nuttx-sim-rpmsghci/*/nuttx/nuttx
+            target/nuttx-sim-rpmsghci/*/resolved.config
+            target/nuttx-sim-rpmsghci/*/resolved-profile.json
+            target/nuttx-sim-rpmsghci/*/abi-report.json
+            target/nuttx-sim-rpmsghci/*/provenance.txt

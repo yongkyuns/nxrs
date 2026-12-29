@@ -90,7 +90,7 @@ class Console:
             self.until(marker)
 
 
-def main(image):
+def main(image, records_output=None):
     # Repeatably reopen the file from sample zero, with enough audio for
     # every capture. Constant, distinct blocks have a simple exact IMA oracle.
     with tempfile.TemporaryDirectory(prefix="nxrs-voice-") as directory:
@@ -163,6 +163,8 @@ def main(image):
                 console.quiet(0.05, LED_ON)
                 console.command(b"dd if=/dev/voice-records of=/audio-fixture/records.bin bs=4096 count=16")
                 assert b"flash-read:0\n" in console.command(b"echo flash-read:$?")
+                if records_output is not None:
+                    records_output.write_bytes((root / "records.bin").read_bytes())
                 verify_records(root / "records.bin")
                 retired = console.command(b"ps")
                 assert b"voice_wearable" in retired and b"button" in retired
@@ -185,6 +187,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path, nargs="?")
     parser.add_argument("--build-dir", type=Path, help="Build the ordinary voice firmware before running")
+    parser.add_argument("--records-output", type=Path, help="Retain raw records before checking them")
     args = parser.parse_args()
     if (args.image is None) == (args.build_dir is None):
         parser.error("choose an existing image or --build-dir")
@@ -192,4 +195,4 @@ if __name__ == "__main__":
         build_firmware(args.build_dir, "--app", "voice-wearable", "--profile", "nuttx-sim-voice",
                        helpers=(HERE / "sim_init.c", HERE.parent / "recording/recording_fixture.c"))
         args.image = args.build_dir / "nuttx/nuttx"
-    main(args.image)
+    main(args.image, args.records_output)

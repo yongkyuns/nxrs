@@ -1,12 +1,14 @@
 /* MAX86141 SPI/FIFO and active-low GPIO model for NuttX SIM. */
 #include <nuttx/config.h>
 #include <nuttx/arch.h>
+#include <nuttx/clock.h>
 #include <nuttx/sched.h>
 #include <nuttx/ioexpander/gpio.h>
 #include <nuttx/irq.h>
 #include <nuttx/mutex.h>
 #include <nuttx/spi/spi.h>
 #include <nuttx/spi/spi_transfer.h>
+#include <nuttx/wdog.h>
 #include <errno.h>
 #include <stdint.h>
 #include <string.h>
@@ -26,6 +28,8 @@ static bool g_irq_enabled;
 static bool g_low;
 static bool g_running;
 static bool g_clocked;
+static bool g_clocked_irq;
+static struct wdog_s g_sample_timer;
 static uint64_t g_next_sample_us;
 static pin_interrupt_t g_handler;
 static uint8_t g_registers[256];
@@ -96,6 +100,10 @@ static void clear_fifo(void)
 
 static void reset_sensor(void)
 {
+  if (WDOG_ISACTIVE(&g_sample_timer))
+    {
+      wd_cancel(&g_sample_timer);
+    }
   memset(g_registers, 0, sizeof(g_registers));
   g_registers[0xff] = 0x25;
   g_samples = 0;
@@ -118,7 +126,7 @@ static void append(uint32_t word)
 static uint64_t monotonic_us(void)
 {
   struct timespec now;
-  clock_gettime(CLOCK_MONOTONIC, &now);
+  clock_systime_timespec(&now);
   return (uint64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
 
@@ -175,6 +183,23 @@ static void fill_clocked_fifo(void)
     }
 }
 
+/* A fixture-only kernel timer observes the autonomous conversion clock and
+ * raises the real GPIO lower-half interrupt. Delayed observations still retain
+ * all conversion epochs until the modeled FIFO overflows. */
+static void clocked_irq_tick(wdparm_t arg)
+{
+  (void)arg;
+  irqstate_t flags = enter_critical_section();
+  fill_clocked_fifo();
+  if (g_running && !g_overflow &&
+      wd_start(&g_sample_timer, MSEC2TICK(5), clocked_irq_tick, 0) < 0)
+    {
+      g_overflow = 1;
+      assert_irq();
+    }
+  leave_critical_section(flags);
+}
+
 /* The test controller injects one real conversion at a time. The GPIO upper
  * half timestamps the falling edge. No Rust service callback is involved. */
 int ppg_fixture_push(uint32_t sample, uint64_t *observed_us)
@@ -210,7 +235,8 @@ bool ppg_fixture_idle(void)
 {
   irqstate_t flags = enter_critical_section();
   bool idle = !g_running && g_count == 0 && !g_irq_enabled &&
-              g_irq.register_count == 0 && g_irq.fds[0] == NULL;
+              g_irq.register_count == 0 && g_irq.fds[0] == NULL &&
+              !WDOG_ISACTIVE(&g_sample_timer);
   leave_critical_section(flags);
   return idle;
 }
@@ -250,10 +276,20 @@ static void write_reg(uint8_t reg, uint8_t value)
       if (g_clocked && running && !g_running)
         {
           g_next_sample_us = monotonic_us() + SAMPLE_US;
+          if (g_clocked_irq &&
+              wd_start(&g_sample_timer, MSEC2TICK(5), clocked_irq_tick, 0) < 0)
+            {
+              g_overflow = 1;
+              assert_irq();
+            }
         }
       g_running = running;
       if (!g_running)
         {
+          if (WDOG_ISACTIVE(&g_sample_timer))
+            {
+              wd_cancel(&g_sample_timer);
+            }
           g_registers[STATUS] = 0;
           g_low = false;
         }
@@ -370,6 +406,12 @@ int ppg_fixture_register_clocked(void)
 {
   g_clocked = true;
   return ppg_fixture_register();
+}
+
+int ppg_fixture_register_clocked_irq(void)
+{
+  g_clocked_irq = true;
+  return ppg_fixture_register_clocked();
 }
 
 int ppg_sim_init(int argc, char *argv[])

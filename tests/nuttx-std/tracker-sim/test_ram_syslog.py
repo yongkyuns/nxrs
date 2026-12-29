@@ -2,12 +2,24 @@
 from contextlib import nullcontext
 from io import BytesIO, StringIO
 from queue import Queue
+import struct
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from ram_syslog import MARKERS, NATIVE, RUST, Witness, check_console, qualify
+from persistent_logs import read_ramlog
 from upload import Receive
+
+
+class RamLogSnapshotTests(unittest.IsolatedAsyncioTestCase):
+    async def test_wrap_and_observation_cursor(self):
+        raw = struct.pack('<II', 0x12345678, 12) + b'ijklefgh'
+        memory = SimpleNamespace(read=AsyncMock(return_value=raw))
+        self.assertEqual(await read_ramlog(memory, len(raw)), (12, b'efghijkl'))
+        self.assertEqual(await read_ramlog(memory, len(raw), since=9), (12, b'jkl'))
+        self.assertEqual(await read_ramlog(memory, len(raw), since=12), (12, b''))
+        memory.read.assert_awaited_with('g_sysbuffer', len(raw))
 
 
 def chunk(seq, payload):

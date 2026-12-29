@@ -6,9 +6,71 @@
 #include "h4_uart.h"
 
 #if defined(CONFIG_FS_FAT) && defined(CONFIG_XTENSA_EXTMEM_BSS)
-#  include <nuttx/drivers/ramdisk.h>
+#  include <nuttx/fs/fs.h>
+#  include <nuttx/fs/ioctl.h>
+#  include <string.h>
+#  define ARCHIVE_SECTOR_BYTES 512
 static uint8_t tracker_archive_disk[512 * 1024]
   __attribute__((section(".ext_ram.bss")));
+volatile int32_t tracker_archive_write_error;
+volatile uint32_t tracker_archive_rejected_writes;
+volatile uint32_t tracker_archive_written_sectors;
+
+static bool archive_span(blkcnt_t start, unsigned int count)
+{
+  const size_t sectors = sizeof(tracker_archive_disk) / ARCHIVE_SECTOR_BYTES;
+  return start < sectors && count <= sectors - start;
+}
+
+static ssize_t archive_read(struct inode *inode, unsigned char *buffer,
+                            blkcnt_t start, unsigned int count)
+{
+  if (!archive_span(start, count))
+    {
+      return -EINVAL;
+    }
+  memcpy(buffer, tracker_archive_disk + start * ARCHIVE_SECTOR_BYTES,
+         count * ARCHIVE_SECTOR_BYTES);
+  return count;
+}
+
+static ssize_t archive_write(struct inode *inode, const unsigned char *buffer,
+                             blkcnt_t start, unsigned int count)
+{
+  if (!archive_span(start, count))
+    {
+      return -EINVAL;
+    }
+  int error = tracker_archive_write_error;
+  if (error != 0)
+    {
+      tracker_archive_rejected_writes++;
+      return -error;
+    }
+  memcpy(tracker_archive_disk + start * ARCHIVE_SECTOR_BYTES, buffer,
+         count * ARCHIVE_SECTOR_BYTES);
+  tracker_archive_written_sectors += count;
+  return count;
+}
+
+static int archive_geometry(struct inode *inode, struct geometry *geometry)
+{
+  memset(geometry, 0, sizeof(*geometry));
+  geometry->geo_available = true;
+  geometry->geo_writeenabled = true;
+  geometry->geo_nsectors = sizeof(tracker_archive_disk) / ARCHIVE_SECTOR_BYTES;
+  geometry->geo_sectorsize = ARCHIVE_SECTOR_BYTES;
+  return 0;
+}
+
+/* The FAT driver operates on real sectors. QTest can reject writes without
+ * changing the filesystem, archive implementation or application. */
+static const struct block_operations archive_operations =
+{
+  .read = archive_read,
+  .write = archive_write,
+  .geometry = archive_geometry,
+};
 #endif
 
 #if defined(CONFIG_ESP32S3_SPIRAM_USER_HEAP) && defined(CONFIG_RAM_UART)
@@ -343,9 +405,7 @@ int tracker_sim_init(int argc, char *argv[])
   if (ret >= 0)
     {
       stage = "register fixed archive test disk";
-      ret = ramdisk_register(7, tracker_archive_disk,
-                             sizeof(tracker_archive_disk) / 512, 512,
-                             RDFLAG_WRENABLED);
+      ret = register_blockdriver("/dev/ram7", &archive_operations, 0660, NULL);
     }
 #endif
 #if defined(CONFIG_NET_TUN) && defined(CONFIG_NET_BINDTODEVICE) && \

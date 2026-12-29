@@ -17,8 +17,18 @@ on:
       - 'upstream/nuttx/**'
       - 'tools/nuttx-version.py'
       - 'upstream/nuttx-apps/patches/**'
+      - 'upstream/build-patches.json'
+      - 'upstream/rust-std/**'
+      - 'upstream/libc/**'
       - 'tools/apply-nuttx-patches.py'
       - 'shared/tls/**'
+      - 'app/home-cam/**'
+      - 'hal/camera/**'
+      - 'service/media-stream/**'
+      - 'platform/device/**'
+      - 'os/**'
+      - 'vendor/jpeg-encoder/**'
+      - 'upstream/jpeg-encoder/**'
       - 'hal/pulse/**'
       - 'hal/imu/**'
       - 'hal/gnss/**'
@@ -36,6 +46,8 @@ on:
       - 'upstream/mbedtls/**'
       - 'tests/profiles/pico2*.toml'
       - 'tests/profiles/mps2-an521-tracker-replay.toml'
+      - 'tests/profiles/mps2-an521-camera-pil.toml'
+      - 'tests/profiles/mps2-an521-qemu.toml'
       - 'tests/profiles/mps2-an521-qemu8-uart.overlay.toml'
       - 'platform/nuttx/rp2350/pico2w/resources/raspberrypi-pico-2.toml'
       - 'platform/nuttx/rp2350/pico2w/**'
@@ -67,7 +79,7 @@ jobs:
         run: |
           rustup toolchain install 1.100.0 --profile minimal
           rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
-          bash .github/scripts/install-ubuntu-packages.sh gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm bison flex gperf kconfig-frontends genromfs libncurses-dev
+          bash .github/scripts/install-ubuntu-packages.sh gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm bison flex gperf kconfig-frontends genromfs libncurses-dev ffmpeg
           python3 -m pip install --break-system-packages kconfiglib==14.1.0 pyelftools==0.32
           # NuttX's selected board uses the cross-toolchain math headers/library.
           printf '#include <math.h>\n' | arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -E -x c - >/dev/null
@@ -120,6 +132,41 @@ jobs:
             --recording target/tracker-cortex-m33-input/outage.bin \
             --metadata target/tracker-cortex-m33-input/outage.json \
             --output target/tracker-cortex-m33/results --timeout 480
+      - name: Verify Cortex-M33 recorded video, JPEG identity and clean shutdown
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=tests/nuttx-std/camera-pil
+          out=target/camera-cortex-m33
+          mkdir -p "$out/input"
+          python3 -m pip install --break-system-packages -r "$fixture/requirements.txt"
+          python3 - "$fixture" "$out/input" <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          fixture, out = map(Path, sys.argv[1:])
+          sys.path.insert(0, str(fixture))
+          from prepare import prepare
+
+          case = json.loads((fixture / 'pico2w-case.json').read_text())
+          video = out / 'entry.mp4'
+          subprocess.run(['curl', '--proto', '=https', '-fsSL', '--retry', '3',
+                          case['url'], '-o', str(video)], check=True)
+          if hashlib.sha256(video.read_bytes()).hexdigest() != case['source_sha256']:
+              raise ValueError('recorded camera source hash mismatch')
+          print(prepare(video, out / 'recording.bin', case['start_seconds'],
+                        case['frames'], case['crop'], width=case['width'],
+                        height=case['height'], flash_offset=0x200000))
+          PY
+          python3 -m unittest discover -s "$fixture" -p test_measure.py
+          bash "$fixture/qemu/build.sh" "$out/input/recording.bin" \
+            --overlay tests/profiles/mps2-an521-qemu8-uart.overlay.toml \
+            --out "$out/firmware" 2>&1 | tee "$out/build.log"
+          python3 "$fixture/qemu/run.py" --image "$out/firmware/nuttx/nuttx" \
+            --recording "$out/input/recording.bin" --output "$out/results"
       - name: Retain build and QEMU execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -152,4 +199,14 @@ jobs:
             target/tracker-cortex-m33/resolved.config
             target/tracker-cortex-m33/nuttx/nuttx
             target/tracker-cortex-m33/nuttx/nuttx.map
+            target/camera-cortex-m33/build.log
+            target/camera-cortex-m33/input/recording.json
+            target/camera-cortex-m33/results/
+            target/camera-cortex-m33/firmware/provider-selection.json
+            target/camera-cortex-m33/firmware/resolved-profile.json
+            target/camera-cortex-m33/firmware/resolved.config
+            target/camera-cortex-m33/firmware/abi-report.json
+            target/camera-cortex-m33/firmware/provenance.txt
+            target/camera-cortex-m33/firmware/nuttx/nuttx
+            target/camera-cortex-m33/firmware/nuttx/nuttx.map
           if-no-files-found: warn
