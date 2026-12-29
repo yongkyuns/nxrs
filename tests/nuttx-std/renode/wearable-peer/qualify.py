@@ -206,12 +206,29 @@ async def grant_voice(process, log):
 
 async def record_voice(process, stream, log):
     release = asyncio.Event()
+    finished = asyncio.Event()
 
     async def gesture():
-        await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Press"])
-        with suppress(TimeoutError):
-            await asyncio.wait_for(release.wait(), 1.5)
-        await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release"])
+        # The controller and TLS peer run outside Renode. Advance the guest
+        # in short intervals during capture so the host can service UART
+        # traffic between intervals, independent of host scheduling jitter.
+        await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
+        try:
+            for _ in range(150):
+                await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+                if release.is_set():
+                    break
+            else:
+                raise AssertionError("voice did not deliver 16 blocks in 1.5 seconds of guest time")
+            await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release"])
+            for _ in range(100):
+                await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+                if finished.is_set():
+                    break
+            else:
+                raise AssertionError("voice did not finish in one second of guest time")
+        finally:
+            await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release", "start"])
 
     task = asyncio.create_task(gesture())
     output = bytearray()
@@ -226,6 +243,7 @@ async def record_voice(process, stream, log):
                 ver, command, peer, session_id, clip_id, samples = struct.unpack("<BBIQQQ", body)
                 assert (ver, command, peer, session_id, clip_id) == (1, 2, generation, capture, clip)
                 assert samples == len(output) // 164 * 320
+                finished.set()
                 break
             assert kind == 4 and sequence == 0
             stream_id, first, stamp, count, gap, fmt, version = META.unpack(body[:36])
@@ -243,8 +261,8 @@ async def record_voice(process, stream, log):
             if len(output) >= 16 * 164:
                 release.set()
         assert samples >= 320 * 16, samples
-        await send(stream, 1, 2, struct.pack("<BBIQQBQ", 1, 4, generation, capture, clip, 3, 77))
         await task
+        await send(stream, 1, 2, struct.pack("<BBIQQBQ", 1, 4, generation, capture, clip, 3, 77))
         rate = (samples / 320 - 1) * 1e6 / (previous_stamp - first_stamp)
         assert 49.5 <= rate <= 50.5, rate
         print(f"Voice: {samples} contiguous live PCM samples at {rate:.3f} blocks/s, finish; authenticated peer sent reply", flush=True)
