@@ -202,3 +202,26 @@ streaming notifications. With `probe`, the provider reports the initial
 and negotiated interval and the transmit-window counters. The phone can
 choose a different interval. Record the observed interval and the actual
 received sample rates before accepting a throughput result.
+
+## Controller transmit data length
+
+The HCI ACL buffer size and the over-the-air link-layer packet length are
+separate limits. A controller advertising 251-byte ACL buffers can still
+transmit 27-byte link-layer packets, which fragments large notifications and
+reduces the radio time available for useful data. During HCI initialization,
+the NuttX host now suggests a data length of up to 251 bytes to controllers
+that support Data Length Extension. The requested transmit time is bounded
+by the airtime of the same payload on the 1 Mbps PHY. The controller and
+peer negotiate the effective parameters. A rejected optional command is
+reported once and the existing compatible link remains available.
+
+To inspect the negotiated length on the CoreS3, add
+`--target-c-source tests/nuttx-std/tracker-radio-replay/native/hci-data-length.c`
+and `EXTRALINKCMDS='--wrap=bt_receive'` to the normal physical replay build.
+The fixture reports `NXRS_HCI_DATA_LENGTH` events with the transmit and receive
+lengths and times. Require `tx=251 rx=251` with the qualified iPhone, and check
+that the complete phone recording spans all reconnects. The ordinary BLE
+pressure probe still reports the bounded HCI credits and pending packets.
+Signal loss can stop controller packet completions even when these counts
+are correct. Record the signal strength and disconnect cause when qualifying
+weak links, and distinguish this condition from host credit accounting.

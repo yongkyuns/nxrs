@@ -215,7 +215,8 @@
       "0252-mmcsd-verify-data-and-card-status.patch",
       "0253-esp32s3-spi-check-lifecycle-lock.patch",
       "0254-touchscreen-failure-recovery.patch",
-      "0255-esp32s3-checked-spi-transfers.patch"
+      "0255-esp32s3-checked-spi-transfers.patch",
+      "0256-bluetooth-suggest-le-data-length.patch"
     ]
   },
   "mcuboot": {

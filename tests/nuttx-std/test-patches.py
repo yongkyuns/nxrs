@@ -2685,6 +2685,23 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                 result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_bluetooth_suggested_data_length(self):
+        source, _, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        header = (source / "include/nuttx/wireless/bluetooth/bt_hci.h").read_text()
+        core = (source / "wireless/bluetooth/bt_hcicore.c").read_text()
+        definitions = [re.search(rf"^#define {name} .*$", header, re.MULTILINE).group(0)
+                       for name in ("BT_HCI_LE_DATA_LEN_EXT", "BT_HCI_OP_LE_WRITE_DEFAULT_DATA_LEN")]
+        definitions.append(function_definition(core, "static void hci_suggest_data_length("))
+        (self.base / "bt-data-length-functions.h").write_text("\n".join(definitions))
+        self.assertIn("hci_suggest_data_length();", function_definition(core, "static int hci_initialize("))
+        binary = self.base / "bt-data-length"
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-I", str(self.base), str(ROOT / "tests/nuttx-std/bt-data-length.c"),
+                        "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_bluetooth_connection_reclaims_controller_credits(self):
         source, upstream, _, _ = self.fixture("nuttx")
         connection = source / "wireless/bluetooth/bt_conn.c"
