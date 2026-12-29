@@ -12,12 +12,22 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <time.h>
 #include <unistd.h>
 #include "recording_fixture.h"
 
 static uint8_t g_settings[16384];
 static uint8_t g_records[65536];
 static bool g_indicator;
+static bool g_charged_reported;
+static uint8_t g_power_snapshot;
+
+static unsigned long long now_us(void)
+{
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (unsigned long long)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
 
 /* Read the host-controlled power state through the modeled PMIC registers.
  * The real I2C adapter, chip driver, battery HAL and voice owner all run. */
@@ -31,20 +41,38 @@ static int transfer(struct i2c_master_s *dev, struct i2c_msg_s *msgs,
       return -EINVAL;
     }
 
-  uint8_t mode;
-  int fd = open("/audio-fixture/power.bin", O_RDONLY);
-  if (fd < 0)
+  uint8_t reg = msgs[0].buffer[0];
+  if (reg == 0 && msgs[1].length == 2)
     {
-      return -EIO;
+      uint8_t requested;
+      int fd = open("/audio-fixture/power.bin", O_RDONLY);
+      if (fd < 0)
+        {
+          return -EIO;
+        }
+      ssize_t length = read(fd, &requested, 1);
+      close(fd);
+      if (length != 1)
+        {
+          return -EIO;
+        }
+
+      /* Snapshot all the gauge registers together. On the controlled
+       * discharge case the next periodic refresh sees depletion, even if
+       * the host is delayed after observing capture start. */
+      g_power_snapshot = requested == 1 && g_charged_reported ? 2 : requested;
+      g_charged_reported = requested == 1;
+      printf("voice-lab power-time %u %llu\nvoice-lab power %u\n",
+             (unsigned int)g_power_snapshot, now_us(),
+             (unsigned int)g_power_snapshot);
     }
-  ssize_t length = read(fd, &mode, 1);
-  close(fd);
-  if (length != 1 || mode > 3)
+
+  uint8_t mode = g_power_snapshot;
+  if (mode > 3)
     {
       return -EIO;
     }
 
-  uint8_t reg = msgs[0].buffer[0];
   uint8_t *data = msgs[1].buffer;
   if (reg == 0 && msgs[1].length == 2)
     {
@@ -80,7 +108,7 @@ static void setled(const struct userled_lowerhalf_s *lower, int led, bool on)
   if (led == 0 && on != g_indicator)
     {
       g_indicator = on;
-      printf("voice-lab LED %d\n", on);
+      printf("voice-lab LED-time %d %llu\nvoice-lab LED %d\n", on, now_us(), on);
     }
 }
 

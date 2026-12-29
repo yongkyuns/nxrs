@@ -6,6 +6,11 @@ NuttX's RTC and GPIO, ADC/PWM/watchdog lower halves defined in the fixture, and
 a RAM-backed MTD partition through the production HAL. The runner executes each
 case twice in one kernel, including GPIO interrupt reopen and modeled ADC
 values, and checks exact results, zero exit status and stable warm heap use.
+The simulated IRQ input follows an explicitly driven output. A new rising
+edge is generated only after the worker has observed the previous level.
+RTC readings are checked against the elapsed monotonic time of each read,
+including when a host scheduler delays the guest.
+
 SIM verifies API behavior and reopen; physical timing, watchdog reset cause
 and retention across real power removal require the board procedure below.
 

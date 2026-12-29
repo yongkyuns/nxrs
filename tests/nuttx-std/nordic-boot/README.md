@@ -46,7 +46,9 @@ nRF5340 NVMC or the NuttX boot handoff.
 
 The Nordic CI driver job runs `bash tests/nuttx-std/nordic-boot/qualify.sh <output>`
 with the pinned source revisions and a disposable signing key. The script
-retains the native build and independent simulator test results. It never
+retains the native build and independent simulator test results. Its five-interruption
+case uses a fixed seed (`0x4e585253`) in the disposable simulator checkout
+so the same reset schedule can be reproduced. It never
 programs a device.
 
 

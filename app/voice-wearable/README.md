@@ -213,11 +213,21 @@ flash and checks exact encoded block bytes and terminal sample counts.
 python3 tests/nuttx-std/voice/sim.py --build-dir target/nuttx-sim-voice
 ```
 
-The current fixture also starts a fresh kernel for a power-transition test.
-It checks retirement during depletion, no resumption while the button is held,
-new admission after charging, denial on a failed gauge read and recovery after
-external power returns. The original recording oracle retains its separate
-storage budget.
+The recording fixture executes each button gesture and capture interval with
+one guest shell script. The exact recording and cadence checks therefore
+measure guest behavior independently of host command round trips.
+
+A fresh kernel runs the power-transition test. The modeled gauge reports
+depletion on the next periodic refresh after charged admission. Guest
+monotonic timestamps establish the refresh and retirement bound. The test
+also checks no resumption while the button is held, new admission after
+charging, denial on a failed gauge read and recovery after external power
+returns. The recording oracle retains its separate storage budget.
+
+Four repeated runs with 25–350 ms injected delays at host command
+boundaries passed the exact recording and power checks. Extended capture
+sustained 49.998–50.000 blocks/s in guest time.
+
 
 Two AArch64 NuttX SIM runs verified three clips each from PTT, memo and
 extended capture with consecutive sample offsets, exact IMA bytes and

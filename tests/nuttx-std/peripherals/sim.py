@@ -20,7 +20,7 @@ def main(image):
                         b"PERIPHERAL_WATCHDOG feed", b"PERIPHERAL_WATCHDOG stop",
                         b"WATCHDOG PASS", b"FLASH PASS")),
                 (b" gpio-readback /dev/gpio1", (b"GPIO READBACK PASS levels=128 opens=4",)),
-                (b" gpio-irq /dev/gpio2", (b"GPIO IRQ PASS edges=4 opens=2",)),
+                (b" gpio-irq /dev/gpio4 /dev/gpio5", (b"GPIO IRQ PASS edges=4 opens=2",)),
                 (b" io /dev/gpio1 /dev/pwm0",
                  (b"PERIPHERAL_PWM duty=32768", b"PERIPHERAL_PWM duty=16384", b"GPIO PWM CONTROL PASS")),
                 (b" adc-scan-values /dev/adc0 0 1", (b"ADC SCAN PASS triggers=192 complete_scans=96 opens=3",)),

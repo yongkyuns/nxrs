@@ -106,6 +106,18 @@ git init -q "$work/simulator"
 git -C "$work/simulator" fetch --depth 1 https://github.com/mcu-tools/mcuboot.git "$revision"
 git -C "$work/simulator" checkout -q --detach FETCH_HEAD
 git -C "$work/simulator" submodule update --init --depth 1 ext/mbedtls
+# Keep the independent simulator's five-interruption scenario reproducible.
+# Only the test scheduler uses this seed; the boot implementation is untouched.
+python3 - "$work/simulator/sim/src/image.rs" <<'PYSEED'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+source = path.read_text()
+old = "let mut rng = rand::thread_rng();"
+assert source.count(old) == 1, "pinned simulator random-interruption source changed"
+path.write_text(source.replace(old, "let mut rng = SmallRng::seed_from_u64(0x4e585253);"))
+PYSEED
+echo "Nordic swap interruption seed: 0x4e585253"
 mkdir -p "$work/simulator/sim/examples"
 cp "$root/tests/host/mcuboot_nordic_swap.rs" "$work/simulator/sim/examples/nordic_swap.rs"
 (

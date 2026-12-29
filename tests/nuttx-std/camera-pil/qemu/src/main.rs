@@ -59,7 +59,10 @@ fn checked<T, E: std::fmt::Debug>(stage: &str, result: Result<T, E>) -> T {
 
 // Keep the model boundary deterministic. The actual detector worker, temporal
 // policy, publication encoding, JPEG pipeline and TCP server are unchanged.
-struct Model(Arc<AtomicBool>);
+struct Model {
+    failing: Arc<AtomicBool>,
+    recovering: u8,
+}
 
 impl detector::Detector for Model {
     fn capabilities(&self) -> detector::Capabilities {
@@ -72,7 +75,14 @@ impl detector::Detector for Model {
     ) -> Result<detector::DetectionResult, detector::DeviceError> {
         assert_eq!((image.width, image.height), (FORMAT.width, FORMAT.height));
         assert!(!image.bytes.is_empty());
-        if self.0.load(Ordering::Acquire) {
+        if self.failing.load(Ordering::Acquire) {
+            self.recovering = 15;
+            return Err(detector::DeviceError::Model);
+        }
+        // Model a delayed recovery in completed inference calls, not a
+        // sleep or a presumed number of rendered frames.
+        if self.recovering > 0 {
+            self.recovering -= 1;
             return Err(detector::DeviceError::Model);
         }
         Ok(detector::DetectionResult::presence(detector::Score::new(
@@ -105,7 +115,10 @@ fn receive(
     let mut first = 0;
     let mut delivered = 0;
     let mut saw_person = false;
-    while delivered < COUNT {
+    // Video and inference are independent workers. Require both observations
+    // even if the detector's confirmation arrives after the first 20 images.
+    // The owner's deadline bounds the whole session.
+    while delivered < COUNT || !saw_person {
         let mut length = None;
         let mut sequence = None;
         let mut capture_ms = None;
@@ -153,7 +166,7 @@ fn receive(
         }
         previous = sequence;
         // Retain actual compressed frames and source timestamps for host decode.
-        if preview || delivered % 7 == 0 {
+        if preview || (delivered < COUNT && delivered % 7 == 0) {
             encoded.clear();
             const HEX: &[u8; 16] = b"0123456789abcdef";
             for &byte in &bytes[..length] {
@@ -167,7 +180,9 @@ fn receive(
         }
         delivered += 1;
     }
-    assert!(saw_person, "no confirmed detection on the stream");
+    println!(
+        "PIL_QEMU_SESSION delivered={delivered} first={first} last={previous} detection=person"
+    );
     images.send((delivered, first, previous)).unwrap();
     if wait_for_disconnect {
         // A client that stays connected must receive EOF when the network
@@ -225,7 +240,12 @@ fn main() {
                 stack_bytes: 32768,
             },
             person_detection::Policy::default(),
-            move || Ok(Model(model)),
+            move || {
+                Ok(Model {
+                    failing: model,
+                    recovering: 0,
+                })
+            },
         )
         .unwrap(),
     )
@@ -233,6 +253,7 @@ fn main() {
     live.start(FORMAT.width, FORMAT.height).unwrap();
     let origin = Instant::now();
     let mut last_sequence = 0;
+    let mut total_delivered = 0;
     for phase in 0..2 {
         let (send, recv) = mpsc::sync_channel(1);
         let worker = std::thread::Builder::new()
@@ -244,7 +265,8 @@ fn main() {
             assert!(elapsed < Duration::from_secs(30), "stream did not progress");
             checked("poll camera", live.poll(elapsed.as_millis() as u64, true));
             if let Ok((count, first, last)) = recv.try_recv() {
-                assert_eq!(count, COUNT);
+                assert!(count >= COUNT);
+                total_delivered += count;
                 assert!(first > last_sequence);
                 last_sequence = last;
                 break;
@@ -284,7 +306,7 @@ fn main() {
     let stats = live.stats();
     // The second receiver may start with the most recently captured offline
     // frame. The three offline captures are independently asserted above.
-    assert!(stats.captured >= (2 * COUNT + 2) as u64);
+    assert!(stats.captured >= (total_delivered + 2) as u64);
     assert!(stats.stream.accepted >= 2 && stats.stream.disconnected >= 1);
     assert_eq!(
         live.detection().unwrap().snapshot().presence,
@@ -292,7 +314,7 @@ fn main() {
     );
     println!(
         "PIL_QEMU_PASS delivered={} captured={} elapsed_ms={}",
-        2 * COUNT,
+        total_delivered,
         stats.captured,
         origin.elapsed().as_millis()
     );

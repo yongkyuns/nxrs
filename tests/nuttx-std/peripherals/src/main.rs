@@ -1,6 +1,6 @@
 use flash::Partition;
 use rtc::Clock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use watchdog::{ArmedWatchdog, RuntimeWatchdog};
 
 #[cfg(target_os = "nuttx")]
@@ -74,9 +74,29 @@ fn main() {
     }
     let mut rtc = rtc::open().expect("RTC");
     let reference = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+    let setting_started = Instant::now();
     rtc.set(reference).expect("set RTC");
-    for observed in [rtc.read().unwrap().unwrap(), SystemTime::now()] {
-        assert!(observed.duration_since(reference).unwrap() <= Duration::from_secs(3));
+    let setting_finished = Instant::now();
+    let rtc_time = rtc.read().unwrap().unwrap();
+    let system_started = Instant::now();
+    let system_time = SystemTime::now();
+    let system_finished = Instant::now();
+    // Account for time spent waiting to execute each read. The RTC has
+    // whole-second resolution, while monotonic elapsed time is independent
+    // of the wall-clock adjustment above.
+    for (observed, start, end) in [
+        (rtc_time, setting_finished, system_started),
+        (system_time, system_started, system_finished),
+    ] {
+        let earliest = reference
+            + start
+                .duration_since(setting_finished)
+                .saturating_sub(Duration::from_secs(1));
+        let latest = reference + end.duration_since(setting_started) + Duration::from_secs(1);
+        assert!(
+            (earliest..=latest).contains(&observed),
+            "RTC reading outside elapsed-time bounds"
+        );
     }
     assert_eq!(
         rtc.set(UNIX_EPOCH - Duration::from_secs(1)),

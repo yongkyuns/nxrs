@@ -115,7 +115,13 @@ def validate(captured, recording, report_path):
     result = re.search(r"PIL_QEMU_PASS delivered=(\d+) captured=(\d+) elapsed_ms=(\d+)", transcript)
     assert result and "PIL_QEMU_STOPPED" in transcript, "pipeline did not complete"
     delivered, produced, elapsed = map(int, result.groups())
-    assert delivered == 40 and produced >= delivered + 2
+    sessions = [tuple(map(int, values)) for values in re.findall(
+        r"PIL_QEMU_SESSION delivered=(\d+) first=(\d+) last=(\d+) detection=person",
+        transcript)]
+    assert len(sessions) == 2
+    assert all(count >= 20 and last >= first for count, first, last in sessions)
+    assert sessions[1][1] > sessions[0][2], "reconnect replayed an old frame"
+    assert delivered == sum(count for count, _, _ in sessions) and produced >= delivered + 2
     assert transcript.count("PIL_QEMU_OLD_CLIENT_CLOSED") == 1
     offline = re.findall(r"PIL_QEMU_OFFLINE_CAPTURE before=(\d+) after=(\d+) detection=unavailable", transcript)
     assert len(offline) == 1
@@ -153,9 +159,12 @@ def validate(captured, recording, report_path):
         assert psnr >= 20
         samples.append({"sequence": seq, "capture_ms": stamp, "source_index": marker, "psnr_db": psnr})
     assert len(samples) == 6, "missing independently decoded JPEGs"
+    for _, first, last in sessions:
+        assert sum(first <= sample["sequence"] <= last for sample in samples) == 3
     assert all(a["sequence"] < b["sequence"] and a["capture_ms"] < b["capture_ms"]
                for a, b in zip(samples, samples[1:])), "stale or repeated frames after reconnect"
     report = {"boot": "pass", "delivered": delivered, "encoded": produced, "elapsed_ms": elapsed,
+              "sessions": sessions,
               "decoded_samples": samples, "joined_shutdown": True, "network_recovery": True, "detection_failure_recovery": True,
               "heap_before": before, "heap_after": after}
     report_path.write_text(json.dumps(report, indent=2) + "\n")

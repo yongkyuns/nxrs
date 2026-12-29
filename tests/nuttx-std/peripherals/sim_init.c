@@ -4,17 +4,82 @@
 #include <nuttx/analog/ioctl.h>
 #include <nuttx/fs/fs.h>
 #include <nuttx/ioexpander/gpio.h>
+#include <nuttx/irq.h>
 #include <nuttx/mtd/mtd.h>
 #include <nuttx/timers/pwm.h>
 #include <nuttx/timers/watchdog.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
+
+/* Connect a simulated output to a rising-edge input. Each edge is driven
+ * explicitly by the Rust qualification, so a delayed poll cannot miss a
+ * short pulse or accidentally read the next low level. */
+static struct gpio_dev_s irq_pin;
+static bool pin_level;
+static bool irq_enabled;
+static pin_interrupt_t irq_callback;
+
+static int gpio_read_model(struct gpio_dev_s *dev, bool *value)
+{
+  irqstate_t flags = enter_critical_section();
+  *value = pin_level;
+  leave_critical_section(flags);
+  return 0;
+}
+
+static int gpio_write_model(struct gpio_dev_s *dev, bool value)
+{
+  irqstate_t flags = enter_critical_section();
+  bool rising = value && !pin_level;
+  pin_level = value;
+  if (rising && irq_enabled && irq_callback != NULL)
+    {
+      irq_callback(&irq_pin, 0);
+    }
+  leave_critical_section(flags);
+  return 0;
+}
+
+static int gpio_attach_model(struct gpio_dev_s *dev, pin_interrupt_t callback)
+{
+  irqstate_t flags = enter_critical_section();
+  irq_callback = callback;
+  leave_critical_section(flags);
+  return 0;
+}
+
+static int gpio_enable_model(struct gpio_dev_s *dev, bool enable)
+{
+  irqstate_t flags = enter_critical_section();
+  irq_enabled = enable;
+  leave_critical_section(flags);
+  return 0;
+}
+
+static const struct gpio_operations_s output_ops =
+{
+  .go_read = gpio_read_model,
+  .go_write = gpio_write_model,
+};
+static struct gpio_dev_s output_pin =
+{
+  .gp_pintype = GPIO_OUTPUT_PIN,
+  .gp_ops = &output_ops,
+};
+static const struct gpio_operations_s irq_ops =
+{
+  .go_read = gpio_read_model,
+  .go_attach = gpio_attach_model,
+  .go_enable = gpio_enable_model,
+};
+static struct gpio_dev_s irq_pin =
+{
+  .gp_pintype = GPIO_INTERRUPT_RISING_PIN,
+  .gp_ops = &irq_ops,
+};
 
 static uint8_t memory[64 * 1024];
 static const struct adc_callback_s *adc_callback;
@@ -147,19 +212,14 @@ int nsh_main(int argc, char *argv[]);
 
 int peripheral_sim_init(int argc, char *argv[])
 {
-  /* The SIM BSP exposes a generic interrupt pin. Select explicit rising
-   * polarity as a hardware BSP would, before Rust opens the endpoint. */
-  int irq = open("/dev/gpio2", O_RDONLY);
-  if (irq < 0)
+  int ret = gpio_pin_register(&output_pin, 4);
+  if (ret >= 0)
     {
-      return -errno;
+      ret = gpio_pin_register(&irq_pin, 5);
     }
-  int ret = ioctl(irq, GPIOC_SETPINTYPE, GPIO_INTERRUPT_RISING_PIN);
-  int saved = errno;
-  close(irq);
   if (ret < 0)
     {
-      return -saved;
+      return ret;
     }
 
   memset(memory, 0xff, sizeof(memory));
