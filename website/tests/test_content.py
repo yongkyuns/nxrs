@@ -98,6 +98,19 @@ class ContentTests(unittest.TestCase):
         for name in self.config['reference_descriptions']:
             self.assertTrue((ROOT / (name if name in sources else 'docs/' + name)).is_file(), name)
 
+    def test_firmware_coverage_matrix_matches_workspace_inventory(self):
+        members = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['members']
+        matrix = (ROOT / 'docs/test-coverage.md').read_text()
+        for directory, heading in (
+            ('driver', 'Drivers'), ('hal', 'HALs'),
+            ('service', 'Services'), ('app', 'Applications'),
+        ):
+            section = matrix.split(f'## {heading}\n', 1)[1].split('\n## ', 1)[0]
+            rows = re.findall(r'^\| `([^`]+)` \|', section, re.M)
+            expected = [member.split('/', 1)[1] for member in members
+                        if member.startswith(f'{directory}/')]
+            self.assertEqual(Counter(rows), Counter(expected), heading)
+
     def test_documented_std_cases_exist(self):
         source = (ROOT / 'app/std-demo/src/main.rs').read_text()
         cases = set(re.findall(r'\("([a-z]+)", (?:collections|concurrency)::', source))

@@ -12,6 +12,8 @@ bench = false
 [dependencies]
 nxrs-home-cam = { path = "../../../../app/home-cam" }
 nxrs-camera = { path = "../../../../hal/camera", features = ["software-jpeg"] }
+nxrs-detector = { path = "../../../../hal/detector" }
+nxrs-person-detection-service = { path = "../../../../service/person-detection", features = ["wire"] }
 nxrs-media-stream-service = { path = "../../../../service/media-stream" }
 
 [package.metadata.nxrs]

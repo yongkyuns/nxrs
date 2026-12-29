@@ -37,7 +37,7 @@ The small application template is tested independently:
 cargo test --locked --manifest-path website/examples/basic-firmware/Cargo.toml --all-targets
 ```
 
-The [test index](../../tests/README.md) lists additional suites and prerequisites. Use the owning package's tests when changing a driver, HAL, or service.
+The [firmware test coverage matrix](../../docs/test-coverage.md) maps each driver, HAL, service and application to its CI fixtures and remaining physical tests. The [test index](../../tests/README.md) lists suite prerequisites.
 
 The camera and storage cases enable optional software features. The UDP case exercises ordinary Rust sockets over host loopback.
 

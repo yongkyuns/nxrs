@@ -2017,8 +2017,10 @@ name = "nxrs-camera-pil-qemu"
 version = "0.1.0"
 dependencies = [
  "nxrs-camera",
+ "nxrs-detector",
  "nxrs-home-cam",
  "nxrs-media-stream-service",
+ "nxrs-person-detection-service",
 ]
 
 [[package]]

@@ -1,0 +1,42 @@
+Subject: [PATCH] serial: service CMSDK RX buffered while interrupts are masked
+
+The CMSDK RX interrupt is latched on arrival only when its enable bit is set.
+Re-enabling it after a console write or serial read can leave an already
+received byte in the hardware buffer without a pending interrupt. Pend the
+normal RX handler when an affected receiver has buffered data.
+
+--- a/drivers/serial/serial_cmsdk.c
++++ b/drivers/serial/serial_cmsdk.c
+@@ -291,6 +291,21 @@
+                                              uint32_t ier)
+ {
+   uart_cmsdk_serialmodify(priv, UART_CTRL_OFFSET, 0, ier & UART_CTRL_ALLIE);
++
++#ifdef CONFIG_ARCH_HAVE_IRQTRIGGER
++  /* RX interrupts are edge-triggered by an arriving character. A byte
++   * received while RX interrupts were masked remains in the hardware
++   * buffer, but enabling the interrupt does not latch a new RX event.
++   * Pend the normal RX handler after restoring reception of interrupts.
++   */
++
++  if ((ier & UART_CTRL_RX_INT_ENABLE) != 0 &&
++      (uart_cmsdk_serialin(priv, UART_STATE_OFFSET) &
++       UART_STATE_RX_BUF_FULL) != 0)
++    {
++      up_trigger_irq(priv->rx_irq, 0);
++    }
++#endif
+ }
+ 
+ /****************************************************************************
+@@ -578,8 +593,8 @@
+ 
+   if (enable)
+     {
+-      uart_cmsdk_serialmodify(priv, UART_CTRL_OFFSET,
+-        0, UART_CTRL_RX_INT_ENABLE | UART_CTRL_RX_OVERRUN_INT_ENABLE);
++      uart_cmsdk_restoreuartint(priv, UART_CTRL_RX_INT_ENABLE |
++                                     UART_CTRL_RX_OVERRUN_INT_ENABLE);
+     }
+   else
+     {

@@ -182,14 +182,36 @@ python3 tests/nuttx-std/camera-pil/qemu/run.py \
 ```
 
 The test boots NuttShell, runs the production capture and plaintext stream APIs,
-requires 40 complete, ordered JPEGs and joins the receiver before stopping the
-camera. The host independently decodes six evenly spaced images and matches
-both their capture timestamps and embedded source markers, with a minimum
-20 dB luma PSNR. Three fresh QEMU boots passed, each producing and receiving
+requires at least 20 ordered frames and confirmed detection per stream,
+with the two streams separated by network loss. Inference and video advance
+independently, so the receiver continues until both conditions hold. The first
+receiver observes retirement, capture continues offline, and a deterministic detector
+error produces unavailable presence. The fixture also returns failures for
+the next 15 inference calls to exercise recovery beyond the initial video
+window. Reconnection must deliver fresh frames and confirmed presence
+through the real detection worker and metadata encoder.
+Both receivers join before the camera and detector stop. The host independently
+decodes three images from each connection and matches both their capture
+timestamps and embedded source markers, with a minimum 20 dB luma PSNR.
+The earlier single-connection baseline passed three fresh QEMU boots, receiving
 all 40 images in 2.302–2.304 seconds of emulated time. The minimum decoded luma PSNR was 40.09 dB, with all six identities
 and timestamps correct and clean shutdown. The effective heap was 505,112 bytes,
 with a 196,136-byte peak and 488,400 bytes free after shutdown. Free space
 changed by 56 bytes, and the largest free block was unchanged at 485,960 bytes.
+
+The earlier immediate-recovery case delivered 40 frames with 42 captures in 2.420 seconds
+of emulated time. Three captures occurred while offline, the old peer closed,
+and the reconnected peer observed confirmed detection. Peak heap use was
+250,304 bytes; the joined shutdown retained 56 bytes and the largest free
+block was unchanged. The runner checks the same independent JPEG oracle and
+requires used heap and largest free block to return within 512 bytes of their
+startup readings.
+Three delayed-recovery runs delivered 20 and 30 frames in the two sessions
+and completed in 3.007–3.009 seconds of guest time, with the same joined
+heap result. The confirmed detection on the second session arrived after
+the first 20 frames, exercising the independent completion conditions.
+
+
 
 MPS2 AN521 is an ARMv8-M software-path proxy. It does not expose the RP2350 USB,
 XIP controller, CYW43439 radio or a qualified TLS entropy provider. Its software

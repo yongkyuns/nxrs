@@ -436,9 +436,12 @@ def main():
     parser.add_argument('--password-file', type=Path)
     parser.add_argument('--transport', choices=('udp', 'tcp'), default='udp')
     parser.add_argument('--study', choices=('wifi-only', 'coexist'))
+    parser.add_argument('--repeat', type=int, default=1, help='repeat complete joined sessions; stop on first failure')
     args = parser.parse_args()
-    if args.peer_port and (args.ble_only or args.study is not None):
-        parser.error('--peer-port requires portable-client mode without study controls')
+    if not 1 <= args.repeat <= 1000:
+        parser.error("--repeat must be in 1..1000")
+    if args.peer_port and (args.ble_only or args.study is not None or args.repeat != 1):
+        parser.error('--peer-port requires single-run portable-client mode without study controls')
     wifi_args = (args.host_ip, args.ssid, args.password_file)
     if args.ble_only:
         if (any(value is not None for value in wifi_args) or args.study is not None
@@ -448,7 +451,9 @@ def main():
         parser.error('--host-ip, --ssid and --password-file are required unless --ble-only')
     try:
         if args.ble_only:
-            qualify_ble(args.port)
+            for iteration in range(args.repeat):
+                print(f"BLE session {iteration + 1}/{args.repeat}", flush=True)
+                qualify_ble(args.port)
             return
         ssid = args.ssid.encode()
         if not 1 <= len(ssid) <= 32:
@@ -464,8 +469,10 @@ def main():
             if status:
                 parser.exit(status)
             return
-        qualify(args.port, args.host_ip, ssid, WIFI.password_bytes(args.password_file),
-                args.transport, args.study)
+        password = WIFI.password_bytes(args.password_file)
+        for iteration in range(args.repeat):
+            print(f"Radio session {iteration + 1}/{args.repeat}", flush=True)
+            qualify(args.port, args.host_ip, ssid, password, args.transport, args.study)
     except Exception as error:
         # Native BLE errors can contain peripheral identifiers but never the
         # credential frame; serial errors are sanitized by until().

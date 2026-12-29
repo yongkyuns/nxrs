@@ -1,0 +1,46 @@
+# Native NuttX upper halves over the disposable peripheral model.
+extends = "nuttx-sim"
+hal = { boot = "nuttx", rtc = "nuttx", watchdog = "nuttx", flash = "nuttx" }
+
+[rtc]
+device = "/dev/rtc0"
+
+[watchdog]
+device = "/dev/watchdog0"
+mode = "runtime"
+
+[flash]
+device = "/dev/peripheral-flash"
+
+[kconfig.values]
+INIT_ENTRYPOINT = '"peripheral_sim_init"'
+INIT_ENTRYNAME = '"peripheral_sim_init"'
+RTC = true
+RTC_DRIVER = true
+RTC_ARCH = true
+RTC_DATETIME = true
+WATCHDOG = true
+WATCHDOG_AUTOMONITOR = false
+MTD = true
+MTD_PARTITION = true
+BCH = true
+RAMMTD = true
+RAMMTD_FLASHSIM = true
+RAMMTD_ERASESIZE = 4096
+RAMMTD_BLOCKSIZE = 256
+DEV_GPIO = true
+EXAMPLES_GPIO = true
+PWM = true
+PWM_NCHANNELS = 1
+ANALOG = true
+ADC = true
+DISABLE_PTHREAD = false
+STACK_COLORATION = true
+
+[composition]
+version = 1
+mode = "qualification"
+
+[devices]
+
+[resources]

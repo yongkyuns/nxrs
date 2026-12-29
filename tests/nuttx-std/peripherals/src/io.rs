@@ -14,7 +14,7 @@ use std::{
 fn edges(
     mut irq: gpio::Interrupt<impl Fn() + Send + 'static>,
     count: usize,
-    drive: impl FnOnce(),
+    mut drive: impl FnMut(usize),
 ) -> Vec<Instant> {
     let cancel = readiness::Cancel::new(nuttx::pipe).unwrap();
     let reader = cancel.reader.clone();
@@ -31,10 +31,14 @@ fn edges(
         }
         irq.unregister().unwrap();
     });
-    drive();
-    let result: Vec<_> = (0..count)
-        .map_while(|_| receive.recv_timeout(Duration::from_secs(2)).ok())
-        .collect();
+    let mut result = Vec::with_capacity(count);
+    for index in 0..count {
+        drive(index);
+        match receive.recv_timeout(Duration::from_secs(2)) {
+            Ok(edge) => result.push(edge),
+            Err(_) => break,
+        }
+    }
     cancel.wake().unwrap();
     worker.join().unwrap();
     assert_eq!(result.len(), count, "missing rising edges");
@@ -69,7 +73,7 @@ fn expect_empty(adc: &mut adc::Adc) {
     assert!(matches!(adc.read(), Err(error) if error.kind() == ErrorKind::WouldBlock));
 }
 
-fn qualify_scans(path: &str, channels: &[u8]) {
+fn qualify_scans(path: &str, channels: &[u8], check_modeled_values: bool) {
     const OPENS: usize = 3;
     const SCANS_PER_OPEN: usize = 32;
     assert!(channels.len() > 1, "expected at least two ADC channels");
@@ -78,12 +82,18 @@ fn qualify_scans(path: &str, channels: &[u8]) {
         expect_empty(&mut adc);
         for _ in 0..SCANS_PER_OPEN {
             adc.trigger().unwrap();
-            assert_eq!(read_sample(&mut adc).channel, channels[0]);
+            let abandoned = read_sample(&mut adc);
+            assert_eq!(abandoned.channel, channels[0]);
             // Leave the rest of the previous scan queued. A fresh scan must
             // start at the first channel again and contain exactly one record per channel.
             adc.trigger().unwrap();
             for &channel in channels {
-                assert_eq!(read_sample(&mut adc).channel, channel);
+                let sample = read_sample(&mut adc);
+                assert_eq!(sample.channel, channel);
+                if check_modeled_values {
+                    let expected = if channel == 0 { abandoned.value + 1 } else { -abandoned.value - 1 };
+                    assert_eq!(sample.value, expected);
+                }
             }
             expect_empty(&mut adc);
         }
@@ -137,18 +147,38 @@ pub fn run(command: &str, mut args: impl Iterator<Item = String>) {
             pin.set_low().unwrap();
             assert!(level.is_low().unwrap());
             let irq = gpio::Interrupt::open_rising(&input, || {}).unwrap();
-            edges(irq, 1, || pin.set_high().unwrap());
+            edges(irq, 1, |_| pin.set_high().unwrap());
             assert!(level.is_high().unwrap());
             pin.set_low().unwrap();
             println!("GPIO EDGE PASS");
+        }
+        "gpio-irq" => {
+            let mut output = gpio::Output::open(&path).unwrap();
+            let input = args.next().expect("IRQ path");
+            // Drive each new edge only after the previous one was observed.
+            // The level remains high until the worker has sampled it.
+            for _ in 0..2 {
+                output.set_low().unwrap();
+                let irq = gpio::Interrupt::open_rising(&input, || {}).unwrap();
+                edges(irq, 2, |_| {
+                    output.set_low().unwrap();
+                    output.set_high().unwrap();
+                });
+                output.set_low().unwrap();
+            }
+            println!("GPIO IRQ PASS edges=4 opens=2");
         }
         "pwm-loop" => {
             let input = args.next().expect("IRQ path");
             let mut level = gpio::Input::open(&input).unwrap();
             let irq = gpio::Interrupt::open_rising(&input, || {}).unwrap();
             let mut pwm = None;
-            let observed = edges(irq, 6, || {
-                pwm = Some(pwm::Output::start(&path, NonZeroU32::new(25).unwrap(), 16384).unwrap());
+            let observed = edges(irq, 6, |index| {
+                if index == 0 {
+                    pwm = Some(
+                        pwm::Output::start(&path, NonZeroU32::new(25).unwrap(), 16384).unwrap(),
+                    );
+                }
             });
             let mut pwm = pwm.unwrap();
             let (mut min_ms, mut max_ms) = (u128::MAX, 0);
@@ -185,9 +215,9 @@ pub fn run(command: &str, mut args: impl Iterator<Item = String>) {
                 sample.channel, sample.value
             );
         }
-        "adc-scan" => {
+        "adc-scan" | "adc-scan-values" => {
             let channels: Vec<_> = args.map(|channel| channel.parse().unwrap()).collect();
-            qualify_scans(&path, &channels);
+            qualify_scans(&path, &channels, command == "adc-scan-values");
         }
         _ => unreachable!(),
     }

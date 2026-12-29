@@ -5,7 +5,7 @@ import re
 import sys
 
 from prepare import prepare
-from run import monitor_path, run, shell
+from run import monitor_path, read_wfi, run, sample_to_file, shell, wfi_trace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from rtos_harness.nuttx import build_firmware
@@ -19,6 +19,11 @@ RECORDS = 64 * 1024
 
 def boot(args, platform, models, pcm, backing, out):
     retained = out.parent / f"{out.name}-retained.bin"
+    led_states = out / "led-states.txt"
+    wfi_states = out / "wfi-states.txt"
+    # The monitor and asynchronous simulator logs share stdout. Sample the
+    # actual LED model into a file so a log line cannot split its result.
+    led_sample = sample_to_file(led_states, "monitor.Machine['sysbus.gpio0.led0'].State")
     commands = [
         f"machine LoadPlatformDescription {monitor_path(Path(__file__).with_name('voice-devices.repl'))}",
         f"sysbus LoadBinary {monitor_path(backing)} 0x60000000",
@@ -26,23 +31,23 @@ def boot(args, platform, models, pcm, backing, out):
         "sysbus.twi0.pmic EnqueueResponseByte 0",
         *["sysbus.twi0.pmic EnqueueResponseByte 1"] * 12,
         "logLevel -1 sysbus.twi0.pmic",
-        'sysbus.cpu AddHookAtWfiStateChange "print(\'VOICE_WFI %s %s\' % (isInWfi, machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds))"',
+        wfi_trace(wfi_states),
         'emulation RunFor "1"',
         *shell("ps"),
         'emulation RunFor "0.1"',
-        "sysbus.gpio0.led0 State",
+        f'python "{led_sample}"',
         "sysbus.gpio0.sw0 Press",
         'emulation RunFor "0.6"',
-        "sysbus.gpio0.led0 State",
+        f'python "{led_sample}"',
         "sysbus.gpio0.sw0 Release",
         'emulation RunFor "0.3"',
         "sysbus.gpio0.sw0 Press",
         'emulation RunFor "1.5"',
-        "sysbus.gpio0.led0 State",
+        f'python "{led_sample}"',
         *shell("ps"),
         "sysbus.gpio0.sw0 Release",
         'emulation RunFor "0.6"',
-        "sysbus.gpio0.led0 State",
+        f'python "{led_sample}"',
         *shell("ps"),
         'emulation RunFor "0.1"',
         f'dump_file 0x60000000 {SETTINGS + RECORDS} "{retained.resolve().as_posix()}"',
@@ -51,7 +56,8 @@ def boot(args, platform, models, pcm, backing, out):
     print(uart)
     assert "voice assistant unavailable: Unavailable" in uart, uart[-1000:]
     assert "Assertion failed" not in uart and "voice wearable:" not in uart, uart[-1000:]
-    assert re.findall(r"^(True|False)$", monitor, re.M) == ["False", "False", "True", "False"], monitor[-1500:]
+    states = led_states.read_text().splitlines()
+    assert states == ["False", "False", "True", "False"], states
     assert monitor.count("Received 2 bytes: [0x2, 0x7]") >= 3, monitor[-1500:]
     # The microphone worker exists only during the successful recording.
     tasks = re.findall(r"^\s*\d+.*(?:voice_wearable|microphone|voice_renode_ini|Idle_Task).*$", uart, re.M)
@@ -62,7 +68,7 @@ def boot(args, platform, models, pcm, backing, out):
     for line in tasks:
         used = re.search(r"(\d+\.\d+)%", line)
         assert used is not None and float(used.group(1)) < 85, line
-    wfi = [(state == "True", float(ms)) for state, ms in re.findall(r"VOICE_WFI (True|False) ([0-9.]+)", monitor)]
+    wfi = read_wfi(wfi_states)
     idle = [end - start for (entered, start), (exited, end) in zip(wfi, wfi[1:]) if entered and not exited]
     assert max(idle) >= 250, idle[-10:]
     return retained

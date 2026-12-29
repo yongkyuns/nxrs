@@ -8,6 +8,28 @@ def monitor_path(path):
     return "@" + path.resolve().as_posix().replace(" ", "\\ ")
 
 
+def sample_to_file(path, expression):
+    """Renode Python code that records one value outside the mixed monitor log."""
+    path.unlink(missing_ok=True)
+    encoded = str(path.resolve()).encode().hex()
+    return (f"import binascii; f=open(binascii.unhexlify('{encoded}').decode('utf-8'), 'a'); "
+            f"f.write(str({expression}) + chr(10)); f.close()")
+
+
+def wfi_trace(path):
+    sample = sample_to_file(path, "'%s %s' % (isInWfi, machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds)")
+    return f'sysbus.cpu AddHookAtWfiStateChange "{sample}"'
+
+
+def read_wfi(path):
+    transitions = []
+    for line in path.read_text().splitlines():
+        state, ms = line.split()
+        assert state in ("True", "False"), line
+        transitions.append((state == "True", float(ms)))
+    return transitions
+
+
 def shell(command):
     """Drive the actual serial console, allowing the UART IRQ to run per byte."""
     for byte in (command + "\n").encode("ascii"):
