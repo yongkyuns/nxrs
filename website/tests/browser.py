@@ -822,6 +822,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             for reference in ('rtos-comparison', 'concurrency-event-communication', 'rust-std-overhead'):
                 page.goto(url + f'reference/{reference}/', wait_until='networkidle')
                 picture = page.locator('.prose figure img').first
+                picture.scroll_into_view_if_needed()
                 picture.evaluate('(img) => img.decode()')
                 expect(picture).to_be_visible()
                 src = picture.evaluate('(img) => img.currentSrc')
