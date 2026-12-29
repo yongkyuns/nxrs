@@ -84,13 +84,14 @@ fn failed_start_and_concurrent_retirement_release_the_listener_safely() {
         let (mut stop, result) = STOP_CHANGED
             .wait_timeout_while(stop, Duration::from_secs(2), |stop| !stop.0)
             .unwrap();
-        assert!(!result.timed_out());
-        let busy = matches!(open(), Err(Error::Busy));
+        let entered = !result.timed_out();
+        let busy = entered && matches!(open(), Err(Error::Busy));
         // Always release the native stop before asserting the result.
         stop.1 = true;
         STOP_CHANGED.notify_all();
         drop(stop);
         retiring.join().unwrap();
+        assert!(entered);
         assert!(busy);
     });
     assert!(!ADVERTISING.load(Ordering::Acquire));
