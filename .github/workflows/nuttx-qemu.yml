@@ -484,6 +484,12 @@ jobs:
             target/tracker-persistent/persistent*.log
             target/tracker-persistent/persistent*.failure.json
             target/tracker-persistent/persistent.resources.json
+            target/tracker-persistent/nuttx/nuttx
+            target/tracker-persistent/nuttx/nuttx.merged.bin
+            target/tracker-persistent/nuttx/.config
+            target/tracker-persistent/resolved-profile.json
+            target/tracker-persistent/abi-report.json
+            target/tracker-persistent/provenance.txt
             target/tracker-ram-syslog/*upload*.log
             target/tracker-ram-syslog/*.collector.ndjson
             target/tracker-ram-syslog/nuttx/nuttx

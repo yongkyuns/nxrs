@@ -81,6 +81,19 @@ async def archive_exit(guest, offset, timeout):
     await guest.wait_text(b'\narchive-exit:0\n', offset)
 
 
+async def read_ramlog(memory, size, since=0):
+    # Read the pinned NuttX RAMLOG header and circular bytes without opening
+    # another reader while the archive owns the native log stream.
+    raw = await memory.read('g_sysbuffer', size)
+    magic, head = struct.unpack_from('<II', raw)
+    assert magic == 0x12345678 and head >= since, (magic, head, since)
+    ring = raw[8:]
+    start = max(since, head - len(ring))
+    count = head - start
+    offset = start % len(ring)
+    return head, (ring + ring)[offset:offset + count]
+
+
 class Persistent(Scenario):
     @staticmethod
     async def segments(guest, tail_bytes=0):
@@ -248,6 +261,9 @@ class StorageFault(Scenario):
     async def exercise(self, guest, panel, phone, args):
         await format_archive(guest)
         memory = panel.memory
+        config = args.image.with_name('.config').read_text()
+        ramlog_size = int(re.search(r'^CONFIG_RAMLOG_BUFSIZE=(\d+)$', config, re.M)[1])
+        log_error = b'motion-tracker persistent log stopped:'
         before = await memory.word('tracker_archive_written_sectors')
         offset = len(guest.buffer)
         frames = 60
@@ -277,15 +293,23 @@ class StorageFault(Scenario):
         before_fault = stream.sample_counts.copy()
         panel_before = await memory.word('tracker_frame_sequence')
         collector_before = self.collector_samples[1]['imu1_received_ms']
+        log_before, _ = await read_ramlog(memory, ramlog_size)
         error = errno.EIO if args.storage_fault == 'io' else errno.ENOSPC
         await memory.write_word_at(memory.addresses['tracker_archive_write_error'], error)
+        reported = False
         async with asyncio.timeout(10):
             while not await memory.word('tracker_archive_rejected_writes'):
                 await sample()
-            while (min(a - b for a, b in zip(stream.sample_counts[:2], before_fault[:2])) < 600
+            while (not reported
+                   or min(a - b for a, b in zip(stream.sample_counts[:2], before_fault[:2])) < 600
                    or stream.sample_counts[2] - before_fault[2] < 12
                    or self.collector_samples[1]['imu1_received_ms'] < collector_before + 5000):
                 await sample()
+                if not reported:
+                    _, logs = await read_ramlog(memory, ramlog_size, log_before)
+                    reported = log_error in logs
+                    if reported:
+                        print(logs[logs.index(log_error):].splitlines()[0].decode(errors='replace'), flush=True)
         assert await memory.word('tracker_frame_sequence') > panel_before
         assert self.stamp.ipcp and self.stamp.data_mode
         assert self.tls_connections == {1} and not self.collector_closures
@@ -300,7 +324,6 @@ class StorageFault(Scenario):
         assert not re.search(rb'PANIC|panicked at|Assertion failed', guest.buffer)
         offset = len(guest.buffer)
         guest.command('cat /dev/kmsg')
-        await guest.wait_text(b'motion-tracker persistent log stopped:', offset)
         await guest.wait_text(f'{frames} frames, interval=500 ms, IMU 1 live, IMU 2 live, GNSS live'.encode(), offset)
         await guest.wait_text(b'\nnsh>', offset)
         print(f'PASS: {args.storage_fault} rejected {rejected} native writes; '
@@ -310,6 +333,7 @@ class StorageFault(Scenario):
         # Restore the device and start the existing app again on the same disk.
         await memory.write_word_at(memory.addresses['tracker_archive_write_error'], 0)
         before = await memory.word('tracker_archive_written_sectors')
+        log_before, _ = await read_ramlog(memory, ramlog_size)
         reports_before = len(guest.samples)
         offset = len(guest.buffer)
         guest.command('motion_tracker --frames 12 --interval-ms 500 --stream-usb '
@@ -318,11 +342,9 @@ class StorageFault(Scenario):
         assert len(guest.samples) > reports_before
         assert all(reading['state'] == 'live' for reading in [*guest.samples[-1]['imu'], guest.samples[-1]['gnss']])
         assert await memory.word('tracker_archive_written_sectors') > before
-        offset = len(guest.buffer)
-        guest.command('cat /dev/kmsg')
-        await guest.wait_text(b'motion-tracker persistent log rotated records=', offset)
-        await guest.wait_text(b'\nnsh>', offset)
-        assert b'persistent log stopped:' not in guest.buffer[offset:]
+        _, logs = await read_ramlog(memory, ramlog_size, log_before)
+        assert b'motion-tracker persistent log rotated records=' in logs, logs
+        assert log_error not in logs, logs
         print('PASS: archive reopened and committed after restoring the block device', flush=True)
 
 
@@ -340,6 +362,8 @@ def main():
     parser.add_argument('--log', type=Path, required=True)
     args = parser.parse_args()
     args.wall_clock = True
+    if args.storage_fault:
+        args.memory_symbols = ('g_sysbuffer',)
     with tempfile.TemporaryDirectory(prefix='nxrs-persistent-', dir='/tmp') as folder:
         directory = Path(folder)
         handler = Receive if args.storage_fault else ArchiveReceiver
