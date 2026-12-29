@@ -1,0 +1,151 @@
+--- a/drivers/audio/audio_fake.c
++++ b/drivers/audio/audio_fake.c
+@@ -38,6 +38,7 @@
+ 
+ #include <nuttx/audio/audio.h>
+ #include <nuttx/audio/audio_fake.h>
++#include <nuttx/clock.h>
+ #include <nuttx/fs/fs.h>
+ #include <nuttx/fs/ioctl.h>
+ #include <nuttx/irq.h>
+@@ -45,7 +46,6 @@
+ #include <nuttx/mqueue.h>
+ #include <nuttx/signal.h>
+ #include <sys/param.h>
+-#include <sys/time.h>
+ 
+ /****************************************************************************
+  * Private Types
+@@ -146,7 +146,8 @@
+ static int audio_fake_file_read(FAR struct audio_lowerhalf_s *dev,
+                                 FAR struct ap_buffer_s *apb);
+ static int audio_fake_process_buffer(FAR struct audio_lowerhalf_s *dev,
+-                                     FAR struct ap_buffer_s *apb);
++                                     FAR struct ap_buffer_s *apb,
++                                     FAR uint64_t *deadline_us);
+ static uint8_t AUDIO_SUBFMT_CONVERT(uint8_t format);
+ static uint32_t AUDIO_SAMP_RATE_CONVERT(uint32_t samplerate);
+ static FAR struct audio_lowerhalf_s *
+@@ -374,6 +375,35 @@
+ }
+ 
+ /****************************************************************************
++ * Name: audio_fake_delay_us
++ * Description: Keep the fake device on a monotonic stream clock. A late
++ *              wake consumes the following wait budget rather than adding
++ *              another full period. Rebase after missing a whole period
++ *              so the file-backed source never tries to catch up in bursts.
++ ****************************************************************************/
++
++static uint64_t audio_fake_delay_us(FAR uint64_t *deadline_us,
++                                   uint64_t before_us, uint64_t after_us,
++                                   uint64_t frame_us)
++{
++  if (*deadline_us == 0 || before_us >= *deadline_us + frame_us)
++    {
++      *deadline_us = before_us;
++    }
++
++  *deadline_us += frame_us;
++  return after_us < *deadline_us ? *deadline_us - after_us : 0;
++}
++
++static uint64_t audio_fake_monotonic_us(void)
++{
++  struct timespec now;
++
++  clock_systime_timespec(&now);
++  return (uint64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
++}
++
++/****************************************************************************
+  * Name: audio_fake_process_buffer
+  *
+  * Description: Process the audio buffer.
+@@ -381,14 +411,14 @@
+  ****************************************************************************/
+ 
+ static int audio_fake_process_buffer(FAR struct audio_lowerhalf_s *dev,
+-                                     FAR struct ap_buffer_s *apb)
+-{
+-  FAR struct audio_fake_s *priv = (FAR struct audio_fake_s *)dev;
+-  int64_t frame_time;
+-  int64_t diff_time;
+-  int64_t sleep_time;
+-  struct timeval tv1;
+-  struct timeval tv2;
++                                     FAR struct ap_buffer_s *apb,
++                                     FAR uint64_t *deadline_us)
++{
++  FAR struct audio_fake_s *priv = (FAR struct audio_fake_s *)dev;
++  uint64_t frame_time;
++  uint64_t before_us;
++  uint64_t after_us;
++  uint64_t sleep_time;
+   int ret;
+ 
+   audinfo("process apb=%p, nbytes=%d\n", apb, apb->nbytes);
+@@ -397,7 +427,7 @@
+ 
+   priv->terminate = ((apb->flags & AUDIO_APB_FINAL) != 0);
+ 
+-  gettimeofday(&tv1, NULL);
++  before_us = audio_fake_monotonic_us();
+ 
+   if (priv->playback)
+     {
+@@ -418,25 +448,18 @@
+         }
+     }
+ 
+-  gettimeofday(&tv2, NULL);
+-
+-  frame_time = ((int64_t)apb->nbytes * 1000 * 1000) / priv->scaler;
+-
+-  diff_time = tv2.tv_sec * 1000000 + tv2.tv_usec -
+-              (tv1.tv_sec * 1000000 + tv1.tv_usec);
+-
+-  if (diff_time >= frame_time)
+-    {
+-      audwarn("WARN: %s file time %" PRId64 " > frame time %" PRId64 ".\n",
+-              priv->playback ? "write" : "read",
+-              diff_time, frame_time);
+-      ret = OK;
+-      goto out;
+-    }
+-
+-  sleep_time = frame_time - diff_time;
+-
+-  nxsched_usleep(sleep_time);
++  after_us = audio_fake_monotonic_us();
++  frame_time = ((uint64_t)apb->nbytes * 1000 * 1000) / priv->scaler;
++  sleep_time = audio_fake_delay_us(deadline_us, before_us, after_us,
++                                  frame_time);
++  if (sleep_time != 0)
++    {
++      nxsched_usleep(sleep_time);
++    }
++  else if (after_us > *deadline_us)
++    {
++      audwarn("WARN: fake audio buffer missed stream deadline.\n");
++    }
+ 
+   ret = OK;
+ 
+@@ -678,6 +701,7 @@
+   struct audio_msg_s msg;
+   struct mq_attr attr;
+   unsigned int prio;
++  uint64_t deadline_us = 0;
+   int msglen;
+   int ret;
+ 
+@@ -748,7 +772,7 @@
+ 
+           case AUDIO_MSG_ENQUEUE:
+             apb = (FAR struct ap_buffer_s *)msg.u.ptr;
+-            ret = audio_fake_process_buffer(&priv->dev, apb);
++            ret = audio_fake_process_buffer(&priv->dev, apb, &deadline_us);
+             if (ret)
+               {
+                 auderr("fake audio process error %d\n", ret);

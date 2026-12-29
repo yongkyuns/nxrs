@@ -150,7 +150,7 @@ jobs:
           run_case activity "$fixture/smartwatch/sim.py" --activity
           run_case optical "$fixture/smartwatch/sim.py" --optical
           run_case history "$fixture/smartwatch/sim.py" --history
-          run_case voice "$fixture/voice/sim.py"
+          run_case voice "$fixture/voice/sim.py" --records-output "$out/voice/records.bin"
       - name: Retain wearable firmware and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

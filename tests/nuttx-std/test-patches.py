@@ -2232,6 +2232,50 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
             ], check=True, timeout=30)
             subprocess.run([str(binary)], check=True, timeout=10)
 
+    def test_fake_audio_monotonic_pacing(self):
+        relative = "drivers/audio/audio_fake.c"
+        source = self.base / "nuttx"
+        driver = source / relative
+        driver.parent.mkdir(parents=True)
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD:external/nuttx"],
+                                           cwd=ROOT, text=True).strip()
+        driver.write_bytes(subprocess.check_output([
+            "git", "-C", str(ROOT / "external/nuttx"), "show", f"{revision}:{relative}",
+        ]))
+        patch = ROOT / "upstream/nuttx/patches/0256-audio-fake-monotonic-stream-clock.patch"
+        subprocess.run(["git", "apply", "--no-index", str(patch)], cwd=source,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, check=True)
+        native = driver.read_text()
+        delay = function_definition(native, "static uint64_t audio_fake_delay_us(")
+        program = self.base / "fake-audio-clock.c"
+        binary = self.base / "fake-audio-clock"
+        program.write_text("#include <assert.h>\n#include <stdint.h>\n#define FAR\n" + delay + """
+int main(void)
+{
+  uint64_t deadline = 0;
+  const uint64_t start = 100000;
+  const uint64_t period = 20000;
+  for (unsigned int i = 0; i < 100; i++)
+    {
+      uint64_t before = start + i * period + (i ? 3000 : 0);
+      uint64_t after = before + 500;
+      assert(after + audio_fake_delay_us(&deadline, before, after, period) ==
+             start + (i + 1) * period);
+    }
+
+  /* A missed period must rebase, avoiding a burst of overdue buffers. */
+  uint64_t before = deadline + 45000;
+  assert(audio_fake_delay_us(&deadline, before, before + 1000, period) == 19000);
+  assert(deadline == before + period);
+  before = deadline + 3000;
+  assert(audio_fake_delay_us(&deadline, before, before + period, period) == 0);
+  return 0;
+}
+""")
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        str(program), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
+
     def test_mmcsd_requires_shared_spi_lock(self):
         source, upstream, _, _ = self.fixture("nuttx")
         self.assertEqual(self.apply("nuttx", source).returncode, 0)
