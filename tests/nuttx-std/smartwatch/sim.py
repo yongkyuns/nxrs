@@ -3,44 +3,16 @@
 
 import argparse
 from pathlib import Path
-import struct
 import sys
-import zlib
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent))
+from rtos_harness.nuttx import build_firmware
+
+sys.path.insert(0, str(HERE.parent))
 from sim_console import command, console
-
-
-def verify_history(path, count, temperature_only=False):
-    raw = path.read_bytes()
-    assert len(raw) == 8192
-    for index in range(count):
-        sector = raw[index * 4096:(index + 1) * 4096]
-        header, footer = sector[:68], sector[-256:][:36]
-        assert header[:8] == b"NXRSREC1" and footer[:8] == b"NXRCMIT1"
-        history, record, stream, first, stamp, sample_count, gap, length, fmt, version = (
-            struct.unpack("<QQQQQIIIHH", header[8:64])
-        )
-        assert (history, record, stream, first, sample_count, gap, length, fmt, version) == (
-            99, index + 1, index + 1, 0, 1, 0, 17, 3, 1,
-        )
-        assert stamp > 0
-        payload = sector[68:68 + length]
-        flags, utc, steps, pulse, temperature = struct.unpack("<BQIHh", payload)
-        if temperature_only:
-            assert flags in (0b1000, 0b1001) and steps == 0 and pulse == 0
-            assert (utc > 0) == bool(flags & 1)
-        else:
-            assert flags == (0b1111 if index == 0 else 0b1011)
-            assert utc > 0 and steps == index and pulse == (60 if index == 0 else 0)
-        assert temperature == 3625
-        assert footer[8:24] == header[8:24] and footer[24:28] == header[64:68]
-        assert struct.unpack("<I", header[64:68])[0] == zlib.crc32(header[:64])
-        assert struct.unpack("<I", footer[28:32])[0] == zlib.crc32(payload)
-        assert struct.unpack("<I", footer[32:36])[0] == zlib.crc32(footer[:32])
-    assert raw[count * 4096:] == bytes([255]) * ((2 - count) * 4096)
-    print(f"{count} raw NOR health summaries match independent fields and CRCs.")
+from history_checks import verify_history
 
 
 def main(image, activity, optical, history):
@@ -83,10 +55,31 @@ def main(image, activity, optical, history):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("image", type=Path)
+    parser.add_argument("image", type=Path, nargs="?")
+    parser.add_argument("--build-dir", type=Path, help="Build the watch qualification before running")
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--activity", action="store_true")
     variant.add_argument("--optical", action="store_true")
     variant.add_argument("--history", action="store_true")
     args = parser.parse_args()
+    if (args.image is None) == (args.build_dir is None):
+        parser.error("choose an existing image or --build-dir")
+    if args.build_dir is not None:
+        fixture = HERE.parent
+        helpers = [fixture / "display/lcddev_lab.c", HERE / "touch_input.c"]
+        selection = ["--manifest-path", str(HERE / "Cargo.toml"), "--profile", "nuttx-sim-smartwatch"]
+        case = "history" if args.history else "optical" if args.optical else "activity" if args.activity else None
+        if case:
+            selection[-1] += f"-{case}"
+            selection.extend(["--bin", case])
+            helpers.append(HERE / f"{case}_init.c")
+            if args.history:
+                helpers.append(fixture / "recording/recording_fixture.c")
+            helpers.append(fixture / "tracker-sim/devices.c")
+        if args.optical or args.history:
+            helpers.append(fixture / "ppg/sim_init.c")
+        if args.history:
+            helpers.append(fixture / "temperature/sim_init.c")
+        build_firmware(args.build_dir, *selection, helpers=helpers)
+        args.image = args.build_dir / "nuttx/nuttx"
     main(args.image, args.activity, args.optical, args.history)

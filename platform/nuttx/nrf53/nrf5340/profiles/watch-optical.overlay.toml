@@ -1,0 +1,10 @@
+# MAX86141 configuration used by the watch and its modeled sensor.
+[devices.optical]
+compatible = "adi,max86141"
+bus = "optical_spi"
+chip-select = 0
+spi-mode = 0
+ppg = { led = 1, current-code = 32, sample-rate-hz = 50, adc-range-ua = 16, capacitance-pf = 65 }
+
+[aliases]
+ppg = "optical"

@@ -1,5 +1,6 @@
 # Same normal watch runtime and models, with native SPI and GPIO optical input.
 extends = "nuttx-sim-smartwatch-activity"
+overlays = ["../../platform/nuttx/nrf53/nrf5340/profiles/watch-optical.overlay.toml"]
 
 [hal]
 ppg = "nuttx"
@@ -12,15 +13,7 @@ frequency = 2000000
 binding = "gpio_ppg_falling"
 
 [devices.optical]
-compatible = "adi,max86141"
-bus = "optical_spi"
-chip-select = 0
-spi-mode = 0
 wake = { kind = "interrupt", resource = "optical_int" }
-ppg = { led = 1, current-code = 32, sample-rate-hz = 50, adc-range-ua = 16, capacitance-pf = 65 }
-
-[aliases]
-ppg = "optical"
 
 [kconfig.values]
 INIT_ENTRYPOINT = '"smartwatch_optical_init"'

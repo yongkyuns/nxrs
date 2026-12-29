@@ -55,6 +55,8 @@ Keep device behavior independent of its connection to the execution environment.
   <figcaption>The tracker fixtures demonstrate reuse both inside NuttX and on the host. The dashed connections select the same source at build time. The bridges connect device memory and UART traffic to the same browser components. <a href="../../docs/assets/nxrs-emulation-model-reuse.svg">Open the device model diagram</a>.</figcaption>
 </figure>
 
+Native NuttX SIM profiles share the host target settings in [`nuttx-sim`](../../tests/profiles/nuttx-sim.toml). The native and WebAssembly tracker profiles share the CoreS3 IMU, GNSS and battery declarations with QEMU. An overlay connects those declarations to the SIM UART and I²C model. Smartwatch SIM shares the Nordic temperature and optical chip settings. The voice SIM fixture uses an AXP2101 power model. Nordic Renode tests the nPM1300 driver with the wearable application.
+
 The [Motion Tracker native device fixture](../../tests/nuttx-std/tracker-sim/devices.c) registers modeled devices through the normal NuttX lower-half interfaces, including I²C, SPI and settings storage. Native SIM, QEMU and browser firmware builds reuse that fixture source.
 
 The [native H4 UART helper](../../tests/nuttx-std/tracker-sim/h4_uart.h) shares registration and the RAM ring layout. The [QEMU host adapter](../../tests/nuttx-std/tracker-sim/qtest.py) supplies memory and UART access through QTest, while the [WebAssembly RAM UART adapter](../../tests/browser/nuttx-sim/ram-uart.mjs) carries bytes using the same ring format. The [shared H4 peer](../../tests/nuttx-std/tracker-sim/h4_peer.py) also connects to Renode’s UART socket. Higher-level device peers consume the same HCI packet stream independently of the memory-access mechanism.
@@ -79,6 +81,24 @@ The full SIM demo processed 431,290 fusion inputs, produced 25,089 fusion output
 See the [reproducible firmware build and playback verification](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive) for the commands and further scope.
 
 ## Pick a fixture to start
+
+The following commands build and run the normal firmware using the same entry
+points as CI. Each runner can also execute an existing firmware image for
+debugging.
+
+```sh
+python3 tests/nuttx-std/tracker-sim/native.py --build-dir target/nuttx-sim-tracker
+python3 tests/nuttx-std/imu-qemu/run.py --build-dir target/imu-qemu --sensor bmi270 --bus spi
+bash tests/nuttx-std/renode/qualify.sh drivers
+bash tests/nuttx-std/renode/qualify.sh wearables
+```
+
+Choose the matching tool environment below before running. For QEMU, source
+`target/qemu-tools/environment.sh` in your shell. The QEMU workflow
+runs peripheral, tracker I/O and tracker connectivity jobs separately using
+one prepared tracker emulator. The Renode workflow runs the driver and
+wearable scenarios independently.
+
 
 - [Run Nordic firmware in Renode](../../tests/nuttx-std/renode/README.md) to exercise native RTC interrupts, PDM, BLE H4, and the wearable application tests.
 - [Build firmware for QEMU](firmware.md) to boot a target image and explore the NuttX shell.

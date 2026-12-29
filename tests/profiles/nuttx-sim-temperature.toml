@@ -1,19 +1,7 @@
 # Native I2C/MAX30208 register model, using the ordinary selected HAL.
-board = "sim:nsh"
-target = "aarch64-nuttx-sim-darwin"
-crossdev = ""
-machine = "ARM64"
-image = "nuttx"
-requires-qemu = false
+extends = "nuttx-sim"
+overlays = ["../../platform/nuttx/nrf53/nrf5340/profiles/watch-temperature.overlay.toml"]
 hal = { temperature = "nuttx" }
-
-[math]
-library = "toolchain"
-f32 = "hardware"
-f64 = "hardware"
-
-[build]
-size-optimized = true
 
 [composition]
 version = 1
@@ -24,18 +12,10 @@ binding = "i2c1"
 frequency = 400000
 
 [devices.skin]
-compatible = "adi,max30208"
 bus = "thermal_i2c"
-address = 0x50
-
-[aliases]
-temperature = "skin"
 
 [kconfig.values]
-HOST_ARM64 = true
-SIM_WALLTIME_SLEEP = true
 SMP = false
-NSH_PIPELINE = false
 INIT_ENTRYPOINT = '"temperature_sim_init"'
 INIT_ENTRYNAME = '"temperature_sim_init"'
 USEC_PER_TICK = 1000

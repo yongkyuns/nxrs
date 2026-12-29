@@ -10,6 +10,37 @@ select RAM-backed MTD and LCDDEV/UINPUT models. Native UART, TWIM and PDM
 drivers and the Rust HALs retain the normal execution paths. The runner uses
 the same capability interfaces as on hardware.
 
+## Run the CI suites
+
+On Linux x86-64, prepare the standard ARM NuttX build tools, Python 3.13 with
+`kconfiglib==14.1.0` and `bumble==0.0.236`, and the pinned nightly Rust toolchain
+with `rust-src`. Install the verified portable [Renode 1.17.1 release](https://github.com/renode/renode/releases/tag/v1.17.1)
+and the pinned model inputs with the same script used by CI:
+
+```sh
+bash tools/install-renode-tools.sh
+bash tests/nuttx-std/renode/qualify.sh drivers
+cargo nxrs fetch tls
+bash tests/nuttx-std/renode/qualify.sh wearables
+```
+
+The drivers suite runs RTC, PDM and H4/GATT. The wearables suite runs ordinary
+voice and watch behavior plus both authenticated wearable peer scenarios.
+The suite reuses one firmware build directory sequentially. Each case saves
+the firmware, configuration, provider selection, logs and result data separately.
+
+On macOS, use the portable Renode app and the pinned source files described
+below. Pass its executable directory, the model directory and the desired
+output directory to the same script:
+
+```sh
+bash tests/nuttx-std/renode/qualify.sh drivers /path/to/Renode.app/Contents/MacOS /path/to/models target/nordic-tests
+```
+
+Individual runners accept `--build-dir` to build and run, or `--image` to use
+an existing image. For details on how each case is built and verified, see
+the sections below.
+
 ## RTC sleep and wake
 
 Install Renode 1.17.1 and the [NuttX build tools](../../../docs/build-system.md).
@@ -253,6 +284,13 @@ verifies notifications, local touch consent, a real minute summary and resumed
 history. The QEMU tracker fixture uses the same BLE peer transport. The connected overlay uses
 1 Mbaud and 256-byte IOBs to negotiate ATT MTU 247, allowing a full live
 audio frame's 239 ciphertext bytes in a single notification.
+
+During the live voice capture, the runner advances Renode by 10 ms at a time
+so the external H4 peer can process UART traffic between intervals. The button
+stays pressed until 16 complete blocks arrive, with a 1.5-second guest-time
+deadline. The guest still runs the native PDM, UART, TLS and application code
+at the normal modeled clock rates; the test checks 50 Hz guest timestamps,
+every sample and the committed history.
 
 In Renode 1.17.1, voice delivered 5,440 contiguous samples at approximately 50 blocks/s,
 recovered all 2,788 committed audio bytes and verified its terminal record.

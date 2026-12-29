@@ -8,11 +8,16 @@ import re
 import select
 import socket
 import struct
+import sys
 import subprocess
 import tempfile
 import time
 
 from sensors import NeoM9n, ubx
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent))
+from rtos_harness.nuttx import build_firmware
 
 FLAG = 0x7E
 ADDRESS = bytes((192, 0, 2, 2))
@@ -323,22 +328,35 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_re
           f'({int(guest_ms)} ms NuttX sleep in {elapsed:.3f} s)')
 
 
-def parser(description):
+def parser(description, *, build=False):
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument('image', type=Path)
+    if build:
+        parser.add_argument('image', type=Path, nargs='?')
+        parser.add_argument('--build-dir', type=Path, help='Build the device qualification firmware')
+    else:
+        parser.add_argument('image', type=Path)
     parser.add_argument('--qemu', default='qemu-system-xtensa')
     parser.add_argument('--qemu-data', type=Path, help='QEMU firmware directory for a source build')
     clock = parser.add_mutually_exclusive_group()
     clock.add_argument('--shift', type=int, choices=range(11), default=7)
     clock.add_argument('--wall-clock', action='store_true')
-    parser.add_argument('--log', type=Path, default=Path('target/tracker-sim/console.log'))
+    parser.add_argument('--log', type=Path, default=None if build else Path('target/tracker-sim/console.log'))
     return parser
 
 
 def main():
-    cli = parser(__doc__)
+    cli = parser(__doc__, build=True)
     cli.add_argument('--gnss-readiness', action='store_true', help='check GNSS readiness faults')
     args = cli.parse_args()
+    if (args.image is None) == (args.build_dir is None):
+        cli.error("choose an existing image or --build-dir")
+    if args.build_dir is not None:
+        build_firmware(args.build_dir, "--manifest-path", str(HERE / "Cargo.toml"),
+                       "--target", "esp32s3_qemu_tracker",
+                       helpers=(HERE / "devices.c", HERE / "gnss_readiness.c"))
+        args.image = args.build_dir / "nuttx/nuttx.merged.bin"
+    if args.log is None:
+        args.log = (args.build_dir or Path('target/tracker-sim')) / 'console.log'
     if args.wall_clock:
         args.shift = None
     run(args, partial(run_guest, gnss_readiness=True) if args.gnss_readiness else None)

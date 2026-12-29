@@ -29,12 +29,7 @@ git -C /path/to/espressif-qemu apply \
 ## Modem and device qualification
 
 ```sh
-cargo nxrs build --manifest-path tests/nuttx-std/tracker-sim/Cargo.toml \
-  --target esp32s3_qemu_tracker \
-  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
-  --target-c-source tests/nuttx-std/tracker-sim/gnss_readiness.c \
-  --out target/tracker-sim
-python3 tests/nuttx-std/tracker-sim/run.py target/tracker-sim/nuttx/nuttx.merged.bin
+python3 tests/nuttx-std/tracker-sim/run.py --build-dir target/tracker-sim
 ```
 
 Put the built `qemu-system-xtensa` on `PATH`, or pass
@@ -565,11 +560,7 @@ Share an NDJSON file from **Motion Tracker → Recordings**, then build the
 native simulator and pass the file to its runner.
 
 ```sh
-cargo nxrs build motion_tracker-nuttx_sim_tracker \
-  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
-  --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
-  --out target/nuttx-sim-tracker
-python3 tests/nuttx-std/tracker-sim/native.py target/nuttx-sim-tracker/nuttx/nuttx \
+python3 tests/nuttx-std/tracker-sim/native.py --build-dir target/nuttx-sim-tracker \
   --replay /path/to/recording.ndjson --log target/nuttx-sim-tracker/replay.log
 ```
 

@@ -106,22 +106,18 @@ jobs:
           echo "$kconfig_bin" >> "$GITHUB_PATH"
           python -m pip install kconfiglib==14.1.0 lief==0.17.6
           rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
-      - name: Build the tracker with NuttX and Rust std
+      - name: Check the native build tools and fetch TLS
         run: |
           for tool in make sed kconfig-tweak cmake genromfs flock; do
             command -v "$tool" || { echo "Missing build tool: $tool" >&2; exit 1; }
           done
           cargo nxrs fetch tls
-          cargo nxrs build motion_tracker-nuttx_sim_tracker \
-            --target-c-source tests/nuttx-std/tracker-sim/devices.c \
-            --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
-            --out target/nuttx-sim-tracker
       - name: Exercise tracker failure recovery and recorded sensor replay
         env:
           NXRS_TRACKER_REPLAY_IMAGE: target/nuttx-sim-tracker/nuttx/nuttx
           NXRS_TRACKER_REPLAY_LOG: target/nuttx-sim-tracker/replay-console.log
         run: |
-          python tests/nuttx-std/tracker-sim/native.py "$NXRS_TRACKER_REPLAY_IMAGE"
+          python tests/nuttx-std/tracker-sim/native.py --build-dir target/nuttx-sim-tracker
           python tests/nuttx-std/tracker-sim/test_replay.py
       - name: Retain the tracker ABI report and console
         if: always()

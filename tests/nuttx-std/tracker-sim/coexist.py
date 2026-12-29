@@ -16,7 +16,7 @@ from bumble.gatt import GATT_CLIENT_CHARACTERISTIC_CONFIGURATION_DESCRIPTOR
 from dashboard import SecureStream, Stream, connect, pump, run, wait_until, connect_map_export, luminance
 from qtest import RamUart
 import tile_fixture
-from sensors import check_fix, check_imus, check_live
+from sensors import check_fix, check_imus, check_live, check_no_fix_window
 from stack_headroom import STACK_TASKS, check_stack_headroom
 from upload import CELLULAR_INTERVAL_S, COLLECTOR, TcpStamp, collector, is_live, network
 
@@ -879,9 +879,7 @@ class Scenario:
         guest.moving_fix = {'valid_fix': False, 'replay': True}
         await wait_until(lambda: len(guest.samples) >= first_live + 9,
                          'valid no-fix reports')
-        outage = guest.samples[first_live:]
-        assert any(sample['gnss']['state'] == 'stale' for sample in outage)
-        assert all(sample['gnss']['state'] != 'fault' for sample in outage)
+        check_no_fix_window(guest.samples[first_live:])
         guest.moving_fix = {}
         await wait_until(all_live, 'position recovery')
         regained = len(guest.samples)

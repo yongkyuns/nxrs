@@ -1,6 +1,6 @@
 # Native PDM, button, LED and power bus; external MTD backing supplied by Renode.
 extends = "nrf52840-dk-pdm"
-overlays = ["../../platform/nuttx/nrf53/nrf5340/profiles/voice-pmic.overlay.toml", "../nuttx-std/renode/wearable-storage.overlay.toml"]
+overlays = ["../../platform/nuttx/nrf53/nrf5340/profiles/voice-pmic.overlay.toml", "../nuttx-std/recording/ram-storage.overlay.toml"]
 
 [hal]
 button = "nuttx"

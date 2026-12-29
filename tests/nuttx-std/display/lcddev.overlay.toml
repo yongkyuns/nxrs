@@ -1,0 +1,4 @@
+# Native LCDDEV registration for the modeled panel.
+[kconfig.values]
+LCD = true
+LCD_DEV = true

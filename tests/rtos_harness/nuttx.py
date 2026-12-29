@@ -1,4 +1,18 @@
-"""Small shared checks for NuttX shell qualification."""
+"""Shared NuttX qualification build entry and shell checks."""
+
+from pathlib import Path
+import subprocess
+
+
+def build_firmware(output, *selection, helpers=(), overlays=()):
+    """Run the normal firmware build; callers select their own profile and fixtures."""
+    root = Path(__file__).resolve().parents[2]
+    args = ["cargo", "nxrs", "build", *selection, "--out", str(output.resolve())]
+    for helper in helpers:
+        args.extend(["--target-c-source", str(helper)])
+    for overlay in overlays:
+        args.extend(["--overlay", str(overlay)])
+    subprocess.run(args, cwd=root, check=True)
 
 
 def verify_identity(command):

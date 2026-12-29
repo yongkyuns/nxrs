@@ -20,10 +20,24 @@ from dashboard import (BluetoothLink, Guest, GuestFaultError, H4Controller, Qmp,
                        WIDTH, HEIGHT, psram_arguments, resume_guest, retain_failure)
 from qtest import QTestMemory, RamUart
 from run import TERMINATE_ID, control
-from sensors import NeoM9n
+from sensors import NeoM9n, check_no_fix_window
 # Keep the existing CI entry point; these also run without BLE dependencies.
 from test_fusion_playback import FusionPlaybackTests
 from test_stack_headroom import StackHeadroomTests
+
+
+class SourceOutageTests(unittest.TestCase):
+    def test_receiver_outage_requires_stale_position_and_live_imus(self):
+        live = {"v": 1, "imu": [
+            {"state": "live", "accel_mps2": [-1, 0, 0]},
+            {"state": "live", "accel_mps2": [1, 0, 0]},
+        ], "gnss": {"state": "live"}}
+        stale = {**live, "gnss": {"state": "stale"}}
+        check_no_fix_window([live, stale, live])
+        for invalid in ([live], [live, stale, {**live, "gnss": {"state": "fault"}}],
+                        [live, {**stale, "imu": [{"state": "fault"}, live["imu"][1]]}]):
+            with self.subTest(samples=invalid), self.assertRaises(AssertionError):
+                check_no_fix_window(invalid)
 
 
 class MemoryConfigTests(unittest.TestCase):

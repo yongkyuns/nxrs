@@ -182,6 +182,19 @@ def check_stale(sample):
     assert sample['gnss'] == {'state': 'stale'}, sample
 
 
+def check_no_fix_window(samples):
+    """A valid receiver outage keeps both IMUs live and reports stale position."""
+    stale = False
+    for sample in samples:
+        if sample['gnss']['state'] == 'stale':
+            check_stale(sample)
+            stale = True
+        else:
+            assert sample['gnss']['state'] == 'live', sample
+            check_imus(sample)
+    assert stale, samples
+
+
 def check_progress(samples):
     for previous, latest in zip(samples, samples[1:]):
         assert latest['gnss']['seq'] > previous['gnss']['seq'], samples

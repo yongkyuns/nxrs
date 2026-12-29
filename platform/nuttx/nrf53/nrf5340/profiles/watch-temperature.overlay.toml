@@ -1,7 +1,6 @@
 # Production peripheral definition; the profile supplies the native bus.
 [devices.skin]
 compatible = "adi,max30208"
-bus = "sensor_bus"
 address = 0x50
 
 [aliases]

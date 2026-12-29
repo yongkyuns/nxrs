@@ -1,5 +1,6 @@
 # Normal portable watch runtime, using NuttX's native LCDDEV and UINPUT devices.
 extends = "nuttx-sim-lcddev"
+overlays = ["../nuttx-std/smartwatch/uinput.overlay.toml"]
 
 [hal]
 touch = "nuttx"
@@ -8,8 +9,4 @@ touch = "nuttx"
 device = "/dev/utouch"
 
 [kconfig.values]
-INPUT = true
-UINPUT_TOUCH = true
-UINPUT_TOUCH_MAXPOINT = 1
-UINPUT_TOUCH_BUFNUMBER = 8
 PIPES = true

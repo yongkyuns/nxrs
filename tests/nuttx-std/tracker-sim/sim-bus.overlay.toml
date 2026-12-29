@@ -1,0 +1,8 @@
+# Native and WebAssembly SIM use the same modeled bus and GNSS peer.
+[resources.receiver_uart]
+binding = "uart0"
+baud = 38400
+
+[resources.sensor_bus]
+binding = "tracker_i2c"
+frequency = 400000

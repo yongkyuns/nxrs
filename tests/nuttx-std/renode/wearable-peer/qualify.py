@@ -17,6 +17,8 @@ from bumble.gatt import Characteristic
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parents[2]))
+from rtos_harness.nuttx import build_firmware
 from ble import session
 from prepare import prepare
 from run import monitor_path
@@ -204,12 +206,29 @@ async def grant_voice(process, log):
 
 async def record_voice(process, stream, log):
     release = asyncio.Event()
+    finished = asyncio.Event()
 
     async def gesture():
-        await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Press"])
-        with suppress(TimeoutError):
-            await asyncio.wait_for(release.wait(), 1.5)
-        await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release"])
+        # The controller and TLS peer run outside Renode. Advance the guest
+        # in short intervals during capture so the host can service UART
+        # traffic between intervals, independent of host scheduling jitter.
+        await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
+        try:
+            for _ in range(150):
+                await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+                if release.is_set():
+                    break
+            else:
+                raise AssertionError("voice did not deliver 16 blocks in 1.5 seconds of guest time")
+            await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release"])
+            for _ in range(100):
+                await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+                if finished.is_set():
+                    break
+            else:
+                raise AssertionError("voice did not finish in one second of guest time")
+        finally:
+            await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release", "start"])
 
     task = asyncio.create_task(gesture())
     output = bytearray()
@@ -224,6 +243,7 @@ async def record_voice(process, stream, log):
                 ver, command, peer, session_id, clip_id, samples = struct.unpack("<BBIQQQ", body)
                 assert (ver, command, peer, session_id, clip_id) == (1, 2, generation, capture, clip)
                 assert samples == len(output) // 164 * 320
+                finished.set()
                 break
             assert kind == 4 and sequence == 0
             stream_id, first, stamp, count, gap, fmt, version = META.unpack(body[:36])
@@ -241,8 +261,8 @@ async def record_voice(process, stream, log):
             if len(output) >= 16 * 164:
                 release.set()
         assert samples >= 320 * 16, samples
-        await send(stream, 1, 2, struct.pack("<BBIQQBQ", 1, 4, generation, capture, clip, 3, 77))
         await task
+        await send(stream, 1, 2, struct.pack("<BBIQQBQ", 1, 4, generation, capture, clip, 3, 77))
         rate = (samples / 320 - 1) * 1e6 / (previous_stamp - first_stamp)
         assert 49.5 <= rate <= 50.5, rate
         print(f"Voice: {samples} contiguous live PCM samples at {rate:.3f} blocks/s, finish; authenticated peer sent reply", flush=True)
@@ -365,8 +385,11 @@ async def qualify(args):
         f"sysbus LoadBinary {monitor_path(entropy)} 0x60040000",
     ]
     if args.app == "voice":
+        sys.path.insert(0, str(HERE.parent.parent / "voice"))
+        from recording_checks import sample_pcm
+
         pcm = args.out / "input.pcm"
-        pcm.write_bytes(b"".join(struct.pack("<h", 100 + index) * 320 for index in range(250)))
+        pcm.write_bytes(sample_pcm())
         commands.extend([f"sysbus.pdm SetInputFile {monitor_path(pcm)}",
                          *["sysbus.twi0.pmic EnqueueResponseByte 1"] * 100])
     else:
@@ -411,10 +434,10 @@ async def qualify(args):
                                ["pause", f'dump_file 0x60004000 {count} "{records.resolve()}"'])
         sys.path.insert(0, str(HERE.parent.parent / ("voice" if args.app == "voice" else "smartwatch")))
         if args.app == "voice":
-            from sim import verify_records
+            from recording_checks import verify_records
             assert verify_records(records, clip_count=1, warmup_blocks=3) == [(2, expected)]
         else:
-            from sim import verify_history
+            from history_checks import verify_history
             verify_history(records, 1, temperature_only=True)
             assert records.read_bytes()[68:85] == expected
         print(f"PASS {args.app} native authenticated wearable BLE reconnect", flush=True)
@@ -424,7 +447,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--app", required=True, choices=("voice", "watch"))
     parser.add_argument("--renode", default="renode")
-    parser.add_argument("--image", required=True, type=Path)
+    image = parser.add_mutually_exclusive_group(required=True)
+    image.add_argument("--image", type=Path)
+    image.add_argument("--build-dir", type=Path, help="Build the authenticated wearable fixture")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--platforms", required=True, type=Path)
     parser.add_argument("--rtc-source", required=True, type=Path)
@@ -432,4 +457,22 @@ if __name__ == "__main__":
     parser.add_argument("--temperature-source", type=Path)
     parser.add_argument("--voice-ack-ms", type=int, choices=(0, 15), default=0)
     parser.add_argument("--voice-history-notifications", action="store_true")
-    asyncio.run(qualify(parser.parse_args()))
+    args = parser.parse_args()
+    if args.build_dir is not None:
+        fixture = HERE.parent.parent
+        if args.app == "voice":
+            binary, stack = "voice_wearable", "24576"
+            helpers = (fixture / "voice/renode_init.c",)
+        else:
+            binary, stack = "smartwatch", "12288"
+            helpers = (fixture / "display/lcddev_lab.c", fixture / "smartwatch/touch_input.c",
+                       fixture / "smartwatch/renode_init.c")
+        build_firmware(args.build_dir, "--manifest-path", str(HERE / "Cargo.toml"),
+                       "--bin", binary, "--features", f"{args.app},probe", "--stack-size", stack,
+                       "--profile", f"nrf52840-dk-{args.app}-renode",
+                       overlays=(fixture.parent / "profiles/nrf52840-dk-h4.overlay.toml",
+                                 HERE / "peer.overlay.toml"),
+                       helpers=(*helpers, fixture / "recording/recording_fixture.c",
+                                fixture / "tracker-sim/h4_init.c", HERE / "init.c"))
+        args.image = args.build_dir / "nuttx/nuttx"
+    asyncio.run(qualify(args))

@@ -27,18 +27,14 @@ Use Xcode command-line tools, GNU Make and GNU sed (as `make` and `sed` on
 `PATH`), `kconfig-tweak` from NuttX's `kconfig-frontends`, CMake, `flock`,
 `genromfs`, and Python 3.11 or later with `kconfiglib` and `lief`.
 Install `nightly-2026-11-26` with `rust-src`, and provide the pinned Mbed TLS
-archive at `target/mbedtls-4.2.0.tar.bz2` or with `NXRS_TLS_ARCHIVE`.
+archive at `target/mbedtls-4.3.0.tar.bz2` or with `NXRS_TLS_ARCHIVE`.
 See the [Mbed TLS source pin](../upstream/mbedtls/source.json) for the download.
 
 ```sh
-cargo nxrs build motion_tracker-nuttx_sim_tracker \
-  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
-  --target-c-source tests/nuttx-std/tracker-sim/native_init.c \
-  --out target/nuttx-sim-tracker
-python3 tests/nuttx-std/tracker-sim/native.py target/nuttx-sim-tracker/nuttx/nuttx
+python3 tests/nuttx-std/tracker-sim/native.py --build-dir target/nuttx-sim-tracker
 ```
 
-The build checks the native Rust/C ABI and confirms application imports such as
+The profile extends the common native SIM target and shares the tracker’s real sensor declarations. A fixture overlay binds the UART and I²C models. The runner invokes the ordinary build and also accepts an existing image. The build checks the native Rust/C ABI and confirms application imports such as
 POSIX I/O, polling and pthreads resolve inside NuttX. Use the ESP32-S3 QEMU
 scenario for target-specific execution and hardware for physical timing.
 

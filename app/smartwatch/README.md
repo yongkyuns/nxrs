@@ -45,12 +45,7 @@ time describes only the native fixture.
 On Apple Silicon, build the qualification with the normal NuttX SIM tools:
 
 ```sh
-cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
-  --profile nuttx-sim-smartwatch \
-  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
-  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
-  --out target/nuttx-sim-smartwatch
-python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-smartwatch/nuttx/nuttx
+python3 tests/nuttx-std/smartwatch/sim.py --build-dir target/nuttx-sim-smartwatch
 ```
 
 The qualification calls the same portable runtime as the smartwatch entry.
@@ -78,14 +73,7 @@ reboot, including step 0, step 1, unavailable after an injected I2C read
 error, subsequent tab selection, and touch and display retirement.
 
 ```sh
-cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
-  --bin activity --profile nuttx-sim-smartwatch-activity \
-  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
-  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
-  --target-c-source tests/nuttx-std/smartwatch/activity_init.c \
-  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
-  --out target/nuttx-sim-watch-activity
-python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-activity/nuttx/nuttx --activity
+python3 tests/nuttx-std/smartwatch/sim.py --build-dir target/nuttx-sim-watch-activity --activity
 ```
 
 ## Build the nRF5340 DK reference watch
@@ -187,15 +175,7 @@ uses the same SPI/GPIO and BMI270 I2C register models and tests the actual
 pulse glyph, motion invalidation and joined sensor retirement:
 
 ```sh
-cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
-  --bin optical --profile nuttx-sim-smartwatch-optical \
-  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
-  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
-  --target-c-source tests/nuttx-std/smartwatch/optical_init.c \
-  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
-  --target-c-source tests/nuttx-std/ppg/sim_init.c \
-  --out target/nuttx-sim-watch-optical
-python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-optical/nuttx/nuttx --optical
+python3 tests/nuttx-std/smartwatch/sim.py --build-dir target/nuttx-sim-watch-optical --optical
 ```
 
 Two native optical runs passed with actual 60 BPM display, movement
@@ -283,17 +263,7 @@ independently checks the raw NOR records and checksums. It also verifies joined
 retirement and samples whole-SIM heap and storage stack high-water:
 
 ```sh
-cargo nxrs build --manifest-path tests/nuttx-std/smartwatch/Cargo.toml \
-  --bin history --profile nuttx-sim-smartwatch-history \
-  --target-c-source tests/nuttx-std/display/lcddev_lab.c \
-  --target-c-source tests/nuttx-std/smartwatch/touch_input.c \
-  --target-c-source tests/nuttx-std/smartwatch/history_init.c \
-  --target-c-source tests/nuttx-std/recording/recording_fixture.c \
-  --target-c-source tests/nuttx-std/tracker-sim/devices.c \
-  --target-c-source tests/nuttx-std/ppg/sim_init.c \
-  --target-c-source tests/nuttx-std/temperature/sim_init.c \
-  --out target/nuttx-sim-watch-history
-python3 tests/nuttx-std/smartwatch/sim.py target/nuttx-sim-watch-history/nuttx/nuttx --history
+python3 tests/nuttx-std/smartwatch/sim.py --build-dir target/nuttx-sim-watch-history --history
 ```
 
 The clocked history fixture passed both one-minute summaries and full-storage
