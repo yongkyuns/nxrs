@@ -427,6 +427,7 @@ jobs:
       - name: Verify gateway and persistent log history
         shell: bash
         run: |
+          set -euo pipefail
           source target/qemu-tools/environment.sh
           PYTHONPATH=target/tracker-proto target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/gateway_logs.py \
             target/tracker-ram-syslog/nuttx/nuttx.merged.bin \
@@ -438,6 +439,13 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
             --log target/tracker-persistent/persistent.log
+          for fault in io full; do
+            PYTHONPATH=target/tracker-proto target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/persistent_logs.py \
+              target/tracker-persistent/nuttx/nuttx.merged.bin \
+              --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
+              --network-qemu target/tracker-qemu/qemu-system-xtensa \
+              --storage-fault "$fault" --log "target/tracker-persistent/persistent-$fault.log"
+          done
       - name: Retain firmware, provenance, linkage and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -473,8 +481,15 @@ jobs:
             target/tracker-upload-sim/provider-selection.json
             target/tracker-ram-syslog-build.log
             target/tracker-persistent-build.log
-            target/tracker-persistent/persistent.log
+            target/tracker-persistent/persistent*.log
+            target/tracker-persistent/persistent*.failure.json
             target/tracker-persistent/persistent.resources.json
+            target/tracker-persistent/nuttx/nuttx
+            target/tracker-persistent/nuttx/nuttx.merged.bin
+            target/tracker-persistent/nuttx/.config
+            target/tracker-persistent/resolved-profile.json
+            target/tracker-persistent/abi-report.json
+            target/tracker-persistent/provenance.txt
             target/tracker-ram-syslog/*upload*.log
             target/tracker-ram-syslog/*.collector.ndjson
             target/tracker-ram-syslog/nuttx/nuttx

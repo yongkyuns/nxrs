@@ -181,17 +181,20 @@ async def history(stream, seq, record, offset=0, *, first_only=False):
 
 
 async def monitor_sequence(process, log, commands):
-    marker = f"NXRS_STEP_{time.monotonic_ns()}"
-    offset = log.stat().st_size
-    await monitor(process, "\n".join([*commands, f"python \"print('{marker}')\""]))
-    async with asyncio.timeout(15):
-        while True:
-            with log.open("rb") as handle:
-                handle.seek(offset)
-                lines = handle.read().splitlines()
-            if marker.encode() in lines:
-                return
-            await asyncio.sleep(0.01)
+    # Renode's asynchronous log lines can split a printed monitor marker.
+    # A file created by the monitor after the preceding commands is an
+    # independent completion signal, even while the UART logger is active.
+    marker = log.with_name(f".nxrs-step-{time.monotonic_ns()}").resolve()
+    encoded = str(marker).encode().hex()
+    signal = (f"python \"import binascii; "
+              f"open(binascii.unhexlify('{encoded}').decode('utf-8'), 'w').close()\"")
+    try:
+        await monitor(process, "\n".join([*commands, signal]))
+        async with asyncio.timeout(15):
+            while not marker.exists():
+                await asyncio.sleep(0.01)
+    finally:
+        marker.unlink(missing_ok=True)
 
 
 async def grant_voice(process, log):
@@ -212,8 +215,8 @@ async def record_voice(process, stream, log):
         # The controller and TLS peer run outside Renode. Advance the guest
         # in short intervals during capture so the host can service UART
         # traffic between intervals, independent of host scheduling jitter.
-        await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
         try:
+            await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
             for _ in range(150):
                 await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
                 if release.is_set():
@@ -230,38 +233,38 @@ async def record_voice(process, stream, log):
         finally:
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release", "start"])
 
-    task = asyncio.create_task(gesture())
     output = bytearray()
     try:
-        _, _, begin = await receive(stream, 1)
-        version, kind, generation, capture, clip = struct.unpack("<BBIQQ", begin)
-        assert (version, kind) == (1, 1) and generation and capture and clip
-        first_stamp = previous_stamp = 0
-        while True:
-            kind, sequence, body = await receive(stream)
-            if kind == 1:
-                ver, command, peer, session_id, clip_id, samples = struct.unpack("<BBIQQQ", body)
-                assert (ver, command, peer, session_id, clip_id) == (1, 2, generation, capture, clip)
-                assert samples == len(output) // 164 * 320
-                finished.set()
-                break
-            assert kind == 4 and sequence == 0
-            stream_id, first, stamp, count, gap, fmt, version = META.unpack(body[:36])
-            assert (stream_id, first, count, gap, fmt, version) == (clip, len(output) // 164 * 320, 320, 0, 1, 1)
-            assert stamp > previous_stamp
-            pcm, step, reserved = struct.unpack("<hBB", body[36:40])
-            assert step == reserved == 0 and body[40:] == bytes(160)
-            if output:
-                assert pcm == struct.unpack("<h", output[-164:-162])[0] + 1
-            else:
-                assert pcm == 103
-                first_stamp = stamp
-            previous_stamp = stamp
-            output.extend(body[36:])
-            if len(output) >= 16 * 164:
-                release.set()
-        assert samples >= 320 * 16, samples
-        await task
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(gesture())
+            _, _, begin = await receive(stream, 1)
+            version, kind, generation, capture, clip = struct.unpack("<BBIQQ", begin)
+            assert (version, kind) == (1, 1) and generation and capture and clip
+            first_stamp = previous_stamp = 0
+            while True:
+                kind, sequence, body = await receive(stream)
+                if kind == 1:
+                    ver, command, peer, session_id, clip_id, samples = struct.unpack("<BBIQQQ", body)
+                    assert (ver, command, peer, session_id, clip_id) == (1, 2, generation, capture, clip)
+                    assert samples == len(output) // 164 * 320
+                    finished.set()
+                    break
+                assert kind == 4 and sequence == 0
+                stream_id, first, stamp, count, gap, fmt, version = META.unpack(body[:36])
+                assert (stream_id, first, count, gap, fmt, version) == (clip, len(output) // 164 * 320, 320, 0, 1, 1)
+                assert stamp > previous_stamp
+                pcm, step, reserved = struct.unpack("<hBB", body[36:40])
+                assert step == reserved == 0 and body[40:] == bytes(160)
+                if output:
+                    assert pcm == struct.unpack("<h", output[-164:-162])[0] + 1
+                else:
+                    assert pcm == 103
+                    first_stamp = stamp
+                previous_stamp = stamp
+                output.extend(body[36:])
+                if len(output) >= 16 * 164:
+                    release.set()
+            assert samples >= 320 * 16, samples
         await send(stream, 1, 2, struct.pack("<BBIQQBQ", 1, 4, generation, capture, clip, 3, 77))
         rate = (samples / 320 - 1) * 1e6 / (previous_stamp - first_stamp)
         assert 49.5 <= rate <= 50.5, rate
@@ -270,10 +273,6 @@ async def record_voice(process, stream, log):
     except Exception:
         print(f"Live prefix before failure: {len(output) // 164} blocks", flush=True)
         raise
-    finally:
-        if not task.done():
-            task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
 
 
 async def voice_test(process, phone, log, *, ack_interval, history_notifications):

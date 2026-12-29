@@ -736,7 +736,8 @@ async def run(args, log, exercise=scenario, attach_controller=None):
     addresses = {}
     for line in output.splitlines():
         fields = line.split()
-        if len(fields) == 3 and fields[2].startswith('tracker_'):
+        if len(fields) == 3 and (fields[2].startswith('tracker_') or
+                                 fields[2] in getattr(args, 'memory_symbols', ())):
             addresses[fields[2]] = int(fields[0], 16)
     with tempfile.TemporaryDirectory(prefix='nxrs-dashboard-', dir='/tmp') as folder:
         path = Path(folder)

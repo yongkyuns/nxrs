@@ -286,7 +286,9 @@ history. The QEMU tracker fixture uses the same BLE peer transport. The connecte
 audio frame's 239 ciphertext bytes in a single notification.
 
 During the live voice capture, the runner advances Renode by 10 ms at a time
-so the external H4 peer can process UART traffic between intervals. The button
+so the external H4 peer can process UART traffic between intervals. A separate
+completion file confirms each monitor step even when asynchronous UART logs
+interrupt monitor output. The button
 stays pressed until 16 complete blocks arrive, with a 1.5-second guest-time
 deadline. The guest still runs the native PDM, UART, TLS and application code
 at the normal modeled clock rates; the test checks 50 Hz guest timestamps,

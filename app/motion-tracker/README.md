@@ -389,6 +389,11 @@ lost receipt and a refused PPP redial. Heap peaks were 29,008 bytes SRAM and
 38.3% stack headroom and the communications task 28.4%. On restart the journal
 continued writing into segment 06 and preserved the free-space reserve. After two app lifetimes,
 settled SRAM and PSRAM were identical at 18,128 and 13,392 bytes respectively.
+The same fixture also rejects native FAT writes with `EIO` and `ENOSPC` while
+both IMUs, GNSS, display, BLE export and cellular summary uploads are active.
+It requires gap-free live delivery, a reported storage error and successful
+archive reopening on the same test disk after removing the fault. These
+controls complement the capacity-driven rotation test.
 Host tests also verify that startup scans only the active segment, that a torn index or
 interrupted retirement recovers safely, and that legacy logs remain readable.
 

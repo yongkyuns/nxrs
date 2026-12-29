@@ -1,9 +1,6 @@
 //! Exercise the ordinary watch with the native optical and BMI270 models.
-#[path = "../optical_input.rs"]
-mod optical_input;
 #[path = "../support.rs"]
 mod support;
-use std::sync::atomic::Ordering;
 use support::*;
 
 unsafe extern "C" {
@@ -17,7 +14,6 @@ fn main() {
         tracker_sim_imu_fault(false);
         tracker_sim_imu_acceleration(0, 0, 8192);
     }
-    let (stop, injector) = optical_input::start();
     let watch = WatchFixture::start();
     // The first rows of the 60 BPM value use the real font and panel pixels.
     wait_pixels_for(
@@ -38,8 +34,6 @@ fn main() {
     ]);
     watch.tap(120);
     check_page(120, activity_content());
-    stop.store(true, Ordering::Release);
-    injector.join().unwrap();
     watch.finish();
     assert!(unsafe { ppg_fixture_idle() });
     println!("SMARTWATCH OPTICAL PASS native pulse, motion invalidation and joined retirement");

@@ -220,7 +220,9 @@ samples and sustained 49.745–49.751 blocks/s. The batch-start timestamps give
 20,099.5–20,118.5 µs mean block intervals between adjacent committed batches.
 The original 10 ms simulator scheduler tick rounded a 20 ms fake-audio
 sleep to 30 ms (33.37 blocks/s). The shared audio fixture now selects the
-native tickless 100 µs clock. This measures source block observation, before
+native tickless 100 µs clock. The file-backed test driver paces each stream
+against a monotonic deadline so ordinary scheduler delays do not accumulate
+across blocks. This measures source block observation, before
 encoding and commit. Physical PDM timing remains separate. The
 [Renode Nordic qualification](../../tests/nuttx-std/renode/README.md#voice-recording-and-reboot)
 runs the normal voice entry with native PDM, button, LED and TWIM plus modeled
