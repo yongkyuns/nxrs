@@ -27,6 +27,8 @@ are shared with the browser peer and generated from `sensor.proto`.
    indicates that direction is unavailable.
    Follow uses the iPhone position first, then the fused tracker estimate,
    then raw GNSS, depending on which sources are visible and have a fix.
+   The map rotates so the followed marker points up. When its direction is
+   unavailable, the map faces north.
    Tap a source in the legend to hide or show its marker and route. Toggle
    following to explore the map freely. Negotiated compact position frames
    update the live marker and recording independently of the 1 Hz dashboard.

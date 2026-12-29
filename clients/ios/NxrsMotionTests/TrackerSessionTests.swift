@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import MapKit
 import NxrsTrackerCore
 import UIKit
 import XCTest
@@ -91,16 +92,50 @@ import XCTest
         XCTAssertEqual(MapTrack(route: [origin, fused], showCurrent: true).point?.heading, 270)
     }
 
-    func testMapArrowKeepsItsSizeAcrossHeadingUpdates() throws {
+    func testMapArrowKeepsItsSizeAndUsesMapRelativeHeading() throws {
         let pin = TrackerMap.Pin(source: .fused)
         let view = TrackerMap.PinView(annotation: pin, reuseIdentifier: "test")
         let symbol = try XCTUnwrap(view.subviews.compactMap { $0 as? UIImageView }.first)
         for angle in stride(from: 0, to: 360, by: 7) {
             pin.heading = Double(angle)
-            view.configure(pin)
+            view.configure(pin, mapHeading: 45)
             XCTAssertEqual(symbol.bounds.width, 14, accuracy: 0.001)
             XCTAssertEqual(symbol.bounds.height, 14, accuracy: 0.001)
         }
+        pin.heading = 120
+        view.configure(pin, mapHeading: 120)
+        XCTAssertEqual(symbol.transform.b, 0, accuracy: 0.001)
+        XCTAssertEqual(symbol.transform.a, 1, accuracy: 0.001)
+        view.updateBearing(pin.heading, mapHeading: 30)
+        XCTAssertEqual(symbol.transform.b, 1, accuracy: 0.001)
+        XCTAssertEqual(symbol.transform.a, 0, accuracy: 0.001)
+        view.updateBearing(10, mapHeading: 350)
+        XCTAssertEqual(symbol.transform.b, sin(20 * .pi / 180), accuracy: 0.001)
+    }
+
+    func testFollowCameraTurnsWithSourceAndPreservesZoom() {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 320, height: 300))
+        let owner = TrackerMap.Coordinator()
+        map.delegate = owner
+        var point = MapPoint(latitude: 45, longitude: -76, heading: 90)
+        owner.follow(.phone, point: point, on: map, recenter: 0, follows: true)
+        XCTAssertEqual(map.camera.heading, 90, accuracy: 0.1)
+        let distance = map.camera.centerCoordinateDistance
+
+        point.heading = 180
+        owner.follow(.phone, point: point, on: map, recenter: 0, follows: true)
+        XCTAssertEqual(map.camera.heading, 180, accuracy: 0.1)
+        XCTAssertEqual(map.camera.centerCoordinateDistance, distance, accuracy: 1)
+
+        point.heading = 270
+        owner.follow(.phone, point: point, on: map, recenter: 0, follows: false)
+        XCTAssertEqual(map.camera.heading, 180, accuracy: 0.1)
+        owner.follow(.fused, point: point, on: map, recenter: 0, follows: true)
+        XCTAssertEqual(map.camera.heading, 270, accuracy: 0.1)
+
+        point.heading = nil
+        owner.follow(.gnss, point: point, on: map, recenter: 0, follows: true)
+        XCTAssertEqual(map.camera.heading, 0, accuracy: 0.1)
     }
 
     func testFollowPrefersPhoneThenFallsBackToTrackerPositions() {
