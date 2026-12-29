@@ -34,17 +34,6 @@
     {"title": "Test and debug", "pages": ["testing", "emulation", "performance"]},
     {"title": "Examples and status", "pages": ["examples", "motion-tracker", "home-cam", "smartwatch", "voice-wearable", "status"]}
   ],
-  "reference": [
-    ["architecture.md", "Architecture"],
-    ["build-system.md", "Build system"],
-    ["profile-settings.md", "Profile settings"],
-    ["nuttx-std.md", "Rust std integration"],
-    ["hal-platform-architecture.md", "HAL ownership"],
-    ["peripheral-composition.md", "Peripheral composition"],
-    ["concurrency-event-communication.md", "Event communication"],
-    ["rust-std-overhead.md", "Rust std costs on NuttX"],
-    ["rtos-comparison.md", "RTOS comparison results"]
-  ],
   "reference_sources": {
     "website/examples/matter-led/README.md": "matter/led-example",
     "app/motion-tracker/README.md": "motion-tracker/runtime",
