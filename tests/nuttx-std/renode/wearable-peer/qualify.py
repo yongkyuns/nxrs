@@ -382,6 +382,20 @@ async def qualify(args):
         devices = "watch-devices.repl"
         size = 0x6000
     platform, models = prepare(sources, args.platforms, args.out / "model")
+    if args.app == "voice" and os.environ.get("NXRS_PDM_TRACE"):
+        pdm = next(model for model in models if model.name == "NRF52840_PDM.cs")
+        source = pdm.read_text()
+        traces = {
+            "InputSamples": 'this.Log(LogLevel.Info, "PDM completed pointer {0:X} count {1}", activePointer, activeCount);',
+            "LatchBuffer": 'this.Log(LogLevel.Info, "PDM latch pointer {0:X} count {1}", samplePtr.Value, maxSamplesCount.Value);',
+            "Stop": 'this.Log(LogLevel.Info, "PDM stop");',
+            "Start": 'this.Log(LogLevel.Info, "PDM start");',
+        }
+        for method, trace in traces.items():
+            signature = f"private void {method}()\n        {{"
+            assert source.count(signature) == 1
+            source = source.replace(signature, signature + "\n            " + trace)
+        pdm.write_text(source)
     storage = args.out / "erased.bin"
     storage.write_bytes(bytes([255]) * size)
     entropy = args.out / "entropy.bin"

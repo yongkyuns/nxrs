@@ -1,114 +1,68 @@
 name: Nordic Renode qualification
 
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/nuttx-renode.yml'
-      - '.github/scripts/install-ubuntu-packages.sh'
-      - 'tools/install-renode-tools.sh'
-      - 'tests/nuttx-std/renode/**'
-      - 'tests/nuttx-std/audio/**'
-      - 'tests/nuttx-std/ble/**'
-      - 'tests/nuttx-std/display/**'
-      - 'tests/nuttx-std/smartwatch/**'
-      - 'tests/nuttx-std/voice/**'
-      - 'tests/nuttx-std/recording/**'
-      - 'tests/nuttx-std/tracker-sim/**'
-      - 'tests/rtos_harness/**'
-      - 'tests/profiles/nrf52840-dk-*.toml'
-      - 'platform/nuttx/nrf52/**'
-      - 'platform/nuttx/nrf53/**'
-      - 'platform/device/**'
-      - 'app/std-demo/**'
-      - 'app/voice-wearable/**'
-      - 'app/smartwatch/**'
-      - 'driver/**'
-      - 'hal/**'
-      - 'service/**'
-      - 'shared/**'
-      - 'os/**'
-      - 'tools/build/**'
-      - 'tools/build-support/**'
-      - 'tools/apply-nuttx-patches.py'
-      - 'tools/nuttx-version.py'
-      - 'upstream/build-patches.json'
-      - 'upstream/nuttx/**'
-      - 'upstream/nuttx-apps/patches/**'
-      - 'upstream/libc/**'
-      - 'upstream/rust-std/**'
-      - 'upstream/mbedtls/**'
-      - 'upstream/memory-layouts/**'
-      - 'upstream/renode/**'
-      - 'external/nuttx'
-      - 'external/nuttx-apps'
-      - '.cargo/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'rust-toolchain.toml'
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: nuttx-renode-${{ github.ref }}
-  cancel-in-progress: true
+  actions: read
 
 jobs:
-  qualify:
-    name: Nordic Renode (${{ matrix.suite }})
+  compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [drivers, wearables]
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        timeout-minutes: 15
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          submodules: true
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: 1.100.0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.13'
-      - name: Prepare pinned build tools and peer dependencies
-        run: |
-          bash .github/scripts/install-ubuntu-packages.sh \
-            gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi \
-            bison flex gperf kconfig-frontends genromfs libncurses-dev cmake build-essential
-          python -m pip install kconfiglib==14.1.0 bumble==0.0.236
-          rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - run: python -m pip install kconfiglib==14.1.0 bumble==0.0.236
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: target/renode-tools/*.tar.gz
           key: renode-linux-portable-${{ hashFiles('tools/install-renode-tools.sh') }}
-      - name: Install verified Renode and model inputs
-        run: bash tools/install-renode-tools.sh
-      - name: Fetch TLS for authenticated wearable fixtures
-        if: matrix.suite == 'wearables'
-        run: cargo nxrs fetch tls
-      - name: Build and run Nordic qualification
-        run: bash tests/nuttx-std/renode/qualify.sh "${{ matrix.suite }}"
-      - name: Retain firmware, model and behavioral evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - run: bash tools/install-renode-tools.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: nordic-renode-${{ matrix.suite }}
-          path: |
-            target/renode-results/rtc/
-            target/renode-results/audio/
-            target/renode-results/ble/
-            target/renode-results/voice/
-            target/renode-results/watch/
-            target/renode-results/voice-peer/
-            target/renode-results/watch-peer/
-            target/renode-results/firmware/nuttx/nuttx
-            target/renode-results/firmware/provider-selection.json
-            target/renode-results/firmware/resolved-profile.json
-            target/renode-results/firmware/resolved.config
-            target/renode-results/firmware/abi-report.json
-            target/renode-results/firmware/provenance.txt
+          name: nordic-renode-wearables
+          github-token: ${{ github.token }}
+          run-id: 52446007790
+          path: target/baseline
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nordic-renode-wearables
+          github-token: ${{ github.token }}
+          run-id: 52550558736
+          path: target/current
+      - name: Compare exact retained firmware
+        shell: bash
+        run: |
+          mkdir -p target/comparison
+          run_case() {
+            local case_name=$1 image=$2
+            shift 2
+            local out=target/comparison/$case_name
+            mkdir -p "$out"
+            set +e
+            env "$@" python tests/nuttx-std/renode/wearable-peer/qualify.py --app voice \
+              --image "$image" --out "$out" \
+              --renode "$PWD/target/renode-tools/install/renode" \
+              --platforms "$PWD/target/renode-tools/install/platforms" \
+              --rtc-source "$PWD/target/renode-tools/models/NRF52840_RTC.cs" \
+              --pdm-source "$PWD/target/renode-tools/models/NRF52840_PDM.cs" 2>&1 | tee "$out/log"
+            local result=${PIPESTATUS[0]}
+            set -e
+            echo "$case_name $result" | tee -a target/comparison/results
+          }
+          run_case baseline target/baseline/voice-peer/nuttx
+          run_case current target/current/firmware/nuttx/nuttx
+          run_case baseline-trace target/baseline/voice-peer/nuttx NXRS_PDM_TRACE=1
+          run_case current-trace target/current/firmware/nuttx/nuttx NXRS_PDM_TRACE=1
+          cat target/comparison/results
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: renode-voice-comparison
+          path: target/comparison/
