@@ -6,9 +6,8 @@ Choose the smallest execution environment and device boundary that exercise the 
 
 ## Choose an execution level
 
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-emulation-levels.svg" alt="Three firmware stacks. CPU instruction emulation runs the application, services, capability HALs, chip and bus drivers, and NuttX kernel above MCU and device models. NuttX SIM runs these same layers above SIM device models. A HAL-level test uses application and services above a mock or replay HAL and the selected runtime.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-emulation-levels-dark.svg" alt="Three firmware stacks. CPU instruction emulation runs the application, services, capability HALs, chip and bus drivers, and NuttX kernel above MCU and device models. NuttX SIM runs these same layers above SIM device models. A HAL-level test uses application and services above a mock or replay HAL and the selected runtime.">
+<figure class="architecture-art architecture-art--compact">
+  <img src="../../docs/assets/nxrs-emulation-levels.svg" alt="Three firmware stacks. CPU instruction emulation runs the application, services, capability HALs, chip and bus drivers, and NuttX kernel above MCU and device models. NuttX SIM runs these same layers above SIM device models. A HAL-level test uses application and services above a mock or replay HAL and the selected runtime.">
   <figcaption>Each stack illustrates a different place to introduce controlled inputs. Orange marks the modeled boundary. Other resources in the same image can use different boundaries. <a href="../../docs/assets/nxrs-emulation-levels.svg">Open the execution diagram</a>.</figcaption>
 </figure>
 
@@ -50,8 +49,7 @@ The [testing guide](testing.md) also describes portable unit tests, build and AB
 Keep device behavior independent of its connection to the execution environment. A model can own a register image, FIFO, response bytes or a panel frame. Its transport adapter supplies the particular memory, bus or UART operations. The model can then serve a second runtime where the same device contract is available.
 
 <figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-emulation-model-reuse.svg" alt="Shared native device fixture source is compiled into either a CPU-emulated image or a NuttX SIM image. Each image connects through an execution-specific memory and UART bridge to shared browser H4, TLS, panel and touch peers.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-emulation-model-reuse-dark.svg" alt="Shared native device fixture source is compiled into either a CPU-emulated image or a NuttX SIM image. Each image connects through an execution-specific memory and UART bridge to shared browser H4, TLS, panel and touch peers.">
+  <img src="../../docs/assets/nxrs-emulation-model-reuse.svg" alt="Shared native device fixture source is compiled into either a CPU-emulated image or a NuttX SIM image. Each image connects through an execution-specific memory and UART bridge to shared browser H4, TLS, panel and touch peers.">
   <figcaption>The tracker fixtures demonstrate reuse both inside NuttX and on the host. The dashed connections select the same source at build time. The bridges connect device memory and UART traffic to the same browser components. <a href="../../docs/assets/nxrs-emulation-model-reuse.svg">Open the device model diagram</a>.</figcaption>
 </figure>
 
@@ -102,7 +100,7 @@ wearable scenarios independently.
 
 - [Run Nordic firmware in Renode](../../tests/nuttx-std/renode/README.md) to exercise native RTC interrupts, PDM, BLE H4, and the wearable application tests.
 - [Build firmware for QEMU](firmware.md) to boot a target image and explore the NuttX shell.
-- [Native NuttX SIM qualification](../../docs/nuttx-sim.md) runs modeled devices and fault/recovery scenarios on a host.
+- [Native NuttX SIM qualification](../../docs/emulation.md#nuttx-sim) runs modeled devices and fault/recovery scenarios on a host.
 - [Sensor playback](../../tools/sensor-playback.md) provides recorded measurements through normal capability sessions, including on physical hardware.
 - [IMU bus tutorial](sensor-bus.md) runs the same application with different sensor drivers and bus fixtures.
 - [Processor-in-the-loop controller test](../../tests/microduck-pil/README.md) closes the loop between a physical controller and a host dynamics model.

@@ -23,7 +23,7 @@ device interfaces. Use QEMU or Renode for MCU-specific execution.
 | Nordic native drivers | `bash tests/nuttx-std/renode/qualify.sh drivers` |
 | Nordic wearable products | `bash tests/nuttx-std/renode/qualify.sh wearables` |
 
-Install the [NuttX SIM tools](../docs/nuttx-sim.md), [QEMU tools](../docs/nuttx-qemu.md)
+Install the [NuttX SIM tools](../docs/emulation.md#nuttx-sim), [QEMU tools](../docs/emulation.md#nuttx-qemu)
 or [Renode tools](nuttx-std/renode/README.md) first. For QEMU, source
 `target/qemu-tools/environment.sh` in your shell. The runners build through
 `cargo nxrs build` and also accept an existing firmware build for debugging.

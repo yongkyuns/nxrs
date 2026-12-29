@@ -189,7 +189,7 @@ class Site:
                     raise ValueError(f'linked media: {path}')
                 source = path.relative_to(self.root).as_posix()
                 self.media[source] = 'assets/' + source
-        for name in ('nxrs-logo.png', 'nxrs-architecture.svg', 'nxrs-architecture-dark.svg'):
+        for name in ('nxrs-logo.png', 'nxrs-architecture.svg'):
             if f'docs/assets/{name}' not in self.media:
                 raise ValueError(f'missing approved artwork: {name}')
 
@@ -400,6 +400,30 @@ class Site:
                     'api-index' if page['section'] == 'Rust API reference' else 'reference')
             emit(page['route'], page['title'], kind,
                  content, toc, page['source'])
+        # Consolidated pages retain their old URLs without appearing in navigation or search.
+        redirects = self.config.get('redirects', {})
+        for old, destination in redirects.items():
+            route, separator, section = destination.partition('#')
+            if (not re.fullmatch(r'(?:guide|reference)/(?:[A-Za-z0-9_-]+/)+', old)
+                    or old in self.routes.values() or old == 'reference/'
+                    or route not in self.routes.values() or not separator
+                    or not re.fullmatch(r'[A-Za-z0-9_-]+', section)):
+                raise ValueError(f'invalid page redirect: {old} -> {destination}')
+            target = output / old / 'index.html'
+            target.parent.mkdir(parents=True, exist_ok=True)
+            href = html.escape(self.url(destination), quote=True)
+            script = html.escape(self.url('assets/redirect.js'), quote=True)
+            target.write_text(
+                '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                '<meta name="robots" content="noindex">'
+                f'<link rel="canonical" href="{href}">'
+                f'<noscript><meta http-equiv="refresh" content="0; url={href}"></noscript>'
+                '<title>Documentation moved</title></head><body><main>'
+                '<h1>Documentation moved</h1>'
+                f'<p><a id="destination" href="{href}">Open the consolidated page</a></p>'
+                f'</main><script src="{script}"></script></body></html>',
+                encoding='utf-8',
+            )
         if self.api_catalog:
             for package in self.api_catalog['packages']:
                 self.search.append(dict(title=package['crate'] + ' · ' + package['package'],
@@ -418,7 +442,8 @@ class Site:
             + ''.join(f'<url><loc>{html.escape(u)}</loc></url>' for u in urls) + '</urlset>\n')
         report = dict(revision=self.revision, guide_pages=len(guides),
                       reference_pages=sum(page['section'] == 'Reference' for page in self.pages.values()),
-                      total_pages=len(self.pages)+3+api_html_pages, base_path=self.prefix,
+                      redirect_pages=len(redirects),
+                      total_pages=len(self.pages)+3+api_html_pages+len(redirects), base_path=self.prefix,
                       source_sha256={source: hashlib.sha256((self.root/source).read_bytes()).hexdigest()
                                      for source in sorted(self.pages)})
         if demo:

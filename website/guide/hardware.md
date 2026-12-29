@@ -26,7 +26,7 @@ Device configuration, ioctls, cancellable readiness, and radio-control operation
 | Acquire a managed subsystem | Capability HAL | Concrete resource selection, callbacks and acquisition lifetime |
 | Decide what a device result means to the product | Application or reusable service | No board selection is needed here |
 
-The [interfaces guide](interfaces.md) explains feature selection. The [Rust API reference](../api.md) provides public capability and chip-driver documentation, with explicit source links for the NuttX-only bus and GPIO resource types.
+The [interfaces guide](overview.md#interfaces-and-apis) explains feature selection. The [Rust API reference](../api.md) provides public capability and chip-driver documentation, with explicit source links for the NuttX-only bus and GPIO resource types.
 
 ## Resource adapters and chip drivers
 
@@ -57,9 +57,9 @@ For example, a data logger can separate input acquisition from formatting, recor
 
 For capabilities using the static device catalogue, a named accessor identifies one configured device. Several aliases can refer to that same device; an alias is not an additional physical instance. Sharing the reference does not acquire the hardware. Competing exclusive acquisitions can both compile; the provider checks ownership at runtime and reports `Busy` for competing use. An unfinished cleanup can instead report its cleanup error. Audio streams acquire in their worker and report startup errors through the stream. Rust's type rules govern the acquired handle.
 
-This protects callers using the configured NXRS object. Direct native opens and independently constructed objects are outside that guarantee. The [ownership contract](../../docs/static-device-composition.md#permanent-device-objects-and-temporary-sessions) explains those limits. The [NuttX path comparison](../../docs/nuttx-device-access.md#paths-and-device-ownership) explains how typed access builds on the existing native driver.
+This protects callers using the configured NXRS object. Direct native opens and independently constructed objects are outside that guarantee. The [ownership contract](../../docs/peripheral-composition.md#static-device-composition-permanent-device-objects-and-temporary-sessions) explains those limits. The [NuttX path comparison](../../docs/nuttx-device-access.md#paths-and-device-ownership) explains how typed access builds on the existing native driver.
 
-Other capabilities have operation-specific factories. Do not assume every HAL has a universal `open()` method or identical exclusivity semantics. Read the owning API: a synchronous output, a packet sink and an acquisition session have different resource needs. The [static-device reference](../../docs/static-device-composition.md) describes the catalogue's implemented scope and ownership rules.
+Other capabilities have operation-specific factories. Do not assume every HAL has a universal `open()` method or identical exclusivity semantics. Read the owning API: a synchronous output, a packet sink and an acquisition session have different resource needs. The [static-device reference](../../docs/peripheral-composition.md#static-device-composition) describes the catalogue's implemented scope and ownership rules.
 
 ### Interrupts, readiness and shutdown
 

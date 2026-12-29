@@ -66,17 +66,20 @@ drive runs its tracker entry directly and displays its firmware console output.
 
 ## What runs where
 
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-product.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor streams, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-product-dark.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor streams, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
+<details class="diagram-detail">
+  <summary>Show the profile and resource wiring</summary>
+
+<figure class="architecture-art architecture-art--detail">
+  <img src="../../docs/assets/nxrs-motion-tracker-product.svg" alt="The resolved profile supplies Rust device bindings and NuttX configuration. Motion Tracker connects sensor streams, dashboard and communications to the IMU, GNSS, display, touch, BLE and TLS HALs. They open NuttX device resources backed by emulated sensor, display and radio models.">
   <figcaption>The quick ESP32-S3 profile selects the resources for the same portable application. The application keeps sensor acquisition handles, the UI reads normalized observations, and communications owns export and pairing. The native drivers and the emulated devices run beneath those interfaces. <a href="../../docs/assets/nxrs-motion-tracker-product.svg">Open the system diagram</a>.</figcaption>
 </figure>
 
+</details>
+
 ### How samples move between components
 
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-motion-tracker-software.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and exchanges map requests and replies using the connectivity service and BLE and TLS HALs.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-motion-tracker-software-dark.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and exchanges map requests and replies using the connectivity service and BLE and TLS HALs.">
+<figure class="architecture-art architecture-art--detail">
+  <img src="../../docs/assets/nxrs-motion-tracker-software.svg" alt="IMU and GNSS HAL acquisition tasks deliver typed events directly to their services. Injected endpoints publish latest observations, offer fusion events to a bounded inbox and record measurements in an ordered capture pool. The app reads the dashboard state and handles faults, clock and touch events. A dedicated communications worker drains captured data and exchanges map requests and replies using the connectivity service and BLE and TLS HALs.">
   <figcaption>Each path has an explicit owner and bounded delivery. The acquisition workers feed both the dashboard and the independent consumers directly. <a href="../../docs/assets/nxrs-motion-tracker-software.svg">Open the software diagram</a>.</figcaption>
 </figure>
 
@@ -105,8 +108,6 @@ The firmware exports raw observations and fused position through the [navigation
 
 <figure class="architecture-art architecture-art--compact" id="tracker-telemetry-flow">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="../../docs/assets/nxrs-motion-tracker-telemetry-mobile-dark.svg">
-    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-motion-tracker-telemetry-dark.svg">
     <source media="(max-width: 600px)" srcset="../../docs/assets/nxrs-motion-tracker-telemetry-mobile.svg">
     <img src="../../docs/assets/nxrs-motion-tracker-telemetry.svg" alt="Typed sensor samples and native diagnostic bytes have independent storage paths. The same communications worker encodes both and admits logs after sensor work to an authenticated BLE peer or TLS collector." loading="lazy">
   </picture>

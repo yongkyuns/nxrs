@@ -9,7 +9,7 @@ The application chooses where those records should go and connects the endpoints
 during initialization.
 
 This guide builds on [Services and concurrency](services.md) and
-[Networking and storage](io.md). The unified Protobuf and syslog stream is implemented
+[Networking and storage](standard-library.md#networking-and-storage). The unified Protobuf and syslog stream is implemented
 for Motion Tracker's selected gateway route. Other applications can reuse the same
 telemetry interfaces with their own record schemas, rate limits and routes.
 
@@ -21,8 +21,7 @@ capability owns the record type and its versioned Protobuf schema. The applicati
 selects a sink and arranges for the communications owner to consume its records.
 
 <figure class="architecture-art architecture-art--compact">
-  <img class="theme-light" src="../../docs/assets/nxrs-log-composition.svg" alt="The application selects sources, rates and routes and constructs a bounded endpoint pair. The producer handle moves into the capability and the consumer handle moves into communications." loading="lazy">
-  <img class="theme-dark" src="../../docs/assets/nxrs-log-composition-dark.svg" alt="The application selects sources, rates and routes and constructs a bounded endpoint pair. The producer handle moves into the capability and the consumer handle moves into communications." loading="lazy">
+  <img src="../../docs/assets/nxrs-log-composition.svg" alt="The application selects sources, rates and routes and constructs a bounded endpoint pair. The producer handle moves into the capability and the consumer handle moves into communications." loading="lazy">
   <figcaption>Handle ownership during startup for an ordinary typed inbox. The high-rate capture pool follows the same producer and consumer pattern. <a href="../../docs/assets/nxrs-log-composition.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -95,8 +94,7 @@ formatting bounds, native API and platform support.
 ## Send both log types through telemetry
 
 <figure class="architecture-art architecture-art--compact">
-  <img class="theme-light" src="../../docs/assets/nxrs-log-dataflow.svg" alt="A capability publishes typed records into a bounded source, while diagnostic calls write into NuttX RAMLOG. The communications owner drains both into a shared telemetry frame, sends it over an admitted authenticated IP route and the gateway validates and archives the records." loading="lazy">
-  <img class="theme-dark" src="../../docs/assets/nxrs-log-dataflow-dark.svg" alt="A capability publishes typed records into a bounded source, while diagnostic calls write into NuttX RAMLOG. The communications owner drains both into a shared telemetry frame, sends it over an admitted authenticated IP route and the gateway validates and archives the records." loading="lazy">
+  <img src="../../docs/assets/nxrs-log-dataflow.svg" alt="A capability publishes typed records into a bounded source, while diagnostic calls write into NuttX RAMLOG. The communications owner drains both into a shared telemetry frame, sends it over an admitted authenticated IP route and the gateway validates and archives the records." loading="lazy">
   <figcaption>Runtime delivery on the NuttX gateway log route. Producers run on their existing tasks. The communications owner advances the stream and connection. <a href="../../docs/assets/nxrs-log-dataflow.svg">Open SVG</a>.</figcaption>
 </figure>
 

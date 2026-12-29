@@ -13,7 +13,7 @@ acquisition and stream metadata. OS factories supply resources through existing
 Rust interfaces such as embedded-hal. IMU and GNSS hardware profiles resolve
 concrete device bindings.
 The separate simulation profile supplies both capabilities from one coordinated
-session. The [implementation plan](../docs/peripheral-composition-plan.md)
+session. The [implementation plan](../docs/peripheral-composition.md#composition-qualification)
 records the migration and qualification gates.
 
 `hal/` owns capability/subsystem APIs and their private native implementations;
@@ -112,7 +112,7 @@ Choosing a mock changes acquisition, not Cargo's dependency declarations. The
 Cortex-M0 contract builds exclude the shared std acquisition worker; WASM/mock
 and native builds use their declared dependencies normally.
 
-The [component cleanup record](../docs/component-cleanup.md) links the compiled
+The [component cleanup record](../docs/design-history.md#component-cleanup) links the compiled
 isolation, detached-consumer, native-byte, lifecycle and build-freshness tests.
 These checks complement the source audit and retain the separate requirements
 for real NuttX ABI and physical-device qualification.

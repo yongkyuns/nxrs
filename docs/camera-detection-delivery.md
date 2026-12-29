@@ -174,7 +174,7 @@ observations (1.33/s). Inference failures and camera discards were zero. The
 same final firmware's 60-second detection-disabled control delivered 17.78 FPS.
 The 32 KiB owner stack used 14,784 of 32,480 usable bytes, leaving 17,696 bytes.
 The model, threshold and numerical implementation are unchanged from
-[PICO performance qualification](camera-pico-performance.md).
+[PICO performance qualification](camera-performance.md#pico-performance).
 
 The native iOS Simulator ran `DetectionProbe` with the production
 `DetectionSession` and system-trusted TLS for 120 seconds: 239 snapshots, 160

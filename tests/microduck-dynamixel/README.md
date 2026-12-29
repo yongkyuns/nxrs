@@ -38,7 +38,7 @@ are tracked in [#600](https://github.com/yongkyuns/nxrs/issues/600).
 
 ## Run with emulated devices
 
-With the repository's [ESP32-S3 QEMU tools](../../docs/nuttx-qemu.md) on your
+With the repository's [ESP32-S3 QEMU tools](../../docs/emulation.md#nuttx-qemu) on your
 path, build the same command for the emulated DevKit. The peer verifies the
 requests coming from the guest's UART1 and returns synthetic XL330 and IMU
 feedback. The guest uses a 1 ms scheduler tick, matching the physical profile.

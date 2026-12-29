@@ -3,7 +3,7 @@
 This application opens the selected IMU through its public HAL, receives
 normalized FIFO observations through a bounded queue, and explicitly stops and
 joins acquisition. Its serial summary reports software observations and faults.
-Use [the S8 plan](../../../docs/peripheral-composition-plan.md#s8--qualify-protected-execution-and-physical-deadlines)
+Use [the S8 plan](../../../docs/peripheral-composition.md#composition-qualification-s8--qualify-protected-execution-and-physical-deadlines)
 for the full timing matrix.
 
 This fixture's `probe` feature enables HAL tracing together with its timing

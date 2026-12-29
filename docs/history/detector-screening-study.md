@@ -1,6 +1,6 @@
 # Historical pretrained-detector screening
 
-> **Historical evidence.** This is the original October 22, 2026 study, including intermediate controls and reproduction details. Read the [finished report](../camera-detector-alternatives.md) for the tested setup, results and conclusions. Later firmware is not qualified by these observations.
+> **Historical evidence.** This is the original October 22, 2026 study, including intermediate controls and reproduction details. Read the [finished report](../camera-performance.md#camera-detector-alternatives) for the tested setup, results and conclusions. Later firmware is not qualified by these observations.
 
 On 2026-10-22, two public Edge Impulse FOMO checkpoints and NanoDet-m-0.5x
 were evaluated against the same frozen camera JPEGs used for PICO: 800 balanced

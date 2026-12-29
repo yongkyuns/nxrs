@@ -32,7 +32,7 @@ The [nRF5340](../platform/nuttx/nrf53/nrf5340/profile.toml) and [nRF52840](../pl
 
 ## Build preparation and device construction
 
-[Static device composition](static-device-composition.md) defines the shared build preparation, additive driver features and canonical device ownership. The frontend prepares validated inputs before Cargo compiles the selected graph; package adapters consume them. Keep native source with its runtime owner and reject stale or cross-profile generated inputs. Use the same preparation path for in-tree and external applications.
+[Static device composition](peripheral-composition.md#static-device-composition) defines the shared build preparation, additive driver features and canonical device ownership. The frontend prepares validated inputs before Cargo compiles the selected graph; package adapters consume them. Keep native source with its runtime owner and reject stale or cross-profile generated inputs. Use the same preparation path for in-tree and external applications.
 
 ## Shared declarative sensor preparation
 
@@ -49,7 +49,7 @@ construction-module use in selected local production consumers; this is a source
 not expand generated code or macros.
 
 Use [static-device
-composition](static-device-composition.md#preparation-and-generated-input-handoff) for the
+composition](peripheral-composition.md#static-device-composition-preparation-and-generated-input-handoff) for the
 detailed workflow and [peripheral composition](peripheral-composition.md) for the configuration
 schema.
 
@@ -69,7 +69,7 @@ implementations stay in their owning HAL crates.
 
 The [peripheral composition design](peripheral-composition.md) defines the
 implemented versioned profile schema for device instances, resource references,
-aliases and ordered overlays. Its [implementation plan](peripheral-composition-plan.md)
+aliases and ordered overlays. Its [implementation plan](peripheral-composition.md#composition-qualification)
 records resolver/build-script agreement, input fingerprints, Cargo dependency
 handling and detached-consumer checks. Use `cargo nxrs profile` to inspect a
 resolved graph and repeat `--overlay` on profile inspection or build commands

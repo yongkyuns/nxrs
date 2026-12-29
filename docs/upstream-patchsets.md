@@ -17,7 +17,7 @@ SDKs remain intact.
 | [ESP-DL](../upstream/esp-dl/README.md), [MicroFlow](../upstream/microflow/README.md), and [`ppproto`](../upstream/ppproto/README.md) | Selected detector builds use the ESP-DL numerical port or local MicroFlow padding and convolution changes. Cellular builds use the HAL’s declared `ppproto` dependency for LCP echo handling and its updated `heapless` dependency. |
 | [Tracker QEMU](../tests/nuttx-std/tracker-sim/README.md) and [recording MediaMTX](../gateway/deploy/recording.md) | The dedicated tracker simulator build carries ESP32-S3 emulation fixes. The gateway's recording build carries recorder queue drain and recording permit changes. |
 
-For a specific artifact, use the [build output guide](../website/guide/build-system.md#read-the-build-output)
+For a specific artifact, use the [build output guide](../website/guide/profiles.md#build-workflow-read-the-build-output)
 to find the source and patch receipts. They record the selected revisions and
 applied changes, including patch and before/after file hashes. Preserve the
 receipts with the firmware.

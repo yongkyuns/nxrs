@@ -95,9 +95,8 @@ Read `docs/hal-platform-architecture.md` and `docs/nuttx-device-access.md` befor
 changing a HAL, its platform wiring, or a native bridge. These are implementation
 requirements, not aspirational guidance.
 
-For the accepted declarative-build/static-device follow-up, also read
-`docs/static-device-composition.md` and the follow-up section of
-`docs/peripheral-composition-plan.md`. They define the target for issue #246:
+For declarative builds and static device ownership, also read
+`docs/peripheral-composition.md` (construction, lifetime and qualification). It defines the target for issue #246:
 shared host preparation, additive driver features and canonical static physical
 instances. Existing local emitters, global sensor guards and audit expectations
 are migration baselines, not requirements to reproduce them. Replace affected
@@ -110,8 +109,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   Platform directories hold declarative profiles and BSP inputs. The
   `platform/device/` crate owns concrete device construction. Drivers and HALs
   retain their runtime and native ABI sources.
-- For peripheral composition work, also read `docs/peripheral-composition.md`
-  and `docs/peripheral-composition-plan.md`. Composition version 1, ordered
+- For peripheral composition work, also read `docs/peripheral-composition.md`. Composition version 1, ordered
   overlays, resolved-profile build wiring, and the migrated IMU/GNSS bindings
   are implemented. Use the profile resolver and normal build/inspection entry
   points. Keep retired sensor selectors and their translation paths out of new wiring.

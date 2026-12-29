@@ -63,8 +63,7 @@ theme persistence and loading behavior without unreadable flashes.
 
 Use `docs/assets/render-architecture.mjs` for the shared architecture artwork;
 follow `docs/assets/README.md`. Maintain rounded containers, short labels, muted
-connectors, and the approved blue/orange accents. Keep light and `-dark.svg` outputs
-in sync and use the existing theme-specific markup.
+connectors, and the approved blue/orange accents. Use one SVG per layout with the shared theme-aware palette.
 
 Choose diagrams for ownership, lifecycle, flow, or composition. Use a table for a
 small inventory or one-to-one mapping. Give each figure a scoped caption, useful

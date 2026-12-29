@@ -162,7 +162,7 @@ bash tests/nuttx-std/stream/build.sh --probe
 
 Run `python3 tests/detection/check_pico_asan.py` for the SDK ownership sanitizer
 and allocation-balance check, including on macOS without LeakSanitizer.
-The [PICO performance follow-up](../../docs/camera-pico-performance.md)
+The [PICO performance follow-up](../../docs/camera-performance.md#pico-performance)
 records stage timings and current concurrent throughput. The
 [original PICO qualification report](../../docs/camera-pico-qualification.md)
 keeps paired accuracy, localization and earlier physical measurements.

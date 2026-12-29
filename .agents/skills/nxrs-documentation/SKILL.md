@@ -30,7 +30,7 @@ Use repository-root paths below as the source map:
 
 Follow existing HAL, platform, composition, and lifecycle ownership. Link to
 `docs/hal-platform-architecture.md`, `docs/nuttx-device-access.md`,
-`docs/static-device-composition.md`, or `docs/peripheral-composition.md` where relevant;
+`docs/peripheral-composition.md` where relevant;
 do not create a competing architectural authority.
 
 ## 2. Build a useful learning sequence

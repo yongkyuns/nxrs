@@ -14,7 +14,7 @@ camera-stream profile supplies PICO. This service has no model features or model
 facade. Model choice does not add branches to this service or the camera app.
 See the HAL guide for model/SDK provenance, licenses and build prerequisites.
 
-The [PICO performance qualification](../../docs/camera-pico-performance.md)
+The [PICO performance qualification](../../docs/camera-performance.md#pico-performance)
 records stage timings and achieved concurrent rates. The product factory supplies
 a 750 ms PICO sampling budget; the service does not infer it from platform or
 model identity. The [original PICO report](../../docs/camera-pico-qualification.md)
@@ -204,7 +204,7 @@ Missing or stale frame mappings suppress boxes and expire locally.
 Outdoor/night reliability, durable alert history and phone notifications remain
 separate work. The camera HTTP link retains its documented trusted-LAN constraints.
 
-The [public pretrained alternative screen](../../docs/camera-detector-alternatives.md)
+The [public pretrained alternative screen](../../docs/camera-performance.md#camera-detector-alternatives)
 compares two FOMO checkpoints (float32/int8) and NanoDet-m-0.5x on the same frozen
 corpora. It preserves PICO as the default and distinguishes host screening from
 physical device qualification.

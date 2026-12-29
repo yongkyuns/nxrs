@@ -54,7 +54,7 @@ Review does not by itself authorize code edits, commits, pushes, or merges.
 
 Load only the relevant sources: [HAL architecture](../../../docs/hal-platform-architecture.md),
 [NuttX access](../../../docs/nuttx-device-access.md),
-[static devices](../../../docs/static-device-composition.md),
+[static devices](../../../docs/peripheral-composition.md#static-device-composition),
 [build system](../../../docs/build-system.md), and
 [concurrency](../../../docs/concurrency-event-communication.md).
 
