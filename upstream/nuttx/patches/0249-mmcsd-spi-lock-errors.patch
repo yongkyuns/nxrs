@@ -1,0 +1,33 @@
+Subject: [PATCH] mmcsd: handle failed SPI bus lock acquisition
+
+The card slot lock does not establish shared bus ownership. If SPI_LOCK
+returns an error (for example, EINTR while another device is transferring),
+release the slot lock and return the error before configuring the bus.
+Roll back slot initialization if its initial bus acquisition fails.
+
+diff --git a/drivers/mmcsd/mmcsd_spi.c b/drivers/mmcsd/mmcsd_spi.c
+--- a/drivers/mmcsd/mmcsd_spi.c
++++ b/drivers/mmcsd/mmcsd_spi.c
+@@ -396,7 +396,12 @@
+ 
+   /* Get exclusive access to the SPI bus (if necessary) */
+ 
+-  SPI_LOCK(slot->spi, true);
++  ret = SPI_LOCK(slot->spi, true);
++  if (ret < 0)
++    {
++      nxmutex_unlock(&slot->lock);
++      return ret;
++    }
+ 
+   /* Set the frequency, bit width and mode, as some other driver could have
+    * changed those since the last time that we had the SPI bus.
+@@ -2070,6 +2075,8 @@
+   ret = mmcsd_lock(slot);
+   if (ret < 0)
+     {
++      nxmutex_destroy(&slot->lock);
++      slot->spi = NULL;
+       return ret;
+     }
+ 
