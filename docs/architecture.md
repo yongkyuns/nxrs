@@ -141,7 +141,9 @@ virtual clocks and host transport adapters specific to their execution
 environment. A profile or fixture connects them without changing the
 application's HAL contracts.
 
-Use instruction-level software-in-the-loop (SIL), with Renode or QEMU, for
+Use native NuttX SIM for repeatable firmware behavior through the kernel and
+native device interfaces. Choose instruction-level software-in-the-loop (SIL),
+with Renode or QEMU, for
 MCU-specific register, interrupt and DMA behavior when the target SoC and relevant peripheral models
 are available. Otherwise record the missing model and qualify the driver on
 hardware. CPU proxies and NuttX SIM qualify only the paths they actually execute.
@@ -151,12 +153,17 @@ the lowest supported boundary. When a different board serves as a CPU proxy,
 use that board's profile and share the product's device declarations through
 overlays. For example, the DevKit QEMU tracker reuses the CoreS3 sensors, and
 the nRF52840 Renode wearable tests reuse the nRF5340 product's supported chip
-declarations. Native firmware still owns driver and HAL behavior. Use
+declarations. The native and WebAssembly tracker SIM profiles reuse the same
+CoreS3 devices. Native SIM uses shared board defaults with explicit modeled
+resources. Native firmware still owns driver and HAL behavior. Use
 capability mocks only for tests that exercise higher-level contracts.
 
 Build both instruction-level and NuttX SIM images with `cargo nxrs build` and
 an explicit test profile or overlay. The simulator runner consumes that build's
-artifacts and connects the modeled devices. Keep machine definitions, runner
+artifacts and connects the modeled devices. Runners that own the build recipe
+accept `--build-dir` so developers and CI use the same entry point. Reuse an
+existing image when multiple scenarios need the same firmware. Keep scenario inputs and result checks beside the fixture and share them across
+runtimes that exercise the same behavior. Keep machine definitions, runner
 transport and model corrections in test tooling.
 
 The [device emulation guide](../website/guide/emulation.md) illustrates these

@@ -1,5 +1,6 @@
 # Exercise the ordinary local voice entry on NuttX SIM devices.
 extends = "nuttx-sim-audio"
+overlays = ["../nuttx-std/recording/ram-storage.overlay.toml"]
 hal = { audio = "nuttx", button = "nuttx", led = "nuttx", battery = "nuttx", flash = "nuttx", settings = "nuttx" }
 
 [composition]
@@ -35,14 +36,3 @@ INPUT = true
 UINPUT_BUTTONS = true
 USERLED = true
 STACK_COLORATION = true
-MTD = true
-MTD_PARTITION = true
-BCH = true
-RAMMTD = true
-RAMMTD_FLASHSIM = true
-RAMMTD_ERASESIZE = 4096
-RAMMTD_BLOCKSIZE = 256
-MTD_CONFIG_NVS = true
-MTD_CONFIG_NAMED = true
-MTD_CONFIG_NAME_LEN = 32
-MTD_CONFIG_NONE = false

@@ -12,19 +12,17 @@ shell at the repository root, build and run the default combination.
 
 ```sh
 source target/qemu-tools/environment.sh
-fixture=tests/nuttx-std/imu-qemu
-cargo nxrs build --manifest-path "$fixture/Cargo.toml" \
-  --target esp32s3_devkit_imu_qemu \
-  --target-c-source "$fixture/imu_bus.c" \
-  --target-c-source "$fixture/bmi270_lower.c" \
-  --out target/imu-qemu
-python3 "$fixture/run.py" target/imu-qemu --sensor bmi270 --bus i2c
+python3 tests/nuttx-std/imu-qemu/run.py --build-dir target/imu-qemu \
+  --sensor bmi270 --bus i2c
 ```
 
 The default profile and the physical qualification extend the same DevKit IMU
-wiring profile. Its declared overlay registers the modeled I²C and GPIO lower halves. For the
-other combinations, pass the physical sensor/wiring overlay first, followed
-by the fixture overlay. The same production driver and HAL run in both builds.
+wiring profile. Its declared overlay registers the modeled I²C and GPIO lower
+halves. Select `--sensor` and `--bus` to build any combination in the table.
+The runner applies the physical sensor overlay first and the fixture overlay
+second. It uses the same build command as CI. To run a previously built image,
+pass its output directory in place of `--build-dir`. The same production
+driver and HAL run in both builds.
 
 | Sensor | Bus | Model source | Physical overlay | Fixture overlay |
 | --- | --- | --- | --- | --- |

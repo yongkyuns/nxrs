@@ -1,6 +1,27 @@
 # Test and fixture index
 
-Use the [performance guide](../website/guide/performance.md) to choose the question and [RTOS comparison results](../docs/rtos-comparison.md) to read the findings. This index selects the fixture to run. For recorded inputs and closed-loop simulation, see [testing firmware with emulated devices](../docs/architecture.md#test-firmware-with-emulated-devices).
+Choose a fixture for the firmware behavior or resource cost you want to verify. For performance comparisons, see the [performance guide](../website/guide/performance.md) and [RTOS comparison results](../docs/rtos-comparison.md). The [architecture](../docs/architecture.md#test-firmware-with-emulated-devices) explains where to connect recorded inputs and device models.
+
+## Run firmware behavior tests
+
+Use [device emulation and simulation](../website/guide/emulation.md) to choose
+which part of the firmware to exercise. Native NuttX SIM is the first choice
+for repeatable application and service behavior through the kernel and native
+device interfaces. Use QEMU or Renode for MCU-specific execution.
+
+| Test | Build and execute |
+| --- | --- |
+| Tracker on native NuttX SIM | `python3 tests/nuttx-std/tracker-sim/native.py --build-dir target/nuttx-sim-tracker` |
+| IMU on ESP32-S3 QEMU | `python3 tests/nuttx-std/imu-qemu/run.py --build-dir target/imu-qemu --sensor bmi270 --bus i2c` |
+| Nordic native drivers | `bash tests/nuttx-std/renode/qualify.sh drivers` |
+| Nordic wearable products | `bash tests/nuttx-std/renode/qualify.sh wearables` |
+
+Install the [NuttX SIM tools](../docs/nuttx-sim.md), [QEMU tools](../docs/nuttx-qemu.md)
+or [Renode tools](nuttx-std/renode/README.md) first. For QEMU, source
+`target/qemu-tools/environment.sh` in your shell. The runners build through
+`cargo nxrs build` and also accept an existing firmware build for debugging.
+The board profile and overlays select devices. Fixtures supply model inputs,
+drive the scenarios and verify results independently of the firmware.
 
 ## Current measurement and qualification paths
 

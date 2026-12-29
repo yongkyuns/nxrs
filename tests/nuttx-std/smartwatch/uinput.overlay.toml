@@ -1,7 +1,5 @@
-# LCDDEV and UINPUT registration for the modeled panel and touch input.
+# Native UINPUT registration for modeled touch events.
 [kconfig.values]
-LCD = true
-LCD_DEV = true
 INPUT = true
 UINPUT_TOUCH = true
 UINPUT_TOUCH_MAXPOINT = 1

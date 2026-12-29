@@ -8,8 +8,11 @@ import sys
 from prepare import prepare
 from run import monitor_path, run, shell
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from rtos_harness.nuttx import build_firmware
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "smartwatch"))
-from sim import verify_history
+from history_checks import verify_history
 
 SETTINGS = 16 * 1024
 RECORDS = 8 * 1024
@@ -90,9 +93,18 @@ def qualify(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--renode", default="renode")
-    parser.add_argument("--image", required=True, type=Path)
+    image = parser.add_mutually_exclusive_group(required=True)
+    image.add_argument("--image", type=Path)
+    image.add_argument("--build-dir", type=Path, help="Build the ordinary firmware before running")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--platforms", required=True, type=Path)
     parser.add_argument("--rtc-source", required=True, type=Path)
     parser.add_argument("--temperature-source", required=True, type=Path)
-    qualify(parser.parse_args())
+    args = parser.parse_args()
+    if args.build_dir is not None:
+        fixture = Path(__file__).resolve().parent.parent
+        build_firmware(args.build_dir, "--app", "smartwatch", "--profile", "nrf52840-dk-watch-renode",
+                       helpers=(fixture / "display/lcddev_lab.c", fixture / "smartwatch/touch_input.c",
+                                fixture / "smartwatch/renode_init.c", fixture / "recording/recording_fixture.c"))
+        args.image = args.build_dir / "nuttx/nuttx"
+    qualify(args)

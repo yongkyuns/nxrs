@@ -1,6 +1,6 @@
 # Nordic watch with native TWIM temperature and explicit LCDDEV/UINPUT/MTD models.
 extends = "nrf52840-dk-rtc"
-overlays = ["../../platform/nuttx/nrf53/nrf5340/profiles/watch-temperature.overlay.toml", "../nuttx-std/renode/wearable-storage.overlay.toml", "../nuttx-std/renode/watch-panel.overlay.toml"]
+overlays = ["../../platform/nuttx/nrf53/nrf5340/profiles/watch-temperature.overlay.toml", "../nuttx-std/recording/ram-storage.overlay.toml", "../nuttx-std/display/lcddev.overlay.toml", "../nuttx-std/smartwatch/uinput.overlay.toml"]
 hal = { display = "nuttx", touch = "nuttx", temperature = "nuttx", flash = "nuttx", settings = "nuttx" }
 
 [composition]
@@ -10,6 +10,9 @@ mode = "hardware"
 [resources.sensor_bus]
 binding = "i2c0"
 frequency = 400000
+
+[devices.skin]
+bus = "sensor_bus"
 
 [display]
 device = "/dev/lcd0"

@@ -8,13 +8,19 @@ from pathlib import Path
 import re
 import select
 import subprocess
+import sys
 import tempfile
 import termios
 import time
 import tty
 
 import replay
-from sensors import NeoM9n, check_fix, check_imus, check_live, check_progress, check_stale
+from sensors import (NeoM9n, check_fix, check_imus, check_live, check_no_fix_window,
+                     check_progress, check_stale)
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent))
+from rtos_harness.nuttx import build_firmware
 
 
 class Pty:
@@ -309,6 +315,9 @@ def run(image, log, recording=None):
                               flush=True)
                     else:
                         assert guest.stale, guest.samples
+                        first_live = next(i for i, sample in enumerate(guest.samples)
+                                          if sample['gnss']['state'] == 'live')
+                        check_no_fix_window(guest.samples[first_live:])
                     for sample in tail:
                         check_live(sample)
                 check_progress(tail)
@@ -329,10 +338,19 @@ def run(image, log, recording=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('image', type=Path)
+    parser.add_argument('image', type=Path, nargs='?')
+    parser.add_argument('--build-dir', type=Path, help='Build the ordinary tracker before running')
     parser.add_argument('--replay', type=Path, help='replay a Motion Tracker NDJSON recording')
-    parser.add_argument('--log', type=Path, default=Path('target/nuttx-sim-tracker/console.log'))
+    parser.add_argument('--log', type=Path)
     args = parser.parse_args()
+    if (args.image is None) == (args.build_dir is None):
+        parser.error("choose an existing image or --build-dir")
+    if args.build_dir is not None:
+        build_firmware(args.build_dir, "motion_tracker-nuttx_sim_tracker",
+                       helpers=(HERE / "devices.c", HERE / "native_init.c"))
+        args.image = args.build_dir / "nuttx/nuttx"
+    if args.log is None:
+        args.log = (args.build_dir or Path('target/nuttx-sim-tracker')) / 'console.log'
     for source in (args.image, args.replay):
         if source is None:
             continue

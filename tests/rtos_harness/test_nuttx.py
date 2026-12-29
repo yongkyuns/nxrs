@@ -2,10 +2,23 @@
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rtos_harness.nuttx import verify_identity
+from rtos_harness.nuttx import build_firmware, verify_identity
+
+
+class FirmwareBuildTests(unittest.TestCase):
+    def test_fixture_uses_the_normal_build_entry(self):
+        root = Path(__file__).resolve().parents[2]
+        out = root / "target/fixture"
+        with patch("rtos_harness.nuttx.subprocess.run") as run:
+            build_firmware(out, "--app", "std-demo", "--profile", "nrf52840-dk-rtc",
+                           helpers=("tests/native.c",), overlays=("tests/example.overlay.toml",))
+        run.assert_called_once_with(
+            ["cargo", "nxrs", "build", "--app", "std-demo", "--profile", "nrf52840-dk-rtc",
+             "--out", str(out), "--target-c-source", "tests/native.c",
+             "--overlay", "tests/example.overlay.toml"], cwd=root, check=True)
 
 
 class NuttxIdentityTests(unittest.TestCase):

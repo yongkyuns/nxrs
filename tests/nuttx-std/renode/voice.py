@@ -2,14 +2,16 @@
 import argparse
 from pathlib import Path
 import re
-import struct
 import sys
 
 from prepare import prepare
 from run import monitor_path, run, shell
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from rtos_harness.nuttx import build_firmware
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice"))
-from sim import verify_records
+from recording_checks import sample_pcm, verify_records
 
 SETTINGS = 16 * 1024
 RECORDS = 64 * 1024
@@ -71,7 +73,7 @@ def qualify(args):
                                 "twim": Path(__file__).with_name("models") / "NRF52840_TWIM.cs"},
                                args.platforms, args.out / "model")
     pcm = args.out / "input.pcm"
-    pcm.write_bytes(b"".join(struct.pack("<h", 100 + index) * 320 for index in range(250)))
+    pcm.write_bytes(sample_pcm())
     backing = args.out / "erased.bin"
     backing.write_bytes(bytes([255]) * (SETTINGS + RECORDS))
     first = None
@@ -99,9 +101,17 @@ def qualify(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--renode", default="renode")
-    parser.add_argument("--image", required=True, type=Path)
+    image = parser.add_mutually_exclusive_group(required=True)
+    image.add_argument("--image", type=Path)
+    image.add_argument("--build-dir", type=Path, help="Build the ordinary firmware before running")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--platforms", required=True, type=Path)
     parser.add_argument("--rtc-source", required=True, type=Path)
     parser.add_argument("--pdm-source", required=True, type=Path)
-    qualify(parser.parse_args())
+    args = parser.parse_args()
+    if args.build_dir is not None:
+        fixture = Path(__file__).resolve().parent.parent
+        build_firmware(args.build_dir, "--app", "voice-wearable", "--profile", "nrf52840-dk-voice-renode",
+                       helpers=(fixture / "voice/renode_init.c", fixture / "recording/recording_fixture.c"))
+        args.image = args.build_dir / "nuttx/nuttx"
+    qualify(args)

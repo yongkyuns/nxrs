@@ -1,0 +1,20 @@
+# Native NuttX SIM on Apple Silicon. Fixtures select capabilities and device models.
+board = "sim:nsh"
+target = "aarch64-nuttx-sim-darwin"
+crossdev = ""
+machine = "ARM64"
+image = "nuttx"
+requires-qemu = false
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "hardware"
+
+[build]
+size-optimized = true
+
+[kconfig.values]
+HOST_ARM64 = true
+SIM_WALLTIME_SLEEP = true
+NSH_PIPELINE = false

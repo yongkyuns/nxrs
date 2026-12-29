@@ -180,15 +180,34 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertEqual(resource["binding"], binding)
 
         cores3 = PLATFORM_CONFIG.resolve("m5stack-cores3-dual-imu")
-        qemu = PLATFORM_CONFIG.resolve("esp32s3-qemu-tracker-devices")
-        for alias in ("imu", "imu_secondary", "battery", "gnss"):
-            self.assertEqual(cores3["aliases"][alias], qemu["aliases"][alias])
-            self.assertEqual(qemu["hal"]["imu" if alias == "imu_secondary" else alias], "nuttx")
-            a = cores3["devices"][cores3["aliases"][alias]]
-            b = qemu["devices"][qemu["aliases"][alias]]
-            self.assertEqual(a["compatible"], b["compatible"])
-            self.assertEqual(a.get("address"), b.get("address"))
-        self.assertEqual(qemu["resolved-nuttx-resources"]["selections"]["sensor_bus"]["binding"], "qemu_i2c")
+        for name, binding in (
+            ("esp32s3-qemu-tracker-devices", "qemu_i2c"),
+            ("nuttx-sim-tracker", "tracker_i2c"),
+            ("nuttx-wasm-tracker-qualification", "tracker_i2c"),
+        ):
+            with self.subTest(profile=name):
+                model = PLATFORM_CONFIG.resolve(name)
+                for alias in ("imu", "imu_secondary", "battery", "gnss"):
+                    self.assertEqual(cores3["aliases"][alias], model["aliases"][alias])
+                    self.assertEqual(model["hal"]["imu" if alias == "imu_secondary" else alias], "nuttx")
+                    a = cores3["devices"][cores3["aliases"][alias]]
+                    b = model["devices"][model["aliases"][alias]]
+                    for field in ("compatible", "bus", "address", "wake"):
+                        self.assertEqual(a.get(field), b.get(field))
+                self.assertEqual(model["resolved-nuttx-resources"]["selections"]["sensor_bus"]["binding"], binding)
+
+        watch = PLATFORM_CONFIG.resolve("nrf5340-dk-smartwatch")
+        for name, alias in (("nuttx-sim-temperature", "temperature"),
+                            ("nuttx-sim-smartwatch-history", "temperature"),
+                            ("nuttx-sim-ppg", "ppg"),
+                            ("nuttx-sim-smartwatch-optical", "ppg")):
+            model = PLATFORM_CONFIG.resolve(name)
+            self.assertEqual(model["hal"][alias], "nuttx")
+            physical_device = watch["devices"][watch["aliases"][alias]]
+            modeled_device = model["devices"][model["aliases"][alias]]
+            # The modeled bus and wake route can differ. Chip settings remain shared.
+            self.assertEqual({k: v for k, v in physical_device.items() if k not in ("bus", "wake")},
+                             {k: v for k, v in modeled_device.items() if k not in ("bus", "wake")})
 
         nordic = PLATFORM_CONFIG.resolve("nrf52840-dk")
         for physical, emulated, alias in (
@@ -343,6 +362,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["esp32s3-esp-emu-tracker-drive"] = expected["esp32s3-esp-emu-tracker"]
                 expected["esp32s3-qemu-tracker-headless"] = {"imu": "nuttx"}
                 expected["esp32s3-qemu-tracker-logging"] = expected["esp32s3-qemu-tracker-headless"]
+                expected["nuttx-sim"] = {}
                 expected["nuttx-sim-tracker"] = expected["esp32s3-qemu-tracker-dashboard"]
                 expected["nuttx-sim-lcddev"] = {"display": "nuttx"}
                 expected["nuttx-sim-smartwatch"] = {"display": "nuttx", "touch": "nuttx"}

@@ -1,27 +1,11 @@
 # Native two-process NuttX SIM RPMsg HCI qualification (no physical controller).
-board = "sim:nsh"
-target = "aarch64-nuttx-sim-darwin"
-crossdev = ""
-machine = "ARM64"
-image = "nuttx"
-requires-qemu = false
+extends = "nuttx-sim"
 hal = {}
 
-[math]
-library = "toolchain"
-f32 = "hardware"
-f64 = "hardware"
-
-[build]
-size-optimized = true
-
 [kconfig.values]
-HOST_ARM64 = true
 SIM_M32 = false
-SIM_WALLTIME_SLEEP = true
 SMP = false
 USEC_PER_TICK = 1000
-NSH_PIPELINE = false
 INIT_ENTRYPOINT = '"rpmsghci_sim_init"'
 INIT_ENTRYNAME = '"rpmsghci_sim_init"'
 INIT_STACKSIZE = 32768
