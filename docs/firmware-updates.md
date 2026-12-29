@@ -176,7 +176,7 @@ preserved bits and repeated handoff; it does not qualify reset timing.
 
 ## Physical update trials
 
-A trial confirms only after the configured runtime health checks succeed. Join TLS, camera, detection and Wi-Fi before quiet flash operations. A failed check leaves the watchdog armed. Once Stable is verified, reboot into the confirmed image and start with fresh acquisition and enrollment.
+A trial confirms only after capture, authenticated full-image write completion and any configured real-frame inference within five seconds. Join TLS, camera, detection and Wi-Fi before quiet flash operations. A failed check leaves the watchdog armed. Once Stable is verified, reboot into the confirmed image and start with fresh acquisition and enrollment.
 
 Reversible single-core WROOM tests verified successful trial confirmation, rollback on failed startup, interrupted staging and reset during forward and reverse swaps. Flash readback and resumed TLS/video/inference checked the original and candidate images. Power removal during erase/program and encrypted-write timing require separate hardware qualification. The USB staging tool is a qualification fixture; ordinary OTA uses the network path below.
 

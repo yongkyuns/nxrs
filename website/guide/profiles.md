@@ -336,7 +336,7 @@ Enable `display` on `nxrs-device` and depend on `nxrs-display` for capability tr
 
 ### Named touch access
 
-Enable `touch` on `nxrs-device` and depend on `nxrs-touch`. Configure the registered input endpoint and logical aliases in the profile. See the [touch HAL guide](../../hal/touch/src/lib.rs) for acquisition, event handling and shutdown.
+Enable `touch` on `nxrs-device` and depend on `nxrs-touch`. Configure the registered input endpoint and logical aliases in the profile. See the [touch HAL API](../../hal/touch/src/lib.rs) for acquisition, event handling and shutdown.
 
 ### Named camera access
 

@@ -28,7 +28,7 @@ The normative HAL/resource ownership rules are in
 [hal-platform-architecture.md](hal-platform-architecture.md). Physical NuttX
 device access, including the Rust `std` boundary and private device-control
 glue, is defined in [NuttX device access from Rust](nuttx-device-access.md).
-The [roadmap](architecture-and-roadmap.md) describes remaining migrations.
+The [design history](architecture-and-roadmap.md) links the original migration plan.
 
 The [concurrency and event communication guide](concurrency-event-communication.md)
 records the ownership, acquisition and typed-delivery requirements. Multi-queue
