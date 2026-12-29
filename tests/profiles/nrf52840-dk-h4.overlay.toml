@@ -25,6 +25,11 @@ BLUETOOTH_TXCMD_STACKSIZE = 4096
 BLUETOOTH_TXCONN_STACKSIZE = 4096
 BLUETOOTH_MAXSCANDATA = 64
 BLUETOOTH_MAXSCANRESULT = 32
+# Keep the 16-entry ACL transmit queue separate from the IOB capacity
+# reserved for the eight-credit modeled controller and incoming control
+# traffic. Nonblocking ATT notifications already use throttled allocation.
+IOB_NBUFFERS = 32
+IOB_THROTTLE = 16
 PREALLOC_MQ_MSGS = 32
 NSH_NETINIT = false
 NETUTILS_NETINIT = false

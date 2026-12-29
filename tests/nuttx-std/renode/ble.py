@@ -71,6 +71,10 @@ async def session(args, platform, models, commands, out):
                                       public_address="F0:F1:F2:F3:F4:01")
             task = asyncio.create_task(pump(hci, source.parser.feed_data))
             central = PhoneController("BLE peer", link=link, public_address="F0:F1:F2:F3:F4:02")
+            # Bound outstanding ACL packets to the native H4 overlay's RX
+            # reserve. Bumble's default 64 credits can exceed that reserve.
+            controller.total_num_le_acl_data_packets = 8
+            central.total_num_le_acl_data_packets = 8
             # The NuttX host uses legacy advertising reports. Select that
             # supported controller mode on both modeled radios.
             legacy = ~(LeFeatureMask.LE_EXTENDED_ADVERTISING | LeFeatureMask.LE_PERIODIC_ADVERTISING)
@@ -78,7 +82,7 @@ async def session(args, platform, models, commands, out):
             central.le_features &= legacy
             peer = Device.with_hci("BLE peer", Address("F0:F1:F2:F3:F4:A2"), central, central)
             await peer.power_on()
-            yield process, console, console_writer, peer, task
+            yield process, console, console_writer, peer, task, controller
         except Exception:
             if "controller" in locals():
                 print(f"Recent HCI commands: {list(controller.boot_hci)}")
@@ -107,7 +111,7 @@ async def session(args, platform, models, commands, out):
 
 async def exercise(args):
     platform, models = prepare({"rtc": args.rtc_source}, args.platforms, args.out / "model")
-    async with session(args, platform, models, [], args.out / "run") as (process, console, console_writer, peer, task):
+    async with session(args, platform, models, [], args.out / "run") as (process, console, console_writer, peer, task, _):
         values = []
         reads = 0
 

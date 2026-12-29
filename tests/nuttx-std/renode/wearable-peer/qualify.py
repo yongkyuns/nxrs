@@ -207,9 +207,10 @@ async def grant_voice(process, log):
     await monitor_sequence(process, log, commands)
 
 
-async def record_voice(process, stream, log):
+async def record_voice(process, stream, controller, log):
     release = asyncio.Event()
     finished = asyncio.Event()
+    output = bytearray()
 
     async def gesture():
         # The controller and TLS peer run outside Renode. Advance the guest
@@ -217,12 +218,25 @@ async def record_voice(process, stream, log):
         # traffic between intervals, independent of host scheduling jitter.
         try:
             await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
-            for _ in range(150):
+            hold_step = None
+            for step in range(300):
                 await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
-                if release.is_set():
+                if step == 149 and len(output) < 16 * 164:
+                    raise AssertionError("voice did not deliver 16 blocks in 1.5 seconds of guest time")
+                # Return a full controller credit window in one RX burst.
+                # Forty milliseconds of guest time stays inside the live
+                # audio deadline while exercising the reserved IOB capacity.
+                if hold_step is None and len(output) >= 16 * 164:
+                    controller.hold_acl_credits()
+                    hold_step = step
+                elif hold_step is not None and step == hold_step + 4:
+                    returned = controller.release_acl_credits(individual=True)
+                    assert returned == controller.total_num_le_acl_data_packets, returned
+                    print(f"Voice: returned {returned} withheld ACL credits individually", flush=True)
+                if release.is_set() and controller.withheld_completions is None:
                     break
             else:
-                raise AssertionError("voice did not deliver 16 blocks in 1.5 seconds of guest time")
+                raise AssertionError("voice did not deliver 64 blocks in 3 seconds of guest time")
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release"])
             for _ in range(100):
                 await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
@@ -231,9 +245,10 @@ async def record_voice(process, stream, log):
             else:
                 raise AssertionError("voice did not finish in one second of guest time")
         finally:
+            if controller.withheld_completions is not None:
+                controller.release_acl_credits(individual=True)
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release", "start"])
 
-    output = bytearray()
     try:
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(gesture())
@@ -262,9 +277,9 @@ async def record_voice(process, stream, log):
                     first_stamp = stamp
                 previous_stamp = stamp
                 output.extend(body[36:])
-                if len(output) >= 16 * 164:
+                if len(output) >= 64 * 164:
                     release.set()
-            assert samples >= 320 * 16, samples
+            assert samples >= 320 * 64, samples
         await send(stream, 1, 2, struct.pack("<BBIQQBQ", 1, 4, generation, capture, clip, 3, 77))
         rate = (samples / 320 - 1) * 1e6 / (previous_stamp - first_stamp)
         assert 49.5 <= rate <= 50.5, rate
@@ -275,11 +290,11 @@ async def record_voice(process, stream, log):
         raise
 
 
-async def voice_test(process, phone, log, *, ack_interval, history_notifications):
+async def voice_test(process, phone, controller, log, *, ack_interval, history_notifications):
     connection, stream = await authenticate(phone, "voice", ack_interval=ack_interval)
     await denied(stream, 1, 1)
     await stream.idle(0.15)
-    live = await record_voice(process, stream, log)
+    live = await record_voice(process, stream, controller, log)
     await stream.idle(0.3)
     await connection.disconnect()
     await asyncio.sleep(0.25)
@@ -402,7 +417,7 @@ async def qualify(args):
     else:
         commands.append("sysbus.twi0.skin Temperature 36.25")
 
-    async with session(args, platform, models, commands, args.out / "run") as (process, console, writer, phone, _):
+    async with session(args, platform, models, commands, args.out / "run") as (process, console, writer, phone, _, controller):
         entropy.unlink()
         await monitor(process, "start")
         print((await asyncio.wait_for(console.readuntil(b"nsh> "), 30)).decode(errors="replace"), flush=True)
@@ -412,7 +427,7 @@ async def qualify(args):
         await asyncio.sleep(0.25)
         if args.app == "voice":
             try:
-                expected = await voice_test(process, phone, args.out / "run/renode.log",
+                expected = await voice_test(process, phone, controller, args.out / "run/renode.log",
                                             ack_interval=args.voice_ack_ms / 1000,
                                             history_notifications=args.voice_history_notifications)
             except Exception:
