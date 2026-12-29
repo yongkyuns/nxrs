@@ -12,7 +12,10 @@ device interfaces. Use QEMU or Renode for MCU-specific execution.
 | Test | Build and execute |
 | --- | --- |
 | Tracker on native NuttX SIM | `python3 tests/nuttx-std/tracker-sim/native.py --build-dir target/nuttx-sim-tracker` |
+| Smartwatch activity, optical and history | `python3 tests/nuttx-std/smartwatch/sim.py --build-dir target/nuttx-sim-watch --history` (also run with `--activity` and `--optical`) |
+| Voice Wearable recording | `python3 tests/nuttx-std/voice/sim.py --build-dir target/nuttx-sim-voice` |
 | IMU on ESP32-S3 QEMU | `python3 tests/nuttx-std/imu-qemu/run.py --build-dir target/imu-qemu --sensor bmi270 --bus i2c` |
+| Compact Home Cam on Cortex-M33 QEMU | [Prepare the clip, build and run](nuttx-std/camera-pil/README.md#cortex-m33-qemu-check) |
 | Nordic native drivers | `bash tests/nuttx-std/renode/qualify.sh drivers` |
 | Nordic wearable products | `bash tests/nuttx-std/renode/qualify.sh wearables` |
 
@@ -22,6 +25,8 @@ or [Renode tools](nuttx-std/renode/README.md) first. For QEMU, source
 `cargo nxrs build` and also accept an existing firmware build for debugging.
 The board profile and overlays select devices. Fixtures supply model inputs,
 drive the scenarios and verify results independently of the firmware.
+CI runs the native tracker and wearable cases in the NuttX simulator workflow,
+and the compact camera fixture in the Pico 2 build and ABI workflow.
 
 ## Current measurement and qualification paths
 
