@@ -12,7 +12,7 @@ struct TrackerLive: View {
     @State private var quantity = MotionGraph.Quantity.acceleration
     @State private var showSensors = false
     @State private var follows = true
-    @State private var focus: MapSource = .fused
+    @State private var hiddenSources: Set<MapSource> = []
     @State private var recordingStarted: Date?
 
     private var raw: MapTrack {
@@ -99,7 +99,8 @@ struct TrackerLive: View {
     private var mapCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(spacing: 0) {
-                TrackerMap(tracks: [.phone: MapTrack(point: location.point), .fused: fused, .gnss: raw], recenter: recenter, follows: follows, preferredSource: focus)
+                TrackerMap(tracks: [.phone: MapTrack(point: location.point), .fused: fused, .gnss: raw],
+                           recenter: recenter, follows: follows, hiddenSources: hiddenSources)
                     .frame(height: 300)
                     .overlay(alignment: .topTrailing) {
                         Button { follows.toggle(); if follows { recenter += 1 } } label: {
@@ -133,23 +134,30 @@ struct TrackerLive: View {
     }
 
     private func positionStatus(_ source: MapSource, point: MapPoint?, title: String, directionLabel: String) -> some View {
-        VStack(spacing: 5) {
-            HStack(spacing: 5) {
-                Circle().fill(Color(uiColor: source.color)).frame(width: 7, height: 7)
-                Text(title).font(.caption.weight(.semibold))
+        let visible = !hiddenSources.contains(source)
+        let color = Color(uiColor: source.color)
+        let status = point?.heading.map { "\(directionLabel) \(Int($0.rounded()) % 360)°" }
+            ?? (point != nil ? "Available" : "No fix")
+        return Button {
+            if visible { hiddenSources.insert(source) } else { hiddenSources.remove(source) }
+        } label: {
+            VStack(spacing: 5) {
+                HStack(spacing: 5) {
+                    Circle().fill(visible ? color : .clear)
+                        .overlay { Circle().strokeBorder(color, lineWidth: 1.5) }
+                        .frame(width: 7, height: 7)
+                    Text(title).font(.caption.weight(.semibold))
+                }
+                Text(status).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             }
-            if let heading = point?.heading {
-                Text("\(directionLabel) \(Int(heading.rounded()) % 360)°")
-                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("position-status-\(source.rawValue)")
-            } else {
-                Text(point != nil ? "Available" : "No fix").font(.caption2).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("position-status-\(source.rawValue)")
-            }
-        }.frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
-            .onTapGesture { focus = source; follows = true; recenter += 1 }
-            .accessibilityAddTraits(focus == source && follows ? .isSelected : [])
+            .opacity(visible ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(visible ? "Shown" : "Hidden"), \(status)")
+        .accessibilityIdentifier("map-source-\(source.rawValue)")
     }
 
     private var recordingCard: some View {

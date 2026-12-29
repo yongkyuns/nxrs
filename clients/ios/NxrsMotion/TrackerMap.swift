@@ -9,7 +9,7 @@ enum MapSource: String, CaseIterable {
     var color: UIColor {
         switch self {
         case .phone: .systemBlue
-        case .fused: UIColor(red: 0.04, green: 0.59, blue: 0.48, alpha: 1)
+        case .fused: .systemGreen
         case .gnss: .systemOrange
         }
     }
@@ -151,10 +151,15 @@ struct TrackerMap: UIViewRepresentable {
     let tracks: [MapSource: MapTrack]
     let recenter: Int
     var follows = false
-    var preferredSource: MapSource = .fused
+    var hiddenSources: Set<MapSource> = []
 
-    static func followedSource(in tracks: [MapSource: MapTrack], preferred: MapSource) -> MapSource? {
-        ([preferred, .fused, .gnss, .phone]).first { tracks[$0]?.point != nil }
+    var visibleTracks: [MapSource: MapTrack] {
+        tracks.filter { !hiddenSources.contains($0.key) }
+    }
+
+    static func followedSource(in tracks: [MapSource: MapTrack]) -> MapSource? {
+        let order: [MapSource] = [.phone, .fused, .gnss]
+        return order.first { tracks[$0]?.point != nil }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -162,7 +167,7 @@ struct TrackerMap: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
         map.delegate = context.coordinator
-        map.isRotateEnabled = false // Marker bearings are relative to map north.
+        map.isRotateEnabled = true
         map.isPitchEnabled = false
         map.pointOfInterestFilter = .excludingAll
         return map
@@ -170,6 +175,7 @@ struct TrackerMap: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         let owner = context.coordinator
+        let tracks = visibleTracks
         for source in MapSource.allCases {
             let track = tracks[source] ?? MapTrack()
             guard owner.tracks[source] != track else { continue }
@@ -180,7 +186,9 @@ struct TrackerMap: UIViewRepresentable {
                 pin.coordinate = point.coordinate
                 pin.heading = point.heading
                 if owner.pins[source] == nil { owner.pins[source] = pin; map.addAnnotation(pin) }
-                if let view = map.view(for: pin) as? PinView { view.configure(pin) }
+                if let view = map.view(for: pin) as? PinView {
+                    view.configure(pin, mapHeading: map.camera.heading)
+                }
             } else if let pin = owner.pins.removeValue(forKey: source) {
                 map.removeAnnotation(pin)
             }
@@ -200,18 +208,9 @@ struct TrackerMap: UIViewRepresentable {
                 }
             }
         }
-        guard let source = Self.followedSource(in: tracks, preferred: preferredSource),
+        guard let source = Self.followedSource(in: tracks),
               let point = tracks[source]?.point else { return }
-        if !owner.centered || owner.recenter != recenter || (follows && owner.focus != source) {
-            owner.centered = true
-            owner.recenter = recenter
-            owner.focus = source
-            owner.followedPoint = point
-            map.setRegion(.init(center: point.coordinate, latitudinalMeters: 350, longitudinalMeters: 350), animated: false)
-        } else if follows && (owner.followedPoint?.latitude != point.latitude || owner.followedPoint?.longitude != point.longitude) {
-            owner.followedPoint = point
-            map.setCenter(point.coordinate, animated: false)
-        }
+        owner.follow(source, point: point, on: map, recenter: recenter, follows: follows)
     }
 
     final class Pin: NSObject, MKAnnotation {
@@ -241,7 +240,7 @@ struct TrackerMap: UIViewRepresentable {
             collisionMode = .circle
         }
         required init?(coder: NSCoder) { nil }
-        func configure(_ pin: Pin) {
+        func configure(_ pin: Pin, mapHeading: CLLocationDirection) {
             // Concentric markers remain identifiable when the two tracker
             // estimates coincide. All centers stay at their measured coordinates.
             let diameter: CGFloat
@@ -258,8 +257,13 @@ struct TrackerMap: UIViewRepresentable {
             symbol.frame = bounds.insetBy(dx: 3, dy: 3)
             backgroundColor = pin.source.color
             symbol.image = UIImage(systemName: pin.heading == nil ? "circle.fill" : "location.north.fill")
-            symbol.transform = CGAffineTransform(rotationAngle: (pin.heading ?? 0) * .pi / 180)
+            updateBearing(pin.heading, mapHeading: mapHeading)
             accessibilityLabel = pin.source.rawValue
+        }
+
+        func updateBearing(_ heading: CLLocationDirection?, mapHeading: CLLocationDirection) {
+            let relative = heading.map { $0 - mapHeading } ?? 0
+            symbol.transform = CGAffineTransform(rotationAngle: relative * .pi / 180)
         }
     }
 
@@ -303,12 +307,42 @@ struct TrackerMap: UIViewRepresentable {
         var focus: MapSource?
         var followedPoint: MapPoint?
 
+        func follow(_ source: MapSource, point: MapPoint, on map: MKMapView, recenter: Int, follows: Bool) {
+            let reset = !centered || self.recenter != recenter || (follows && focus != source)
+            let moved = reset || followedPoint?.latitude != point.latitude || followedPoint?.longitude != point.longitude
+            if reset {
+                centered = true
+                self.recenter = recenter
+                focus = source
+                followedPoint = point
+                map.setRegion(.init(center: point.coordinate, latitudinalMeters: 350, longitudinalMeters: 350), animated: false)
+            }
+            guard follows else { return }
+
+            let camera = map.camera
+            let heading = point.heading ?? 0
+            let difference = abs(heading - camera.heading).truncatingRemainder(dividingBy: 360)
+            if moved || min(difference, 360 - difference) > 0.1 {
+                camera.centerCoordinate = point.coordinate
+                camera.heading = heading
+                map.setCamera(camera, animated: false)
+            }
+            followedPoint = point
+        }
+
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            let heading = mapView.camera.heading
+            for pin in pins.values {
+                (mapView.view(for: pin) as? PinView)?.updateBearing(pin.heading, mapHeading: heading)
+            }
+        }
+
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             guard let pin = annotation as? Pin else { return nil }
             let view = (mapView.dequeueReusableAnnotationView(withIdentifier: "position") as? PinView)
                 ?? PinView(annotation: pin, reuseIdentifier: "position")
             view.annotation = pin
-            view.configure(pin)
+            view.configure(pin, mapHeading: mapView.camera.heading)
             return view
         }
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
