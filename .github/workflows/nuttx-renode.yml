@@ -56,10 +56,12 @@ jobs:
             set -e
             echo "$case_name $result" | tee -a target/comparison/results
           }
-          run_case baseline target/baseline/voice-peer/nuttx
-          run_case current target/current/firmware/nuttx/nuttx
-          run_case baseline-trace target/baseline/voice-peer/nuttx NXRS_PDM_TRACE=1 NXRS_NATIVE_TRACE=1
-          run_case current-trace target/current/firmware/nuttx/nuttx NXRS_PDM_TRACE=1 NXRS_NATIVE_TRACE=1
+          for repetition in 1 2 3; do
+            run_case "current-trace-$repetition" target/current/firmware/nuttx/nuttx NXRS_NATIVE_TRACE=1 NXRS_SCHED_TRACE=1
+          done
+          for repetition in 1 2 3; do
+            run_case "current-short-step-$repetition" target/current/firmware/nuttx/nuttx NXRS_STEP_MS=2
+          done
           cat target/comparison/results
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

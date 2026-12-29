@@ -209,24 +209,25 @@ async def record_voice(process, stream, log):
     finished = asyncio.Event()
     output = bytearray()
 
+    step_ms = int(os.environ.get("NXRS_STEP_MS", "10"))
     async def advance():
-        await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
+        await monitor_sequence(process, log, [f'emulation RunFor "{step_ms / 1000:.3f}"'])
         # The H4 peer and its socket are outside virtual time. Give them a
         # host dispatch interval while the guest is paused, even when a
         # monitor command completes before the peer has handled its UART data.
-        await asyncio.sleep(0.02)
+        await asyncio.sleep(step_ms * 0.002)
 
     async def gesture():
         await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
         try:
-            for _ in range(150):
+            for _ in range(1500 // step_ms):
                 await advance()
                 if release.is_set():
                     break
             else:
                 raise AssertionError("voice did not deliver 16 blocks in 1.5 seconds of guest time")
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release"])
-            for _ in range(100):
+            for _ in range(1000 // step_ms):
                 await advance()
                 if finished.is_set():
                     break
@@ -421,6 +422,10 @@ async def qualify(args):
         baseline = "baseline" in args.image.parts
         for address, label in (
             (0xa048, "PDM_REQUEST_STOP"),
+            (0xa106, "PDM_WORKER"),
+            (0xa48c, "PDM_ENQUEUE"),
+            (0x2eac2 if baseline else 0x2ece6, "AUDIO_SUBMIT"),
+            (0x2eafc if baseline else 0x2ed20, "AUDIO_EVENT"),
             (0xa084, "PDM_STOP"),
             (0xa412, "PDM_STARVED"),
             (0xff44 if baseline else 0xffbc, "CAPTURE_JOINED"),
@@ -433,6 +438,9 @@ async def qualify(args):
                 + ", ".join(f"machine['sysbus.cpu'].GetRegister({reg}).RawValue" for reg in (0, 1, 2, 3, 14))
                 + "))" + chr(34)
             )
+
+    if os.environ.get("NXRS_SCHED_TRACE"):
+        commands.append('sysbus.cpu AddHook 0x1be4 "if machine.SystemBus.ReadByte(0x200004bf): print(\'SWITCH %s %s->%s\' % (machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds, machine.SystemBus.ReadDoubleWord(machine[\'sysbus.cpu\'].GetRegister(0).RawValue + 64), machine.SystemBus.ReadDoubleWord(machine[\'sysbus.cpu\'].GetRegister(1).RawValue + 64)))"')
 
     async with session(args, platform, models, commands, args.out / "run") as (process, console, writer, phone, _):
         entropy.unlink()
