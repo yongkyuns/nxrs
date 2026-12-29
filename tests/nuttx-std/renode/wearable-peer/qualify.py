@@ -180,17 +180,23 @@ async def history(stream, seq, record, offset=0, *, first_only=False):
             return metadata, total, bytes(output)
 
 
-async def monitor_sequence(process, log, commands):
+async def monitor_sequence(process, log, commands, h4=None):
     marker = f"NXRS_STEP_{time.monotonic_ns()}"
     offset = log.stat().st_size
-    await monitor(process, "\n".join([*commands, f"python \"print('{marker}')\""]))
+    mark = f'h4_mark "{marker}"' if h4 is not None else f"python \"print('{marker}')\""
+    await monitor(process, "\n".join([*commands, mark]))
     async with asyncio.timeout(15):
         while True:
             with log.open("rb") as handle:
                 handle.seek(offset)
                 lines = handle.read().splitlines()
-            if marker.encode() in lines:
+            if h4 is None and marker.encode() in lines:
                 return
+            if h4 is not None:
+                for line in lines:
+                    if match := re.fullmatch(marker.encode() + rb" (\d+) (\d+)", line):
+                        await h4.wait(int(match[1]))
+                        return int(match[2])
             await asyncio.sleep(0.01)
 
 
@@ -204,18 +210,42 @@ async def grant_voice(process, log):
     await monitor_sequence(process, log, commands)
 
 
-async def record_voice(process, stream, log):
+class H4Progress:
+    def __init__(self):
+        self.received = 0
+        self.sent = 0
+        self.changed = asyncio.Event()
+
+    def observe(self, count):
+        self.received += count
+        self.changed.set()
+
+    def observe_sent(self, count):
+        self.sent += count
+
+    async def wait(self, expected):
+        while self.received < expected:
+            self.changed.clear()
+            await self.changed.wait()
+
+
+async def record_voice(process, stream, log, h4=None):
     release = asyncio.Event()
     finished = asyncio.Event()
     output = bytearray()
 
     step_ms = int(os.environ.get("NXRS_STEP_MS", "10"))
     async def advance():
-        await monitor_sequence(process, log, [f'emulation RunFor "{step_ms / 1000:.3f}"'])
+        received = await monitor_sequence(process, log, [f'emulation RunFor "{step_ms / 1000:.3f}"'], h4=h4)
+        if h4 is not None:
+            async with asyncio.timeout(15):
+                await asyncio.sleep(0)
+                while received < h4.sent:
+                    received = await monitor_sequence(process, log, [], h4=h4)
         # The H4 peer and its socket are outside virtual time. Give them a
         # host dispatch interval while the guest is paused, even when a
         # monitor command completes before the peer has handled its UART data.
-        await asyncio.sleep(step_ms * 0.002)
+        await asyncio.sleep(step_ms * 0.002 if h4 is None else 0.002)
 
     async def gesture():
         await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
@@ -285,11 +315,11 @@ async def record_voice(process, stream, log):
         raise
 
 
-async def voice_test(process, phone, log, *, ack_interval, history_notifications):
+async def voice_test(process, phone, log, *, ack_interval, history_notifications, h4=None):
     connection, stream = await authenticate(phone, "voice", ack_interval=ack_interval)
     await denied(stream, 1, 1)
     await stream.idle(0.15)
-    live = await record_voice(process, stream, log)
+    live = await record_voice(process, stream, log, h4=h4)
     await stream.idle(0.3)
     await connection.disconnect()
     await asyncio.sleep(0.25)
@@ -442,7 +472,13 @@ async def qualify(args):
     if os.environ.get("NXRS_SCHED_TRACE"):
         commands.append('sysbus.cpu AddHook 0x1be4 "if machine.SystemBus.ReadByte(0x200004bf): print(\'SWITCH %s %s->%s\' % (machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds, machine.SystemBus.ReadDoubleWord(machine[\'sysbus.cpu\'].GetRegister(0).RawValue + 64), machine.SystemBus.ReadDoubleWord(machine[\'sysbus.cpu\'].GetRegister(1).RawValue + 64)))"')
 
-    async with session(args, platform, models, commands, args.out / "run") as (process, console, writer, phone, _):
+    h4 = None
+    if args.app == "voice" and os.environ.get("NXRS_H4_BARRIER"):
+        h4 = H4Progress()
+        commands.extend([f"include {monitor_path(HERE / 'h4_count.py')}", "h4_install sysbus.uart1"])
+    async with session(args, platform, models, commands, args.out / "run",
+                       h4_observer=h4.observe if h4 is not None else None,
+                       h4_sender=h4.observe_sent if h4 is not None else None) as (process, console, writer, phone, _):
         entropy.unlink()
         await monitor(process, "start")
         print((await asyncio.wait_for(console.readuntil(b"nsh> "), 30)).decode(errors="replace"), flush=True)
@@ -454,7 +490,7 @@ async def qualify(args):
             try:
                 expected = await voice_test(process, phone, args.out / "run/renode.log",
                                             ack_interval=args.voice_ack_ms / 1000,
-                                            history_notifications=args.voice_history_notifications)
+                                            history_notifications=args.voice_history_notifications, h4=h4)
             except Exception:
                 await shell(console, writer, "ps")
                 await shell(console, writer, "free")

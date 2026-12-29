@@ -57,10 +57,8 @@ jobs:
             echo "$case_name $result" | tee -a target/comparison/results
           }
           for repetition in 1 2 3; do
-            run_case "current-trace-$repetition" target/current/firmware/nuttx/nuttx NXRS_NATIVE_TRACE=1 NXRS_SCHED_TRACE=1
-          done
-          for repetition in 1 2 3; do
-            run_case "current-short-step-$repetition" target/current/firmware/nuttx/nuttx NXRS_STEP_MS=2
+            run_case "baseline-h4-barrier-$repetition" target/baseline/voice-peer/nuttx NXRS_H4_BARRIER=1
+            run_case "current-h4-barrier-$repetition" target/current/firmware/nuttx/nuttx NXRS_H4_BARRIER=1
           done
           cat target/comparison/results
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

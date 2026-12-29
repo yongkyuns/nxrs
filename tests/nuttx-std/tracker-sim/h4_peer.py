@@ -14,11 +14,14 @@ from bumble.link import LocalLink
 
 
 class Stream:
-    def __init__(self, writer):
+    def __init__(self, writer, observe=None):
         self.writer = writer
+        self.observe = observe
 
     def sendall(self, data):
         self.writer.write(data)
+        if self.observe is not None:
+            self.observe(len(data))
 
     on_packet = sendall
 

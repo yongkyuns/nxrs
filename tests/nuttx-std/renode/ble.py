@@ -43,7 +43,7 @@ async def connect(port_number):
 
 
 @asynccontextmanager
-async def session(args, platform, models, commands, out):
+async def session(args, platform, models, commands, out, h4_observer=None, h4_sender=None):
     console_port, hci_port = port(), port()
     if console_port == hci_port:
         raise RuntimeError("UART ports must be distinct")
@@ -54,6 +54,8 @@ async def session(args, platform, models, commands, out):
         f'emulation CreateServerSocketTerminal {hci_port} "ble_hci_uart" false',
         'connector Connect sysbus.uart1 ble_hci_uart',
     ]
+    if h4_sender is not None:
+        commands.append('h4_rx_install ble_hci_uart')
     command = invocation(args.renode, args.image, platform, out, commands, models, advance=False)
     with (out / "renode.log").open("wb") as log:
         process = await asyncio.create_subprocess_exec(
@@ -67,9 +69,14 @@ async def session(args, platform, models, commands, out):
             sockets.append(hci_writer)
             source = ParserSource()
             link = BluetoothLink()
-            controller = H4Controller("Nordic H4", source, Stream(hci_writer), link=link,
+            controller = H4Controller("Nordic H4", source, Stream(hci_writer, observe=h4_sender), link=link,
                                       public_address="F0:F1:F2:F3:F4:01")
-            task = asyncio.create_task(pump(hci, source.parser.feed_data))
+            def receive(data):
+                source.parser.feed_data(data)
+                if h4_observer is not None:
+                    h4_observer(len(data))
+
+            task = asyncio.create_task(pump(hci, receive))
             central = PhoneController("BLE peer", link=link, public_address="F0:F1:F2:F3:F4:02")
             # The NuttX host uses legacy advertising reports. Select that
             # supported controller mode on both modeled radios.
