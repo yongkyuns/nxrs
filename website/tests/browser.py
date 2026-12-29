@@ -819,7 +819,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             page.screenshot(path=output / 'architecture-overview.png')
             report['checks'].append('engineering reference links back to guide and architecture diagram')
 
-            for reference in ('rtos-comparison', 'concurrency-event-communication'):
+            for reference in ('rtos-comparison', 'concurrency-event-communication', 'rust-std-overhead'):
                 page.goto(url + f'reference/{reference}/', wait_until='networkidle')
                 picture = page.locator('.prose figure img').first
                 picture.evaluate('(img) => img.decode()')
