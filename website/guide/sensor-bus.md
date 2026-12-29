@@ -7,7 +7,7 @@ sensor and bus, inspect the generated types and dependencies, and run each
 image with a mock sensor in QEMU or the ESP-EMU WebAssembly emulator.
 
 The build plan needs only the [host tools](getting-started.md) and Python 3
-for inspecting the JSON. Follow the [ESP32-S3 QEMU host setup](../../docs/nuttx-qemu.md#prepare-the-host-tools)
+for inspecting the JSON. Follow the [ESP32-S3 QEMU host setup](../../docs/emulation.md#nuttx-qemu-prepare-the-host-tools)
 for Linux, Apple Silicon macOS or Windows with WSL2. The fixture supplies the
 register/FIFO models and simulated interrupt below the native NuttX bus
 drivers. The Rust chip drivers and IMU HAL use their ordinary firmware
@@ -58,11 +58,15 @@ The profile supplies the I²C address or SPI mode and chip select.
 The shared application requests a 100–110 Hz sampling rate, ±4 g and ±2000 dps.
 The HAL returns the applied settings for the selected device.
 
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-imu-profile-ownership.svg" alt="The resolved profile supplies both typed Rust device bindings and NuttX Kconfig settings for the selected IMU, bus and readiness source. The application opens the same named device. The HAL owns acquisition, the chip driver owns its bus adapter, and the adapter opens the NuttX file handle. I²C and SPI have distinct NuttX upper-half drivers and fixture lower-half callbacks that reach the same selected sensor model.">
-  <img class="theme-dark" src="../../docs/assets/nxrs-imu-profile-ownership-dark.svg" alt="The resolved profile supplies both typed Rust device bindings and NuttX Kconfig settings for the selected IMU, bus and readiness source. The application opens the same named device. The HAL owns acquisition, the chip driver owns its bus adapter, and the adapter opens the NuttX file handle. I²C and SPI have distinct NuttX upper-half drivers and fixture lower-half callbacks that reach the same selected sensor model.">
+<details class="diagram-detail">
+  <summary>Show the complete IMU and bus wiring</summary>
+
+<figure class="architecture-art architecture-art--detail">
+  <img src="../../docs/assets/nxrs-imu-profile-ownership.svg" alt="The resolved profile supplies both typed Rust device bindings and NuttX Kconfig settings for the selected IMU, bus and readiness source. The application opens the same named device. The HAL owns acquisition, the chip driver owns its bus adapter, and the adapter opens the NuttX file handle. I²C and SPI have distinct NuttX upper-half drivers and fixture lower-half callbacks that reach the same selected sensor model.">
   <figcaption>Each build selects one chip, bus and wake source. The resolved profile lists devices, resources and aliases. The <a href="../../platform/nuttx/esp32s3/wroom/resources/esp32s3-devkit.toml">BSP resource mapping</a> derives both Rust endpoints and NuttX settings from it. For example, the I²C binding requires <code>CONFIG_I2C_DRIVER</code> and SPI requires <code>CONFIG_SPI_DRIVER</code> and <code>CONFIG_SPI_EXCHANGE</code>. The interrupt binding requires <code>CONFIG_DEV_GPIO</code>. The build verifies the effective <code>.config</code> after <code>olddefconfig</code>. In the demo <a href="../../tests/nuttx-std/imu-qemu/imu_bus.c">fixture lower halves</a> provide either I²C message transfers or SPI exchange and chip-select operations. A physical board registers hardware lower halves with pin settings from the selected profile. <a href="../../docs/assets/nxrs-imu-profile-ownership.svg">Open the system diagram</a>.</figcaption>
 </figure>
+
+</details>
 
 ## Change the profile input
 

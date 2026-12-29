@@ -6,7 +6,7 @@ The test registers an emulated I²C or SPI controller through the native NuttX
 upper half. BMI270 supplies FIFO data, its sensor clock and a synthetic INT1
 interrupt. LSM6DSO supplies tagged FIFO words and uses the HAL's periodic wake.
 
-Prepare the [QEMU host tools](../../../docs/nuttx-qemu.md#prepare-the-host-tools)
+Prepare the [QEMU host tools](../../../docs/emulation.md#nuttx-qemu-prepare-the-host-tools)
 for Linux, Apple Silicon macOS or Windows through WSL2. In a dedicated Bash
 shell at the repository root, build and run the default combination.
 

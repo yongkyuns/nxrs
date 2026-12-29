@@ -43,19 +43,19 @@ and when it releases the resource.
 The implemented [peripheral composition design](peripheral-composition.md)
 defines reusable sensor-specific drivers, embedded-hal resource adapters and
 validated device/alias bindings in profiles. The
-[qualification checklist](peripheral-composition-plan.md) records the required tests.
+[qualification checklist](peripheral-composition.md#composition-qualification) records the required tests.
 Composition version 1 and ordered overlays
 resolve the supported hardware bindings for physical IMU and GNSS aliases. Named
 test and qualification profiles can select explicit mock bindings.
 
 ## Declarative builds and static devices
 
-The [static-device contract](static-device-composition.md) defines one permanent object per
+The [static-device contract](peripheral-composition.md#static-device-composition) defines one permanent object per
 configured physical endpoint. Aliases share its ownership; separate endpoints, including two of
 the same model, can acquire independently. Named access creates a reference; `open` creates a
 session. Retirement retains ownership through final delivery, callback and descriptor cleanup.
 See [supported capability
-coverage](static-device-composition.md#current-coverage-and-remaining-native-endpoints).
+coverage](peripheral-composition.md#static-device-composition-current-coverage-and-remaining-native-endpoints).
 
 [Peripheral composition](peripheral-composition.md) defines driver-owned bindings, BSP resource
 mappings and profile validation. Build preparation activates only consumed drivers and native
@@ -100,10 +100,7 @@ not determine the production provider interface. Actual native callbacks keep
 the ABI and lifetime rules required by their SDK.
 
 <figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-interface-boundaries-dark.svg">
-    <img src="assets/nxrs-interface-boundaries.svg" alt="Portable application code uses capability APIs or Rust std. Each capability selects a private Rust provider that uses the required standard-library, driver or native support." loading="lazy">
-  </picture>
+  <img src="assets/nxrs-interface-boundaries.svg" alt="Portable application code uses capability APIs or Rust std. Each capability selects a private Rust provider that uses the required standard-library, driver or native support." loading="lazy">
   <figcaption>The embedded NuttX path illustrates the boundary. Other OS providers follow the same separation between shared Rust behavior and native implementation. <a href="assets/nxrs-interface-boundaries.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -186,7 +183,7 @@ Repository architecture checks and the product build's selected-consumer source
 check reject direct app/service use, including external consumers. Public safe
 constructors remain available to trusted catalogue factories; these checks do not
 reserve resources against handwritten duplicate factories or native opens. See
-the [ownership boundary](static-device-composition.md#permanent-device-objects-and-temporary-sessions).
+the [ownership boundary](peripheral-composition.md#static-device-composition-permanent-device-objects-and-temporary-sessions).
 Unbound HAL factories keep
 the same API and return `Unsupported`; applications never select a provider to
 compile. The architecture audit rejects these violations without app exceptions.
@@ -253,7 +250,7 @@ the contracts match (such as `driver/linux/gio` for Linux Wi-Fi and BLE).
 Drivers implement their own chip APIs and shared synchronous device contracts directly. The HAL
 owns lifecycle and stream metadata without introducing another chip constructor abstraction.
 App/services operate through portable contracts. See [peripheral
-construction](static-device-composition.md) and [NuttX ABI rules](nuttx-device-access.md).
+construction](peripheral-composition.md#static-device-composition) and [NuttX ABI rules](nuttx-device-access.md).
 
 The crate root denies unsafe code; reviewed native adapters contain the required unsafe
 operations. Keep production code separate from qualification source injection. Portable host
@@ -449,7 +446,7 @@ name, target or stale inputs fail. NuttX builds require prepared resource archiv
 host fixtures and portable contracts may use Cargo directly.
 
 [Static
-composition](static-device-composition.md#implementation-availability-and-static-selection) and
+composition](peripheral-composition.md#static-device-composition-implementation-availability-and-static-selection) and
 the [build reference](build-system.md#cargo-component-selection) define additive chip/resource
 features, detached product catalogues and consumed helper selection.
 

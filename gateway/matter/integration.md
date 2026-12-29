@@ -20,10 +20,7 @@ the gateway and presents the Nxrs camera and its room occupancy sensor to a
 controller is called *commissioning*.
 
 <figure>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-matter-room-to-app-dark.svg">
-    <img src="../../docs/assets/nxrs-matter-room-to-app.svg" alt="The camera board sends video and person updates to the gateway computer. Its Matter bridge lets Home Assistant add the camera and read room occupancy. Live video goes directly from the bridge to the phone or browser.">
-  </picture>
+  <img src="../../docs/assets/nxrs-matter-room-to-app.svg" alt="The camera board sends video and person updates to the gateway computer. Its Matter bridge lets Home Assistant add the camera and read room occupancy. Live video goes directly from the bridge to the phone or browser.">
   <figcaption>Follow the camera from the board to the screen. Home Assistant arranges playback and runs automations. The phone or browser receives the video directly from the bridge. <a href="../../docs/assets/nxrs-matter-room-to-app.svg">Open diagram</a>.</figcaption>
 </figure>
 
@@ -68,10 +65,7 @@ app. The camera and occupancy results cover the endpoints shown below.
 ## How the pieces connect
 
 <figure>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-matter-architecture-dark.svg">
-    <img src="../../docs/assets/nxrs-matter-architecture.svg" alt="The ESP32 feeds the Nxrs gateway. Shared RTSP video and detection updates feed the Matter bridge, while Nxrs clients use the gateway directly.">
-  </picture>
+  <img src="../../docs/assets/nxrs-matter-architecture.svg" alt="The ESP32 feeds the Nxrs gateway. Shared RTSP video and detection updates feed the Matter bridge, while Nxrs clients use the gateway directly.">
   <figcaption>The gateway shares one publication. The Matter bridge and Nxrs clients negotiate their own viewer sessions. <a href="../../docs/assets/nxrs-matter-architecture.svg">Open diagram</a>.</figcaption>
 </figure>
 
@@ -152,10 +146,7 @@ Provider to negotiate a session. The diagram shows a controller-provided
 offer. Controllers that solicit an offer use the same media path.
 
 <figure>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../../docs/assets/nxrs-matter-playback-dark.svg">
-    <img src="../../docs/assets/nxrs-matter-playback.svg" alt="A Matter controller negotiates the video session. ICE and media travel directly between the receiver and bridge. Closing the view sends EndSession through the controller.">
-  </picture>
+  <img src="../../docs/assets/nxrs-matter-playback.svg" alt="A Matter controller negotiates the video session. ICE and media travel directly between the receiver and bridge. Closing the view sends EndSession through the controller.">
   <figcaption>Matter carries the session commands. The receiver gets video directly from the bridge. <a href="../../docs/assets/nxrs-matter-playback.svg">Open diagram</a>.</figcaption>
 </figure>
 

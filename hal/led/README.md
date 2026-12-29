@@ -97,4 +97,4 @@ See Rust [File](https://doc.rust-lang.org/std/fs/struct.File.html) and
 [AsRawFd](https://doc.rust-lang.org/std/os/fd/trait.AsRawFd.html), the existing
 [HAL architecture](../../docs/hal-platform-architecture.md),
 [std qualification](../../docs/nuttx-std.md), and
-[descriptor ownership](../../docs/nuttx-ownership.md).
+[descriptor ownership](../../docs/nuttx-device-access.md#descriptor-ownership).

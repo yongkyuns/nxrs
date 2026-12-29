@@ -2,7 +2,7 @@
 
 > **Historical model qualification.** The measurements and viewer limitations below describe the initial PICO integration. Current frame-matched overlays and freshness behavior are in [detection delivery](camera-detection-delivery.md) and [client architecture](client-camera-architecture.md).
 
-The [performance follow-up](camera-pico-performance.md) records stage profiling,
+The [performance follow-up](camera-performance.md#pico-performance) records stage profiling,
 unchanged-model equivalence and the optimized memory/resize implementation.
 The image hashes, two-second budget and measurements below remain historical
 qualification of their original firmware; they are not relabeled as new results.

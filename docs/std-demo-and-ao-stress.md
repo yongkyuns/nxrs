@@ -72,10 +72,7 @@ infallible allocations and thread creation still have their platform limitations
 ## Stress topology and policy
 
 <figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-ao-stress-dark.svg">
-    <img src="assets/nxrs-ao-stress.svg" alt="P producer threads send work to W worker owners, each with its own bounded inbox and private state. Workers send results to one collector with another bounded inbox and private state." loading="lazy">
-  </picture>
+  <img src="assets/nxrs-ao-stress.svg" alt="P producer threads send work to W worker owners, each with its own bounded inbox and private state. Workers send results to one collector with another bounded inbox and private state." loading="lazy">
   <figcaption>P, W and inbox capacities are test inputs. Both queue boundaries count rejected work; the configured overload policy is drop-newest. <a href="assets/nxrs-ao-stress.svg">Open SVG</a>.</figcaption>
 </figure>
 

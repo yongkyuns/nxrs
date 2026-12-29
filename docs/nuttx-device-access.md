@@ -26,7 +26,7 @@ uses `std::net` without a second socket driver. Shared acquisition mechanics
 live in `shared/acquisition`; reusable I²C/GPIO resource access lives in `driver/`.
 
 The [peripheral composition design](peripheral-composition.md) and its
-[qualification checklist](peripheral-composition-plan.md) extend this boundary to
+[qualification checklist](peripheral-composition.md#composition-qualification) extend this boundary to
 Nxrs-owned Rust peripheral drivers over NuttX bus resources. The product profile
 and explicit overlays resolve resource bindings before compilation. For composed
 peripherals, a checked BSP mapping derives both NuttX Kconfig and Rust endpoint
@@ -43,10 +43,7 @@ BSP mappings.
 A typical physical NuttX capability has this shape:
 
 <figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-device-access-dark.svg">
-    <img src="assets/nxrs-device-access.svg" alt="A typed capability API leads to its private Rust NuttX provider. Qualified std file operations and minimal private device-control bindings reach NuttX native operations and the registered device driver." loading="lazy">
-  </picture>
+  <img src="assets/nxrs-device-access.svg" alt="A typed capability API leads to its private Rust NuttX provider. Qualified std file operations and minimal private device-control bindings reach NuttX native operations and the registered device driver." loading="lazy">
   <figcaption>The device endpoint path is shown. Qualified networking uses std::net directly; native radio SDK calls remain private to their capability. <a href="assets/nxrs-device-access.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -115,7 +112,7 @@ NXRS adds a portable typed capability, checked configuration and an explicit
 ownership lifetime around that native endpoint. One receiver owner can deliver
 parsed observations to several consumers. Its Rust ownership flag applies to
 callers using the configured NXRS object; direct native opens follow the native
-driver's rules. See [device ownership checks and limits](static-device-composition.md#permanent-device-objects-and-temporary-sessions).
+driver's rules. See [device ownership checks and limits](peripheral-composition.md#static-device-composition-permanent-device-objects-and-temporary-sessions).
 
 The provider still uses `File` and NuttX VFS operations. Path lookup happens at
 [open](https://github.com/apache/nuttx/blob/4268617f28ad0ed7e900a081ea1b33c9347458b3/fs/vfs/fs_open.c);
@@ -277,7 +274,7 @@ checks their syscall entry points. Product builds require `CONFIG_BUILD_FLAT=y`.
 The CoreS3 Rust qualification profile explicitly selects protected direct init
 with one Rust task group. The builder verifies the two-pass configuration and
 records both images. Target execution and physical timing are separate gates in
-[S8](peripheral-composition-plan.md#s8--qualify-protected-execution-and-physical-deadlines).
+[S8](peripheral-composition.md#composition-qualification-s8--qualify-protected-execution-and-physical-deadlines).
 
 ## 10. ABI qualification
 
@@ -302,7 +299,7 @@ ordinary I/O.
 
 ## 11. Extending a provider
 
-Use the current [HAL rules](hal-platform-architecture.md) and [static composition](static-device-composition.md) for new work. Ordinary file and socket operations use Rust std. Capability-specific native controls remain with their HAL or resource adapter. Preserve the existing lifecycle, ABI and platform-selection checks.
+Use the current [HAL rules](hal-platform-architecture.md) and [static composition](peripheral-composition.md#static-device-composition) for new work. Ordinary file and socket operations use Rust std. Capability-specific native controls remain with their HAL or resource adapter. Preserve the existing lifecycle, ABI and platform-selection checks.
 
 ## 12. Design invariants
 
@@ -310,8 +307,8 @@ The [HAL architecture](hal-platform-architecture.md) governs capability ownershi
 direction, provider isolation and minimal native glue. NuttX paths are selected by profile/BSP
 wiring and never appear in portable app/service policy. A declared endpoint must actually be
 registered. See [static device
-identity](static-device-composition.md#resource-identity-sharing-and-enforcement) and [NuttX
-descriptor ownership](nuttx-ownership.md).
+identity](peripheral-composition.md#static-device-composition-resource-identity-sharing-and-enforcement) and [NuttX
+descriptor ownership](nuttx-device-access.md#descriptor-ownership).
 
 ## RTC, watchdog and raw NOR
 
@@ -380,3 +377,83 @@ contract. The BSP configures the pin and edge.
 plain reads with a streaming endpoint. Sample values use the lower half's
 units. A consumer that needs voltage supplies the device-specific conversion.
 Native timer and ADC controls stay private to each driver.
+
+<span id="descriptor-ownership-nuttx-descriptor-ownership-and-failed-close"></span>
+<span id="descriptor-ownership"></span>
+
+## Descriptor ownership and failed close
+
+
+**Can a failed close be retried safely?** At the inspected NuttX boundary, the descriptor number has already been consumed when the lower driver reports an error. Retrying that number can close an unrelated resource that reused it. Consume Rust ownership once, retain the error, and handle uncertain device cleanup separately.
+
+This note explains the specific native lifetime rule and its regression witness. It is not a general close rule for every OS. See [NuttX device access](nuttx-device-access.md) for current provider design.
+
+<span id="descriptor-ownership-the-reviewed-bug"></span>
+
+### The reviewed bug
+
+The initial Rust OwnedFd retained its descriptor number when close returned
+an error. That assumed the number still referred to the original resource.
+At the pinned NuttX revision this is false: fdlist_close uninstalls the fd
+before file_put reports a driver close error. Retrying the number, including
+from Drop, can close a different application's newly opened resource.
+
+Source inspected: NuttX `89434949d51104c8363111d23dcdaf22e7d499ab`,
+`fs/inode/fs_files.c` (fdlist_close/file_put) and `fs/vfs/fs_close.c`.
+This conclusion is tied to that implementation, not a universal claim about
+all POSIX systems or every future NuttX version.
+
+<span id="descriptor-ownership-repaired-semantics"></span>
+
+### Repaired semantics
+
+The legacy `OwnedFd` and read-device `DeviceCamera` now live under
+`tests/nuttx/support`, alongside their core-only qualification. Production video
+capture owns its `File` in Rust and uses camera-local `close.c` only to return
+the status of an explicitly consumed close. The legacy fixture's measured
+results are not qualification of a newly changed platform implementation.
+
+OwnedFd consumes its number before calling the C bridge, whether the call
+succeeds or fails. It stores any close error. Repeated close requests return
+that error without another syscall; access to a consumed descriptor also
+fails before entering C. Drop never retries a consumed number.
+
+A DeviceCamera close failure therefore remains terminal and visible. The
+owner cannot restart the same failed instance, and a service waiting for
+successful shutdown must not reinterpret repeated failure as completion.
+This does not prove that a failing physical driver cleaned up its resources;
+a supervisor must escalate terminal cleanup failure rather than loop forever.
+The portable Camera stop contract permits retryable failures, but a retry
+cannot resurrect a consumed OS descriptor. Kernel/driver lifetime and Rust
+handle lifetime must be treated separately.
+
+<span id="descriptor-ownership-shared-sim-and-qemu-regression"></span>
+
+### Shared sim and QEMU regression
+
+A small test-only probe is registered as a genuine NuttX read device. Its
+normal close succeeds, releasing its inode and descriptor. The test build
+interposes only the bridge's close symbol, calls the real bridge/target close,
+opens /dev/null to reuse the exact released number, then returns a synthetic
+I/O error. The number must actually be reused; the test cannot pass vacuously.
+This models the real consumed-descriptor/error case without creating a
+lower-half close failure that leaks an inode in the pinned kernel.
+
+The Rust test then checks that reads fail without modifying the destination,
+restart is rejected, four stop retries preserve the error, and Drop leaves
+the sentinel open. Only one bridge close invocation is permitted. Finally,
+the C verifier deliberately closes the sentinel and requires EBADF as a
+negative control. The probe is unregistered, so the second same-kernel
+invocation exercises fresh registration and cleanup.
+
+The Python transcript oracle requires exactly one RC_TARGET_CLOSE result per
+invocation in both sim and QEMU. Self-tests reject missing/duplicate results,
+unobserved descriptor reuse, multiple close attempts, lost sentinel ownership,
+and a broken negative control. Existing sensor open/close counters and frame
+expectations are unchanged because the probe is a separate device.
+
+All fault controls live in tests/nuttx/c and tests/nuttx's qualification
+module, not the portable HAL/services. The production bridge source still
+calls normal NuttX close; test-build symbol interposition is explicit in the
+fixture Makefile. This is descriptor-lifetime qualification, not physical
+driver teardown, persistent-storage failure or power-loss qualification.

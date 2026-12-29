@@ -81,10 +81,7 @@ on restart. [SDK integration](nuttx-std.md) · [Native memory qualification](nut
 ## Logging and formatting
 
 <figure class="architecture-art architecture-art--compact">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/std-overhead/formatting-dark.svg">
-    <img src="assets/std-overhead/formatting.svg" alt="C adds 84 bytes for each decimal site. Rust adds 1,236 for the first site and 160 for the next. Owned Rust formatting adds 1,320 and stdout adds 3,004 over the empty image." width="640" height="352" loading="lazy">
-  </picture>
+  <img src="assets/std-overhead/formatting.svg" alt="C adds 84 bytes for each decimal site. Rust adds 1,236 for the first site and 160 for the next. Owned Rust formatting adds 1,320 and stdout adds 3,004 over the empty image." width="640" height="352" loading="lazy">
   <figcaption>Linked cost of making text and choosing a destination. The second call site's baseline already formats integers. The other bars use the corresponding empty image. <a href="assets/std-overhead/formatting.svg">Open the chart</a>.</figcaption>
 </figure>
 
@@ -100,10 +97,7 @@ records for high-rate diagnostics.
 ## Filesystem
 
 <figure class="architecture-art architecture-art--compact">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/std-overhead/filesystem-dark.svg">
-    <img src="assets/std-overhead/filesystem.svg" alt="Rust adds 848 linked bytes for a fixed read, 1,736 for a whole-file read, and 8,080 for staged replacement, while C adds 204, 592, and 532 respectively." width="640" height="284" loading="lazy">
-  </picture>
+  <img src="assets/std-overhead/filesystem.svg" alt="Rust adds 848 linked bytes for a fixed read, 1,736 for a whole-file read, and 8,080 for staged replacement, while C adds 204, 592, and 532 respectively." width="640" height="284" loading="lazy">
   <figcaption>Three file workloads, each measured above the empty image in its own language. The same NuttX filesystem serves each pair. <a href="assets/std-overhead/filesystem.svg">Open the chart</a>.</figcaption>
 </figure>
 
@@ -121,10 +115,7 @@ real filesystem.
 ## Collections and allocation
 
 <figure class="architecture-art architecture-art--compact">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/std-overhead/buffers-dark.svg">
-    <img src="assets/std-overhead/buffers.svg" alt="One 128-byte buffer costs 136 bytes of native heap and four cost 544 in both C and Rust. Both return to zero above baseline after release." width="640" height="284" loading="lazy">
-  </picture>
+  <img src="assets/std-overhead/buffers.svg" alt="One 128-byte buffer costs 136 bytes of native heap and four cost 544 in both C and Rust. Both return to zero above baseline after release." width="640" height="284" loading="lazy">
   <figcaption>Heap growth comes from keeping more buffers live. Both programs return to their starting heap level after each release. <a href="assets/std-overhead/buffers.svg">Open the chart</a>.</figcaption>
 </figure>
 
@@ -185,15 +176,12 @@ NXRS uses `std::net` for IP data and gives link management, TLS and
 reconnect policy explicit owners. Loopback checks socket behavior without
 a physical radio or TLS workspace. For a shipping connection, qualify
 buffer occupancy and delivery under concurrent traffic, loss and
-reconnects on that profile. [Socket qualification](../tests/nuttx-std/udp/README.md) · [Networking and storage guide](../website/guide/io.md)
+reconnects on that profile. [Socket qualification](../tests/nuttx-std/udp/README.md) · [Networking and storage guide](../website/guide/standard-library.md#networking-and-storage)
 
 ## Panic and recoverable errors
 
 <figure class="architecture-art architecture-art--compact">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/std-overhead/panic-dark.svg">
-    <img src="assets/std-overhead/panic.svg" alt="Compared to the same immediate-abort app, trace-only adds 32,276 bytes and full diagnostics add 150,760 bytes of linked storage." width="640" height="284" loading="lazy">
-  </picture>
+  <img src="assets/std-overhead/panic.svg" alt="Compared to the same immediate-abort app, trace-only adds 32,276 bytes and full diagnostics add 150,760 bytes of linked storage." width="640" height="284" loading="lazy">
   <figcaption>Linked cost of the three panic policies above the immediate-abort build. The test verifies default panic reporting without requesting a backtrace. <a href="assets/std-overhead/panic.svg">Open the chart</a>.</figcaption>
 </figure>
 

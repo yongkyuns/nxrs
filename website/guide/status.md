@@ -11,7 +11,7 @@ Before choosing NXRS for a product, check the exact behavior your design depends
 | Concurrency | Standard-library threads and synchronization, bounded messaging helpers, and explicit owner lifetimes | [Services](services.md) |
 | Device access | Capability contracts, native providers, resource adapters, chip drivers, and named composition for supported device families | [Drivers and HALs](hardware.md) |
 | Configuration | Native board defaults, product profiles, Cargo feature selection, ordered overlays and strict effective Kconfig checks | [Profiles](profiles.md) |
-| Software I/O | Standard Rust file and socket APIs, plus optional camera replay and queued recording | [Networking and storage](io.md) |
+| Software I/O | Standard Rust file and socket APIs, plus optional camera replay and queued recording | [Networking and storage](standard-library.md#networking-and-storage) |
 | Development tooling | Profile inspection, build records, host tests, selected target tests, and prepared Zed configuration | [Testing and debugging](testing.md) |
 
 ## Completed validation
@@ -33,7 +33,7 @@ Run `cargo nxrs platforms` in the NXRS checkout to list the platform families. T
 | `nrf5340`, `nrf52840` | Nordic NuttX | Cross-link and emulator fixtures exist; physical radio, sensors and power require device qualification. |
 | `web` | Emscripten thread qualification | Worker/thread setup; hardware HALs remain unbound |
 
-The ESP32-S3 and ARM QEMU profiles are explicit qualification inputs, separate from board-family defaults. Browser threading is a separate execution path from a stock `wasm32-unknown-unknown` build; blocking firmware entry points do not run on the browser UI thread. See [Browser threads](../../docs/browser-threads.md).
+The ESP32-S3 and ARM QEMU profiles are explicit qualification inputs, separate from board-family defaults. Browser threading is a separate execution path from a stock `wasm32-unknown-unknown` build; blocking firmware entry points do not run on the browser UI thread. See [Browser threads](../../docs/emulation.md#browser-threads).
 
 ## Evaluate NXRS for a product
 

@@ -3,25 +3,27 @@
   <desc id="description">Commands and peer or I/O events enter one bounded inbox. A single owner waits for the next message or its next deadline, updates private state synchronously, and submits outputs with a declared capacity policy before returning to the wait. Interrupt notifications are deferred to task context before this path. A deadline may expire the wait without enqueuing another message.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
-      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
     <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
       <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
-      <feFlood flood-color="#24374A" flood-opacity="0.055" result="shadow-color"/>
+      <feFlood flood-color="var(--shadow)" flood-opacity="0.055" result="shadow-color"/>
       <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
       <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <style>
+      :root { --canvas: #FCFDFE; --surface: #FFFFFF; --group: #F4F7FB; --border: #D7E1EB; --groupBorder: #CCD9E6; --ink: #203042; --secondary: #596B7D; --line: #8A9CAF; --blue: #73B9E2; --orange: #F08A4B; --shadow: #24374A; }
+      @media (prefers-color-scheme: dark) { :root { --canvas: #10161F; --surface: #1A2533; --group: #141E2B; --border: #34465A; --groupBorder: #3B5066; --ink: #E5EDF5; --secondary: #ACBDCE; --line: #8199B1; --blue: #83C5EA; --orange: #F2A06A; --shadow: #000000; } }
       text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
-      .card { fill: #FFFFFF; stroke: #D7E1EB; stroke-width: 1.2; }
-      .label { fill: #203042; font-weight: 500; letter-spacing: -0.4px; }
-      .subtitle { fill: #596B7D; font-size: 18px; }
-      .edge { fill: none; stroke: #8A9CAF; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
-      .edge-label { fill: #596B7D; font-size: 16px; }
+      .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+      .label { fill: var(--ink); font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: var(--secondary); font-size: 18px; }
+      .edge { fill: none; stroke: var(--line); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: var(--secondary); font-size: 16px; }
     </style>
   </defs>
-  <rect width="800" height="768" rx="24" fill="#FCFDFE"/>
+  <rect width="800" height="768" rx="24" fill="var(--canvas)"/>
 
   <g id="node-commands" data-panel="true">
     <rect x="44" y="24" width="328" height="88" rx="15" class="card" filter="url(#shadow)"/>
@@ -43,26 +45,26 @@
     <text x="400" y="200" text-anchor="middle" class="label" font-size="22">Bounded typed inbox</text>
     <text x="400" y="227" text-anchor="middle" class="subtitle">Capacity and full-queue policy are explicit</text>
   </g>
-  <rect x="225" y="238" width="30" height="20" rx="4" fill="#73B9E2" stroke="#CCD9E6"/>
-<rect x="261" y="238" width="30" height="20" rx="4" fill="#73B9E2" stroke="#CCD9E6"/>
-<rect x="297" y="238" width="30" height="20" rx="4" fill="#73B9E2" stroke="#CCD9E6"/>
-<rect x="333" y="238" width="30" height="20" rx="4" fill="#F4F7FB" stroke="#CCD9E6"/>
-<rect x="369" y="238" width="30" height="20" rx="4" fill="#F4F7FB" stroke="#CCD9E6"/>
-<rect x="405" y="238" width="30" height="20" rx="4" fill="#F4F7FB" stroke="#CCD9E6"/>
-<rect x="441" y="238" width="30" height="20" rx="4" fill="#F4F7FB" stroke="#CCD9E6"/>
-<rect x="477" y="238" width="30" height="20" rx="4" fill="#F4F7FB" stroke="#CCD9E6"/>
-<rect x="513" y="238" width="30" height="20" rx="4" fill="#F4F7FB" stroke="#CCD9E6"/>
-<rect x="549" y="238" width="30" height="20" rx="4" fill="#F4F7FB" stroke="#CCD9E6"/>
-  <g id="group-owner"><rect x="64" y="336" width="672" height="408" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="88" y="371" class="label" font-size="21">One owner · private mutable state</text></g>
+  <rect x="225" y="238" width="30" height="20" rx="4" fill="var(--blue)" stroke="var(--groupBorder)"/>
+<rect x="261" y="238" width="30" height="20" rx="4" fill="var(--blue)" stroke="var(--groupBorder)"/>
+<rect x="297" y="238" width="30" height="20" rx="4" fill="var(--blue)" stroke="var(--groupBorder)"/>
+<rect x="333" y="238" width="30" height="20" rx="4" fill="var(--group)" stroke="var(--groupBorder)"/>
+<rect x="369" y="238" width="30" height="20" rx="4" fill="var(--group)" stroke="var(--groupBorder)"/>
+<rect x="405" y="238" width="30" height="20" rx="4" fill="var(--group)" stroke="var(--groupBorder)"/>
+<rect x="441" y="238" width="30" height="20" rx="4" fill="var(--group)" stroke="var(--groupBorder)"/>
+<rect x="477" y="238" width="30" height="20" rx="4" fill="var(--group)" stroke="var(--groupBorder)"/>
+<rect x="513" y="238" width="30" height="20" rx="4" fill="var(--group)" stroke="var(--groupBorder)"/>
+<rect x="549" y="238" width="30" height="20" rx="4" fill="var(--group)" stroke="var(--groupBorder)"/>
+  <g id="group-owner"><rect x="64" y="336" width="672" height="408" rx="21" fill="var(--group)" stroke="var(--groupBorder)" stroke-width="1.2"/><text x="88" y="371" class="label" font-size="21">One owner · private mutable state</text></g>
   <g id="node-wait" data-panel="true">
     <rect x="132" y="392" width="520" height="88" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="147" y="412" width="4" height="48" rx="2" fill="#73B9E2"/>
+    <rect x="147" y="412" width="4" height="48" rx="2" fill="var(--blue)"/>
     <text x="392" y="424" text-anchor="middle" class="label" font-size="22">Wait for an event or deadline</text>
     <text x="392" y="451" text-anchor="middle" class="subtitle">recv() or recv_timeout()</text>
   </g>
   <g id="node-handle" data-panel="true">
     <rect x="132" y="516" width="520" height="88" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="147" y="536" width="4" height="48" rx="2" fill="#F08A4B"/>
+    <rect x="147" y="536" width="4" height="48" rx="2" fill="var(--orange)"/>
     <text x="392" y="548" text-anchor="middle" class="label" font-size="22">Handle one event</text>
     <text x="392" y="575" text-anchor="middle" class="subtitle">Synchronous, bounded state update</text>
   </g>

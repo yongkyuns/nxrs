@@ -52,7 +52,7 @@ threads, DMA or queues without evidence of the relevant bottleneck.
 | --- | --- |
 | Portable contract | Focused Cargo tests, architecture checks, independent caller/negative controls |
 | Selected native ABI/resources | `cargo nxrs build`, effective Kconfig, native headers, linker artifacts and receipts; [build system](../../../../docs/build-system.md) |
-| Priority progress, overload, joined shutdown | [Owner qualification](../../../../tests/owner-qualification/README.md), relevant [QEMU](../../../../docs/nuttx-qemu.md) fixtures |
+| Priority progress, overload, joined shutdown | [Owner qualification](../../../../tests/owner-qualification/README.md), relevant [QEMU](../../../../docs/emulation.md#nuttx-qemu) fixtures |
 | Allocations, image, stack and OS heap | [Allocation measurements](../../../../docs/memory-qualification.md), [footprint](../../../../docs/rust-std-footprint.md), [NuttX diagnostics](../../../../docs/nuttx-memory-qualification.md) |
 | Electrical, IRQ, DMA/cache, power and real-time properties | Selected physical board and representative product load, device/BSP documents, appropriate external measurements |
 

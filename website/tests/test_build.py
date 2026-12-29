@@ -25,7 +25,7 @@ class WebsiteBuildTests(unittest.TestCase):
         (self.root / 'website/guide/start.md').write_text('# Start\n\n[Reference](../../docs/a.md#same)\n\n`std::thread` and shutdown.')
         (self.root / 'docs/a.md').write_text('# Reference\n\n## Same\n\nText.\n\n## Same\n\nMore text.\n\n|a|b|\n|-|-|\n|1|2|\n')
         (self.root / 'app/demo/main.rs').write_text('fn main() {}')
-        for name in ['nxrs-logo.png', 'nxrs-architecture.svg', 'nxrs-architecture-dark.svg']:
+        for name in ['nxrs-logo.png', 'nxrs-architecture.svg']:
             (self.root / 'docs/assets' / name).write_bytes(b'fixture media; not a rendered image')
         self.out = Path(self.temp.name) / 'output'
 
@@ -98,6 +98,19 @@ class WebsiteBuildTests(unittest.TestCase):
         self.assertEqual(archived['text'], '')
         self.assertEqual(archived['headings'], '')
         self.assertIn('More text.', (self.out / 'reference/a/index.html').read_text())
+
+    def test_consolidated_route_is_not_a_search_page(self):
+        config = self.root / 'website/site.json'
+        data = json.loads(config.read_text())
+        data['redirects'] = {'reference/old/': 'reference/a/#same'}
+        config.write_text(json.dumps(data))
+        report = build.Site(self.root, '/preview/').build(self.out)
+        redirect = (self.out / 'reference/old/index.html').read_text()
+        self.assertIn('/preview/reference/a/#same', redirect)
+        self.assertIn('/preview/assets/redirect.js', redirect)
+        self.assertEqual(report['redirect_pages'], 1)
+        self.assertNotIn('/preview/reference/old/', (self.out / 'search.json').read_text())
+        self.assertNotIn('reference/old/', (self.out / 'sitemap.xml').read_text())
 
     def test_safe_output_ownership(self):
         self.out.mkdir(); sentinel = self.out / 'important.txt'; sentinel.write_text('keep')

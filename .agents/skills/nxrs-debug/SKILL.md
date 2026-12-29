@@ -18,7 +18,7 @@ relative to the repository root; derive task-specific arguments from the checkou
    For HAL/provider work use [HAL architecture](../../../docs/hal-platform-architecture.md)
    and [NuttX device access](../../../docs/nuttx-device-access.md). For profiles and
    generated inputs use [build system](../../../docs/build-system.md) and
-   [static devices](../../../docs/static-device-composition.md). For delivery and
+   [static devices](../../../docs/peripheral-composition.md#static-device-composition). For delivery and
    shutdown use [concurrency](../../../docs/concurrency-event-communication.md).
 3. Reproduce the reported symptom with the smallest workload that retains its cause.
    Choose evidence suited to the problem: a public-API test, failing build, recorded

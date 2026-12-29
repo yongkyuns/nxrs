@@ -358,17 +358,19 @@ def check_tracker_roundtrip(page, url, output):
     initial_theme = page.locator('html').get_attribute('data-theme')
     for width, height in [(1440, 1000), (390, 844), (320, 800)]:
         page.set_viewport_size({'width': width, 'height': height})
+        palette_images = []
         for theme in ('light', 'dark'):
             if page.locator('html').get_attribute('data-theme') != theme:
                 page.locator('#theme-toggle').click()
             image = figure.locator('img')
-            expected = 'nxrs-motion-tracker-telemetry' + ('-mobile' if width <= 600 else '') + ('-dark' if theme == 'dark' else '') + '.svg'
+            expected = 'nxrs-motion-tracker-telemetry' + ('-mobile' if width <= 600 else '') + '.svg'
             figure.scroll_into_view_if_needed()
             expect(image).to_be_visible()
             page.wait_for_function('(name) => document.querySelector("#tracker-telemetry-flow img").currentSrc.endsWith(name)', arg=expected)
             expect(image).to_have_js_property('complete', True)
             assert image.evaluate('(img) => img.naturalWidth > 0 && img.clientWidth <= img.closest(".prose").clientWidth')
-            figure.screenshot(path=output / f'tracker-telemetry-{width}-{theme}.png')
+            palette_images.append(image.screenshot(path=output / f'tracker-telemetry-{width}-{theme}.png'))
+        assert palette_images[0] != palette_images[1]
         assert page.locator('html').evaluate('(e) => e.scrollWidth <= e.clientWidth + 1')
     if page.locator('html').get_attribute('data-theme') != initial_theme:
         page.locator('#theme-toggle').click()
@@ -705,7 +707,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             page.keyboard.press('/')
             expect(page.locator('#search-dialog')).to_be_visible()
-            for query, title in (('configure NuttX', 'Profiles and overlays'),
+            for query, title in (('configure NuttX', 'Configure and build'),
                                  ('install Rust', 'Getting started'),
                                  ('logging and telemetry', 'Logging and telemetry')):
                 page.locator('#search-input').fill(query)
@@ -719,17 +721,17 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             main_nav.get_by_role('link', name='User guide', exact=True).click()
             expect(page).to_have_url(url + 'guide/start-here/')
             expect(page.locator('h1')).to_have_text('Guide index')
-            expect(page.locator('#sidebar .nav-group')).to_have_count(8)
+            expect(page.locator('#sidebar .nav-group')).to_have_count(7)
             expect(page.locator('#sidebar .nav-heading').first).to_have_text('Getting started')
             for item in guides:
                 expect(page.locator(f'#sidebar a[href="{item["url"]}"]')).to_have_count(1)
             expect(page.locator('#sidebar a[aria-current="page"]')).to_have_text('Guide index')
             assert page.locator('#sidebar a[href$="/reference/event-driven-demo/"]').count() == 0
             page.screenshot(path=str(output / 'guide-index.png'), full_page=True)
-            page.locator('#sidebar').get_by_role('link', name='Why NXRS?', exact=True).click()
-            expect(page.locator('h1')).to_have_text('Why NXRS?')
-            expect(page.locator('.breadcrumb')).to_contain_text('Understand NXRS')
-            expect(page.locator('.page-navigation a[rel="next"]')).to_have_attribute('href', prefix + 'guide/overview/')
+            page.locator('#sidebar').get_by_role('link', name='Architecture overview', exact=True).click()
+            expect(page.locator('h1')).to_have_text('Architecture overview')
+            expect(page.locator('.breadcrumb')).to_contain_text('Getting started')
+            expect(page.locator('.page-navigation a[rel="next"]')).to_have_attribute('href', prefix + 'guide/standard-library/')
             page.screenshot(path=str(output / 'motivation-desktop.png'), full_page=True)
             page.locator('#sidebar').get_by_role('link', name='Current status', exact=True).click()
             expect(page.locator('h1')).to_have_text('Current status')
@@ -742,6 +744,15 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             assert page.locator('#experimental-iot-camera').count() == 1
             assert page.locator('#navigation-and-service-composition').count() == 1
             report['checks'].append('primary navigation, grouped sidebar, breadcrumbs, pagination and existing example anchors')
+            page.goto(url + 'guide/motivation/#what-portability-promises')
+            expect(page).to_have_url(url + 'guide/overview/#why-nxrs-what-portability-promises')
+            expect(page.locator('#why-nxrs-what-portability-promises')).to_have_count(1)
+            page.goto(url + 'reference/static-device-composition/#permanent-device-objects-and-temporary-sessions')
+            expect(page).to_have_url(url + 'reference/peripheral-composition/#static-device-composition-permanent-device-objects-and-temporary-sessions')
+            expect(page.locator('#static-device-composition-permanent-device-objects-and-temporary-sessions')).to_have_count(1)
+            report['checks'].append('consolidated routes forward old section links')
+            main_nav.get_by_role('link', name='Examples', exact=True).click()
+
             page.get_by_role('link', name='CoreS3 and M135 setup', exact=True).click()
             expect(page).to_have_url(url + 'reference/m5stack-cores3/')
             page.locator('.prose').get_by_role('link', name='Tracker relay', exact=True).click()
@@ -767,16 +778,15 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('.prose pre').nth(1)).to_contain_text('println!("Hello from NXRS")')
             expect(page.locator('.page-navigation a[rel="next"]')).to_have_attribute('href', prefix + 'guide/firmware/')
             page.screenshot(path=str(output / 'first-application.png'), full_page=True)
-            page.locator('#sidebar').get_by_role('link', name='Standard-library APIs', exact=True).click()
-            expect(page.locator('h1')).to_have_text('Standard-library APIs')
-            page.locator('#sidebar').get_by_role('link', name='Networking and storage', exact=True).click()
-            expect(page.locator('h1')).to_have_text('Networking and storage')
-            page.locator('.page-navigation a[rel="next"]').click()
+            page.locator('#sidebar').get_by_role('link', name='Rust APIs and I/O', exact=True).click()
+            expect(page.locator('h1')).to_have_text('Rust APIs and I/O')
+            expect(page.locator('#networking-and-storage')).to_be_visible()
+            page.locator('#sidebar').get_by_role('link', name='Logging and telemetry', exact=True).click()
             expect(page).to_have_url(url + 'guide/logging-telemetry/')
             expect(page.locator('h1')).to_have_text('Logging and telemetry')
             page.locator('.page-navigation a[rel="next"]').click()
-            expect(page).to_have_url(url + 'guide/build-system/')
-            expect(page.locator('h1')).to_have_text('Build workflow')
+            expect(page).to_have_url(url + 'guide/profiles/')
+            expect(page.locator('h1')).to_have_text('Configure and build')
             expect(page.locator('.breadcrumb')).to_contain_text('Configure and build')
             page.screenshot(path=str(output / 'build-workflow-desktop.png'), full_page=True)
             report['checks'].append('neutral onboarding, new subsystem guides, code controls and source-backed example')
@@ -784,49 +794,46 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             page.locator('#sidebar').get_by_role('link', name='Services and concurrency', exact=True).click()
             page.locator('.page-navigation a[rel="next"]').click()
-            expect(page).to_have_url(url + 'guide/designing-applications/')
-            page.locator('.page-navigation a[rel="next"]').click()
             expect(page).to_have_url(url + 'guide/controller/')
             expect(page.locator('h1')).to_have_text('Build a controller')
             controller_figure = page.locator('.architecture-art').first
             controller_figure.scroll_into_view_if_needed()
-            for theme in ('light', 'dark'):
-                controller_image = controller_figure.locator(f'img.theme-{theme}')
-                expect(controller_image).to_be_visible()
-                expect(controller_image).to_have_js_property('complete', True)
-                assert controller_image.evaluate('(img) => img.naturalWidth > 0')
-                controller_figure.screenshot(path=str(output / f'controller-{theme}.png'))
-                page.locator('#theme-toggle').click()
-            report['checks'].append('controller guide navigation and loaded command-flow SVG in both themes')
+            controller_image = controller_figure.locator('img')
+            controller_image.evaluate('(img) => img.decode()')
+            expect(controller_image).to_be_visible()
+            controller_src = controller_image.evaluate('(img) => img.currentSrc')
+            light = controller_image.screenshot(path=output / 'controller-light.png')
+            page.locator('#theme-toggle').click()
+            expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
+            dark = controller_image.screenshot(path=output / 'controller-dark.png')
+            assert light != dark and controller_image.evaluate('(img) => img.currentSrc') == controller_src
+            page.locator('#theme-toggle').click()
+            report['checks'].append('controller command-flow SVG changes palette without changing source')
 
             page.goto(url + 'reference/architecture/', wait_until='networkidle')
             expect(page.locator('.reference-note a')).to_have_text('Architecture overview')
-            reference_picture = page.locator('.prose picture').first.locator('img')
-            expect(reference_picture).to_be_visible()
-            assert '-dark.svg' not in reference_picture.evaluate('(img) => img.currentSrc')
-            page.locator('#theme-toggle').click()
-            page.wait_for_function("() => document.querySelector('.prose picture img').currentSrc.endsWith('-dark.svg')")
-            page.screenshot(path=str(output / 'reference-architecture-dark.png'), full_page=True)
-            page.locator('#theme-toggle').click()
-            report['checks'].append('engineering reference links back to guide; SVG picture follows explicit theme')
+            page.goto(url + 'guide/overview/', wait_until='networkidle')
+            architecture_image = page.locator('.prose .architecture-art img').first
+            expect(architecture_image).to_be_visible()
+            architecture_image.evaluate('(img) => img.decode()')
+            page.screenshot(path=output / 'architecture-overview.png')
+            report['checks'].append('engineering reference links back to guide and architecture diagram')
 
-            for reference in ('rtos-comparison', 'std-channel-performance'):
+            for reference in ('rtos-comparison', 'concurrency-event-communication'):
                 page.goto(url + f'reference/{reference}/', wait_until='networkidle')
-                figure = page.locator('.prose figure').last
-                picture = figure.locator('img')
-                figure.scroll_into_view_if_needed()
-                for theme in ('light', 'dark'):
-                    expect(page.locator('html')).to_have_attribute('data-theme', theme)
-                    picture.evaluate('(img) => img.decode()')
-                    expect(picture).to_be_visible()
-                    assert picture.evaluate('(img) => img.complete && img.naturalWidth > 0')
-                    assert picture.evaluate('(img) => img.currentSrc.endsWith("-dark.svg")') == (theme == 'dark')
-                    figure.screenshot(path=str(output / f'{reference}-{theme}.png'))
-                    page.locator('#theme-toggle').click()
-            report['checks'].append('comparison chart and latency diagram load and follow both themes')
+                picture = page.locator('.prose figure img').first
+                picture.evaluate('(img) => img.decode()')
+                expect(picture).to_be_visible()
+                src = picture.evaluate('(img) => img.currentSrc')
+                light = picture.screenshot(path=output / f'{reference}-light.png')
+                page.locator('#theme-toggle').click()
+                dark = picture.screenshot(path=output / f'{reference}-dark.png')
+                assert light != dark and picture.evaluate('(img) => img.currentSrc') == src
+                page.locator('#theme-toggle').click()
+            report['checks'].append('reference figures render in both palettes from one SVG')
 
             main_nav.get_by_role('link', name='Reference', exact=True).click()
-            expect(page.locator('.reference-category h2').first).to_have_text('Framework and build system')
+            expect(page.locator('.reference-category h2').first).to_have_text('Architecture and build')
             expected = sorted(item['url'] for item in search if item['section'] == 'Reference')
             actual = sorted(page.locator('.reference-list a').evaluate_all('(links) => links.map(a => a.getAttribute("href"))'))
             assert actual == expected, (actual, expected)
@@ -914,7 +921,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             page.set_viewport_size({'width': 390, 'height': 844})
             routes = ['', 'reference/', 'api/'] + [item['url'][len(prefix):] for item in guides]
-            routes += [f'reference/{name}/' for name in ('rtos-comparison', 'std-channel-performance', 'rust-std-footprint', 'nuttx-std', 'camera-pico-performance', 'camera-detector-alternatives')]
+            routes += [f'reference/{name}/' for name in ('rtos-comparison', 'std-channel-performance', 'rust-std-footprint', 'nuttx-std', 'camera-performance', 'emulation')]
             for route in routes:
                 page.goto(url + route, wait_until='networkidle')
                 width = page.evaluate('({viewport: innerWidth, document: document.documentElement.scrollWidth})')
@@ -968,8 +975,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('#menu-toggle')).to_be_focused()
             page.screenshot(path=str(output / 'guide-mobile.png'), full_page=True)
             page.locator('#menu-toggle').click()
-            page.locator('#sidebar').get_by_role('link', name='Why NXRS?', exact=True).click()
-            expect(page).to_have_url(url + 'guide/motivation/')
+            page.locator('#sidebar').get_by_role('link', name='Architecture overview', exact=True).click()
+            expect(page).to_have_url(url + 'guide/overview/')
             expect(page.locator('#menu-toggle')).to_have_attribute('aria-expanded', 'false')
             page.goto(url, wait_until='networkidle')
             page.screenshot(path=str(output / 'home-mobile.png'), full_page=True)

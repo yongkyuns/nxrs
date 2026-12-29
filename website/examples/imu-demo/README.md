@@ -16,7 +16,7 @@ firmware source revision, input and image hashes, rates and sample counts.
 
 ## Rebuild
 
-Prepare the [ESP32-S3 host tools](../../../docs/nuttx-qemu.md#prepare-the-host-tools),
+Prepare the [ESP32-S3 host tools](../../../docs/emulation.md#nuttx-qemu-prepare-the-host-tools),
 a checkout of `imu_gnss_fusion`, and the
 [UART-repaired ESP-EMU package](../../../tests/browser/esp32s3-preemption/README.md#reproduce).
 Run from the NXRS checkout in Bash, with the target environment active.
