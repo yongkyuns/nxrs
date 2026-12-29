@@ -18,17 +18,17 @@ are shared with the browser peer and generated from `sensor.proto`.
    screen. In Nxrs Motion, tap **Pair**, then **Scan pairing code**. Allow
    camera and Bluetooth access. Entering the 64-digit key also works.
 3. On **Live**, enable iPhone location if you want your phone on the map.
-   Blue is the iPhone, teal the qualified fused tracker estimate, and orange
+   Blue is the iPhone, green the qualified fused tracker estimate, and orange
    the receiver's raw GNSS fix. The phone arrow uses its available true
    heading or course. The fused marker uses the qualified vehicle heading
    supplied by the navigation estimator. With older firmware, or when
    heading is unavailable, the marker uses the course inferred from recent
    positions. The raw GNSS marker also uses the inferred course. A dot
    indicates that direction is unavailable.
-   Follow defaults to the fused tracker position, falling back to raw GNSS
-   when the estimate is unavailable. Tap a source label to follow that marker,
-   or toggle following to explore the map. A far-away iPhone location does
-   not force the tracker map to zoom out. Negotiated compact position frames
+   Follow uses the iPhone position first, then the fused tracker estimate,
+   then raw GNSS, depending on which sources are visible and have a fix.
+   Tap a source in the legend to hide or show its marker and route. Toggle
+   following to explore the map freely. Negotiated compact position frames
    update the live marker and recording independently of the 1 Hz dashboard.
 4. Tap **Start recording** when full-rate export is live. The screen stays
    awake while connected. Check the received and missed counters and expand

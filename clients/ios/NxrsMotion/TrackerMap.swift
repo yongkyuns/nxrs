@@ -9,7 +9,7 @@ enum MapSource: String, CaseIterable {
     var color: UIColor {
         switch self {
         case .phone: .systemBlue
-        case .fused: UIColor(red: 0.04, green: 0.59, blue: 0.48, alpha: 1)
+        case .fused: .systemGreen
         case .gnss: .systemOrange
         }
     }
@@ -151,10 +151,15 @@ struct TrackerMap: UIViewRepresentable {
     let tracks: [MapSource: MapTrack]
     let recenter: Int
     var follows = false
-    var preferredSource: MapSource = .fused
+    var hiddenSources: Set<MapSource> = []
 
-    static func followedSource(in tracks: [MapSource: MapTrack], preferred: MapSource) -> MapSource? {
-        ([preferred, .fused, .gnss, .phone]).first { tracks[$0]?.point != nil }
+    var visibleTracks: [MapSource: MapTrack] {
+        tracks.filter { !hiddenSources.contains($0.key) }
+    }
+
+    static func followedSource(in tracks: [MapSource: MapTrack]) -> MapSource? {
+        let order: [MapSource] = [.phone, .fused, .gnss]
+        return order.first { tracks[$0]?.point != nil }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -170,6 +175,7 @@ struct TrackerMap: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         let owner = context.coordinator
+        let tracks = visibleTracks
         for source in MapSource.allCases {
             let track = tracks[source] ?? MapTrack()
             guard owner.tracks[source] != track else { continue }
@@ -200,7 +206,7 @@ struct TrackerMap: UIViewRepresentable {
                 }
             }
         }
-        guard let source = Self.followedSource(in: tracks, preferred: preferredSource),
+        guard let source = Self.followedSource(in: tracks),
               let point = tracks[source]?.point else { return }
         if !owner.centered || owner.recenter != recenter || (follows && owner.focus != source) {
             owner.centered = true

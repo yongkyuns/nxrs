@@ -10,9 +10,9 @@ final class MotionExperienceTests: XCTestCase {
             throw XCTSkip("Install the local CoreS3 replay fixture before running this test.")
         }
         XCTAssertTrue(app.staticTexts["Live tracking"].waitForExistence(timeout: 10))
-        let fused = app.staticTexts["position-status-Fused"]
-        let raw = app.staticTexts["position-status-GNSS"]
-        let phone = app.staticTexts["position-status-iPhone"]
+        let fused = app.buttons["map-source-Fused"]
+        let raw = app.buttons["map-source-GNSS"]
+        let phone = app.buttons["map-source-iPhone"]
         XCTAssertTrue(waitForFix(fused, available: true, timeout: 25))
         XCTAssertTrue(waitForFix(raw, available: true, timeout: 5))
         XCTAssertTrue(waitForFix(phone, available: true, timeout: 5))
@@ -52,7 +52,10 @@ final class MotionExperienceTests: XCTestCase {
     }
 
     private func waitForFix(_ element: XCUIElement, available: Bool, timeout: TimeInterval) -> Bool {
-        let predicate = NSPredicate { _, _ in element.exists && (element.label != "No fix") == available }
+        let predicate = NSPredicate { _, _ in
+            guard element.exists, let value = element.value as? String else { return false }
+            return (!value.hasSuffix("No fix")) == available
+        }
         return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: nil)], timeout: timeout) == .completed
     }
 
@@ -66,9 +69,17 @@ final class MotionExperienceTests: XCTestCase {
         app.launchArguments = ["--motion-design-preview"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Design preview · sample data"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Raw GNSS"].exists)
-        XCTAssertTrue(app.staticTexts["Fused"].exists)
-        XCTAssertTrue(app.staticTexts["iPhone"].exists)
+        let phone = app.buttons["map-source-iPhone"]
+        let fused = app.buttons["map-source-Fused"]
+        let raw = app.buttons["map-source-GNSS"]
+        for source in [phone, fused, raw] {
+            XCTAssertTrue(source.exists)
+            XCTAssertTrue((source.value as? String)?.hasPrefix("Shown") == true)
+            source.tap()
+            XCTAssertTrue((source.value as? String)?.hasPrefix("Hidden") == true)
+            source.tap()
+            XCTAssertTrue((source.value as? String)?.hasPrefix("Shown") == true)
+        }
         XCTAssertTrue(app.buttons["Start recording"].exists)
 
         app.tabBars.buttons["Recordings"].tap()

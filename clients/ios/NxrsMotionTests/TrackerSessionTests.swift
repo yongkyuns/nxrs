@@ -103,14 +103,35 @@ import XCTest
         }
     }
 
-    func testFollowPrefersTrackerAndAllowsSelectingDistantPhone() {
+    func testFollowPrefersPhoneThenFallsBackToTrackerPositions() {
         let point = MapPoint(latitude: 45, longitude: -76)
         let phone = MapPoint(latitude: 37.5, longitude: 127)
         var tracks: [MapSource: MapTrack] = [.phone: .init(point: phone), .fused: .init(point: point), .gnss: .init(point: point)]
-        XCTAssertEqual(TrackerMap.followedSource(in: tracks, preferred: .fused), .fused)
-        XCTAssertEqual(TrackerMap.followedSource(in: tracks, preferred: .phone), .phone)
+        XCTAssertEqual(TrackerMap.followedSource(in: tracks), .phone)
+        tracks[.phone] = .init()
+        XCTAssertEqual(TrackerMap.followedSource(in: tracks), .fused)
         tracks[.fused] = .init()
-        XCTAssertEqual(TrackerMap.followedSource(in: tracks, preferred: .fused), .gnss)
+        XCTAssertEqual(TrackerMap.followedSource(in: tracks), .gnss)
+        tracks[.phone] = .init(point: phone)
+        XCTAssertEqual(TrackerMap.followedSource(in: tracks), .phone)
+    }
+
+    func testHiddenMapSourcesAreExcludedFromFollowingAndRendering() {
+        let point = MapPoint(latitude: 45, longitude: -76)
+        let track = MapTrack(point: point, route: [point])
+        var map = TrackerMap(tracks: [.phone: track, .fused: track, .gnss: track], recenter: 0, follows: true)
+        map.hiddenSources.insert(.phone)
+        XCTAssertNil(map.visibleTracks[.phone])
+        XCTAssertEqual(TrackerMap.followedSource(in: map.visibleTracks), .fused)
+        map.hiddenSources.insert(.fused)
+        XCTAssertNil(map.visibleTracks[.fused])
+        XCTAssertEqual(TrackerMap.followedSource(in: map.visibleTracks), .gnss)
+        map.hiddenSources.insert(.gnss)
+        XCTAssertTrue(map.visibleTracks.isEmpty)
+        XCTAssertNil(TrackerMap.followedSource(in: map.visibleTracks))
+        map.hiddenSources.remove(.phone)
+        XCTAssertEqual(map.visibleTracks[.phone], track)
+        XCTAssertEqual(TrackerMap.followedSource(in: map.visibleTracks), .phone)
     }
 
     func testRouteRendererUpdatesTheSameOverlay() throws {
