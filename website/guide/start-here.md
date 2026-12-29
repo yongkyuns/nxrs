@@ -14,11 +14,11 @@ The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubun
 
 | If you want to… | Read |
 | --- | --- |
-| Decide whether NXRS fits your project | [Why NXRS?](motivation.md) and [Current status](status.md) |
-| See where your code belongs | [Architecture overview](overview.md) and [Interfaces and APIs](interfaces.md) |
-| Choose component boundaries and plan for failures | [Designing an application](designing-applications.md) |
+| Understand the architecture and choose an interface | [Architecture overview](overview.md) |
+| Check which targets and features are supported | [Current status](status.md) |
+| Choose component boundaries and plan for failures | [Designing an application](services.md#designing-an-application) |
 | Change a native setting in an existing build | [Configure NuttX](profiles.md#configure-nuttx) |
-| Diagnose a setup, build, or runtime error | [Troubleshooting](troubleshooting.md#find-the-failing-boundary) |
+| Diagnose a setup, build, or runtime error | [Troubleshooting](testing.md#troubleshooting-find-the-failing-boundary) |
 | Follow a working program or integration | [Examples](examples.md) |
 | Look up a Rust type or method | [Rust API reference](../api.md) |
 
@@ -26,23 +26,17 @@ The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubun
 
 | If you want to… | Read |
 | --- | --- |
-| Use threads, time, collections, files, or sockets | [Standard-library APIs](standard-library.md) |
+| Use threads, time, collections, files, sockets or persistent storage | [Rust APIs and I/O](standard-library.md) |
 | Add a bounded worker and shut it down cleanly | [Services and concurrency](services.md) |
 | Send commands and confirm the output changed | [Build a controller](controller.md) |
 | Add a peripheral or use a device capability | [Drivers and HALs](hardware.md) |
 | Observe a PWM output through GPIO | [Observe a PWM output](pulse-controller.md) |
-| Send data or retain records | [Networking and storage](io.md) |
 | Collect diagnostics and structured measurements | [Logging and telemetry](logging-telemetry.md) |
-| Understand a firmware build and its outputs | [Build workflow](build-system.md) |
-| Select a board, change device wiring, or configure a variant | [Profiles and overlays](profiles.md) |
+| Select a board, edit its settings, or inspect a build | [Configure and build](profiles.md) |
 
 ## Test and evaluate
 
-Use [Testing and debugging](testing.md) to decide what to test on the host, in an emulator, or on a board. The [device emulation guide](emulation.md) compares the available firmware execution environments and device boundaries. [Performance and memory](performance.md) links measured results and helps you choose a workload. If you already have an error, start with [Troubleshooting](troubleshooting.md).
-
-## Read background or examples
-
-Read [Why NXRS?](motivation.md) for the reasoning behind the design. The [examples index](examples.md) includes small Rust programs and complete integrations, including a simulated light you can switch from Home Assistant.
+Use [Testing and troubleshooting](testing.md) to decide what to test on the host, in an emulator, or on a board. The [device emulation guide](emulation.md) compares the available firmware execution environments and device boundaries. [Performance and memory](performance.md) links measured results and helps you choose a workload. If you already have an error, start with [Troubleshooting](testing.md#troubleshooting-find-the-failing-boundary).
 
 ## Terms you will encounter
 

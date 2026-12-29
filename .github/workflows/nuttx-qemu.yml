@@ -579,7 +579,7 @@ jobs:
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
-            --wall-clock --export --expect-display-recovery --ppp-reconnects 3 --timeout 480 --log target/tracker-coexist-sim/coexist.log
+            --wall-clock --export --export-seconds 120 --expect-display-recovery --ppp-reconnects 3 --timeout 600 --log target/tracker-coexist-sim/coexist.log
           target/tracker-peer/bin/python tests/nuttx-std/tracker-sim/coexist.py \
             target/tracker-coexist-sim/nuttx/nuttx.merged.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \

@@ -17,7 +17,7 @@ SDKs remain intact.
 | [ESP-DL](../upstream/esp-dl/README.md), [MicroFlow](../upstream/microflow/README.md), and [`ppproto`](../upstream/ppproto/README.md) | Selected detector builds use the ESP-DL numerical port or local MicroFlow padding and convolution changes. Cellular builds use the HAL’s declared `ppproto` dependency for LCP echo handling and its updated `heapless` dependency. |
 | [Tracker QEMU](../tests/nuttx-std/tracker-sim/README.md) and [recording MediaMTX](../gateway/deploy/recording.md) | The dedicated tracker simulator build carries ESP32-S3 emulation fixes. The gateway's recording build carries recorder queue drain and recording permit changes. |
 
-For a specific artifact, use the [build output guide](../website/guide/build-system.md#read-the-build-output)
+For a specific artifact, use the [build output guide](../website/guide/profiles.md#build-workflow-read-the-build-output)
 to find the source and patch receipts. They record the selected revisions and
 applied changes, including patch and before/after file hashes. Preserve the
 receipts with the firmware.
@@ -112,7 +112,7 @@ and retired investigation tools are not silently renumbered.
 | ESP32-S3 concurrent radio entropy | 0177 | Admit guarded entropy while either configured radio remains active during reconnect. |
 | BLE connection timing and host credits | 0181–0182 | Retain the negotiated LE interval and respect the native switch that disables controller-to-host flow control. |
 | ESP32-S3 VHCI packet ownership | 0183 | Gate each host packet on the preceding controller completion callback to prevent overwriting the single H4 staging buffer. |
-| BLE link-layer data length | 0257 | Suggest a bounded transmit length during HCI initialization when the controller supports Data Length Extension. Keep the existing negotiated link and credit ownership. |
+| BLE link-layer data length | 0259 | Suggest a bounded transmit length during HCI initialization when the controller supports Data Length Extension. Keep the existing negotiated link and credit ownership. |
 | Bluetooth UART shim packet ownership | 0206 | Keep receive polling nonblocking, use a blocking transmit descriptor, and hold one per-device mutex until the complete H4 packet is written. |
 | BLE notification admission | 0184 | Distinguish I/O buffer, packet metadata, and transmit queue pressure without discarding a pending notification. |
 | ESP32-S3 wireless cache interrupt | 0185 | Serialize first and last users and scope CPU 0 affinity to the shared software interrupt registration. Board radio bring-up can run on either CPU. |

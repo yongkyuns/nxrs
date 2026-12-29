@@ -58,6 +58,8 @@ jobs:
         run: cargo test --locked -p nxrs-health-service -p nxrs-max30208 -p nxrs-max86141 -p nxrs-ppg -p nxrs-temperature --features nxrs-health-service/sources
       - name: Battery and PMIC driver contracts
         run: cargo test --locked -p nxrs-axp2101 -p nxrs-npm1300
+      - name: Peripheral protocol and bus regressions
+        run: cargo test --locked -p nxrs-ubx-driver -p nxrs-i2c -p nxrs-sim7080 -p nxrs-ili9342c
       - name: Consolidated probes and typed experiment cases
         run: |
           cargo test --locked -p nxrs-boot --lib
@@ -197,6 +199,7 @@ jobs:
           python tests/host/test_ble_native.py
           python tests/host/test_gatt_native.py
           python tests/host/test_wifi_qualification.py
+          python tests/host/test_radio_qualification.py
       - name: Actual TLS identity SDK and native sanitizer controls
         if: runner.os != 'Windows'
         run: |

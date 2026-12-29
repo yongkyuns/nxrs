@@ -74,7 +74,9 @@ for each run so logs cannot be confused with earlier tests.
 
 The test exercises the nine Rust std recipes, a 10-second scheduler sleep and
 a 1032-second sleep across two wraps of the RTC's 24-bit counter. The real CPU WFI and
-native RTC interrupt hooks verify the wake path. Renode 1.17.1 with the model
+native RTC interrupt hooks verify the wake path. Hook timestamps and the voice
+fixture's LED states are recorded in dedicated files so asynchronous Renode
+logs cannot split observations. Renode 1.17.1 with the model
 correction passed on Apple Silicon. The native nRF52 and nRF53 RTC register
 models also run in `tests/nuttx-std/test-patches.py`.
 
@@ -282,23 +284,32 @@ assistant reply, then verifies the complete committed clip and its terminal
 record through the supported GATT read/write transport. The watch scenario
 verifies notifications, local touch consent, a real minute summary and resumed
 history. The QEMU tracker fixture uses the same BLE peer transport. The connected overlay uses
-1 Mbaud and 256-byte IOBs to negotiate ATT MTU 247, allowing a full live
-audio frame's 239 ciphertext bytes in a single notification.
+1 Mbaud and 256-byte IOBs to negotiate ATT MTU 247. The modeled controller retains
+its small ACL payload, so live TLS records exercise fragmentation. Eight controller
+ACL credits and 32 native IOBs bound the transport. Sixteen IOBs are available
+to the notification transmit queue and sixteen are reserved for incoming and
+control traffic. With the previous eight-buffer pool and no reserve, the H4
+receive worker could block the shared HPWORK queue waiting for an IOB, starving
+the PDM buffer return path and stopping a recording.
 
 During live voice capture, the runner advances Renode in 10 ms guest-time
-steps, allowing a 20 ms host dispatch interval after each step for the
-external H4 peer. A separate completion file confirms each monitor step
-even when asynchronous UART logs interrupt monitor output. The button stays
-pressed until 16 complete blocks arrive, with a 1.5-second guest-time deadline.
-A 120-second host watchdog bounds the capture test without changing its
-guest-time limits. The native guest runs PDM, UART, TLS and application code
-at normal modeled clock rates. The test checks 50 Hz timestamps, every sample,
-and committed history. A controlled 16-second host-only pause and an 18 ms H4
-dispatch delay passed with the same firmware ELF after separating these
-deadlines.
+steps, allowing a 20 ms pause for host H4 dispatch between steps. A separate
+completion file confirms each monitor step even when asynchronous UART logs
+interrupt monitor output. A 120-second host watchdog bounds the capture
+without changing the guest-time deadlines. The button
+stays pressed until 64 complete blocks arrive, exercising multiple durable
+record batches. The first 16 must arrive within 1.5 seconds of guest time and
+all 64 within three seconds. After block 16, the peer withholds all eight ACL
+credits during four 10 ms guest steps, then returns them as individual
+completion events while the microphone continues capturing. The guest still
+runs the native PDM, UART, TLS and application code
+at the normal modeled clock rates; the test checks 50 Hz guest timestamps,
+every sample and the committed history. The voice peer saves native PDM
+interrupt, worker and stop-fault timestamps in its Renode log. A failed capture
+also retains the guest's committed recording for diagnosis.
 
-In Renode 1.17.1, voice delivered 5,440 contiguous samples at approximately 50 blocks/s,
-recovered all 2,788 committed audio bytes and verified its terminal record.
+In Renode 1.17.1, voice delivered 20,800 contiguous samples at 50 blocks/s,
+recovered all 10,660 committed audio bytes and verified its terminal record.
 The watch delivered a notification and touch dismissal, and recovered a
 36.25°C minute record after reauthentication. Both rejected the incorrect
 key, required fresh local consent and retired the connection worker. Voice

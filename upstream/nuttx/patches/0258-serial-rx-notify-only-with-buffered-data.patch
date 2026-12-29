@@ -1,0 +1,17 @@
+Subject: [PATCH] serial: do not report readable input for empty RX interrupts
+
+With TERMIOS enabled, minrecv can be zero. A receive interrupt that has no
+buffered input can then notify POLLIN even though a nonblocking read would
+return EAGAIN. Only notify readers when there are bytes to read.
+
+--- a/drivers/serial/serial_io.c
++++ b/drivers/serial/serial_io.c
+@@ -327,7 +327,7 @@
+     }
+ 
+ #ifdef CONFIG_SERIAL_TERMIOS
+-  if (nbytes >= dev->minrecv)
++  if (nbytes > 0 && nbytes >= dev->minrecv)
+ #else
+   if (nbytes)
+ #endif

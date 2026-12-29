@@ -3,17 +3,20 @@
 mod replay;
 
 use camera::{Camera, FrameSelection, STREAM_BUDGET};
-use replay::{Clip, FORMAT, FRAME_BYTES, Replay};
+use replay::{Clip, Replay, FORMAT, FRAME_BYTES};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
     time::{Duration, Instant},
 };
 
 const BYTES: usize = STREAM_BUDGET.jpeg_bytes;
 const CLIP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/recording.bin"));
-const COUNT: usize = 40;
+const COUNT: usize = 20;
 
 // Only the native recording clock/report ABI is replaced in this fixture.
 #[unsafe(no_mangle)]
@@ -54,7 +57,46 @@ fn checked<T, E: std::fmt::Debug>(stage: &str, result: Result<T, E>) -> T {
     }
 }
 
-fn receive(address: std::net::SocketAddr, images: mpsc::SyncSender<usize>, preview: bool) {
+// Keep the model boundary deterministic. The actual detector worker, temporal
+// policy, publication encoding, JPEG pipeline and TCP server are unchanged.
+struct Model {
+    failing: Arc<AtomicBool>,
+    recovering: u8,
+}
+
+impl detector::Detector for Model {
+    fn capabilities(&self) -> detector::Capabilities {
+        detector::Capabilities::presence(96, 96)
+    }
+
+    fn detect(
+        &mut self,
+        image: detector::Image<'_>,
+    ) -> Result<detector::DetectionResult, detector::DeviceError> {
+        assert_eq!((image.width, image.height), (FORMAT.width, FORMAT.height));
+        assert!(!image.bytes.is_empty());
+        if self.failing.load(Ordering::Acquire) {
+            self.recovering = 15;
+            return Err(detector::DeviceError::Model);
+        }
+        // Model a delayed recovery in completed inference calls, not a
+        // sleep or a presumed number of rendered frames.
+        if self.recovering > 0 {
+            self.recovering -= 1;
+            return Err(detector::DeviceError::Model);
+        }
+        Ok(detector::DetectionResult::presence(detector::Score::new(
+            900,
+        )?))
+    }
+}
+
+fn receive(
+    address: std::net::SocketAddr,
+    images: mpsc::SyncSender<(usize, u64, u64)>,
+    preview: bool,
+    wait_for_disconnect: bool,
+) {
     let mut socket = checked("connect", TcpStream::connect(address));
     println!("PIL_QEMU_CONNECTED");
     checked(
@@ -63,18 +105,24 @@ fn receive(address: std::net::SocketAddr, images: mpsc::SyncSender<usize>, previ
     );
     checked(
         "send request",
-        socket.write_all(b"GET /stream HTTP/1.1\r\nHost: localhost\r\n\r\n"),
+        socket.write_all(b"GET /stream?metadata=1 HTTP/1.1\r\nHost: localhost\r\n\r\n"),
     );
     let mut input = BufReader::new(socket);
     let mut line = String::with_capacity(128);
     let mut bytes = vec![0; BYTES];
     let mut encoded = String::with_capacity(BYTES * 2);
     let mut previous = 0;
+    let mut first = 0;
     let mut delivered = 0;
-    while delivered < COUNT {
+    let mut saw_person = false;
+    // Video and inference are independent workers. Require both observations
+    // even if the detector's confirmation arrives after the first 20 images.
+    // The owner's deadline bounds the whole session.
+    while delivered < COUNT || !saw_person {
         let mut length = None;
         let mut sequence = None;
         let mut capture_ms = None;
+        let mut metadata = false;
         loop {
             line.clear();
             if checked("read header", input.read_line(&mut line)) == 0 {
@@ -93,7 +141,17 @@ fn receive(address: std::net::SocketAddr, images: mpsc::SyncSender<usize>, previ
             if let Some(v) = line.strip_prefix("X-Capture-Ms: ") {
                 capture_ms = Some(v.trim().parse::<u64>().unwrap());
             }
-            if line == "\r\n" && length.is_some() && sequence.is_some() {
+            if line.starts_with("Content-Type: application/vnd.nxrs.detection+json") {
+                metadata = true;
+            }
+            if line == "\r\n" && metadata {
+                let count = length.take().unwrap();
+                assert!(count <= bytes.len());
+                checked("receive detection", input.read_exact(&mut bytes[..count]));
+                let source = person_detection::wire::Source::decode(&bytes[..count]).unwrap();
+                saw_person |= source.presence == person_detection::Presence::Person;
+                metadata = false;
+            } else if line == "\r\n" && length.is_some() && sequence.is_some() {
                 break;
             }
         }
@@ -103,9 +161,12 @@ fn receive(address: std::net::SocketAddr, images: mpsc::SyncSender<usize>, previ
         checked("receive jpeg", input.read_exact(&mut bytes[..length]));
         assert_eq!(&bytes[..2], &[0xff, 0xd8]);
         assert_eq!(&bytes[length - 2..length], &[0xff, 0xd9]);
+        if delivered == 0 {
+            first = sequence;
+        }
         previous = sequence;
         // Retain actual compressed frames and source timestamps for host decode.
-        if preview || delivered % 7 == 0 {
+        if preview || (delivered < COUNT && delivered % 7 == 0) {
             encoded.clear();
             const HEX: &[u8; 16] = b"0123456789abcdef";
             for &byte in &bytes[..length] {
@@ -119,7 +180,23 @@ fn receive(address: std::net::SocketAddr, images: mpsc::SyncSender<usize>, previ
         }
         delivered += 1;
     }
-    images.send(delivered).unwrap();
+    println!(
+        "PIL_QEMU_SESSION delivered={delivered} first={first} last={previous} detection=person"
+    );
+    images.send((delivered, first, previous)).unwrap();
+    if wait_for_disconnect {
+        // A client that stays connected must receive EOF when the network
+        // owner reports loss, rather than keeping an old session alive.
+        loop {
+            match input.read(&mut bytes) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => break,
+                Err(error) => panic!("old client did not close: {error}"),
+            }
+        }
+        println!("PIL_QEMU_OLD_CLIENT_CLOSED");
+    }
 }
 
 fn main() {
@@ -153,31 +230,94 @@ fn main() {
         media_stream::Options::default(),
     )
     .unwrap();
+    let failing = Arc::new(AtomicBool::new(false));
+    let model = failing.clone();
+    live.attach_detection(
+        person_detection::Session::start(
+            person_detection::WorkerOptions {
+                frame_capacity: BYTES,
+                sample_interval_ms: 100,
+                stack_bytes: 32768,
+            },
+            person_detection::Policy::default(),
+            move || {
+                Ok(Model {
+                    failing: model,
+                    recovering: 0,
+                })
+            },
+        )
+        .unwrap(),
+    )
+    .unwrap();
     live.start(FORMAT.width, FORMAT.height).unwrap();
-    let (send, recv) = mpsc::sync_channel(1);
-    let worker = std::thread::Builder::new()
-        .stack_size(32768)
-        .spawn(move || receive(address, send, preview))
-        .unwrap();
     let origin = Instant::now();
-    loop {
-        let elapsed = origin.elapsed();
-        assert!(elapsed < Duration::from_secs(30), "stream did not progress");
-        checked("poll camera", live.poll(elapsed.as_millis() as u64, true));
-        if let Ok(count) = recv.try_recv() {
-            assert_eq!(count, COUNT);
-            let stats = live.stats();
-            assert!(stats.captured >= COUNT as u64);
-            println!(
-                "PIL_QEMU_PASS delivered={count} captured={} elapsed_ms={}",
-                stats.captured,
-                elapsed.as_millis()
-            );
-            break;
+    let mut last_sequence = 0;
+    let mut total_delivered = 0;
+    for phase in 0..2 {
+        let (send, recv) = mpsc::sync_channel(1);
+        let worker = std::thread::Builder::new()
+            .stack_size(32768)
+            .spawn(move || receive(address, send, preview, phase == 0))
+            .unwrap();
+        loop {
+            let elapsed = origin.elapsed();
+            assert!(elapsed < Duration::from_secs(30), "stream did not progress");
+            checked("poll camera", live.poll(elapsed.as_millis() as u64, true));
+            if let Ok((count, first, last)) = recv.try_recv() {
+                assert!(count >= COUNT);
+                total_delivered += count;
+                assert!(first > last_sequence);
+                last_sequence = last;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
         }
-        std::thread::sleep(Duration::from_millis(2));
+        if phase == 0 {
+            let before = live.stats().captured;
+            failing.store(true, Ordering::Release);
+            let offline = Instant::now();
+            loop {
+                checked(
+                    "offline capture",
+                    live.poll(origin.elapsed().as_millis() as u64, false),
+                );
+                let snapshot = live.detection().unwrap().snapshot();
+                if live.stats().captured >= before + 3
+                    && snapshot.worker.failures > 0
+                    && snapshot.presence == person_detection::Presence::Unavailable
+                {
+                    break;
+                }
+                assert!(
+                    offline.elapsed() < Duration::from_secs(5),
+                    "offline pipeline stalled"
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            println!(
+                "PIL_QEMU_OFFLINE_CAPTURE before={before} after={} detection=unavailable",
+                live.stats().captured
+            );
+            failing.store(false, Ordering::Release);
+        }
+        worker.join().unwrap();
     }
-    worker.join().unwrap();
+    let stats = live.stats();
+    // The second receiver may start with the most recently captured offline
+    // frame. The three offline captures are independently asserted above.
+    assert!(stats.captured >= (total_delivered + 2) as u64);
+    assert!(stats.stream.accepted >= 2 && stats.stream.disconnected >= 1);
+    assert_eq!(
+        live.detection().unwrap().snapshot().presence,
+        person_detection::Presence::Person
+    );
+    println!(
+        "PIL_QEMU_PASS delivered={} captured={} elapsed_ms={}",
+        total_delivered,
+        stats.captured,
+        origin.elapsed().as_millis()
+    );
     live.stop().unwrap();
     println!("PIL_QEMU_STOPPED");
 }

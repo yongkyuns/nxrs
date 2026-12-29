@@ -9,13 +9,16 @@ from prepare import prepare
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent))
 from rtos_harness.nuttx import build_firmware
-from run import run, shell
+from run import read_wfi, run, sample_to_file, shell, wfi_trace
 
 
 def qualify(renode, image, out, platform=None, models=()):
+    wfi_states = out / "wfi-states.txt"
+    irq_times = out / "rtc-irq-times.txt"
+    irq_sample = sample_to_file(irq_times, "machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds")
     commands = [
-        'sysbus.cpu AddHookAtWfiStateChange "print(\'NXRS_WFI %s %s\' % (isInWfi, machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds))"',
-        'sysbus.cpu AddSymbolHook "rtc_handler" "print(\'NXRS_RTC %s\' % machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds)"',
+        wfi_trace(wfi_states),
+        f'sysbus.cpu AddSymbolHook "rtc_handler" "{irq_sample}"',
         'emulation RunFor "0.5"',
         *shell("std_demo"),
         'emulation RunFor "1"',
@@ -24,23 +27,20 @@ def qualify(renode, image, out, platform=None, models=()):
         *shell("sleep 1032; echo RTC_WRAP_WAKE"),
         'emulation RunFor "1032.2"',
     ]
-    uart, monitor = run(
+    uart, _ = run(
         renode, image, platform or Path(__file__).with_name("nrf52840-dk.repl"),
         out, commands, timeout=120, models=models,
     )
     assert "STD_DEMO PASS cases=9" in uart, uart[-1500:]
     assert re.search(r"^RTC_SHORT_WAKE$", uart, re.M), uart[-800:]
     assert re.search(r"^RTC_WRAP_WAKE$", uart, re.M), uart[-800:]
-    wfi = [
-        (state == "True", float(ms))
-        for state, ms in re.findall(r"NXRS_WFI (True|False) ([0-9.]+)", monitor)
-    ]
+    wfi = read_wfi(wfi_states)
     idle = [
         (start, end)
         for (entered, start), (exited, end) in zip(wfi, wfi[1:])
         if entered and not exited
     ]
-    irq = [float(ms) for ms in re.findall(r"NXRS_RTC ([0-9.]+)", monitor)]
+    irq = [float(ms) for ms in irq_times.read_text().splitlines()]
     wakes = [end - start for start, end in idle]
     print(f"RTC0 interrupts: {len(irq)}; longest WFI intervals (ms): {sorted(wakes)[-5:]}")
     assert any(9900 <= duration <= 10100 for duration in wakes), wakes[-10:]

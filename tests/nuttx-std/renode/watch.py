@@ -6,7 +6,7 @@ import struct
 import sys
 
 from prepare import prepare
-from run import monitor_path, run, shell
+from run import monitor_path, read_wfi, run, shell, wfi_trace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from rtos_harness.nuttx import build_firmware
@@ -27,11 +27,12 @@ def boot(args, platform, models, backing, out):
     retained = out.parent / f"{out.name}-retained.bin"
     home = out.parent / f"{out.name}-home.bin"
     activity = out.parent / f"{out.name}-activity.bin"
+    wfi_states = out / "wfi-states.txt"
     commands = [
         f"machine LoadPlatformDescription {monitor_path(Path(__file__).with_name('watch-devices.repl'))}",
         f"sysbus LoadBinary {monitor_path(backing)} 0x60000000",
         "sysbus.twi0.skin Temperature 36.25",
-        'sysbus.cpu AddHookAtWfiStateChange "print(\'WATCH_WFI %s %s\' % (isInWfi, machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds))"',
+        wfi_trace(wfi_states),
         'emulation RunFor "2"',
         f'dump_file 0x60020000 {PANEL_BYTES} "{home.resolve().as_posix()}"',
         *shell("dd if=/watch-input/down of=/dev/utouch bs=512 count=1"),
@@ -43,7 +44,7 @@ def boot(args, platform, models, backing, out):
         'emulation RunFor "0.1"',
         f'dump_file 0x60000000 {SETTINGS + RECORDS} "{retained.resolve().as_posix()}"',
     ]
-    uart, monitor = run(args.renode, args.image, platform, out, commands, timeout=90, models=models)
+    uart, _ = run(args.renode, args.image, platform, out, commands, timeout=90, models=models)
     print(uart)
     assert "Assertion failed" not in uart and "smartwatch display:" not in uart, uart[-1000:]
     tasks = re.findall(r"^\s*\d+.*\d+\.\d+%!?\s+(\S+)", uart, re.M)
@@ -59,7 +60,7 @@ def boot(args, platform, models, backing, out):
     # Independent temperature label glyph pixels from the native watch test.
     for x, y, expected in ((121, 77, 0xffff), (126, 73, 0xffff), (137, 73, 0xffff), (139, 77, 0x2945)):
         assert pixel(activity_pixels, x, y) == expected
-    transitions = [(state == "True", float(ms)) for state, ms in re.findall(r"WATCH_WFI (True|False) ([0-9.]+)", monitor)]
+    transitions = read_wfi(wfi_states)
     idle = [end - start for (entered, start), (exited, end) in zip(transitions, transitions[1:]) if entered and not exited]
     assert max(idle) >= 100, idle[-10:]
     for filled in re.findall(r"(\d+\.\d+)%", uart):

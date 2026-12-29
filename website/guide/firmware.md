@@ -46,7 +46,7 @@ target/build/hello-esp32s3_qemu_mock/
 
 Its `nuttx/nuttx` file is the target ELF. `nuttx/nuttx.merged.bin` is the flash image QEMU will boot. These are local build outputs, not files to copy into your application directory.
 
-The directory also records the resolved profile, effective NuttX configuration, selected sources, and image checks. [Understand the build system](build-system.md#read-the-build-output) explains those records and how to distinguish configuration, Cargo compilation, native linking, and artifact validation.
+The directory also records the resolved profile, effective NuttX configuration, selected sources, and image checks. [Understand the build system](profiles.md#build-workflow-read-the-build-output) explains those records and how to distinguish configuration, Cargo compilation, native linking, and artifact validation.
 
 ## Boot QEMU
 
@@ -120,7 +120,7 @@ Then [Build a controller](controller.md) uses a separate source package with the
 | Host compilation unexpectedly uses the target compiler | Open a fresh Bash shell and activate only `target/tutorial-venv`. Use the QEMU environment in the shown subshell. |
 | `hello: command not found` in NSH | Check the manifest's `command`, the completed build, and the exact image path used to boot QEMU. |
 | Old greeting after rebuilding | Stop the old QEMU process, check the build exit status, and boot the newly built image. |
-| QEMU starts without an NSH prompt | Keep the boot output and consult [Troubleshooting](troubleshooting.md) and the [QEMU reference](../../docs/nuttx-qemu.md). |
+| QEMU starts without an NSH prompt | Keep the boot output and consult [Troubleshooting](testing.md#troubleshooting) and the [QEMU reference](../../docs/emulation.md#nuttx-qemu). |
 
 ## Automated execution
 

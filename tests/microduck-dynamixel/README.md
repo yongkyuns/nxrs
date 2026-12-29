@@ -38,12 +38,15 @@ are tracked in [#600](https://github.com/yongkyuns/nxrs/issues/600).
 
 ## Run with emulated devices
 
-With the repository's [ESP32-S3 QEMU tools](../../docs/nuttx-qemu.md) on your
+With the repository's [ESP32-S3 QEMU tools](../../docs/emulation.md#nuttx-qemu) on your
 path, build the same command for the emulated DevKit. The peer verifies the
 requests coming from the guest's UART1 and returns synthetic XL330 and IMU
 feedback. The guest uses a 1 ms scheduler tick, matching the physical profile.
 The test checks a full 16-device run, reopen, torque refusal, bad CRC, timeout,
-and same-boot quarantine.
+and same-boot quarantine. On reopen, the fixture discards old input and checks
+for remaining bytes with a nonblocking read. An empty receive interrupt must
+not be mistaken for additional bus traffic. Remaining bytes still require a
+reset before another exchange.
 
 ```sh
 cargo nxrs build --manifest-path tests/microduck-dynamixel/Cargo.toml \

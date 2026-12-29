@@ -207,25 +207,39 @@ async def grant_voice(process, log):
     await monitor_sequence(process, log, commands)
 
 
-async def record_voice(process, stream, log):
+async def record_voice(process, stream, controller, log):
     release = asyncio.Event()
     finished = asyncio.Event()
+    output = bytearray()
 
     async def advance():
         await monitor_sequence(process, log, ['emulation RunFor "0.01"'])
-        # The controller and TLS peer run outside virtual time. Give them
-        # a host dispatch interval while the guest is paused.
+        # The controller and TLS peer run outside virtual time. Allow host
+        # dispatch while the guest is paused.
         await asyncio.sleep(0.02)
 
     async def gesture():
         try:
             await monitor_sequence(process, log, ["pause", "sysbus.gpio0.sw0 Press"])
-            for _ in range(150):
+            hold_step = None
+            for step in range(300):
                 await advance()
-                if release.is_set():
+                if step == 149 and len(output) < 16 * 164:
+                    raise AssertionError("voice did not deliver 16 blocks in 1.5 seconds of guest time")
+                # Return a full controller credit window in one RX burst.
+                # Forty milliseconds of guest time stays inside the live
+                # audio deadline while exercising the reserved IOB capacity.
+                if hold_step is None and len(output) >= 16 * 164:
+                    controller.hold_acl_credits()
+                    hold_step = step
+                elif hold_step is not None and step == hold_step + 4:
+                    returned = controller.release_acl_credits(individual=True)
+                    assert returned == controller.total_num_le_acl_data_packets, returned
+                    print(f"Voice: returned {returned} withheld ACL credits individually", flush=True)
+                if release.is_set() and controller.withheld_completions is None:
                     break
             else:
-                raise AssertionError("voice did not deliver 16 blocks in 1.5 seconds of guest time")
+                raise AssertionError("voice did not deliver 64 blocks in 3 seconds of guest time")
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release"])
             for _ in range(100):
                 await advance()
@@ -234,12 +248,12 @@ async def record_voice(process, stream, log):
             else:
                 raise AssertionError("voice did not finish in one second of guest time")
         finally:
+            if controller.withheld_completions is not None:
+                controller.release_acl_credits(individual=True)
             await monitor_sequence(process, log, ["sysbus.gpio0.sw0 Release", "start"])
 
-    output = bytearray()
     try:
-        # The step count controls guest time; a separate watchdog bounds
-        # the entire capture in host time.
+        # Guest-time deadlines are independent of the host watchdog.
         async with asyncio.timeout(120), asyncio.TaskGroup() as tasks:
             tasks.create_task(gesture())
             _, _, begin = await receive(stream, 1, timeout=None)
@@ -267,9 +281,9 @@ async def record_voice(process, stream, log):
                     first_stamp = stamp
                 previous_stamp = stamp
                 output.extend(body[36:])
-                if len(output) >= 16 * 164:
+                if len(output) >= 64 * 164:
                     release.set()
-            assert samples >= 320 * 16, samples
+            assert samples >= 320 * 64, samples
         await send(stream, 1, 2, struct.pack("<BBIQQBQ", 1, 4, generation, capture, clip, 3, 77))
         rate = (samples / 320 - 1) * 1e6 / (previous_stamp - first_stamp)
         assert 49.5 <= rate <= 50.5, rate
@@ -280,11 +294,11 @@ async def record_voice(process, stream, log):
         raise
 
 
-async def voice_test(process, phone, log, *, ack_interval, history_notifications):
+async def voice_test(process, phone, controller, log, *, ack_interval, history_notifications):
     connection, stream = await authenticate(phone, "voice", ack_interval=ack_interval)
     await denied(stream, 1, 1)
     await stream.idle(0.15)
-    live = await record_voice(process, stream, log)
+    live = await record_voice(process, stream, controller, log)
     await stream.idle(0.3)
     await connection.disconnect()
     await asyncio.sleep(0.25)
@@ -396,10 +410,18 @@ async def qualify(args):
         pcm.write_bytes(sample_pcm())
         commands.extend([f"sysbus.pdm SetInputFile {monitor_path(pcm)}",
                          *["sysbus.twi0.pmic EnqueueResponseByte 1"] * 100])
+        # Preserve guest interrupt and worker timing when a connected capture
+        # fails. On Cortex-M, r1 is the native stop function's fault argument.
+        for symbol in ("pdm_interrupt", "pdm_worker"):
+            commands.append(f'sysbus.cpu AddSymbolHook "{symbol}" '
+                            f'"print(\'{symbol} %s ms\' % machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds)"')
+        commands.append('sysbus.cpu AddSymbolHook "pdm_request_stop" '
+                        '"print(\'pdm_request_stop %s ms fault=%s\' % '
+                        '(machine.ElapsedVirtualTime.TimeElapsed.TotalMilliseconds, cpu.GetRegister(1).RawValue))"')
     else:
         commands.append("sysbus.twi0.skin Temperature 36.25")
 
-    async with session(args, platform, models, commands, args.out / "run") as (process, console, writer, phone, _):
+    async with session(args, platform, models, commands, args.out / "run") as (process, console, writer, phone, _, controller):
         entropy.unlink()
         await monitor(process, "start")
         print((await asyncio.wait_for(console.readuntil(b"nsh> "), 30)).decode(errors="replace"), flush=True)
@@ -409,14 +431,18 @@ async def qualify(args):
         await asyncio.sleep(0.25)
         if args.app == "voice":
             try:
-                expected = await voice_test(process, phone, args.out / "run/renode.log",
+                expected = await voice_test(process, phone, controller, args.out / "run/renode.log",
                                             ack_interval=args.voice_ack_ms / 1000,
                                             history_notifications=args.voice_history_notifications)
             except Exception:
-                await shell(console, writer, "ps")
-                await shell(console, writer, "free")
-                await monitor(process, f'dump_file 0x60004000 65536 "{(args.out / "failed-records.bin").resolve()}"')
-                await asyncio.sleep(0.2)
+                try:
+                    await shell(console, writer, "ps")
+                    await shell(console, writer, "free")
+                    records = args.out / "failed-records.bin"
+                    await monitor_sequence(process, args.out / "run/renode.log",
+                                           ["pause", f'dump_file 0x60004000 65536 "{records.resolve()}"'])
+                except Exception as error:
+                    print(f"Could not collect capture failure diagnostics: {error!r}", flush=True)
                 raise
         else:
             expected = await watch_test(process, console, writer, phone)

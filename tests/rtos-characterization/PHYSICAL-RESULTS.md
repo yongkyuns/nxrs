@@ -89,7 +89,7 @@ campaign census above.
   Physical IMU IRQ-to-sample timing still needs the
   [wired BMI270 fixture](../nuttx-std/imu-qualification/README.md) and the
   external timing reference in the
-  [S8 plan](../../docs/peripheral-composition-plan.md#s8--qualify-protected-execution-and-physical-deadlines).
+  [S8 plan](../../docs/peripheral-composition.md#composition-qualification-s8--qualify-protected-execution-and-physical-deadlines).
 - **WROOM camera read recovery.** The signed camera diagnostic recovered in
   the same boot and Wi-Fi session after an injected read error on the mutual
   TLS path. The reconnecting RTSP viewer observed a 7.83 s gap between decoded

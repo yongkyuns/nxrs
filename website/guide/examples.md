@@ -18,7 +18,7 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | Use Rust collections, channels, and deadlines | [Standard-library recipes](#standard-library-recipes) | Yes |
 | Test overload and repeated shutdown | [Stress example](#exercise-overload-and-shutdown) | Yes; host measurements describe the host |
 | Try replay, recording, or UDP output | [Software capability tests](#test-a-reusable-software-capability) | Yes, subject to their file/network prerequisites |
-| Open a maintenance shell and run a Rust command over SSH | [Dropbear and NSH](io.md#optional-remote-shell) | The ESP32-S3 terminal example needs a board |
+| Open a maintenance shell and run a Rust command over SSH | [Dropbear and NSH](standard-library.md#networking-and-storage-optional-remote-shell) | The ESP32-S3 terminal example needs a board |
 | Connect several services in one application | [Event-driven demo](../../docs/event-driven-demo.md) | Yes with its documented mock or simulation setup |
 | Use two devices on a shared bus | [CoreS3 second-sensor example](#add-a-second-sensor-on-cores3) | Build inspection is local; acquisition needs the configured devices |
 | Use the same sensor over I²C and SPI | [Switch an IMU from I²C to SPI](sensor-bus.md#try-recorded-playback) | Yes, interactive recorded playback or DevKit QEMU |
@@ -108,7 +108,7 @@ For file input and output, use the [camera replay](../../hal/camera/README.md) a
 
 ## IoT application structure
 
-The [application design guide](designing-applications.md) shows how to compose a connected logger or controller from device access, processing, storage and communication owners.
+The [application design guide](services.md#designing-an-application) shows how to compose a connected logger or controller from device access, processing, storage and communication owners.
 
 <span id="experimental-iot-camera"></span>
 
@@ -213,4 +213,4 @@ and actuator workload require their own measurements.
 
 Stress workloads and focused measurement fixtures live alongside the application examples and under `tests/`. Use the [test index](../../tests/README.md) and [Performance and memory](performance.md) when working on those tests; they are separate from the introductory programs.
 
-For your next application, start with the small source package and add one useful capability at a time. Keep a host test for the behavior, a target build for the integration, and a physical test for each hardware dependency. [Designing applications](designing-applications.md) develops that process.
+For your next application, start with the small source package and add one useful capability at a time. Keep a host test for the behavior, a target build for the integration, and a physical test for each hardware dependency. [Designing applications](services.md#designing-an-application) develops that process.

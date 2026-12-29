@@ -40,6 +40,24 @@ class RadioQualificationTests(unittest.TestCase):
                 wifi.assert_not_called()
                 credentials.assert_not_called()
 
+    def test_repeated_sessions_stop_on_first_failure(self):
+        for fail_at in (None, 2):
+            results = [None] * 3
+            if fail_at:
+                results[fail_at - 1] = RuntimeError("fixture failure")
+            with self.subTest(fail_at=fail_at), \
+                    patch('sys.argv', ['run.py', '--port', 'fixture-port',
+                                       '--ble-only', '--repeat', '3']), \
+                    patch.object(RADIO, 'qualify_ble', side_effect=results) as ble, \
+                    patch('sys.stderr'), patch('builtins.print'):
+                if fail_at:
+                    with self.assertRaises(SystemExit) as error:
+                        RADIO.main()
+                    self.assertEqual(error.exception.code, 1)
+                else:
+                    RADIO.main()
+                self.assertEqual(ble.call_count, fail_at or 3)
+
     def test_ble_only_uses_the_same_gatt_workload_without_network_or_credentials(self):
         console = MagicMock()
         serial = Mock()

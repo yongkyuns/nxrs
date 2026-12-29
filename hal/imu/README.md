@@ -116,4 +116,4 @@ Validation includes normalized-provider lifetime tests, actual driver/resource
 witnesses and catalogue profile-switch tests. Host tests and target compilation
 do not establish physical bus or interrupt timing. See the
 [composition design](../../docs/peripheral-composition.md) and
-[static-device contract](../../docs/static-device-composition.md).
+[static-device contract](../../docs/peripheral-composition.md#static-device-composition).

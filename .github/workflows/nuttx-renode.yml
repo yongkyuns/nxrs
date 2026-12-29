@@ -7,6 +7,10 @@ on:
       - '.github/scripts/install-ubuntu-packages.sh'
       - 'tools/install-renode-tools.sh'
       - 'tests/nuttx-std/renode/**'
+      - 'tests/nuttx-std/nordic-boot/**'
+      - 'tests/host/mcuboot_nordic_swap.rs'
+      - 'upstream/mcuboot/**'
+      - 'tools/mcuboot-requirements.txt'
       - 'tests/nuttx-std/audio/**'
       - 'tests/nuttx-std/ble/**'
       - 'tests/nuttx-std/display/**'
@@ -93,12 +97,20 @@ jobs:
         run: cargo nxrs fetch tls
       - name: Build and run Nordic qualification
         run: bash tests/nuttx-std/renode/qualify.sh "${{ matrix.suite }}"
+      - name: Verify the Nordic signed boot build and swap recovery
+        if: matrix.suite == 'drivers'
+        run: |
+          set -o pipefail
+          python -m pip install -r tools/mcuboot-requirements.txt
+          mkdir -p target/nordic-boot
+          bash tests/nuttx-std/nordic-boot/qualify.sh target/nordic-boot 2>&1 | tee target/nordic-boot/console.log
       - name: Retain firmware, model and behavioral evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nordic-renode-${{ matrix.suite }}
           path: |
+            target/nordic-boot/
             target/renode-results/rtc/
             target/renode-results/audio/
             target/renode-results/ble/

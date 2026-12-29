@@ -5,10 +5,38 @@ Consider an application that switches an output and saves a record. The file wri
 NuttX supplies the operating system and board support. The figure shows how NXRS connects Rust to those resources and where profiles select the bindings. Use it as a map for the ownership rules below.
 
 <figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." loading="lazy">
-  <img class="theme-dark" src="../../docs/assets/nxrs-architecture-dark.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." loading="lazy">
+  <img src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." loading="lazy">
   <figcaption>The arrows show dependencies and the paths from Rust into NuttX. <a href="#follow-common-operations-through-the-system">Follow the example operations</a> to see which layers each uses. <a href="../../docs/assets/nxrs-architecture.svg">Open SVG</a>.</figcaption>
 </figure>
+
+<span id="why-nxrs-why-nxrs"></span>
+<span id="why-nxrs-why-nuttx"></span>
+<span id="why-nxrs-ordinary-rust-concurrency"></span>
+<span id="why-nxrs-reusable-components-and-configuration"></span>
+<span id="why-nxrs-keep-the-application-in-control"></span>
+
+## Why NXRS?
+
+NXRS keeps reusable behavior in Rust and uses NuttX for scheduling, native interfaces and hardware support. Profiles choose supported hardware while the application owns startup, policy and shutdown.
+
+<span id="why-nxrs-design-choices-and-their-costs"></span>
+
+### Design choices and their costs
+
+| Choice | Consequence |
+| --- | --- |
+| Standard Rust APIs | Reuse host software where supported; check target ABI and resources |
+| Cargo and profiles | Share application code across supported configurations; qualify each hardware binding |
+| Explicit workers and bounded messages | Trace ownership, progress and overload; budget stacks and queue storage |
+| Private native bindings | Localize ABI changes; test callback lifetime and native cleanup |
+
+NXRS requires a board that can afford NuttX and the chosen workload. A smaller cooperative runtime may suit a device with tighter resources. See [Performance and memory](performance.md) for measurement methods and [Current status](status.md) for tested environments.
+
+<span id="why-nxrs-what-portability-promises"></span>
+
+### What portability promises
+
+An application depends on a typed capability contract. A selected profile supplies a supported implementation, and an absent optional device reports unavailable. Mock and simulation profiles are explicit. See [Required and optional devices](profiles.md#required-and-optional-devices).
 
 ## NuttX and Rust std
 
@@ -38,7 +66,7 @@ the SDK checks compatibility with NuttX.
 
 Use the layers that the operation needs. A file write or socket exchange can use `std` directly. An application can use a capability directly when it is the natural owner. Extract a service when the behavior has a useful interface, lifecycle or reuse boundary.
 
-A synchronous output can be a small object. Streaming acquisition may need a session with its own worker and cancellation path. [Interfaces and APIs](interfaces.md) shows both kinds of capability.
+A synchronous output can be a small object. Streaming acquisition may need a session with its own worker and cancellation path. [Interfaces and APIs](overview.md#interfaces-and-apis) shows both kinds of capability.
 
 <a id="follow-one-operation-through-the-system"></a>
 
@@ -53,15 +81,14 @@ The paths below show what happens behind each interface. The application
 chooses what to do with the data and errors. The selected profile and NuttX
 supply the hardware and OS resources it can use.
 
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-stack-paths.svg" alt="Six call paths from Rust to NuttX for networking, UART, storage, motion sensing, LED control, and threads." width="800" height="724" loading="lazy">
-  <img class="theme-dark" src="../../docs/assets/nxrs-stack-paths-dark.svg" alt="Six call paths from Rust to NuttX for networking, UART, storage, motion sensing, LED control, and threads." width="800" height="724" loading="lazy">
+<figure class="architecture-art architecture-art--detail">
+  <img src="../../docs/assets/nxrs-stack-paths.svg" alt="Six call paths from Rust to NuttX for networking, UART, storage, motion sensing, LED control, and threads." width="800" height="724" loading="lazy">
   <figcaption>Follow each row from the Rust call to its destination. The sensor and LED paths use private device controls. The other rows call NuttX through Rust std. <a href="../../docs/assets/nxrs-stack-paths.svg">Open full-size SVG</a>.</figcaption>
 </figure>
 
 ### Networking
 
-`std::net::UdpSocket::send_to` calls POSIX `sendto`. NuttX routes the datagram through its IP stack and selected interface. Wi-Fi association belongs to its HAL. Local send completion is distinct from peer acknowledgement. See the runnable [networking example](io.md#networking).
+`std::net::UdpSocket::send_to` calls POSIX `sendto`. NuttX routes the datagram through its IP stack and selected interface. Wi-Fi association belongs to its HAL. Local send completion is distinct from peer acknowledgement. See the runnable [networking example](standard-library.md#networking-and-storage-networking).
 
 ### UART
 
@@ -69,7 +96,7 @@ A configured UART can be read through an ordinary `File` and Rust `Read`. NuttX 
 
 ### Storage
 
-Use `std::fs` and `std::io` for ordinary file operations. NuttX VFS selects the filesystem and backing storage. The caller owns record format and synchronization policy, including durability after reset. See [Files and storage](io.md#files-and-storage).
+Use `std::fs` and `std::io` for ordinary file operations. NuttX VFS selects the filesystem and backing storage. The caller owns record format and synchronization policy, including durability after reset. See [Files and storage](standard-library.md#networking-and-storage-files-and-storage).
 
 ### IMU
 
@@ -143,6 +170,86 @@ At runtime, an application can use `settings::Store` for persistent settings. Ho
 
 Application behavior stays in Rust; board wiring stays in the profile and platform integration. Cargo manifests remain the dependency graph. The build tools resolve configuration, prepare native inputs and invoke Cargo and NuttX; they do not generate an application's service graph. [Profiles and overlays](profiles.md) explains the build inputs.
 
+<span id="interfaces-and-apis-interfaces-and-apis"></span>
+<span id="interfaces-and-apis"></span>
+<span id="interfaces-and-apis-development-commands"></span>
+<span id="interfaces-and-apis-choose-the-rust-boundary"></span>
+
+## Choose interfaces and APIs
+
+Use the ownership table above to select a Rust API. For development commands, see [Configure and build](profiles.md#build-workflow).
+
+<span id="interfaces-and-apis-the-device-shell-and-application-console"></span>
+
+### The device shell and application console
+
+The introductory firmware registers `hello` as a NuttX shell command through `[package.metadata.nxrs.firmware]`. After booting the image, type `hello` at `nsh>`; application output returns to that console. The command name, selected Rust binary, entry-task priority and entry stack are build metadata. See [Building for NuttX](firmware.md#boot-qemu) for the complete interaction.
+
+An application's argument parsing can use `std::env::args`, and ordinary diagnostics can use `println!` or `eprintln!`. The [standard-library demo](../../app/std-demo/src/main.rs) shows a real command parser with `--list`, `--case` and an exit result. Keep the accepted command syntax, error output and exit behavior useful to both a person and a test harness.
+
+For an application that needs its own commissioning byte stream, [the console capability](../../hal/console/src/lib.rs) exposes `console::open()` with `Read` and `Write`. Its NuttX provider owns acquisition and terminal configuration; an unbound provider reports `Unsupported`. Reading can report `WouldBlock`, so the caller needs a waiting or retry policy. This is an application I/O resource, not a shell server or a general logging subsystem.
+
+A graphical interface, remote control protocol or companion client is application-specific. Keep its parsing and session policy with the product, then translate validated requests into typed operations. The [examples index](examples.md) links the existing application-specific work.
+
+<span id="interfaces-and-apis-read-the-public-api-not-the-provider-layout"></span>
+
+### Read the public API, not the provider layout
+
+These are current entry points, not a universal HAL template. The [Rust API reference](../api.md) provides the generated library pages and symbol search. Its catalog distinguishes the Cargo package name used with `-p` from the Rust library name: for example, package `nxrs-camera` declares library `camera`.
+
+| Package / Rust library | Public contract or operation | Availability and meaning |
+| --- | --- | --- |
+| `nxrs-messaging` / `messaging` | `bounded`, `Sender`, `Inbox::wait` | Default `channels` feature supplies a task-context wrapper around standard bounded channels |
+| Rust `std::net` | `UdpSocket` and `TcpStream` | Ordinary socket I/O |
+| `nxrs-media-recording` / `media_recording` | `Storage` | Frame-record acceptance and flush contract; ordinary files can still use std directly |
+| `nxrs-media-recording` / `media_recording` | `recording::FileRecorder::create_new` | Explicit `recording` feature; queued directory recording with bounded buffers |
+| `nxrs-media-recording` / `media_recording` | `recording::record_file` | Synchronous append and rollback to an exclusively created file |
+| `nxrs-led` / `led` | `Led::supported`, `Led::set`, `open` | Synchronous typed controls; availability and indices depend on the selected provider |
+| `nxrs-console` / `console` | `open` returning a readable/writable resource | Configured commissioning console; native setup and ownership stay in its provider |
+
+Source and detailed contracts: [messaging](../../shared/messaging/src/lib.rs), [record storage](../../service/media-recording/README.md), [LED controls](../../hal/led/src/api.rs), and [console](../../hal/console/src/platform/mod.rs).
+
+Generate local Rust documentation for the messaging library from the NXRS checkout.
+
+```sh
+cargo doc --locked -p nxrs-messaging --no-deps
+```
+
+Cargo reports the output location. The [published API catalog](../api.md#coverage-and-features) lists the additional features used for each documented package. Follow the component’s build instructions when you need docs for a target-specific provider.
+
+<span id="interfaces-and-apis-availability-features-and-acquisition"></span>
+
+### Availability, features and acquisition
+
+Check these in order when a capability is unavailable.
+
+1. **Is the software compiled?** Cargo dependencies and features select available code.
+2. **Does this configuration bind the hardware capability?** The profile selects supported implementations and resources.
+3. **Can it be acquired now?** The constructor or acquisition call reports actual resource availability and initialization errors.
+
+`camera::replay` and `media_recording::recording` are optional software features. Enable them on their respective Cargo dependencies to use real files, including in a test with a mock device binding. TCP and UDP use `std::net` on a target with the required networking support.
+
+For a capability that must exist, an application can declare `required-capabilities` in its manifest so the build rejects a missing binding. Optional capabilities are handled at acquisition. A mock binding can satisfy configuration checks in a test profile; that check is separate from physical device operation. See [Required and optional devices](profiles.md#required-and-optional-devices).
+
+<span id="interfaces-and-apis-read-completion-and-lifecycle-semantics"></span>
+
+### Read completion and lifecycle semantics
+
+Before calling an unfamiliar API, answer these questions from its contract:
+
+| Question | What to look for |
+| --- | --- |
+| Can this call wait? | A blocking operation, nonblocking admission result, timeout or pending state |
+| Who owns the input after success or failure? | A borrow, moved value, copied payload or returned rejected value |
+| What does success prove? | Admission, completed I/O, committed records or an application acknowledgement |
+| How is overload reported? | `Full`, `Busy`, a gap counter, replacement semantics or an explicit rejection |
+| What happens after a fault? | Retryable error, terminal retained failure or an unavailable resource |
+| How does it stop? | Cancellation, wakeup, draining, joining and the precise meaning of `Drop` |
+
+Check the meaning of errors in the specific API. A recorder’s `Busy` may call for retrying a flush. In an acquisition API, it may mean another caller owns the resource.
+
+Continue with [Designing an application](services.md#designing-an-application) to choose the boundaries, then [Build a controller](controller.md) to run a complete command, output and shutdown path. The controller's completion tickets demonstrate the distinction between admission and a handled result using the existing LED contract.
+
 ## Find the code you need
 
 | Your task | Start here | Keep out of it |
@@ -155,7 +262,7 @@ Application behavior stays in Rust; board wiring stays in the profile and platfo
 | Change profile resolution or build preparation | `tools/` | Firmware runtime behavior |
 | Share a layer-independent contract | `shared/` | A new mandatory runtime or global registry |
 
-The [source ownership reference](../../docs/architecture.md) and [HAL architecture reference](../../docs/hal-platform-architecture.md) define the detailed boundaries. [Design an application](designing-applications.md) turns them into a practical composition exercise.
+The [source ownership reference](../../docs/architecture.md) and [HAL architecture reference](../../docs/hal-platform-architecture.md) define the detailed boundaries. [Design an application](services.md#designing-an-application) turns them into a practical composition exercise.
 
 ## Developing and testing
 

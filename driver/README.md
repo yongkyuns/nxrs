@@ -15,7 +15,7 @@ Each consuming HAL adds stream metadata and owns acquisition lifecycle.
 Retain existing upstream dependencies and protocol corrections when extracting
 a driver. `bmi270/` and `lsm6dso/` own their respective IMU protocols. `ubx/`
 owns receiver-specific GNSS behavior. Keep protocol tests with each driver
-and use the [implementation plan](../docs/peripheral-composition-plan.md) for
+and use the [implementation plan](../docs/peripheral-composition.md#composition-qualification) for
 capability integration and physical qualification gates.
 
 The synthetic NuttX sensor and syscall fault injectors are qualification-only

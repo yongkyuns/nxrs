@@ -149,6 +149,116 @@ class PatchSeriesTests(unittest.TestCase):
                         "-o", str(executable)], check=True, timeout=30)
         subprocess.run([str(executable)], check=True, timeout=10)
 
+    def test_uart_empty_receive_interrupt_does_not_report_input(self):
+        relative = Path("drivers/serial/serial_io.c")
+        source = self.base / "serial-rx"
+        native = source / relative
+        native.parent.mkdir(parents=True)
+        revision = json.loads((ROOT / "upstream/nuttx/release.json").read_text())["revision"]
+        baseline = subprocess.check_output([
+            "git", "-C", str(ROOT / "external/nuttx"), "show", f"{revision}:{relative}",
+        ]).decode()
+        native.write_text(baseline)
+        patch = ROOT / "upstream/nuttx/patches/0258-serial-rx-notify-only-with-buffered-data.patch"
+        subprocess.run(["git", "apply", "--no-index", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        for label, implementation in (("baseline", baseline), ("patched", native.read_text())):
+            (self.base / "serial-rx-function.h").write_text(
+                function_definition(implementation, "void uart_recvchars("))
+            executable = self.base / f"serial-rx-{label}"
+            subprocess.run([
+                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-Wno-unused-but-set-variable", "-Wno-sign-compare",
+                *(["-DEXPECT_EMPTY_NOTIFICATION"] if label == "baseline" else []),
+                "-I", str(self.base), str(ROOT / "tests/nuttx-std/serial-rx.c"),
+                "-o", str(executable),
+            ], check=True, timeout=10)
+            subprocess.run([str(executable)], check=True, timeout=10)
+
+    def test_cmsdk_uart_rearms_buffered_receive(self):
+        relative = Path("drivers/serial/serial_cmsdk.c")
+        source = self.base / "cmsdk"
+        native = source / relative
+        native.parent.mkdir(parents=True)
+        revision = json.loads((ROOT / "upstream/nuttx/release.json").read_text())["revision"]
+        baseline = subprocess.check_output([
+            "git", "-C", str(ROOT / "external/nuttx"), "show", f"{revision}:{relative}",
+        ])
+        native.write_bytes(baseline)
+        patch = ROOT / "upstream/nuttx/patches/0257-cmsdk-uart-rearm-pending-rx.patch"
+        subprocess.run(["git", "apply", "--no-index", str(patch)], cwd=source, check=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}, timeout=10)
+        implementation = native.read_text()
+        functions = "\n".join(function_definition(implementation, signature) for signature in (
+            "static inline void uart_cmsdk_restoreuartint(", "static void uart_cmsdk_rxint(",
+        ))
+        program = self.base / "cmsdk-rx.c"
+        executable = self.base / "cmsdk-rx"
+        program.write_text(r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#define FAR
+#define CONFIG_ARCH_HAVE_IRQTRIGGER 1
+#define UART_CTRL_OFFSET 2
+#define UART_STATE_OFFSET 1
+#define UART_CTRL_ALLIE 0x3c
+#define UART_CTRL_RX_INT_ENABLE 0x08
+#define UART_CTRL_RX_OVERRUN_INT_ENABLE 0x20
+#define UART_STATE_RX_BUF_FULL 0x02
+struct uart_cmsdk_s { unsigned rx_irq; };
+struct uart_dev_s { struct uart_cmsdk_s *priv; };
+static uint32_t ctrl = 0x2b, state;
+static unsigned pending;
+static uint32_t uart_cmsdk_serialmodify(struct uart_cmsdk_s *priv,
+                                       uint32_t offset, uint32_t clear, uint32_t set)
+{
+  (void)priv;
+  assert(offset == UART_CTRL_OFFSET);
+  uint32_t old = ctrl;
+  ctrl = (ctrl & ~clear) | set;
+  return old;
+}
+static uint32_t uart_cmsdk_serialin(struct uart_cmsdk_s *priv, uint32_t offset)
+{
+  (void)priv;
+  assert(offset == UART_STATE_OFFSET);
+  return state;
+}
+static void up_trigger_irq(int irq, unsigned cpuset)
+{
+  assert(irq == 48 && cpuset == 0);
+  assert((ctrl & UART_CTRL_RX_INT_ENABLE) && (state & UART_STATE_RX_BUF_FULL));
+  ++pending;
+}
+""" + functions + r"""
+int main(void)
+{
+  struct uart_cmsdk_s priv = {48};
+  struct uart_dev_s dev = {&priv};
+  /* No data: enabling reception must not create a spurious interrupt. */
+  uart_cmsdk_rxint(&dev, true);
+  assert(pending == 0);
+  /* A byte arrives while the generic serial reader masks RX interrupts. */
+  uart_cmsdk_rxint(&dev, false);
+  assert(ctrl == 3);
+  state = UART_STATE_RX_BUF_FULL;
+  uart_cmsdk_rxint(&dev, true);
+  assert(ctrl == 0x2b && pending == 1);
+  /* The polled console writer temporarily masks all UART interrupts too. */
+  ctrl = 3;
+  uart_cmsdk_restoreuartint(&priv, 0x2b);
+  assert(ctrl == 0x2b && pending == 2);
+  /* If the saved state deliberately has RX disabled, leave it disabled. */
+  ctrl = 3;
+  uart_cmsdk_restoreuartint(&priv, 0x07);
+  assert(ctrl == 7 && pending == 2);
+}
+""")
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        str(program), "-o", str(executable)], check=True, timeout=30)
+        subprocess.run([str(executable)], check=True, timeout=10)
+
     def test_nrf53_twim_dma_completion(self):
         source = self.base / "nuttx"
         arch = Path("arch/arm/src")

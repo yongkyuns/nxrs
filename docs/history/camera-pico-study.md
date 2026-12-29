@@ -1,6 +1,6 @@
 # Historical PICO performance study
 
-> **Historical evidence.** This is the original October 22, 2026 study, including intermediate controls and reproduction details. Read the [finished report](../camera-pico-performance.md) for the tested setup, results and conclusions. Later firmware is not qualified by these observations.
+> **Historical evidence.** This is the original October 22, 2026 study, including intermediate controls and reproduction details. Read the [finished report](../camera-performance.md#pico-performance) for the tested setup, results and conclusions. Later firmware is not qualified by these observations.
 
 The original 0.5 observations/s was a two-second product sampling budget. It was
 not the PICO model's maximum throughput. Stage measurements exposed expensive
@@ -110,7 +110,7 @@ capture/networking; it is not an isolated inference-FPS claim.
 
 The measurements below used a 750 ms PICO budget and a 128 KiB worker stack.
 The signed and unsigned streaming profiles default to 500 ms. The
-[500 ms endurance result](../camera-smp.md#500-ms-sampling) applies to the unsigned
+[500 ms endurance result](../camera-performance.md#camera-smp-500-ms-sampling) applies to the unsigned
 SMP fixture. The VWW composition uses its own two-second budget and 512 KiB
 stack. Faster sampling also changes the timing of two-sample confirmation.
 

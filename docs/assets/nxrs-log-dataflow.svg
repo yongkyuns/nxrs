@@ -3,35 +3,37 @@
   <desc id="description">A capability admits typed observations to a bounded source. Rust log and native syslog calls enter NuttX RAMLOG. The existing communications owner reads both sources and admits one frame into the generic telemetry stream. Connectivity supplies an admitted IP route and the receiver validates and archives both types at the gateway.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
-      <path d="M1 1 L6 4 L1 7" fill="none" stroke="#8A9CAF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
     <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
       <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
-      <feFlood flood-color="#24374A" flood-opacity="0.055" result="shadow-color"/>
+      <feFlood flood-color="var(--shadow)" flood-opacity="0.055" result="shadow-color"/>
       <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
       <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <style>
+      :root { --canvas: #FCFDFE; --surface: #FFFFFF; --group: #F4F7FB; --border: #D7E1EB; --groupBorder: #CCD9E6; --ink: #203042; --secondary: #596B7D; --line: #8A9CAF; --blue: #73B9E2; --orange: #F08A4B; --shadow: #24374A; }
+      @media (prefers-color-scheme: dark) { :root { --canvas: #10161F; --surface: #1A2533; --group: #141E2B; --border: #34465A; --groupBorder: #3B5066; --ink: #E5EDF5; --secondary: #ACBDCE; --line: #8199B1; --blue: #83C5EA; --orange: #F2A06A; --shadow: #000000; } }
       text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
-      .card { fill: #FFFFFF; stroke: #D7E1EB; stroke-width: 1.2; }
-      .label { fill: #203042; font-weight: 500; letter-spacing: -0.4px; }
-      .subtitle { fill: #596B7D; font-size: 18px; }
-      .edge { fill: none; stroke: #8A9CAF; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
-      .edge-label { fill: #596B7D; font-size: 16px; }
+      .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+      .label { fill: var(--ink); font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: var(--secondary); font-size: 18px; }
+      .edge { fill: none; stroke: var(--line); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: var(--secondary); font-size: 16px; }
     </style>
   </defs>
-  <rect width="560" height="690" rx="24" fill="#FCFDFE"/>
+  <rect width="560" height="690" rx="24" fill="var(--canvas)"/>
 
   <g id="node-capability" data-panel="true">
     <rect x="14" y="20" width="260" height="88" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="29" y="40" width="4" height="48" rx="2" fill="#73B9E2"/>
+    <rect x="29" y="40" width="4" height="48" rx="2" fill="var(--blue)"/>
     <text x="144" y="52" text-anchor="middle" class="label" font-size="22">Capability</text>
     <text x="144" y="79" text-anchor="middle" class="subtitle">sink.record(value)</text>
   </g>
   <g id="node-diagnostics" data-panel="true">
     <rect x="286" y="20" width="260" height="88" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="301" y="40" width="4" height="48" rx="2" fill="#F08A4B"/>
+    <rect x="301" y="40" width="4" height="48" rx="2" fill="var(--orange)"/>
     <text x="416" y="52" text-anchor="middle" class="label" font-size="22">Any module</text>
     <text x="416" y="79" text-anchor="middle" class="subtitle">log::info!() / syslog()</text>
   </g>
@@ -49,12 +51,12 @@
     <text x="416" y="172" text-anchor="middle" class="label" font-size="22">NuttX RAMLOG</text>
     <text x="416" y="199" text-anchor="middle" class="subtitle">Native byte ring</text>
   </g>
-  <g id="group-communications"><rect x="14" y="270" width="532" height="286" rx="21" fill="#F4F7FB" stroke="#CCD9E6" stroke-width="1.2"/><text x="38" y="305" class="label" font-size="21">Existing communications owner</text></g>
+  <g id="group-communications"><rect x="14" y="270" width="532" height="286" rx="21" fill="var(--group)" stroke="var(--groupBorder)" stroke-width="1.2"/><text x="38" y="305" class="label" font-size="21">Existing communications owner</text></g>
   <path id="edge-source-telemetry" data-from="source" data-to="telemetry" d="M144 228 V248 H350 V320" class="edge"/>
   <path id="edge-ramlog-telemetry" data-from="ramlog" data-to="telemetry" d="M416 228 V248 H450 V320" class="edge"/>
   <g id="node-telemetry" data-panel="true">
     <rect x="40" y="322" width="480" height="112" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="55" y="342" width="4" height="72" rx="2" fill="#73B9E2"/>
+    <rect x="55" y="342" width="4" height="72" rx="2" fill="var(--blue)"/>
     <text x="280" y="354" text-anchor="middle" class="label" font-size="22">Telemetry</text>
     <text x="280" y="381" text-anchor="middle" class="subtitle">Encode Protobuf or read syslog bytes</text>
     <text x="280" y="406" text-anchor="middle" class="subtitle">One bounded frame · shared sequence</text>
@@ -69,7 +71,7 @@
   <path id="edge-connectivity-gateway" data-from="connectivity" data-to="gateway" d="M280 546 V580" class="edge"/>
   <g id="node-gateway" data-panel="true">
     <rect x="40" y="582" width="480" height="88" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="55" y="602" width="4" height="48" rx="2" fill="#F08A4B"/>
+    <rect x="55" y="602" width="4" height="48" rx="2" fill="var(--orange)"/>
     <text x="280" y="614" text-anchor="middle" class="label" font-size="22">Gateway receiver</text>
     <text x="280" y="641" text-anchor="middle" class="subtitle">Validate and archive both log types</text>
   </g>

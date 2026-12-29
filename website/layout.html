@@ -38,7 +38,7 @@
       <h1 id="project-title">NXRS</h1>
       <p class="lead">An experimental, general-purpose Rust firmware development environment built on NuttX.</p>
       <p>Start with a small Cargo application on Linux, macOS, or Windows. The firmware tutorial takes that same source to a NuttX shell in QEMU, where you can try it without a board.</p>
-      <p><a href="{{ url('guide/getting-started/') }}">Getting started →</a> · <a href="{{ url('guide/motivation/') }}">Why NXRS?</a></p>
+      <p><a href="{{ url('guide/getting-started/') }}">Getting started →</a> · <a href="{{ url('guide/overview/#why-nxrs') }}">Why NXRS?</a></p>
     </div>
     <aside class="project-note" aria-labelledby="validation-title">
       <h2 id="validation-title">Check target support</h2>
@@ -49,7 +49,7 @@
   <section class="project-section" aria-labelledby="reading-title">
     <h2 id="reading-title">Documentation</h2>
     <nav class="reading-paths" aria-label="Reading paths">
-      {% for key, heading, description in [('getting-started', 'Build your first program', 'Run an independent Cargo application on the host, then build and boot it on NuttX.'), ('overview', 'Understand the architecture', 'Learn the responsibilities of NuttX, Rust std, drivers, HALs and services.'), ('designing-applications', 'Design your application', 'Choose interfaces, connect components, and define delivery and shutdown behavior.'), ('build-system', 'Configure and build', 'Follow the build from Cargo and profile inputs to the firmware image and its receipt.'), ('testing', 'Test and debug', 'Choose host, emulator or hardware checks, and investigate resource use and failures.'), ('examples', 'Explore working examples', 'Find a small API example or follow a larger application through its source files.')] %}
+      {% for key, heading, description in [('getting-started', 'Build your first program', 'Run an independent Cargo application on the host, then build and boot it on NuttX.'), ('overview', 'Understand the architecture', 'Learn the responsibilities of NuttX, Rust std, drivers, HALs and services.'), ('services', 'Design your application', 'Choose interfaces, connect components, and define delivery and shutdown behavior.'), ('profiles', 'Configure and build', 'Follow the build from Cargo and profile inputs to the firmware image and its receipt.'), ('testing', 'Test and debug', 'Choose host, emulator or hardware checks, and investigate resource use and failures.'), ('examples', 'Explore working examples', 'Find a small API example or follow a larger application through its source files.')] %}
       <a href="{{ url('guide/' + key + '/') }}"><h3>{{ heading }}</h3><p>{{ description }}</p></a>
       {% endfor %}
     </nav>
@@ -59,11 +59,10 @@
     <h2 id="architecture-title">Architecture at a glance</h2>
     <p class="section-intro">NuttX supplies the operating system. Rust <code>std</code> and peripheral wrappers connect that foundation to reusable firmware components; platform profiles describe the product's bindings.</p>
     <figure class="architecture-art">
-      <img class="theme-light" src="{{ url('assets/docs/assets/nxrs-architecture.svg') }}" alt="Platform profiles configure reusable Rust applications, services, HALs and chip drivers. Parallel std and peripheral-wrapper paths lead to NuttX and the MCU." width="1200" height="810" loading="lazy">
-      <img class="theme-dark" src="{{ url('assets/docs/assets/nxrs-architecture-dark.svg') }}" alt="Platform profiles configure reusable Rust applications, services, HALs and chip drivers. Parallel std and peripheral-wrapper paths lead to NuttX and the MCU." width="1200" height="810" loading="lazy">
+      <img src="{{ url('assets/docs/assets/nxrs-architecture.svg') }}" alt="Platform profiles configure reusable Rust applications, services, HALs and chip drivers. Parallel std and peripheral-wrapper paths lead to NuttX and the MCU." width="1200" height="810" loading="lazy">
       <figcaption><a href="{{ url('assets/docs/assets/nxrs-architecture.svg') }}">Open full-size SVG</a></figcaption>
     </figure>
-    <p class="section-link"><a href="{{ url('guide/overview/') }}">Architecture overview</a> · <a href="{{ url('guide/motivation/') }}">Design reasoning</a></p>
+    <p class="section-link"><a href="{{ url('guide/overview/') }}">Architecture and design</a></p>
   </section>
 </main>
 {% elif kind == 'not-found' %}
@@ -110,7 +109,7 @@
     <article class="prose"><h1>Engineering reference</h1><p class="intro">Find where an interface belongs, what a target supports, or which measurements apply to your workload.</p><p>Start with a maintained explanation. The measurement guides show how to test your own configuration, and the historical reports preserve the original evidence. Use the <a href="{{ url('guide/start-here/') }}">user guide</a> to follow a task step by step.{% if has_api %} Look up public types and functions in the <a href="{{ url('api/') }}">Rust API reference</a>.{% endif %}</p>
       <table><thead><tr><th>Your question</th><th>Start here</th></tr></thead><tbody>
         <tr><td>Where should my code belong?</td><td><a href="{{ url('reference/architecture/') }}">Architecture and ownership</a></td></tr>
-        <tr><td>Which settings and tools produced my image?</td><td><a href="{{ url('guide/build-system/#read-the-build-output') }}">Read the build output</a></td></tr>
+        <tr><td>Which settings and tools produced my image?</td><td><a href="{{ url('guide/profiles/#build-workflow-read-the-build-output') }}">Read the build output</a></td></tr>
         <tr><td>How do delivery, RAM and deadlines compare?</td><td><a href="{{ url('reference/rtos-comparison/') }}">Same-board comparison results</a></td></tr>
         <tr><td>Will my application fit and meet its timing budget?</td><td><a href="{{ url('guide/performance/') }}">Performance and memory</a></td></tr>
         <tr><td>What has actually been exercised?</td><td><a href="{{ url('guide/status/') }}">Current status and validation</a></td></tr>
@@ -118,7 +117,6 @@
       <nav aria-label="Reference topics">
         <ul class="reference-topics">
           {% for group in config.reference_groups %}<li><a href="#reference-group-{{ loop.index }}">{{ group.title }}</a></li>{% endfor %}
-          <li><a href="#additional-notes">Additional engineering notes</a></li>
         </ul>
       </nav>
       {% set grouped = namespace(sources=[]) %}
@@ -130,9 +128,10 @@
         {% endfor %}{% endfor %}
       </div>{% if group.get('archive') %}</details>{% endif %}</section>
       {% endfor %}
-      <section class="reference-category"><h2 id="additional-notes">Additional engineering notes</h2><div class="reference-list">
-        {% for item in all_references if item.source not in grouped.sources %}<a href="{{ url(item.route) }}"><strong>{{ item.title }}</strong><span>{{ config.get('reference_descriptions', {}).get(item.source.removeprefix('docs/'), item.source) }}</span></a>{% endfor %}
-      </div></section>
+      {% set remaining = all_references | rejectattr("source", "in", grouped.sources) | list %}
+      {% if remaining %}<section class="reference-category"><h2 id="additional-notes">Additional engineering notes</h2><div class="reference-list">
+        {% for item in remaining %}<a href="{{ url(item.route) }}"><strong>{{ item.title }}</strong><span>{{ config.get('reference_descriptions', {}).get(item.source.removeprefix('docs/'), item.source) }}</span></a>{% endfor %}
+      </div></section>{% endif %}
     </article>
     {% else %}
       {% if kind == 'reference' and related_guide %}<p class="reference-note">Start with <a href="{{ url(related_guide.route) }}">{{ related_guide.title }}</a> for a practical introduction.</p>{% endif %}

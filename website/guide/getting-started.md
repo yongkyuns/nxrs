@@ -32,7 +32,7 @@ Follow [Your first application](first-application.md) until your terminal prints
 
 ## Where to look when a step fails
 
-Keep the first failing command and its output. [Troubleshooting](troubleshooting.md) walks through setup, build, and boot errors in order.
+Keep the first failing command and its output. [Troubleshooting](testing.md#troubleshooting) walks through setup, build, and boot errors in order.
 
 ## Further examples
 

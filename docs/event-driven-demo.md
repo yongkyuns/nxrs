@@ -13,10 +13,7 @@ NXRS_PLATFORM=host-imu cargo run --locked -p nxrs-dual-imu-demo
 ## Ownership and delivery
 
 <figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-navigation-dataflow-dark.svg">
-    <img src="assets/nxrs-navigation-dataflow.svg" alt="Separate IMU and GNSS acquisition tasks deliver typed events directly to one fusion inbox. Optional control adjusts the sensor stream gates." loading="lazy">
-  </picture>
+  <img src="assets/nxrs-navigation-dataflow.svg" alt="Separate IMU and GNSS acquisition tasks deliver typed events directly to one fusion inbox. Optional control adjusts the sensor stream gates." loading="lazy">
   <figcaption>Each sensor HAL owns an acquisition task. Fusion has an independent worker for ordered estimation. Interrupts only notify acquisition. <a href="assets/nxrs-navigation-dataflow.svg">Open SVG</a>.</figcaption>
 </figure>
 

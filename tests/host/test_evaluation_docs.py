@@ -14,8 +14,7 @@ ANALYSES = (
 GUIDES = (
     "docs/std-channel-performance.md",
     "docs/nuttx-std.md",
-    "docs/camera-pico-performance.md",
-    "docs/camera-detector-alternatives.md",
+    "docs/camera-performance.md",
     "docs/history/camera-pico-study.md",
     "docs/history/detector-screening-study.md",
     "docs/history/std-channel-campaign.md",
@@ -82,7 +81,7 @@ class EvaluationDocumentationTests(unittest.TestCase):
                         headings = re.findall(r'^#+ (.+)$', target.read_text(), re.M)
                         slugs = [re.sub(r'[^\w\- ]', '', h.lower()).replace(' ', '-')
                                  for h in headings]
-                        explicit_ids = re.findall(r'<a\s+id=["\']([^"\']+)["\']',
+                        explicit_ids = re.findall(r'<(?:a|span)\s+id=["\']([^"\']+)["\']',
                                                   target.read_text())
                         self.assertIn(anchor, slugs + explicit_ids)
 

@@ -41,13 +41,7 @@ A queue-capacity bound covers messages waiting in the ring. It excludes pending 
 
 Several task-context producers can deliver typed events to one inbox. The service blocks at one receive point, processes an event using its private state and returns to that wait. `send` may wait for capacity; `try_send` returns the original value when full or disconnected. The receiver can wait for data or a timeout.
 
-<figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-owner-event-loop-dark.svg">
-    <img src="assets/nxrs-owner-event-loop.svg" alt="Commands and peer or I/O events share one bounded inbox. One owner waits, updates private state and submits bounded outputs before waiting again." loading="lazy">
-  </picture>
-  <figcaption>Several senders can feed one inbox and one blocking wait. The benchmark isolates this transport; a product also adds acquisition and handler work. <a href="assets/nxrs-owner-event-loop.svg">Open SVG</a>.</figcaption>
-</figure>
+The [service guide](../website/guide/services.md) illustrates this owner and inbox.
 
 Std's single receiver does not provide selection across independent queues. A service requiring separate stop, important and ordinary capacities needs an explicit selection/admission design, described in [event communication](concurrency-event-communication.md).
 
@@ -71,13 +65,7 @@ The queue releases its guard before sleeping, notifying or destroying a message.
 
 Delivery latency includes admission, queue residence and scheduling. It ends at the receiver timestamp, before useful application processing. The conceptual diagram shows why that interval is shorter than a device-to-output response.
 
-<figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-latency-boundaries-dark.svg">
-    <img src="assets/nxrs-latency-boundaries.svg" alt="An event passes through acquisition, queue admission, waiting for the worker, and handler work to output. Channel delivery covers admission to receive; end-to-end response covers the full path. CPU time excludes periods when the task is not running." width="800" height="640" loading="lazy">
-  </picture>
-  <figcaption>Choose start and end points before comparing results. This is a conceptual path, not a measured timing trace; segment widths do not represent duration. <a href="assets/nxrs-latency-boundaries.svg">Open SVG</a>.</figcaption>
-</figure>
+The [performance guide](../website/guide/performance.md#measure-event-delivery) shows the measured delivery and scheduling boundaries.
 
 | Four-producer, eight-slot stream | NuttX std delivery p99 |
 | --- | ---: |

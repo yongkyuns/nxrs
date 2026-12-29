@@ -33,10 +33,7 @@ The reviewed queue, wakeup, timer and switch paths run from internal memory in b
 ### Delivery results
 
 <figure class="architecture-art architecture-art--compact">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-message-comparison-dark.svg">
-    <img src="assets/nxrs-message-comparison.svg" alt="WROOM stream delivery p99, maximum of three per-run results. For 16-byte messages: NuttX std 50.375 microseconds and Zephyr 52.000. For 64-byte messages: NuttX std 85.438 and Zephyr 85.313." width="800" height="480" loading="lazy">
-  </picture>
+  <img src="assets/nxrs-message-comparison.svg" alt="WROOM stream delivery p99, maximum of three per-run results. For 16-byte messages: NuttX std 50.375 microseconds and Zephyr 52.000. For 64-byte messages: NuttX std 85.438 and Zephyr 85.313." width="800" height="480" loading="lazy">
   <figcaption>Same board, four producers, eight slots. Bars show the largest per-run p99, not a pooled percentile or worst-case bound. <a href="../tests/rtos-characterization/wroom-review-2026-11-17.json">Numeric evidence</a>; <a href="assets/nxrs-message-comparison.svg">open SVG</a>.</figcaption>
 </figure>
 

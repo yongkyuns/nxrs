@@ -27,12 +27,12 @@ class ContentTests(unittest.TestCase):
         self.assertTrue(all(section['title'] and section['pages'] for section in self.config['sections']))
         self.assertEqual(Counter(grouped), Counter(guides))
         self.assertEqual(self.config['sections'][0]['pages'],
-                         ['start-here', 'getting-started', 'first-application', 'firmware'])
+                         ['start-here', 'getting-started', 'first-application', 'firmware', 'overview'])
 
     def test_all_guide_sources_have_navigation(self):
         sources = {path.stem for path in (ROOT / 'website/guide').glob('*.md')}
         self.assertEqual(sources, {key for key, _, _ in self.config['guides']})
-        self.assertTrue({'motivation', 'start-here', 'status', 'examples', 'standard-library', 'io'} <= sources)
+        self.assertTrue({'overview', 'start-here', 'status', 'examples', 'standard-library'} <= sources)
 
     def test_reading_path_links_exist(self):
         md = MarkdownIt('commonmark')
@@ -74,7 +74,7 @@ class ContentTests(unittest.TestCase):
 
     def test_default_guide_is_domain_neutral(self):
         for name in ('start-here', 'getting-started', 'first-application', 'overview',
-                     'standard-library', 'services', 'hardware', 'io', 'profiles', 'firmware'):
+                     'standard-library', 'services', 'hardware', 'profiles', 'firmware'):
             text = (ROOT / 'website/guide' / f'{name}.md').read_text()
             if name == 'overview':
                 # These two worked paths use concrete devices to show the hardware boundary.
@@ -97,6 +97,19 @@ class ContentTests(unittest.TestCase):
             self.assertTrue(self.config['reference_descriptions'].get(name), name)
         for name in self.config['reference_descriptions']:
             self.assertTrue((ROOT / (name if name in sources else 'docs/' + name)).is_file(), name)
+
+    def test_firmware_coverage_matrix_matches_workspace_inventory(self):
+        members = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['members']
+        matrix = (ROOT / 'docs/test-coverage.md').read_text()
+        for directory, heading in (
+            ('driver', 'Drivers'), ('hal', 'HALs'),
+            ('service', 'Services'), ('app', 'Applications'),
+        ):
+            section = matrix.split(f'## {heading}\n', 1)[1].split('\n## ', 1)[0]
+            rows = re.findall(r'^\| `([^`]+)` \|', section, re.M)
+            expected = [member.split('/', 1)[1] for member in members
+                        if member.startswith(f'{directory}/')]
+            self.assertEqual(Counter(rows), Counter(expected), heading)
 
     def test_documented_std_cases_exist(self):
         source = (ROOT / 'app/std-demo/src/main.rs').read_text()

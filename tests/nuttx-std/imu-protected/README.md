@@ -49,7 +49,7 @@ Cross-linking establishes the build mode and ABI placement. A successful boot
 also exercises the VFS syscall boundary with deterministic test devices. The
 GPIO edge comes from a kernel timer, and I²C reads come from a test lower half.
 Physical IRQ timing, sensor behavior and the Rust acquisition lifecycle require
-the [S8 physical matrix](../../../docs/peripheral-composition-plan.md#s8--qualify-protected-execution-and-physical-deadlines).
+the [S8 physical matrix](../../../docs/peripheral-composition.md#composition-qualification-s8--qualify-protected-execution-and-physical-deadlines).
 
 ## Rust runtime witness
 

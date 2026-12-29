@@ -1,6 +1,6 @@
 # Public pretrained alternative screening
 
-See [the evaluation report](../../../../docs/camera-detector-alternatives.md)
+See [the evaluation report](../../../../docs/camera-performance.md#camera-detector-alternatives)
 for methodology, interpretation, licensing and reproduction. These are host
 screening results, not ESP32-S3 or concurrent video measurements.
 

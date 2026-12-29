@@ -16,7 +16,7 @@ Use this page when designing an evaluation. For the recorded findings, start wit
 | Will messages make progress at the required load? | [2. Communication and priority](#2-communication-selection-and-priority-progress) | [Messaging and owner runs](../tests/rtos-characterization/PHYSICAL-RESULTS.md#messaging-and-progress) |
 | Will the device produce an output on time? | [3. Device-to-output response](#3-device-to-output-response-under-interference) | [Separate timer and camera checks](../tests/rtos-characterization/PHYSICAL-RESULTS.md#supplemental-board-checks) |
 | Can overload or a fault be recovered without resource growth? | [4. Overload and recovery](#4-bounded-overload-and-recovery) | [Finite campaign](../tests/rtos-characterization/README.md) |
-| Can behavior survive a board or device change? | [5. Portability and integration](#5-portability-integration-and-maintenance) | [Portable services](portable-services.md), [device composition](static-device-composition.md) |
+| Can behavior survive a board or device change? | [5. Portability and integration](#5-portability-integration-and-maintenance) | [Portable services](portable-services.md), [device composition](peripheral-composition.md#static-device-composition) |
 
 Each experiment needs an acceptance requirement and a stopping point. Reuse the existing fixture that answers it. Missing physical sensor, energy or protection evidence remains a separate product requirement; it is not a reason to expand every transport comparison.
 
@@ -219,7 +219,7 @@ libc/compiler and kernel patches. A representative pinned-version update can
 measure maintenance work; patch count alone cannot establish reliability or
 developer productivity. Use [portable services](portable-services.md),
 [NuttX std support](nuttx-std.md) and
-[static device composition](static-device-composition.md) as the existing
+[static device composition](peripheral-composition.md#static-device-composition) as the existing
 implementation references.
 
 ## What the existing results currently establish

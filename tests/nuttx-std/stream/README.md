@@ -349,7 +349,7 @@ owns the model, stack and sampling budget; model dependencies are included
 automatically. Add `--probe` to enable stage timings and the serial-only
 `detect-batch` command with PICO. That command starts no camera or Wi-Fi.
 Probes observe the actual
-HAL pipeline. See [current PICO performance](../../../docs/camera-pico-performance.md),
+HAL pipeline. See [current PICO performance](../../../docs/camera-performance.md#pico-performance),
 [original measurements](../../../docs/camera-pico-qualification.md)
 and the [HAL ownership/API guide](../../../hal/detector/README.md).
 

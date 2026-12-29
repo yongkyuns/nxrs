@@ -34,6 +34,12 @@ minimum RAM/image size are outside this fixture's scope.
 These device measurements predate the diagnostic cleanup. Host/native
 regressions check the reduced sources; no new device qualification is claimed.
 
+For an endurance run, add `--study coexist --repeat 100` to the Wi-Fi
+and BLE command below. Each session must independently pass all exact traffic,
+overlap and teardown checks. A failed session stops the run. The runner repeats
+the normal association and GATT lifecycle; controlled access-point outages and
+RF interference remain separate physical tests.
+
 ## Known issues
 
 Pico Wi-Fi has an unresolved delivery limitation on the tested home-network

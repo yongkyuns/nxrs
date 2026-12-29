@@ -212,6 +212,30 @@ fn link_loss_waits_for_backoff_then_rejoins() {
 }
 
 #[test]
+fn repeated_link_loss_and_rejoin_preserve_one_request_at_a_time() {
+    let mut f = Fixture::joined();
+    let mut now = 4;
+    for cycle in 1..=100 {
+        f.disconnected(now);
+        assert_ne!(f.service.link(), LinkState::Addressed);
+        let deadline = f.service.next_deadline_ms().unwrap();
+        assert_eq!(deadline, now + 250);
+        f.service.poll(deadline - 1).unwrap();
+        assert_eq!(f.shared.commands.get(), cycle);
+        f.service.poll(deadline).unwrap();
+        f.service.poll(deadline + 1).unwrap();
+        assert_eq!(f.shared.commands.get(), cycle + 1);
+        f.complete(cycle, Ok(Completion::Connected), deadline + 2);
+        f.addressed(deadline + 3);
+        assert_eq!(f.service.link(), LinkState::Addressed);
+        assert_eq!(f.service.stats().reconnections, cycle as u64);
+        now = deadline + 4;
+    }
+    assert_eq!(f.service.stats().link_losses, 100);
+    assert_eq!(f.service.stats().attempts, 101);
+}
+
+#[test]
 fn timed_out_operation_does_not_overlap_retry_before_native_release() {
     let mut f = Fixture::new();
     f.service.poll(1).unwrap();

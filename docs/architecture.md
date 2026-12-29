@@ -13,7 +13,7 @@ a small application.
 | Who owns product policy and reusable behavior? | [Applications](#applications) and [services](#services) |
 | How do components wait, exchange events and stop? | [Event-driven communication](#event-driven-service-communication) |
 | Which layers handle sockets, peripherals, files, and threads? | [Worked paths through the stack](../website/guide/overview.md#follow-common-operations-through-the-system) |
-| Who owns a device, its driver and its bus? | [HALs](#hal-one-crate-per-capability), [drivers](#providers-and-drivers) and [composition](static-device-composition.md) |
+| Who owns a device, its driver and its bus? | [HALs](#hal-one-crate-per-capability), [drivers](#providers-and-drivers) and [composition](peripheral-composition.md#static-device-composition) |
 | Where are OS and board choices made? | [Platform composition](#platform-directory) and [build policy](#build-policy) |
 
 The directories identify ownership. Apps can call a HAL or Rust `std` directly.
@@ -28,7 +28,7 @@ The normative HAL/resource ownership rules are in
 [hal-platform-architecture.md](hal-platform-architecture.md). Physical NuttX
 device access, including the Rust `std` boundary and private device-control
 glue, is defined in [NuttX device access from Rust](nuttx-device-access.md).
-The [design history](architecture-and-roadmap.md) links the original migration plan.
+The [design history](design-history.md#architecture-and-roadmap) links the original migration plan.
 
 The [concurrency and event communication guide](concurrency-event-communication.md)
 records the ownership, acquisition and typed-delivery requirements. Multi-queue
@@ -36,13 +36,7 @@ transport and target-specific performance retain explicit qualification
 boundaries. The [std channel performance analysis](std-channel-performance.md)
 explains the current evidence for the bounded single-inbox path.
 
-<figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-architecture-dark.svg">
-    <img src="assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust applications, services, capability HALs and chip drivers. Ordinary Rust std and peripheral-wrapper paths both lead to NuttX and the MCU." loading="lazy">
-  </picture>
-  <figcaption>Profiles select build-time configuration. Runtime code uses the interfaces appropriate to each operation. <a href="assets/nxrs-architecture.svg">Open SVG</a>.</figcaption>
-</figure>
+[Architecture overview](../website/guide/overview.md) shows the overall system.
 
 ## Embedded execution requirements
 
@@ -111,6 +105,9 @@ qualification; the concurrency qualification remains in
 [issue #443](https://github.com/yongkyuns/nxrs/issues/443).
 
 ### Test firmware with emulated devices
+
+The [firmware test coverage matrix](test-coverage.md) maps the driver, HAL,
+service and application inventory to CI fixtures and physical qualification.
 
 Run production code on the target with controlled device inputs when a host test
 cannot show whether the firmware meets its timing or memory budget. Choose the
@@ -190,7 +187,7 @@ sensor, bus and actuator measurements are distinguishable.
 
 ## Device and build ownership
 
-The [declarative build and static device decision](static-device-composition.md)
+The [declarative build and static device decision](peripheral-composition.md#static-device-composition)
 records the accepted follow-up to composition v1. It is tracked in
 [issue #246](https://github.com/yongkyuns/nxrs/issues/246). IMU and GNSS use
 canonical instances with direct device accessors and aliases.
@@ -210,7 +207,7 @@ Applications and services continue to consume portable capability contracts.
 Static dispatch remains possible, and runtime hardware detection is explicit
 opt-in. The decision defines the source/build boundary, multiple-device
 semantics, lifecycle guarantees and unresolved API/integration details. Its
-[implementation sequence](peripheral-composition-plan.md#static-device-follow-up)
+[implementation sequence](peripheral-composition.md#composition-qualification-static-device-follow-up)
 preserves existing qualification gates while replacing obsolete emitter checks.
 
 ## Applications
@@ -392,10 +389,7 @@ service. The gateway uses the person-detection service's optional `wire` module 
 inference disabled.
 
 <figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-camera-pipeline-dark.svg">
-    <img src="assets/nxrs-camera-pipeline.svg" alt="The camera capture session supplies streaming while a separate bounded worker owns one JPEG for detector execution. Monitor converts results into typed state and events." loading="lazy">
-  </picture>
+  <img src="assets/nxrs-camera-pipeline.svg" alt="The camera capture session supplies streaming while a separate bounded worker owns one JPEG for detector execution. Monitor converts results into typed state and events." loading="lazy">
   <figcaption>Streaming and inference have independent progress. One owned frame bounds the inference path; capture buffers are not borrowed across worker execution. <a href="assets/nxrs-camera-pipeline.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -438,13 +432,7 @@ mutable state and handles each event to completion. Keep acquisition and hardwar
 the HAL. The [communication guide](concurrency-event-communication.md) defines delivery,
 ordering, overload, cancellation and scheduling requirements.
 
-<figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-owner-event-loop-dark.svg">
-    <img src="assets/nxrs-owner-event-loop.svg" alt="Many producers share one bounded typed inbox. One owner waits, processes an event synchronously and submits bounded outputs before returning to the same wait." loading="lazy">
-  </picture>
-  <figcaption>Cloned senders share capacity; the receiver and mutable state belong to one owner. <a href="assets/nxrs-owner-event-loop.svg">Open SVG</a>.</figcaption>
-</figure>
+[Services and concurrency](../website/guide/services.md) illustrates the owner loop.
 
 `shared/messaging` provides bounded FIFO delivery and fixed-reader latest-value publication. Use
 ordered delivery for samples and command results, and latest-value publication when intermediate
@@ -453,10 +441,7 @@ inbox where capacity can be shared and independent bounded queues where classes 
 capacity.
 
 <figure class="architecture-art">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/nxrs-event-communication-dark.svg">
-    <img src="assets/nxrs-event-communication.svg" alt="IMU, GNSS and lifecycle inputs share one 64-slot fusion inbox. One fusion worker waits for input or a freshness deadline, updates its private estimators and returns to the same wait." loading="lazy">
-  </picture>
+  <img src="assets/nxrs-event-communication.svg" alt="IMU, GNSS and lifecycle inputs share one 64-slot fusion inbox. One fusion worker waits for input or a freshness deadline, updates its private estimators and returns to the same wait." loading="lazy">
   <figcaption>The navigation demo uses the default 64-slot fusion inbox. One worker owns the estimators and expires stale results even when sensors stop sending data. <a href="assets/nxrs-event-communication.svg">Open SVG</a>.</figcaption>
 </figure>
 
@@ -569,7 +554,7 @@ Use device-clock acquisition timestamps and actual 3D GNSS position, NED velocit
 
 ## Multi-app and multi-instance proof
 
-The [event-demo](../app/event-demo/) and [dual-IMU demo](../app/dual-imu-demo/) are independent consumers of the same capability interfaces. Named device accessors refer to canonical devices; opening the same device twice returns Busy. Separate devices can acquire independently. Mock profiles are explicit fixtures. An unbound required capability must fail admission. See [the composition contract](static-device-composition.md).
+The [event-demo](../app/event-demo/) and [dual-IMU demo](../app/dual-imu-demo/) are independent consumers of the same capability interfaces. Named device accessors refer to canonical devices; opening the same device twice returns Busy. Separate devices can acquire independently. Mock profiles are explicit fixtures. An unbound required capability must fail admission. See [the composition contract](peripheral-composition.md#static-device-composition).
 
 ## Camera stack
 
@@ -577,7 +562,7 @@ The camera/recording/telemetry services remain generic over their capability
 contracts. `tests/camera-support` composes them for native, NuttX and browser
 qualification; no production package depends on that helper. Native tests use
 explicit replay, directory recording and UDP APIs, independently of hardware
-admission. See [native qualification](native-backend.md).
+admission. See [native qualification](portable-services.md#native-backend).
 
 Product-level camera integration belongs to `app/home-cam`, which owns the
 streaming and monitoring lifecycle. Replay qualification does not establish

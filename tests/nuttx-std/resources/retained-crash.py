@@ -22,6 +22,49 @@ FAULT_CASES = (
     ('stack', 1, b'stack-margin', 256),
     ('abort', 0, b'abort', 0),
 )
+READY_PROMPT = re.compile(rb"(?:\A|[\r\n])nsh> \x1b\[K\Z")
+
+
+def read_output(sel, stream, log, deadline, complete, waiting_for):
+    transcript = bytearray()
+    while time.monotonic() < deadline:
+        if not sel.select(max(0, deadline - time.monotonic())):
+            break
+        chunk = os.read(stream.fileno(), 4096)
+        if not chunk:
+            break
+        log.write(chunk)
+        log.flush()
+        transcript.extend(chunk)
+        if complete(transcript):
+            return bytes(transcript)
+    raise AssertionError(f'no {waiting_for}; tail={transcript[-2000:]!r}')
+
+
+def read_prompt(sel, stream, log, deadline=None):
+    # NSH prints the prompt before entering readline. Both fixtures use
+    # READLINE_ECHO, so wait for its erase-to-end-of-line sequence too.
+    if deadline is None:
+        deadline = time.monotonic() + 45
+    return read_output(sel, stream, log, deadline, READY_PROMPT.search, 'NuttShell prompt')
+
+
+def send_command(proc, sel, log, command):
+    # Pace the UART input by actual readline echoes. A host-speed burst can
+    # overrun the simulated FIFO, especially just after warm reset. Submit
+    # the command only once, after every character has been echoed exactly.
+    deadline = time.monotonic() + 45
+    echoed = bytearray()
+    for byte in command.encode():
+        character = bytes([byte])
+        proc.stdin.write(character)
+        proc.stdin.flush()
+        actual = read_output(sel, proc.stdout, log, deadline, bool, 'command echo')
+        assert actual == character, (character, actual)
+        echoed.extend(actual)
+    proc.stdin.write(b'\n')
+    proc.stdin.flush()
+    return bytes(echoed) + read_prompt(sel, proc.stdout, log, deadline)
 
 
 def check_record(result, case, *, reset_reason=3, text_fields=True):
@@ -72,25 +115,10 @@ def exercise(qemu, image, output, machine, nm):
         sel.register(proc.stdout, selectors.EVENT_READ)
 
         def prompt():
-            transcript = bytearray()
-            deadline = time.monotonic() + 45
-            while time.monotonic() < deadline:
-                if not sel.select(max(0, deadline - time.monotonic())):
-                    break
-                chunk = os.read(proc.stdout.fileno(), 4096)
-                if not chunk:
-                    break
-                log.write(chunk)
-                log.flush()
-                transcript.extend(chunk)
-                if b'nsh>' in transcript:
-                    return bytes(transcript)
-            raise AssertionError(f'no NuttShell prompt; tail={transcript[-2000:]!r}')
+            return read_prompt(sel, proc.stdout, log)
 
         def run(command):
-            proc.stdin.write(command.encode() + b'\n')
-            proc.stdin.flush()
-            return prompt()
+            return send_command(proc, sel, log, command)
 
         try:
             boot = prompt()

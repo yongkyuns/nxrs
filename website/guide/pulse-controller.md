@@ -60,7 +60,7 @@ The state `on (25 Hz, 25%)` records a successful output request. It is not elect
 | [tests/behaviour.rs](../examples/pulse-controller/tests/behaviour.rs) | Controlled session fixtures for overload, failure and joined cleanup |
 | [Pulse capability](../../hal/pulse/README.md) | Portable waveform, observation and shutdown contracts |
 
-The manifest requires the `pulse` capability and registers `controller` as both the binary and NSH command. The profile supplies the provider and native endpoints; application source contains no board paths or platform branches. The package is a standalone Cargo workspace. An external product can use the same ordinary dependency arrangement described in [the build-system guide](build-system.md#keep-an-application-outside-the-sdk).
+The manifest requires the `pulse` capability and registers `controller` as both the binary and NSH command. The profile supplies the provider and native endpoints; application source contains no board paths or platform branches. The package is a standalone Cargo workspace. An external product can use the same ordinary dependency arrangement described in [the build-system guide](profiles.md#build-workflow-keep-an-application-outside-the-sdk).
 
 The following short excerpts are checked against the linked library. Keep the complete canonical files when adapting the application.
 
@@ -105,9 +105,8 @@ let session = open(Box::new(move |event| {
 
 This is the shared admission setup inside `Controller::start_with_watchdog`; `Controller::start(pulse::open)` selects the same lifetime without supervision. The controller has one persistent sender and one owner thread. Commands and source observations share 16 waiting slots. The source callback runs in acquisition task context, attempts one nonblocking admission and returns its result. It holds a weak reference so it cannot keep its own receiving owner alive after the controller closes admission. GPIO interrupt handling stays inside the native driver and HAL readiness path.
 
-<figure class="architecture-art">
-  <img class="theme-light" src="../../docs/assets/nxrs-pulse-controller-command.svg" alt="Commands and task-context pulse observations enter one bounded inbox. Command tickets report handling completion. Stop closes persistent admission, drains accepted work, shuts down acquisition and joins the owner, retaining cleanup errors." loading="lazy">
-  <img class="theme-dark" src="../../docs/assets/nxrs-pulse-controller-command-dark.svg" alt="Commands and task-context pulse observations enter one bounded inbox. Command tickets report handling completion. Stop closes persistent admission, drains accepted work, shuts down acquisition and joins the owner, retaining cleanup errors." loading="lazy">
+<figure class="architecture-art architecture-art--detail">
+  <img src="../../docs/assets/nxrs-pulse-controller-command.svg" alt="Commands and task-context pulse observations enter one bounded inbox. Command tickets report handling completion. Stop closes persistent admission, drains accepted work, shuts down acquisition and joins the owner, retaining cleanup errors." loading="lazy">
   <figcaption>The same owner handles commands and observations. Admission, command completion and joined source shutdown are distinct events. <a href="../../docs/assets/nxrs-pulse-controller-command.svg">Open SVG</a>.</figcaption>
 </figure>
 
