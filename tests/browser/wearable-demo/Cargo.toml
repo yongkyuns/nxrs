@@ -10,13 +10,13 @@ crate-type = ["cdylib"]
 [dependencies]
 smartwatch = { path = "../../../app/smartwatch" }
 voice-wearable = { path = "../../../app/voice-wearable" }
-audio.workspace = true
-button.workspace = true
-display.workspace = true
-flash.workspace = true
-imu.workspace = true
-touch.workspace = true
-health.workspace = true
-recording.workspace = true
+audio = { path = "../../../hal/audio" }
+button = { path = "../../../hal/button" }
+display = { path = "../../../hal/display" }
+flash = { path = "../../../hal/flash" }
+imu = { path = "../../../hal/imu" }
+touch = { path = "../../../hal/touch" }
+health = { path = "../../../service/health" }
+recording = { path = "../../../service/recording" }
 connectivity = { path = "../../../service/connectivity", default-features = false, features = ["ble-transfer"] }
 serde_json = "1"

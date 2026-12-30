@@ -7,9 +7,9 @@ default-run = "nxrs-smartwatch-qualification"
 
 [dependencies]
 smartwatch = { path = "../../../app/smartwatch" }
-device = { workspace = true, features = ["imu"] }
-display.workspace = true
-touch.workspace = true
+device = { path = "../../../platform/device", features = ["imu"] }
+display = { path = "../../../hal/display" }
+touch = { path = "../../../hal/touch" }
 
 [package.metadata.nxrs]
 qualification-only = true

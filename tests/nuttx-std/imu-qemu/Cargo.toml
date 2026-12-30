@@ -8,9 +8,9 @@ publish = false
 recorded-playback = []
 
 [dependencies]
-device = { workspace = true, features = ["imu"] }
-imu.workspace = true
-messaging.workspace = true
+device = { path = "../../../platform/device", features = ["imu"] }
+imu = { path = "../../../hal/imu" }
+messaging = { path = "../../../shared/messaging" }
 
 [package.metadata.nxrs]
 qualification-only = true

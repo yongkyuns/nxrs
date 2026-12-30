@@ -7,7 +7,7 @@ edition.workspace = true
 name = "ble_client_fixture"
 
 [dependencies]
-ble.workspace = true
+ble = { path = "../../../hal/ble" }
 
 [[bin]]
 name = "gatt-client"

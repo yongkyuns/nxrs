@@ -9,4 +9,4 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 log = "0.4"
-logging.workspace = true
+logging = { path = "../../service/logging" }

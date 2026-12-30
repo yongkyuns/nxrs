@@ -5,7 +5,7 @@ edition.workspace = true
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
 nxrs-std-wifi = { path = "../wifi" }
-wifi.workspace = true
+wifi = { path = "../../../hal/wifi" }
 
 [package.metadata.nxrs]
 required-capabilities = ["wifi"]

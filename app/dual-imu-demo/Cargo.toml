@@ -13,10 +13,10 @@ priority = 100
 stack-size = 65536
 
 [dependencies]
-device = { workspace = true, features = ["imu"] }
-navigation.workspace = true
-imu.workspace = true
-messaging.workspace = true
+device = { path = "../../platform/device", features = ["imu"] }
+navigation = { path = "../../service/navigation" }
+imu = { path = "../../hal/imu" }
+messaging = { path = "../../shared/messaging" }
 
 [[bin]]
 name = "dual-imu-demo"

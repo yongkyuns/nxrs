@@ -21,8 +21,8 @@ stack-size = 8192
 mujoco = ["dep:half", "dep:microduck", "dep:feetech"]
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
-acquisition = { package = "acquisition", workspace = true }
+acquisition = { package = "acquisition", path = "../../shared/acquisition" }
 half = { version = "2.7.1", default-features = false, optional = true }
 microduck = { package = "microduck", path = "../../app/microduck", optional = true }
-dynamixel.workspace = true
-feetech = { workspace = true, optional = true }
+dynamixel = { path = "../../driver/dynamixel" }
+feetech = { path = "../../driver/feetech", optional = true }

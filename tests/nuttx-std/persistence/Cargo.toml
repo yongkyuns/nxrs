@@ -5,7 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-settings.workspace = true
+settings = { path = "../../../hal/settings" }
 
 [package.metadata.nxrs]
 qualification-only = true

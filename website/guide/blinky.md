@@ -38,10 +38,10 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
-led.workspace = true
+led = { version = "0.1.0", path = "../../hal/led" }
 ```
 
-- The [workspace manifest](../../Cargo.toml) defines `led = { path = "hal/led" }`. Cargo generates `workspace = true` to inherit that local dependency. The application imports `led` directly in Rust.
+- Cargo finds the local `led` package using the [workspace members](../../Cargo.toml) and writes its relative path automatically. The application imports `led` directly in Rust.
 - NXRS discovers the HAL through the Cargo dependency graph. The selected profile supplies the device provider.
 - The package name also supplies the default firmware command, `blinky`. For the default entry settings, see [application entry metadata](../../docs/build-system.md#configuration-and-ownership).
 

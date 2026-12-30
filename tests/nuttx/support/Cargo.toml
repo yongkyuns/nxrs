@@ -7,5 +7,5 @@ edition.workspace = true
 name = "nuttx_support"
 
 [dependencies]
-camera.workspace = true
-media-recording.workspace = true
+camera = { path = "../../../hal/camera" }
+media-recording = { path = "../../../service/media-recording" }

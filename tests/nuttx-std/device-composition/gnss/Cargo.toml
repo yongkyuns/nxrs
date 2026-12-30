@@ -15,8 +15,8 @@ priority = 100
 stack-size = 8192
 
 [dependencies]
-device = { workspace = true, features = ["gnss"] }
-gnss.workspace = true
+device = { path = "../../../../platform/device", features = ["gnss"] }
+gnss = { path = "../../../../hal/gnss" }
 
 [[bin]]
 name = "device-composition-gnss"

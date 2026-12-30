@@ -9,8 +9,5 @@ version.workspace = true
 edition = "2021"
 version = "0.1.0"
 
-[workspace.dependencies]
-led = { path = "../../../hal/led" }
-
 [dependencies]
-led.workspace = true
+led = { version = "0.1.0", path = "../../../hal/led" }

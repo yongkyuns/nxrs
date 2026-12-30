@@ -5,7 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-telemetry = { workspace = true, features = ["persistent-logs"] }
+telemetry = { path = "../../../service/telemetry", features = ["persistent-logs"] }
 
 [package.metadata.nxrs]
 qualification-only = true

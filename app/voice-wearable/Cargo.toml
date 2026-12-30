@@ -19,15 +19,15 @@ path = "src/main.rs"
 name = "voice_wearable"
 
 [dependencies]
-audio.workspace = true
-flash.workspace = true
-recording.workspace = true
-battery.workspace = true
-device = { workspace = true, features = ["audio", "button", "led", "battery"] }
-settings.workspace = true
-button.workspace = true
-led.workspace = true
-messaging.workspace = true
+audio = { path = "../../hal/audio" }
+flash = { path = "../../hal/flash" }
+recording = { path = "../../service/recording" }
+battery = { path = "../../hal/battery" }
+device = { path = "../../platform/device", features = ["audio", "button", "led", "battery"] }
+settings = { path = "../../hal/settings" }
+button = { path = "../../hal/button" }
+led = { path = "../../hal/led" }
+messaging = { path = "../../shared/messaging" }
 connectivity = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
 
-tls = { workspace = true, features = ["pairing"] }
+tls = { path = "../../shared/tls", features = ["pairing"] }
