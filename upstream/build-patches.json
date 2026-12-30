@@ -219,7 +219,8 @@
       "0256-audio-fake-monotonic-stream-clock.patch",
       "0257-cmsdk-uart-rearm-pending-rx.patch",
       "0258-serial-rx-notify-only-with-buffered-data.patch",
-      "0259-bluetooth-suggest-le-data-length.patch"
+      "0259-bluetooth-suggest-le-data-length.patch",
+      "0260-pico2w-wireless-userled.patch"
     ]
   },
   "mcuboot": {

@@ -171,18 +171,32 @@ esptool.py --chip esp32s3 --port "$PORT" write_flash 0x0 ../../target/build/blin
 
 Open the UART console at 115200 baud and enter `blinky`. The onboard LED should blink three times. The same native image ran successfully twice in QEMU; physical WROOM LED observation is pending. The GPIO2 wiring is documented in the [Freenove board guide](https://docs.freenove.com/projects/fnk0083/en/latest/fnk0083/codes/C/0_LED.html).
 
-## 7. Choose another board and device provider
+## 7. Run on Pico 2 W
 
-The mock profile declares `led = "mock"` under `[hal]`. A hardware profile can select a native LED provider. Board support registers the physical device and the HAL owns the corresponding resource, so the application still calls the same Rust methods.
+The [Pico 2 W Blinky profile](../../platform/nuttx/rp2350/pico2w/profiles/pico2w-blinky.toml) uses the same native `led` contract. On this board the LED is connected to GPIO0 of the CYW43439 wireless chip. The native board code exposes that output through `/dev/userleds` and returns radio I/O failures to the HAL. [Raspberry Pi Pico 2 W datasheet](https://pip-assets.raspberrypi.com/categories/1088-raspberry-pi-pico-2-w/documents/RP-008304-DS-4-pico-2-w-datasheet.pdf).
 
-For example, the [nRF5340 DK button and LED profile](../../platform/nuttx/nrf53/nrf5340/profiles/nrf5340-dk-buttons.toml) selects the native LED provider. Inspect the build selection from your application directory:
+With the [ARM target tools](pulse-controller.md#select-either-physical-board) prepared, inspect the profile and build the same application from `app/blinky`:
 
 <!-- tutorial:blinky-board -->
 ```sh
-cargo nxrs build --target nrf5340_dk_buttons --dry-run
+cargo nxrs build --target pico2w_blinky --dry-run
 ```
 
-With the [ARM target tools](pulse-controller.md#select-either-physical-board) prepared, remove `--dry-run` to build `../../target/build/blinky-nrf5340_dk_buttons/nuttx/nuttx.bin`. Blinky has cross-linked with this native LED provider. Physical LED output still needs verification on the board using its flashing and boot procedure. Consult [current target support](status.md) and [Drivers and HALs](hardware.md) for device configuration.
+Remove `--dry-run` to build the image. Identify the board in BOOTSEL mode and use its development-board flash procedure, for example:
+
+```sh
+picotool load -v -t elf ../../target/build/blinky-pico2w_blinky/nuttx/nuttx
+picotool reboot
+```
+
+Open the USB serial console at 115200 baud. Bring the wireless interface up if it is down, then run the application:
+
+```text
+nsh> ifup wlan0
+nsh> blinky
+```
+
+The wireless firmware is needed for LED control even without joining a Wi-Fi network. The Pico image has cross-linked with the native CYW43439 LED path; visible blinking on the board still requires physical verification. A conventional non-wireless Pico 2 has a different LED circuit and must use its own native board configuration.
 
 ### CoreS3 physical LED
 

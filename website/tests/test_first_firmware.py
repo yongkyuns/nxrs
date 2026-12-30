@@ -63,7 +63,7 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertEqual(command('blinky.md', 'blinky-build', project),
                          ['cargo', 'nxrs', 'build', '--target', 'wroom_blinky'])
         self.assertEqual(command('blinky.md', 'blinky-board', project),
-                         ['cargo', 'nxrs', 'build', '--target', 'nrf5340_dk_buttons', '--dry-run'])
+                         ['cargo', 'nxrs', 'build', '--target', 'pico2w_blinky', '--dry-run'])
         self.assertEqual(block('blinky.md', 'blinky-output', 'text').splitlines(), ['LED on', 'LED off'] * 3)
         launch = block('blinky.md', 'blinky-qemu', 'sh')
         self.assertIn('source ../../target/qemu-tools/environment.sh', launch)

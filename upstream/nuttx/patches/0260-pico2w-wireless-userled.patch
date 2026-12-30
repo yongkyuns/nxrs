@@ -1,0 +1,162 @@
+diff --git a/boards/Kconfig b/boards/Kconfig
+--- a/boards/Kconfig
++++ b/boards/Kconfig
+@@ -2275,7 +2275,7 @@
+ config ARCH_BOARD_RASPBERRYPI_PICO_2
+ 	bool "Raspberry Pi Pico 2 board (not Pico, not W)"
+ 	depends on ARCH_CHIP_RP23XX
+-	select ARCH_HAVE_LEDS
++	select ARCH_HAVE_LEDS if !RP23XX_INFINEON_CYW43439
+ 	select BOARD_USBDEV_BOOTLOADER
+ 	---help---
+ 		This is a port to the Raspberry Pi Pico 2 board.
+diff --git a/boards/arm/rp23xx/raspberrypi-pico-2/Kconfig b/boards/arm/rp23xx/raspberrypi-pico-2/Kconfig
+--- a/boards/arm/rp23xx/raspberrypi-pico-2/Kconfig
++++ b/boards/arm/rp23xx/raspberrypi-pico-2/Kconfig
+@@ -19,7 +19,8 @@
+ 	depends on !RP23XX_INFINEON_CYW43439
+ 
+ config USERLED
+-	depends on !RP23XX_INFINEON_CYW43439
++	depends on !RP23XX_INFINEON_CYW43439 || RASPBERRYPI_PICO_2_CYW_USERLED
++
+ 
+ menuconfig RP23XX_INFINEON_CYW43439
+ 	bool "Has Infineon CYW43439 Wi-Fi chip"
+@@ -32,6 +33,14 @@
+ endif
+ 
+ if RP23XX_INFINEON_CYW43439
++
++config RASPBERRYPI_PICO_2_CYW_USERLED
++	bool "Expose the Pico 2 W wireless-chip LED"
++	default n
++	---help---
++		Register the onboard LED (CYW43439 GPIO0) through /dev/userleds
++		when USERLED is enabled. The wireless interface must be up.
++		Do not use the RP2350 GPIO25 LED driver on Pico 2 W.
+ 
+ config CYW43439_FIRMWARE_BIN_PATH
+ 	string "Path to Infineon 43439 firmware and CLM blob"
+diff --git a/boards/arm/rp23xx/raspberrypi-pico-2/src/Make.defs b/boards/arm/rp23xx/raspberrypi-pico-2/src/Make.defs
+--- a/boards/arm/rp23xx/raspberrypi-pico-2/src/Make.defs
++++ b/boards/arm/rp23xx/raspberrypi-pico-2/src/Make.defs
+@@ -29,7 +29,7 @@
+ 
+ ifeq ($(CONFIG_ARCH_LEDS),y)
+ CSRCS += rp23xx_autoleds.c
+-else
++else ifneq ($(CONFIG_RP23XX_INFINEON_CYW43439),y)
+ CSRCS += rp23xx_userleds.c
+ endif
+ 
+diff --git a/boards/arm/rp23xx/raspberrypi-pico-2/src/CMakeLists.txt b/boards/arm/rp23xx/raspberrypi-pico-2/src/CMakeLists.txt
+--- a/boards/arm/rp23xx/raspberrypi-pico-2/src/CMakeLists.txt
++++ b/boards/arm/rp23xx/raspberrypi-pico-2/src/CMakeLists.txt
+@@ -26,7 +26,7 @@
+ 
+ if(CONFIG_ARCH_LEDS)
+   list(APPEND SRCS rp23xx_autoleds.c)
+-else()
++elseif(NOT CONFIG_RP23XX_INFINEON_CYW43439)
+   list(APPEND SRCS rp23xx_userleds.c)
+ endif()
+ 
+diff --git a/boards/arm/rp23xx/raspberrypi-pico-2/src/rp23xx_bringup.c b/boards/arm/rp23xx/raspberrypi-pico-2/src/rp23xx_bringup.c
+--- a/boards/arm/rp23xx/raspberrypi-pico-2/src/rp23xx_bringup.c
++++ b/boards/arm/rp23xx/raspberrypi-pico-2/src/rp23xx_bringup.c
+@@ -38,12 +38,15 @@
+ #include "rp23xx_common_bringup.h"
+ #endif /* CONFIG_ARCH_BOARD_COMMON */
+ 
+-#if defined(CONFIG_USERLED) && !defined(CONFIG_RP23XX_INFINEON_CYW43439)
++#ifdef CONFIG_USERLED
+ #  include <nuttx/leds/userled.h>
+ #endif
+ 
+ #ifdef CONFIG_RP23XX_INFINEON_CYW43439
+ #  include "rp23xx_cyw43439.h"
++#  if defined(CONFIG_USERLED) && defined(CONFIG_RASPBERRYPI_PICO_2_CYW_USERLED)
++#    include <nuttx/wireless/ieee80211/bcmf_gpio.h>
++#  endif
+ #endif
+ 
+ /****************************************************************************
+@@ -58,6 +61,61 @@
+ #  define CYW43439_CLOCK_GPIO        29
+ 
+ static gspi_dev_t *g_cyw43439;
++
++#if defined(CONFIG_USERLED) && defined(CONFIG_RASPBERRYPI_PICO_2_CYW_USERLED)
++/* The wireless driver owns GPIO0 and reports actual I/O errors. The
++ * standard USERLED lower-half callbacks return void, so use its ioctl ABI
++ * directly to preserve those errors.
++ */
++
++static int pico_w_led_ioctl(FAR struct file *filep, int cmd,
++                            unsigned long arg)
++{
++  FAR const struct userled_s *request;
++  bool on;
++
++  switch (cmd)
++    {
++      case ULEDIOC_SUPPORTED:
++        if (arg == 0)
++          {
++            return -EINVAL;
++          }
++
++        *(FAR userled_set_t *)arg = 1;
++        return OK;
++
++      case ULEDIOC_SETLED:
++        request = (FAR const struct userled_s *)arg;
++        if (request == NULL || request->ul_led != 0)
++          {
++            return -EINVAL;
++          }
++
++        on = request->ul_on;
++        break;
++
++      case ULEDIOC_SETALL:
++        if (arg > 1)
++          {
++            return -EINVAL;
++          }
++
++        on = arg != 0;
++        break;
++
++      default:
++        return -ENOTTY;
++    }
++
++  return bcmf_set_gpio(g_cyw43439->priv, 0, on);
++}
++
++static const struct file_operations g_pico_w_led_ops =
++{
++  .ioctl = pico_w_led_ioctl,
++};
++#endif
+ 
+ #ifdef CONFIG_IEEE80211_INFINEON_CYW43439_BLUETOOTH
+ extern const uint8_t g_cyw43439_bluetooth_image[];
+@@ -110,6 +168,15 @@
+       return -errno;
+     }
+ 
++#if defined(CONFIG_USERLED) && defined(CONFIG_RASPBERRYPI_PICO_2_CYW_USERLED)
++  ret = register_driver("/dev/userleds", &g_pico_w_led_ops, 0660, NULL);
++  if (ret < 0)
++    {
++      syslog(LOG_ERR, "ERROR: Pico 2 W user LED registration failed: %d\n",
++             ret);
++    }
++#endif
++
+ #ifdef CONFIG_IEEE80211_INFINEON_CYW43439_BLUETOOTH
+   ret = bcmf_gspi_bt_initialize(g_cyw43439, g_cyw43439_bluetooth_image,
+                                 g_cyw43439_bluetooth_len);
