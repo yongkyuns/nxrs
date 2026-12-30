@@ -436,12 +436,13 @@ Enable `camera` on `nxrs-device` and depend on `nxrs-camera`. Select a supported
 ## Required and optional devices
 
 Cargo enables the capability APIs the app uses. The profile determines which
-implementations are available on the target. A missing optional binding leaves
-the HAL unbound. Handle `Unsupported` when opening the device and continue
-with the features the platform can provide. A device declared in the profile
-can still fail to open if it is missing or fails to initialize.
+implementations are available on the target. A missing binding leaves the HAL
+unbound. Handle `Unsupported` when opening the device according to application
+policy. A device declared in the profile can still fail to open if it is missing
+or fails to initialize.
 
-For hardware the app requires, list the capability in its manifest.
+For an optional build-time check that rejects profiles lacking a binding, list
+the capability in the application manifest.
 
 ```toml
 [package.metadata.nxrs]

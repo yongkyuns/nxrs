@@ -5,8 +5,8 @@ edition = "2024"
 
 [workspace]
 
-[package.metadata.nxrs]
-required-capabilities = ["led"]
+[workspace.dependencies]
+nxrs-led = { path = "../../../hal/led" }
 
 [dependencies]
-nxrs-led = { path = "../../../hal/led" }
+nxrs-led.workspace = true

@@ -34,7 +34,8 @@ def environment() -> dict[str, str]:
     env = os.environ.copy()
     env['RUSTUP_TOOLCHAIN'] = tomllib.loads((ROOT / 'rust-toolchain.toml').read_text())['toolchain']['channel']
     for name in ('NXRS_PLATFORM', 'RUSTC', 'RUSTDOC', 'CARGO_BUILD_TARGET',
-                 'CARGO_TARGET_DIR', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'NXRS_SDK_ROOT'):
+                 'CARGO_TARGET_DIR', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'NXRS_SDK_ROOT',
+                 'NXRS_RESOLVED_PROFILE'):
         env.pop(name, None)
     return env
 
@@ -71,14 +72,14 @@ def blinky_sources() -> tuple[str, str]:
     reference = ROOT / 'website/examples/blinky'
     checked = tomllib.loads((reference / 'Cargo.toml').read_text())
     published = tomllib.loads(manifest)
-    # The repository example is a standalone workspace with a different
-    # relative SDK path. Both manifests select the same application inputs.
-    if checked.pop('workspace') != {}:
-        raise ValueError('Blinky reference must be a standalone workspace')
-    dependency = checked['dependencies']['nxrs-led']
-    if (reference / dependency['path']).resolve() != ROOT / 'hal/led':
+    # Both manifests inherit the LED dependency from their workspace.
+    sdk = tomllib.loads((ROOT / 'Cargo.toml').read_text())
+    dependency = sdk['workspace']['dependencies']['nxrs-led']
+    reference_dependency = checked.pop('workspace')['dependencies']['nxrs-led']
+    if (ROOT / dependency['path']).resolve() != ROOT / 'hal/led':
+        raise ValueError('SDK workspace has the wrong LED dependency')
+    if (reference / reference_dependency['path']).resolve() != ROOT / 'hal/led':
         raise ValueError('Blinky reference has the wrong LED dependency')
-    dependency['path'] = '../../hal/led'
     if checked != published or source != (reference / 'src/main.rs').read_text():
         raise ValueError('Blinky tutorial differs from the checked-in application')
     return manifest, source
@@ -90,7 +91,7 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     manifest, source = blinky_sources()
     # Use a temporary detached package to preserve the SDK workspace during tests.
     run(command('blinky.md', 'blinky-create', project), ROOT, env)
-    manifest = manifest.replace('"../../hal/led"', json.dumps(str(ROOT / 'hal/led')))
+    manifest += f'\n[workspace]\n\n[workspace.dependencies]\nnxrs-led = {{ path = {json.dumps(str(ROOT / "hal/led"))} }}\n'
     (project / 'Cargo.toml').write_text(manifest)
     (project / 'src/main.rs').write_text(source)
 
@@ -144,6 +145,18 @@ def main() -> None:
         blinky = Path(directory) / 'blinky'
         create_blinky_project(blinky, env)
         run_blinky_host(blinky, env)
+        # No selected provider: compilation succeeds, and the typed HAL error
+        # reaches main without requiring any extra package metadata.
+        unsupported = subprocess.run(['cargo', 'run', '--quiet'], cwd=blinky, env=env,
+                                     capture_output=True, text=True, timeout=180)
+        if (unsupported.returncode != 1 or unsupported.stdout.strip() or
+                'Error: Unsupported' not in unsupported.stderr.splitlines()):
+            raise RuntimeError(f'Blinky: expected Unsupported, got {unsupported}')
+        plan = json.loads(run(['cargo', 'nxrs', 'build', '--target',
+                               'esp32s3_qemu_mock', '--dry-run'], blinky, env))
+        if any(provider['capability'] == 'led' for provider in plan['deployment']['providers']):
+            raise RuntimeError('Blinky: expected an unbound LED profile')
+        report['checks'].append('Blinky unbound profile is accepted and HAL returns Unsupported')
         for tag, profile in [('blinky-build', 'esp32s3-qemu-led-mock'),
                              ('blinky-board', 'nrf5340-dk-buttons')]:
             args = command('blinky.md', tag, blinky)

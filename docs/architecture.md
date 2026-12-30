@@ -581,11 +581,10 @@ Configuration chooses:
 The product platform owns HAL bindings, execution target/board, and
 target-specific configuration. Firmware builds select it through the frontend's
 `--platform` or `--profile` argument; host/test Cargo invocations use
-`NXRS_PLATFORM`. Declare required capabilities so the build rejects profiles
-that omit them. Use the same app entry point across profiles. Activate optional
-hardware-backed behavior when the portable capability API reports support.
-Handle an unbound or unsupported capability through that API and surface actual
-initialization failures according to product policy.
+`NXRS_PLATFORM`. Use the same app entry point across profiles. Handle an
+unbound or unsupported capability through its portable API and surface actual
+initialization failures according to product policy. Applications may declare
+required capabilities when they need to reject missing bindings at build time.
 
 Cargo manifests declare dependencies. Profiles select hardware, providers and
 hardware-dependent build inputs. Keep Cargo features to a minimum. Use additive
