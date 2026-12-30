@@ -1,6 +1,6 @@
 # NXRS website
 
-The website is static HTML, CSS, and JavaScript generated from the guide and repository documentation. It uses the approved G7 logo and architecture artwork from `docs/assets/`.
+The website is static HTML, CSS, and JavaScript generated from the guide and repository documentation. It uses the Rotor logo and architecture artwork from `docs/assets/`.
 
 ## Content
 

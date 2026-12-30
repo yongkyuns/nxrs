@@ -51,8 +51,9 @@ jobs:
           node --test tests/browser/nuttx-sim/ram-uart.test.mjs tests/browser/tracker-demo/companion-map.test.mjs tests/browser/tracker-demo/sensor-export.test.mjs
       - name: Check generated profile reference and editor schemas
         run: cargo nxrs profile generate --check
-      - name: Check generated architecture diagrams
+      - name: Check generated artwork
         run: |
+          node docs/assets/render-brand.mjs --check
           node --check docs/assets/render-architecture.mjs
           node docs/assets/render-architecture.mjs --check
           python docs/assets/std-overhead/render.py --check

@@ -70,7 +70,9 @@ def make_api_fixture(root: Path, artifact: Path) -> dict:
     }
     (root / 'website/api.json').write_text(json.dumps(catalog))
     pages = {
-        'demo/index.html': '<!doctype html><html><head><title>demo</title></head><body>'
+        'demo/index.html': '<!doctype html><html><head><title>demo</title>'
+                           '<link rel="icon" type="image/svg+xml" href="rustdoc.svg">'
+                           '<link rel="alternate icon" type="image/png" href="rustdoc.png"></head><body>'
                            '<main><h1>Crate demo</h1><a href="../helper/struct.Helper.html">Helper</a>'
                            '<a href="../src/demo/lib.rs.html#1-2">Source</a></main></body></html>',
         'helper/index.html': '<!doctype html><html><head><title>helper</title></head><body>'
