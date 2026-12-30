@@ -13,12 +13,12 @@ The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubun
 ## Choose your next task
 
 <div class="path-grid">
-  <a href="overview.md"><strong>Understand the architecture</strong><p>Understand Rust std, runtime boundaries, device ownership and reusable services.</p></a>
-  <a href="status.md"><strong>Choose a target</strong><p>Check supported platform families and which capabilities have been exercised.</p></a>
-  <a href="services.md#designing-an-application"><strong>Design an application</strong><p>Set component boundaries, communication contracts and shutdown behavior.</p></a>
-  <a href="profiles.md#configure-nuttx"><strong>Configure firmware</strong><p>Inspect native settings and select a profile for your product.</p></a>
-  <a href="testing.md#troubleshooting-find-the-failing-boundary"><strong>Diagnose a problem</strong><p>Find the failing boundary and choose the appropriate test environment.</p></a>
-  <a href="examples.md"><strong>Explore a working example</strong><p>Run a small Rust program or follow a complete application.</p></a>
+  <a href="overview.md"><strong><span class="task-icon" aria-hidden="true">🧭</span>Understand the architecture</strong><p>Understand Rust std, runtime boundaries, device ownership and reusable services.</p></a>
+  <a href="status.md"><strong><span class="task-icon" aria-hidden="true">🔌</span>Choose a target</strong><p>Check supported platform families and which capabilities have been exercised.</p></a>
+  <a href="services.md#designing-an-application"><strong><span class="task-icon" aria-hidden="true">🧩</span>Design an application</strong><p>Set component boundaries, communication contracts and shutdown behavior.</p></a>
+  <a href="profiles.md#configure-nuttx"><strong><span class="task-icon" aria-hidden="true">🛠️</span>Configure firmware</strong><p>Inspect native settings and select a profile for your product.</p></a>
+  <a href="testing.md#troubleshooting-find-the-failing-boundary"><strong><span class="task-icon" aria-hidden="true">🧪</span>Diagnose a problem</strong><p>Find the failing boundary and choose the appropriate test environment.</p></a>
+  <a href="examples.md"><strong><span class="task-icon" aria-hidden="true">▶️</span>Explore a working example</strong><p>Run a small Rust program or follow a complete application.</p></a>
 </div>
 
 ## Understand the design

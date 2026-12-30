@@ -1,10 +1,9 @@
 <h1 align="center">
-  <img src="docs/assets/nxrs-logo.svg" alt="NXRS" width="320">
+  <img src="docs/assets/nxrs-logo.svg" alt="NXRS" width="280">
 </h1>
 
 <p align="center">
   <a href="https://github.com/yongkyuns/nxrs/actions/workflows/portable.yml"><img src="https://github.com/yongkyuns/nxrs/actions/workflows/portable.yml/badge.svg?branch=main" alt="Portable services CI"></a>
-  <a href="https://github.com/yongkyuns/nxrs/actions/workflows/security.yml"><img src="https://github.com/yongkyuns/nxrs/actions/workflows/security.yml/badge.svg?branch=main" alt="Security checks"></a>
   <a href="https://github.com/yongkyuns/nxrs/actions/workflows/website.yml"><img src="https://github.com/yongkyuns/nxrs/actions/workflows/website.yml/badge.svg?branch=main" alt="Website build and deployment"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-73B9E2" alt="MIT license"></a>
 </p>
@@ -13,18 +12,26 @@
   <a href="https://yongkyuns.github.io/nxrs/">Website</a> ·
   <a href="https://yongkyuns.github.io/nxrs/guide/getting-started/">Getting started</a> ·
   <a href="https://yongkyuns.github.io/nxrs/guide/start-here/">User guide</a> ·
-  <a href="https://yongkyuns.github.io/nxrs/guide/motivation/">Why NXRS?</a> ·
-  <a href="https://yongkyuns.github.io/nxrs/api/">Rust API</a> ·
-  <a href="https://yongkyuns.github.io/nxrs/reference/">Engineering reference</a>
+  <a href="https://yongkyuns.github.io/nxrs/guide/examples/">Examples</a> ·
+  <a href="https://yongkyuns.github.io/nxrs/api/">Rust API</a>
 </p>
 
 **NXRS is an independent, experimental development environment for portable Rust firmware.**
 
-Write a Cargo application using ordinary Rust `std`, run it on your computer, and build the same source for a supported embedded target. Reusable services, hardware capabilities, and declarative profiles connect the application to the selected platform.
+Develop embedded applications with Rust’s standard library and Cargo. Compose reusable services and hardware capabilities, select a target through declarative profiles, and test the application on your computer, in an emulator, or on physical hardware.
+
+## Why this project?
+
+- **Familiar Rust development.** Use `std` for threads, synchronization, storage, networking and other standard operations.
+- **Portable applications.** Profiles and overlays select hardware resources and platform-specific implementations. Applications use typed capability interfaces.
+- **Predictable execution.** Design around explicit ownership, event-driven communication, bounded storage and measured timing budgets.
+- **Reusable test environments.** Exercise application behavior with host tests, device models and target firmware emulation.
+
+Learn more in the [architecture overview](website/guide/overview.md) and [execution models and tradeoffs](website/guide/design-tradeoffs.md).
 
 ## Getting started
 
-Install Git, Rust through rustup, and the native build tools for [Linux, macOS, or Windows](website/guide/getting-started.md#install-the-host-tools). Then get the SDK and install its Cargo subcommand.
+Install [Git, Rust and native build tools](website/guide/getting-started.md#install-the-host-tools) for your computer. Clone the SDK and install its Cargo subcommand.
 
 ```sh
 git clone --depth 1 https://github.com/yongkyuns/nxrs.git
@@ -32,76 +39,79 @@ cd nxrs
 cargo install --path tools/build --locked
 ```
 
-Installation needs no board or target tools. Next, [create your own Cargo package](website/guide/first-application.md) and [boot it in QEMU](website/guide/firmware.md). The QEMU walkthrough uses Ubuntu 24.04 on x86-64.
+Create an application in an unused sibling directory and run it with ordinary Cargo.
 
-## Why this project?
+```sh
+cargo new ../hello
+cd ../hello
+cargo run
+```
 
-Firmware often needs the same device access, storage, and communication on several boards. Keeping application behavior in Cargo packages and board choices in profiles makes that behavior easier to test and reuse. Reusable components can run synchronously in the caller or own a thread when they need to make progress independently. Read the [architecture overview](website/guide/overview.md), [execution models and tradeoffs](website/guide/design-tradeoffs.md), and [current validation status](website/guide/status.md) for the target you plan to use.
-
-## Architecture
-
-<!-- Regenerate with: node docs/assets/render-architecture.mjs -->
-<img src="docs/assets/nxrs-architecture.svg" alt="NXRS architecture: reusable Rust firmware uses Rust std and peripheral interfaces above the operating system and target hardware. Platform profiles select hardware bindings at build time." width="760">
-
-- **The target operating system** provides scheduling, native I/O, and device resources. Current embedded boards use [Apache NuttX](https://nuttx.apache.org/) as their RTOS.
-- **Rust std and peripheral wrappers** expose OS facilities and hardware access to Rust.
-- **Drivers, HALs, services, and applications** separate device protocols, capabilities, reusable behavior, and product composition.
-- **Profiles and overlays** select devices, resources, and target configuration. Board support owns native pin and controller setup.
-
-Use `std` directly for operations it already describes. A handwritten Rust `main()` constructs the components needed by an application; there is no required generated application graph.
-
-See the [architecture overview](website/guide/overview.md), [services guide](website/guide/services.md), and [hardware guide](website/guide/hardware.md).
+Cargo prints `Hello, world!`. The [🚀 first application guide](website/guide/first-application.md) explains the source package and firmware entry settings.
 
 ## Building firmware
 
-Run `cargo nxrs build --target <target>` from your application directory. From the SDK checkout, you can inspect the available applications and platforms and resolve a build plan before installing target tools.
+For the ESP32-S3 QEMU walkthrough, return to the NXRS checkout and prepare the [target build tools](website/guide/firmware.md#prepare-ubuntu) on Ubuntu 24.04 x86-64. Then return to your application directory, list the targets, and build the image.
 
 ```sh
-cargo nxrs apps
-cargo nxrs platforms
-cargo nxrs build std_demo-esp32s3_qemu_mock --dry-run
+cargo nxrs targets --all
+cargo nxrs build --target esp32s3_qemu_mock
 ```
 
-After installing the [target prerequisites](website/guide/firmware.md#prepare-ubuntu), remove `--dry-run` to build the image. The [build workflow](website/guide/profiles.md#build-workflow) explains where to find the image and the record of its inputs.
+The [firmware tutorial](website/guide/firmware.md) shows how to boot and run the image. The [configuration guide](website/guide/profiles.md) explains how profiles select devices, software features and native settings.
 
-The native NuttX `defconfig` supplies board defaults. Profiles and overlays select product-specific hardware, Cargo features and native settings. NXRS validates authored board defaults and explicit product requirements against the effective NuttX configuration.
+## Architecture
 
-The [sensor-bus tutorial](website/guide/sensor-bus.md) runs the same acquisition application with BMI270 and LSM6DSO sensors over I²C and SPI in QEMU and the browser, showing how the profile determines the generated Rust implementation.
+<p align="center">
+  <!-- Regenerate with: node docs/assets/render-architecture.mjs -->
+  <img src="docs/assets/nxrs-architecture.svg" alt="Layers of Rust firmware, capability HALs, drivers, standard APIs and peripheral adapters over the target operating system and hardware." width="640">
+</p>
 
-Use `cargo nxrs config event_demo-cores3` to search, review, and save settings for a selected build. The [configuration guide](website/guide/profiles.md#configure-nuttx) covers setting ownership, Save & sync, and scriptable checks. The next ordinary build consumes the saved settings.
+An ordinary Rust application composes capabilities and services. HALs own device acquisition and lifetimes, while reusable drivers implement device protocols. The selected operating system supplies scheduling and native resources. Board profiles select hardware at build time.
+
+Current embedded board targets use [Apache NuttX](https://nuttx.apache.org/) as their RTOS. Host targets use their native operating systems.
+
+## Supported platforms
+
+| Environment | Platforms |
+| --- | --- |
+| 💻 Host development | Linux, macOS, Windows |
+| 🔌 Embedded boards | ESP32-S3 WROOM, M5Stack CoreS3, Pico 2 W |
+| 🧪 Nordic qualification | nRF5340 and nRF52840 cross-builds and emulation |
+| 🌐 Browser | WebAssembly execution for compatible examples and models |
+
+Capability availability and physical validation vary by target. See [current support and qualification](website/guide/status.md).
+
+## Interactive examples
+
+Explore complete applications in the browser, with emulated or replayed device inputs.
+
+| Example | Explore |
+| --- | --- |
+| 📍 [Motion Tracker](https://yongkyuns.github.io/nxrs/guide/motion-tracker/) | Navigation, sensor replay, and BLE pairing |
+| 📷 [Home Cam](https://yongkyuns.github.io/nxrs/guide/home-cam/) | Camera capture, image encoding, and streaming |
+| ⌚ [Smartwatch](https://yongkyuns.github.io/nxrs/guide/smartwatch/) | Health readings, gestures, and paired controls |
+| 🎙️ [Voice wearable](https://yongkyuns.github.io/nxrs/guide/voice-wearable/) | Audio capture, voice interaction, and data transfer |
+
+The [sensor-bus tutorial](website/guide/sensor-bus.md) also demonstrates how different IMUs and buses can be selected through profiles while the application stays the same.
 
 ## Tests and evaluations
 
-Basic validation includes host tests, target build and ABI checks, simulator/QEMU execution, and on-board performance and memory evaluations.
-
-```sh
-cargo test
-python3 tools/check-architecture.py
-```
-
-Start with the [performance guide](website/guide/performance.md) to choose a measurement, or read the findings by question:
-
-| Question | Read |
-| --- | --- |
-| How do delivery, RAM and deadlines compare with Zephyr and Embassy? | [RTOS comparison results](docs/rtos-comparison.md) |
-| What do bounded Rust channels cost and how do they wait? | [Channel behavior and performance](docs/std-channel-performance.md) |
-| How much do shared timestamps cost on both ESP32-S3 cores? | [Shared SYSTIMER measurements](docs/nuttx-memory-qualification.md#shared-esp32-s3-diagnostic-clock) |
-| What consumes RAM and flash as services are added? | [Memory and image size](docs/rust-std-footprint.md) |
-| Which tests can I run? | [Test and fixture index](tests/README.md) |
-
-Each summary states the tested workload, useful conclusion and measurement limits. The physical CoreS3 diagnostic clock now takes a median of 168 CPU cycles (0.70 µs) per isolated read, with ordered timestamps verified across both cores and a hardware counter rollover. See [current target validation](website/guide/status.md#completed-validation) for the latest camera and recorded-navigation qualifications.
+NXRS maintains host and target tests, firmware emulation, and physical measurements of performance and memory. The [performance guide](website/guide/performance.md) explains how to interpret the results, including the [matched RTOS comparisons](docs/rtos-comparison.md).
 
 ## Documentation and examples
 
-| If you want to… | Start here |
+| Resource | What you can find |
 | --- | --- |
-| Design, configure, or debug an application | [User guide task index](website/guide/start-here.md#choose-your-next-task) |
-| Find a library or look up a Rust type | [Rust API reference](https://yongkyuns.github.io/nxrs/api/) |
-| Adapt a runnable program | [Examples](website/guide/examples.md) |
-| Understand source ownership or check target evidence | [Engineering reference](docs/README.md) |
+| 🧭 [User guide](website/guide/start-here.md) | Tutorials, architectural concepts and development tasks |
+| 🛠️ [Configure and build](website/guide/profiles.md) | Profiles, overlays, hardware selection and build tools |
+| 📚 [Rust API](https://yongkyuns.github.io/nxrs/api/) | Published interfaces and reusable components |
+| 📖 [Engineering reference](docs/README.md) | Implementation contracts and target integration |
+| 🧪 [Testing and troubleshooting](website/guide/testing.md) | Test levels, qualification and common failures |
+| ▶️ [All examples](website/guide/examples.md) | Small learning programs and complete applications |
 
-See [AGENTS.md](AGENTS.md) for implementation conventions, [SECURITY.md](SECURITY.md) for vulnerability reporting, and [website maintenance](website/README.md) for site changes.
+For project development, see [contribution conventions](AGENTS.md), [security reporting](SECURITY.md), and [open issues](https://github.com/yongkyuns/nxrs/issues).
 
 ## License
 
-See [LICENSE](LICENSE).
+NXRS is distributed under the [MIT license](LICENSE).
