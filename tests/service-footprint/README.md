@@ -99,3 +99,21 @@ backup credentials only through local arguments. Never publish the backup or
 raw transcripts. See each script's `--help` for case options and measurement
 controls. Nominal allocation ledgers are not measured peaks or fragmentation
 guarantees.
+
+## Blinky size comparison
+
+The [Blinky tutorial](../../website/guide/blinky.md#8-measure-the-firmware-footprint) uses `blinky.c` as a matched native NuttX control. From the repository root with the documented ESP32-S3 tools active, build the Rust example into a disposable tree. Save its unpadded image and ELF size, then build the C control using the verified same configuration:
+
+```sh
+cargo nxrs build --manifest-path website/examples/blinky/Cargo.toml \
+  --target wroom_blinky --out target/blinky-size
+xtensa-esp32s3-elf-size target/blinky-size/nuttx/nuttx
+wc -c target/blinky-size/nuttx/nuttx.bin
+python3 tests/service-footprint/build_c.py \
+  --nuttx target/blinky-size/nuttx --apps target/blinky-size/apps \
+  --baseline-config target/blinky-size/resolved.config \
+  --source tests/service-footprint/blinky.c --platform wroom-blinky \
+  --command blinky --stack-size 32768 --out target/blinky-size-c --reuse-kernel
+```
+
+For the `println!` control, use a disposable checkout of the same Rust example, remove the logger installation and replace the `log::info!` and `log::error!` calls with `println!` and `eprintln!`, preserving the `[INFO blinky]` and `[ERROR blinky]` message prefixes. Build with the same target. Confirm the six ordered transitions, at least two timer events and successful exit on QEMU for each image.

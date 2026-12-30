@@ -79,13 +79,12 @@ def blinky_sources() -> tuple[str, str]:
     reference_workspace = checked.pop('workspace')
     if reference_workspace['package'] != sdk['workspace']['package']:
         raise ValueError('Blinky reference differs from the SDK package defaults')
-    dependency = published['dependencies']['led']
-    reference_dependency = checked['dependencies']['led']
-    if (ROOT / 'app/blinky' / dependency['path']).resolve() != ROOT / 'hal/led':
-        raise ValueError('Blinky tutorial has the wrong LED dependency')
-    if (reference / reference_dependency['path']).resolve() != ROOT / 'hal/led':
-        raise ValueError('Blinky reference has the wrong LED dependency')
-    reference_dependency['path'] = dependency['path']
+    for name, dependency in published['dependencies'].items():
+        if isinstance(dependency, dict) and 'path' in dependency:
+            reference_dependency = checked['dependencies'][name]
+            if (ROOT / 'app/blinky' / dependency['path']).resolve() != (reference / reference_dependency['path']).resolve():
+                raise ValueError(f'Blinky tutorial has the wrong {name} dependency')
+            reference_dependency['path'] = dependency['path']
     if checked != published or source != (reference / 'src/main.rs').read_text():
         raise ValueError('Blinky tutorial differs from the checked-in application')
     return manifest, source
@@ -95,16 +94,18 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     if project.exists():
         raise FileExistsError(f'refusing to overwrite {project}')
     manifest, source = blinky_sources()
-    # Copy the actual LED member and its build support into a minimal workspace.
+    # Copy the dependencies needed by this source example, including their local build inputs.
     workspace = project.parents[1]
     workspace.mkdir(parents=True)
     defaults = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['package']
-    for member in ('hal/led', 'tools/build-support'):
+    members = ('hal/led', 'shared/messaging', 'service/logging', 'shared/text', 'os',
+               'tools/build-support', 'tools/protobuf-codegen', 'tests/allocation-probe', 'shared/acquisition')
+    for member in members:
         shutil.copytree(ROOT / member, workspace / member,
                         ignore=shutil.ignore_patterns("target", ".git"))
     workspace_manifest = workspace / 'Cargo.toml'
     workspace_manifest.write_text(
-        '[workspace]\nmembers = ["app/*", "hal/*", "tools/build-support"]\nresolver = "2"\n\n[workspace.package]\n'
+        '[workspace]\nmembers = ["app/*", "hal/*", "shared/*", "service/*", "os", "tools/*", "tests/allocation-probe"]\nresolver = "2"\n\n[workspace.package]\n'
         f'edition = {json.dumps(defaults["edition"])}\nversion = {json.dumps(defaults["version"])}\n')
     original_workspace = workspace_manifest.read_bytes()
     run(shlex.split(block('blinky.md', 'blinky-create', 'sh')), workspace, env)
@@ -114,11 +115,24 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     manifest_path = project / 'Cargo.toml'
     generated = tomllib.loads(manifest_path.read_text())
     # Cargo adds a version requirement even for local workspace members.
-    version = generated['dependencies']['led'].pop('version', None)
-    if version not in (None, defaults['version']) or generated != tomllib.loads(manifest):
+    for dependency in generated['dependencies'].values():
+        if isinstance(dependency, dict) and 'path' in dependency:
+            if dependency.pop('version', None) not in (None, defaults['version']):
+                raise ValueError('Blinky workspace dependency version differs')
+    if generated != tomllib.loads(manifest):
         raise ValueError('cargo add did not generate the documented Blinky dependency')
     manifest_path.write_text(manifest)
     (project / 'src/main.rs').write_text(source)
+
+
+def validate_blinky_output(output: str, expected: str) -> None:
+    timer = '[INFO blinky] Timer'
+    lines = output.strip().splitlines()
+    transitions = [i for i, line in enumerate(lines) if line != timer]
+    if ([lines[i] for i in transitions] != [line for line in expected.splitlines() if line != timer]
+            or lines.count(timer) < 2
+            or not any(line == timer for line in lines[transitions[0] + 1:transitions[-1]])):
+        raise ValueError(f'Blinky: unexpected event output {lines!r}')
 
 
 def run_blinky_host(project: Path, env: dict[str, str]) -> str:
@@ -127,9 +141,8 @@ def run_blinky_host(project: Path, env: dict[str, str]) -> str:
         raise ValueError('Blinky host command must select the mock LED')
     expected = block('blinky.md', 'blinky-output', 'text').strip()
     output = run(args[1:], project, dict(env, NXRS_PLATFORM='mock', NXRS_SDK_ROOT=str(ROOT))).strip()
-    if output != expected:
-        raise RuntimeError('Blinky: unexpected host output')
-    return expected
+    validate_blinky_output(output, expected)
+    return output
 
 
 def phases() -> list[tuple[str, str, str]]:
@@ -174,8 +187,8 @@ def main() -> None:
         # reaches main without requiring any extra package metadata.
         unsupported = subprocess.run(['cargo', 'run', '--quiet'], cwd=blinky, env=env,
                                      capture_output=True, text=True, timeout=180)
-        if (unsupported.returncode != 1 or unsupported.stdout.strip() or
-                'Error: Unsupported' not in unsupported.stderr.splitlines()):
+        if (unsupported.returncode != 1 or
+                unsupported.stdout.strip() != '[ERROR blinky] Error: Unsupported'):
             raise RuntimeError(f'Blinky: expected Unsupported, got {unsupported}')
         plan = json.loads(run(['cargo', 'nxrs', 'build', '--target',
                                'esp32s3_qemu_mock', '--dry-run'], blinky, env))

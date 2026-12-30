@@ -1,8 +1,20 @@
 # Build a Blinky application
 
-Blink an LED using ordinary Rust and a hardware capability. You will create your own Cargo package, declare the LED it needs, and run the same source on your computer and an emulated embedded target. A compatible board profile can provide a physical LED.
+Blink an LED, send state changes between threads, and observe an independent timed event using ordinary Rust. Build the same platform-free application on your computer, under an ESP32-S3 emulator, and on physical boards.
 
 **Before you start:** [install the host tools and Cargo subcommand](getting-started.md). Complete the [target tool setup](firmware.md#prepare-ubuntu) before building the QEMU image. The host uses an LED mock. QEMU runs the ESP32-S3 firmware and native GPIO driver, so you can follow both steps without a physical board.
+
+Every run uses the same application, shared messaging library and logging service. The difference is where hardware behavior is supplied.
+
+| Environment | LED boundary | What the run establishes |
+| --- | --- | --- |
+| Linux or macOS | Explicit HAL mock | Portable Rust application, service and thread behavior on the native OS. |
+| ESP32-S3 QEMU | Native NuttX USERLED and emulated GPIO registers | Target instructions, kernel scheduling, native device API and driver integration. |
+| Freenove WROOM-1 | Same WROOM image, physical GPIO2 LED | Actual board boot, electrical output and timing. |
+| Pico 2 W | Native NuttX USERLED backed by CYW43439 GPIO0 | The same Rust behavior over a different instruction set and device implementation. |
+| CoreS3 | Native NuttX USERLED backed by AXP2101 | The same LED contract using an I²C power-management chip. |
+
+The host mock replaces hardware at the HAL; QEMU runs the actual lower layers. The physical runs are the final electrical qualification.
 
 ## 1. Create your Cargo package
 
@@ -21,14 +33,14 @@ Cargo creates `Cargo.toml` and `src/main.rs`, and registers the package in the N
 
 ## 2. Declare the LED dependency
 
-From `app/blinky`, add the LED crate with Cargo.
+From `app/blinky`, add the LED HAL, bounded messaging library, and logging service with the ordinary Rust `log` facade.
 
 <!-- tutorial:blinky-add -->
 ```sh
-cargo add led
+cargo add led messaging logging log@0.4
 ```
 
-Cargo finds the dependency in the NXRS workspace and updates `Cargo.toml` for you. The package also inherits the workspace edition and version. Cargo includes `version = "0.1.0"` in the generated entry. You can keep that requirement; the local path alone also selects the SDK crate. Here is the minimal equivalent manifest.
+Cargo finds the local dependencies in the NXRS workspace and updates `Cargo.toml` for you. The package also inherits the workspace edition and version. Cargo includes `version = "0.1.0"` in the generated entry. You can keep that requirement; the local path alone also selects the SDK crate. Here is the minimal equivalent manifest.
 
 <!-- tutorial:blinky-manifest -->
 ```toml
@@ -39,6 +51,9 @@ version.workspace = true
 
 [dependencies]
 led = { path = "../../hal/led" }
+messaging = { path = "../../shared/messaging" }
+logging = { path = "../../service/logging" }
+log = "0.4"
 ```
 
 - Cargo finds the local `led` package using the [workspace members](../../Cargo.toml) and writes its relative path automatically. The application imports `led` directly in Rust.
@@ -52,48 +67,106 @@ Replace `src/main.rs` with the following program.
 <!-- tutorial:blinky-source -->
 ```rust
 use led::{DeviceError, Led};
-use std::{thread, time::Duration};
+use messaging::{bounded, Sender};
+use std::{
+    io::{self, Write},
+    process::ExitCode,
+    sync::mpsc::RecvTimeoutError,
+    thread,
+    time::{Duration, Instant},
+};
 
-fn main() -> Result<(), DeviceError> {
+const HALF_PERIOD: Duration = Duration::from_millis(500);
+const HEARTBEAT: Duration = Duration::from_secs(1);
+const TRANSITIONS: usize = 6;
+
+#[derive(Clone, Copy)]
+enum Event {
+    LedChanged(bool),
+}
+
+fn main() -> ExitCode {
+    // Reuse the process-wide logger if a flat NuttX application runs again.
+    let _ = logging::install(log::LevelFilter::Info, |_, line| {
+        let _ = io::stdout().lock().write_all(line.as_bytes());
+    });
+
+    let (events, inbox) = bounded(TRANSITIONS);
+    let worker = match thread::Builder::new()
+        .stack_size(4096)
+        .spawn(move || blink(events))
+    {
+        Ok(worker) => worker,
+        Err(error) => {
+            log::error!("Worker start failed: {:?}", error.kind());
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let mut deadline = Instant::now() + HEARTBEAT;
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            log::info!("Timer");
+            deadline = now + HEARTBEAT;
+        }
+        match inbox.wait(Some(deadline.saturating_duration_since(now))) {
+            Ok(Event::LedChanged(true)) => log::info!("LED on"),
+            Ok(Event::LedChanged(false)) => log::info!("LED off"),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+
+    match worker.join() {
+        Ok(Ok(())) => ExitCode::SUCCESS,
+        Ok(Err(error)) => {
+            log::error!("Error: {error:?}");
+            ExitCode::FAILURE
+        }
+        Err(_) => {
+            log::error!("Worker panicked");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn blink(events: Sender<Event>) -> Result<(), DeviceError> {
     let mut leds = led::open()?;
     leds.supported().validate(0)?;
-
-    let result = blink(&mut leds);
-    if result.is_err() {
-        if let Err(error) = leds.set(0, false) {
-            eprintln!("LED cleanup failed: {error:?}");
-        }
+    let result = blink_sequence(&mut leds, &events);
+    if result.is_err() && leds.set(0, false).is_err() {
+        log::error!("LED cleanup failed");
     }
     result
 }
 
-fn blink(leds: &mut impl Led) -> Result<(), DeviceError> {
-    let half_period = Duration::from_millis(500);
-
-    for _ in 0..3 {
-        leds.set(0, true)?;
-        println!("LED on");
-        thread::sleep(half_period);
-
-        leds.set(0, false)?;
-        println!("LED off");
-        thread::sleep(half_period);
+fn blink_sequence(leds: &mut impl Led, events: &Sender<Event>) -> Result<(), DeviceError> {
+    for _ in 0..TRANSITIONS / 2 {
+        for on in [true, false] {
+            leds.set(0, on)?;
+            if events.send(Event::LedChanged(on)).is_err() {
+                return leds.set(0, false);
+            }
+            thread::sleep(HALF_PERIOD);
+        }
     }
-
     Ok(())
 }
 ```
 
-The application performs three blinks and returns with the LED off. If the selected profile has no LED provider, `led::open()` returns `DeviceError::Unsupported` and `main` propagates that error.
+The blinky worker exclusively acquires the LED and performs three blinks. Each successful operation sends a typed `LedChanged` event to the application thread. Six queue slots cover the entire six-transition run. A closed consumer cancels the worker, which requests LED off before dropping the handle. The worker has an explicit 4 KiB stack and is joined before the application returns.
 
-| Operation | Purpose |
+| Component | Responsibility |
 | --- | --- |
-| `led::open()` | Acquire exclusive control of the profile-selected LED set. |
-| `leds.supported().validate(0)` | Check that logical LED index 0 exists before issuing commands. |
-| `leds.set(0, true)` / `set(0, false)` | Request the logical on or off state through the capability. |
-| `thread::sleep(half_period)` | Block the current thread for half a second. The OS can schedule other work while it waits. |
+| LED worker | Own the LED, perform I/O and block for 500 ms using the OS scheduler's timer. |
+| Bounded inbox | Carry ordered, typed transitions to the single consumer. |
+| Application thread | Block on the inbox with an independent one-second deadline and log events. |
+| Logger | Format a bounded diagnostic line and deliver it to the example's terminal sink. |
 
-The period includes the time needed for the LED operation and the console output. The example uses one application thread and no additional worker. If an LED write fails, it attempts to request off and returns the original error. The [LED API contract](../../hal/led/README.md) explains resource acquisition and output-state limits.
+The `wait(Some(...))` call wakes for a message, producer disconnect, or the timer deadline. No polling loop or additional timer worker is needed; embedded targets implement these standard-library waits using the operating system's hardware-backed timing facilities. The one-second timer and the LED transitions can arrive in either order when their deadlines coincide.
+
+`log::info!` separates the message from its delivery mechanism. The example installs a low-rate terminal sink on the observing thread so both native and emulated runs have visible output. A flat NuttX image retains the installed logger across repeated commands. In production firmware, use `logging::init` with the profile's native RAM syslog path instead. The logging service filters by level and formats into a bounded buffer; no logger worker or unbounded log queue is added. A logging call may still take CPU time and formatting code has a flash cost. See the [LED API contract](../../hal/led/README.md) and [event communication](../../docs/concurrency-event-communication.md).
 
 ## 4. Run on your computer
 
@@ -110,15 +183,17 @@ After Cargo builds the package, expect:
 
 <!-- tutorial:blinky-output -->
 ```text
-LED on
-LED off
-LED on
-LED off
-LED on
-LED off
+[INFO blinky] LED on
+[INFO blinky] LED off
+[INFO blinky] Timer
+[INFO blinky] LED on
+[INFO blinky] LED off
+[INFO blinky] Timer
+[INFO blinky] LED on
+[INFO blinky] LED off
 ```
 
-The program takes about three seconds to blink and returns to the shell. These messages appear after successful LED requests to the simulated provider. Cargo discovers packages under `app/` automatically and shares the root workspace lockfile and build cache. Commit your application and the updated `Cargo.lock`.
+The program takes about three seconds and returns to the shell. LED transition messages appear in order after successful requests to the mock provider; timer messages may appear between them. Cargo discovers packages under `app/` automatically and shares the root workspace lockfile and build cache. Commit your application and the updated `Cargo.lock`.
 
 ## 5. Build and run the firmware
 
@@ -146,12 +221,14 @@ Run the firmware command at the shell prompt:
 
 ```text
 nsh> blinky
-LED on
-LED off
-LED on
-LED off
-LED on
-LED off
+[INFO blinky] LED on
+[INFO blinky] LED off
+[INFO blinky] Timer
+[INFO blinky] LED on
+[INFO blinky] LED off
+[INFO blinky] Timer
+[INFO blinky] LED on
+[INFO blinky] LED off
 nsh> echo $?
 0
 ```
@@ -196,7 +273,7 @@ nsh> ifup wlan0
 nsh> blinky
 ```
 
-The wireless firmware is needed for LED control even without joining a Wi-Fi network. The Pico image has cross-linked with the native CYW43439 LED path; visible blinking on the board still requires physical verification. A conventional non-wireless Pico 2 has a different LED circuit and must use its own native board configuration.
+The wireless firmware is needed for LED control even without joining a Wi-Fi network. The concurrent Pico build cross-linked with the native CYW43439 LED path. Its unpadded image is 446,820 bytes, including approximately 220 KiB of wireless-chip firmware and regulatory data. Visible blinking still requires physical verification. A conventional non-wireless Pico 2 has a different LED circuit and must use its own native board configuration.
 
 ### CoreS3 physical LED
 
@@ -209,6 +286,20 @@ cargo nxrs build --target m5stack_cores3_blinky
 ```
 
 Flash the generated `nuttx.bin` using the CoreS3 development-board procedure. The profile boots directly into Blinky, so it performs three on/off cycles automatically. The initial physical qualification confirmed visible red LED blinking and PMIC readback for each transition, with approximately 0.51 seconds between transitions. The previous firmware was restored. The opt-in binding also passes the native build and a host failure-injection test; the final hardware rerun is pending.
+
+## 8. Measure the firmware footprint
+
+How much flash does this design need? The table compares three builds of the checked-in Blinky example using the WROOM profile with the same NuttX configuration, command, 32 KiB entry stack, 4 KiB worker stack and six-transition workload. The C control uses native USERLED, a pthread, a condition variable, a fixed six-entry queue, and `puts` for preformatted terminal output. Both Rust builds use the same HAL and messaging library.
+
+| WROOM build | Linked text + data | Unpadded `nuttx.bin` |
+| --- | ---: | ---: |
+| NuttX C control | 159,476 B | 212,608 B |
+| Rust with `println!` | 195,684 B | 219,152 B |
+| Rust with `log` facade | 194,812 B | 219,144 B |
+
+The Rust logging build adds 35,336 bytes of linked text and data over the C control, and 6,536 bytes to the unpadded flash image (3.1%). ESP32-S3 segment alignment accounts for the difference between those measures. The merged flash image is 4 MiB in all three cases, which includes unused padding. The logging facade saves 872 linked bytes compared with `println!` in this workload; its main benefit is level filtering and selectable output. Other applications and format arguments can change these costs.
+
+These are matched build measurements using the pinned NuttX and target toolchain. All three images completed the same workload twice in QEMU. They show the cost of this specific combination of Rust runtime, HAL, messaging, and logging. Runtime RAM and stack high-water require separate measurements. The [C control and reproduction steps](../../tests/service-footprint/README.md#blinky-size-comparison) are available for repeating the comparison after toolchain updates.
 
 ## Where to go next
 

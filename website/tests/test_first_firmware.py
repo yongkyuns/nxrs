@@ -52,19 +52,22 @@ class SourceWorkflowTests(unittest.TestCase):
     def test_blinky_tutorial_source_and_commands(self):
         manifest, source = blinky_sources()
         self.assertNotIn('metadata', tomllib.loads(manifest)['package'])
-        self.assertIn('thread::sleep(half_period)', source)
+        self.assertIn('thread::sleep(HALF_PERIOD)', source)
         project = Path(tempfile.gettempdir()).resolve() / 'blinky'
         self.assertEqual(block('blinky.md', 'blinky-create', 'sh').strip(), 'cargo new app/blinky')
         self.assertEqual(tomllib.loads(manifest)['dependencies']['led'],
                          {'path': '../../hal/led'})
         self.assertEqual(command('blinky.md', 'blinky-create', project), ['cargo', 'new', str(project)])
-        self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'led'])
+        self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'led', 'messaging', 'logging', 'log@0.4'])
         self.assertEqual(command('blinky.md', 'blinky-host', project), ['NXRS_PLATFORM=mock', 'cargo', 'run'])
         self.assertEqual(command('blinky.md', 'blinky-build', project),
                          ['cargo', 'nxrs', 'build', '--target', 'wroom_blinky'])
         self.assertEqual(command('blinky.md', 'blinky-board', project),
                          ['cargo', 'nxrs', 'build', '--target', 'pico2w_blinky', '--dry-run'])
-        self.assertEqual(block('blinky.md', 'blinky-output', 'text').splitlines(), ['LED on', 'LED off'] * 3)
+        output = block('blinky.md', 'blinky-output', 'text')
+        self.assertEqual([line for line in output.splitlines() if 'LED ' in line],
+                         ['[INFO blinky] LED on', '[INFO blinky] LED off'] * 3)
+        self.assertGreaterEqual(output.count('[INFO blinky] Timer'), 2)
         launch = block('blinky.md', 'blinky-qemu', 'sh')
         self.assertIn('source ../../target/qemu-tools/environment.sh', launch)
         self.assertIn('../../target/build/blinky-wroom_blinky/nuttx/nuttx.merged.bin', launch)
@@ -96,9 +99,16 @@ class ConsoleTests(unittest.TestCase):
         validate_response(' hello\r\nHello from NXRS\r\nnsh>', 'hello', 'Hello from NXRS')
         validate_response(' echo $?\r\n0\r\nnsh>', 'echo $?', '0')
         validate_response('Hello from NXRS\nnsh>', 'hello', 'Hello from NXRS')
-        validate_response('blinky\nLED on\nLED off\nnsh>', 'blinky', 'LED on\nLED off')
+        blinky = block('blinky.md', 'blinky-output', 'text').strip()
+        validate_response(f'blinky\n{blinky}\nnsh>', 'blinky', blinky)
+        without_timer = blinky.replace('\n[INFO blinky] Timer', '')
         with self.assertRaises(ValueError):
-            validate_response('blinky\nLED off\nLED on\nnsh>', 'blinky', 'LED on\nLED off')
+            validate_response(f'blinky\n{without_timer}\nnsh>', 'blinky', blinky)
+        with self.assertRaises(ValueError):
+            validate_response(f'blinky\n{without_timer}\n[INFO blinky] Timer\n[INFO blinky] Timer\nnsh>',
+                              'blinky', blinky)
+        with self.assertRaises(ValueError):
+            validate_response(f'blinky\n{blinky.replace("LED on", "LED off", 1)}\nnsh>', 'blinky', blinky)
 
     def test_echo_partial_duplicate_wrong_revision_and_nonzero_fail(self):
         for text in ('hello\nnsh>', 'hello\nHello from NXRS',
