@@ -118,7 +118,7 @@ LED on
 LED off
 ```
 
-The program takes about three seconds to blink and returns to the shell. These messages appear after successful LED requests to the simulated provider. Cargo shares the root workspace lockfile and build cache. Commit the changes to the root `Cargo.toml` and `Cargo.lock` along with your application.
+The program takes about three seconds to blink and returns to the shell. These messages appear after successful LED requests to the simulated provider. Cargo discovers packages under `app/` automatically and shares the root workspace lockfile and build cache. Commit your application and the updated `Cargo.lock`.
 
 ## 5. Build and run the firmware
 
@@ -170,6 +170,18 @@ cargo nxrs build --target nrf5340_dk_buttons --dry-run
 ```
 
 With the [ARM target tools](pulse-controller.md#select-either-physical-board) prepared, remove `--dry-run` to build `../../target/build/blinky-nrf5340_dk_buttons/nuttx/nuttx.bin`. Blinky has cross-linked with this native LED provider. Physical LED output still needs verification on the board using its flashing and boot procedure. Consult [current target support](status.md) and [Drivers and HALs](hardware.md) for device configuration.
+
+### CoreS3 physical LED
+
+The [CoreS3 LED profile](../../platform/nuttx/esp32s3/cores3/profiles/m5stack-cores3-blinky.toml) uses the same `led::open()` API on the red charge indicator. The board registers the native LED device, saves the previous indicator mode on open, and restores it on close. The green download-mode indicator belongs to the board's reset circuit.
+
+From `app/blinky`, with the ESP32-S3 target tools prepared, build:
+
+```sh
+cargo nxrs build --target m5stack_cores3_blinky
+```
+
+Flash the generated `nuttx.bin` using the CoreS3 development-board procedure. The profile boots directly into Blinky, so it performs three on/off cycles automatically. The initial physical qualification confirmed visible red LED blinking and PMIC readback for each transition, with approximately 0.51 seconds between transitions. The previous firmware was restored. The opt-in binding also passes the native build and a host failure-injection test; the final hardware rerun is pending.
 
 ## Where to go next
 
