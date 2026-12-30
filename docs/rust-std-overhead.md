@@ -92,6 +92,12 @@ formatting adds 9,528 linked Rust bytes in this test. A bounded destination does
 deadline safety if a formatter or sink blocks. NXRS uses bounded logging lines and admits typed
 records for high-rate diagnostics.
 
+A matched CoreS3 Motion Tracker build retained 13 `Text<N>::write_char` bodies.
+Sharing the non-ASCII UTF-8 encoder while keeping a direct ASCII store reduced
+linked flash by 1,516 B with unchanged static RAM and message types. An Xtensa
+QEMU instruction-timed benchmark reduced median emulated cycle counts by 39%
+for ASCII and 16% for mixed UTF-8. Physical timing remains separate.
+
 [Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/rust-std-overhead.md#logging-and-formatting).
 
 ## Filesystem
