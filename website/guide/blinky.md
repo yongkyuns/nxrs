@@ -2,7 +2,7 @@
 
 Blink an LED using ordinary Rust and a hardware capability. You will create your own Cargo package, declare the LED it needs, and run the same source on your computer and an emulated embedded target. A compatible board profile can provide a physical LED.
 
-**Before you start:** [install the host tools and Cargo subcommand](getting-started.md). Complete the [target tool setup](firmware.md#prepare-ubuntu) before building the QEMU image. The host and QEMU examples use a simulated LED, so you can follow the tutorial without a board.
+**Before you start:** [install the host tools and Cargo subcommand](getting-started.md). Complete the [target tool setup](firmware.md#prepare-ubuntu) before building the QEMU image. The host uses an LED mock. QEMU runs the ESP32-S3 firmware and native GPIO driver, so you can follow both steps without a physical board.
 
 ## 1. Create your Cargo package
 
@@ -126,10 +126,10 @@ From `app/blinky`, run `cd ../..` to return to the NXRS checkout and prepare the
 
 <!-- tutorial:blinky-build -->
 ```sh
-cargo nxrs build --target esp32s3_qemu_led_mock
+cargo nxrs build --target wroom_blinky
 ```
 
-The existing [LED mock profile](../../tests/profiles/esp32s3-qemu-led-mock.toml) builds an ESP32-S3 firmware image and selects the simulated LED. NXRS resolves the manifest and selected profile, then invokes the target compiler. The application source remains the same as the host build.
+The [WROOM Blinky profile](../../platform/nuttx/esp32s3/wroom/profiles/wroom-blinky.toml) selects the same native USERLED implementation for QEMU and the Freenove board. QEMU executes the Xtensa instructions, NuttX scheduler, VFS, USERLED driver and GPIO register operations. The application and its LED API are identical to the host run. Physical wiring and visible light still need a board.
 
 The image is in the workspace’s `target/build/` directory. Boot it from `app/blinky`:
 
@@ -138,7 +138,7 @@ The image is in the workspace’s `target/build/` directory. Boot it from `app/b
 (
   source ../../target/qemu-tools/environment.sh
   qemu-system-xtensa -nographic -machine esp32s3 -nic none -no-reboot -snapshot \
-    -drive file=../../target/build/blinky-esp32s3_qemu_led_mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
+    -drive file=../../target/build/blinky-wroom_blinky/nuttx/nuttx.merged.bin,if=mtd,format=raw
 )
 ```
 
@@ -158,7 +158,20 @@ nsh> echo $?
 
 Run `blinky` again to check that it releases the LED handle on exit. Exit QEMU with **Ctrl+A, then X**.
 
-## 6. Choose a board and device provider
+## 6. Run the same image on WROOM-1
+
+Use the Freenove ESP32-S3-WROOM board with the active-high onboard GPIO2 LED. Connect its UART USB port. The same profile and merged image used in QEMU can be flashed on this board. The merged file contains flash-layout padding (4 MiB); the linked application and NuttX image occupy only part of it.
+
+From `app/blinky`, run the normal development-board flash procedure using a development board with firmware and settings backed up if needed. Flashing the merged image replaces its first 4 MiB. Activate the target-tools Python environment from the firmware setup, set `PORT` to the UART serial device, and run:
+
+```sh
+source ../../target/tutorial-venv/bin/activate
+esptool.py --chip esp32s3 --port "$PORT" write_flash 0x0 ../../target/build/blinky-wroom_blinky/nuttx/nuttx.merged.bin
+```
+
+Open the UART console at 115200 baud and enter `blinky`. The onboard LED should blink three times. The same native image ran successfully twice in QEMU; physical WROOM LED observation is pending. The GPIO2 wiring is documented in the [Freenove board guide](https://docs.freenove.com/projects/fnk0083/en/latest/fnk0083/codes/C/0_LED.html).
+
+## 7. Choose another board and device provider
 
 The mock profile declares `led = "mock"` under `[hal]`. A hardware profile can select a native LED provider. Board support registers the physical device and the HAL owns the corresponding resource, so the application still calls the same Rust methods.
 
@@ -187,4 +200,4 @@ Flash the generated `nuttx.bin` using the CoreS3 development-board procedure. Th
 
 Change the half-period or loop count in your application, then rebuild and run it again. [Build a controller](controller.md) extends this simple LED access pattern with typed commands, completion replies and a worker lifecycle.
 
-The [checked-in Blinky package](../examples/blinky/) contains the same Rust source and an equivalent manifest with a repository-relative SDK path. The tutorial tests exercise the same source and capability on the host and in QEMU. If you prefer a separate application repository, the [external application reference](../../docs/build-system.md#external-applications-and-package-boundaries) explains SDK selection and package paths.
+The [checked-in Blinky package](../examples/blinky/) contains the same Rust source and an equivalent manifest with a repository-relative SDK path. The tutorial tests exercise the same source with mock LEDs on the host and the native LED driver in QEMU. If you prefer a separate application repository, the [external application reference](../../docs/build-system.md#external-applications-and-package-boundaries) explains SDK selection and package paths.

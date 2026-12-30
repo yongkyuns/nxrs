@@ -14,7 +14,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = ROOT / 'website/guide'
-BLINKY_BUILD_DIR = Path('target/build/blinky-esp32s3_qemu_led_mock')
+BLINKY_BUILD_DIR = Path('target/build/blinky-wroom_blinky')
 
 
 def block(page: str, tag: str, language: str) -> str:
@@ -182,7 +182,7 @@ def main() -> None:
         if any(provider['capability'] == 'led' for provider in plan['deployment']['providers']):
             raise RuntimeError('Blinky: expected an unbound LED profile')
         report['checks'].append('Blinky unbound profile is accepted and HAL returns Unsupported')
-        for tag, profile in [('blinky-build', 'esp32s3-qemu-led-mock'),
+        for tag, profile in [('blinky-build', 'wroom-blinky'),
                              ('blinky-board', 'nrf5340-dk-buttons')]:
             args = command('blinky.md', tag, blinky)
             if tag == 'blinky-build':
@@ -191,8 +191,12 @@ def main() -> None:
             selected = plan['bin'], plan['command'], plan['deployment']['platform']
             if selected != ('blinky', 'blinky', profile):
                 raise RuntimeError(f'Blinky: unexpected build selection for {profile}')
-            if tag == 'blinky-build' and Path(plan['output']) != blinky.resolve() / BLINKY_BUILD_DIR:
-                raise RuntimeError('Blinky: build output differs from the illustrated QEMU path')
+            if tag == 'blinky-build':
+                if Path(plan['output']) != blinky.resolve() / BLINKY_BUILD_DIR:
+                    raise RuntimeError('Blinky: build output differs from the illustrated QEMU path')
+                if not any(p['capability'] == 'led' and p['implementation'] == 'nuttx'
+                           for p in plan['deployment']['providers']):
+                    raise RuntimeError('Blinky: WROOM must use the native LED driver')
         report['checks'].append('cargo-new Blinky source, host mock, QEMU and board profile selection')
 
     env = environment()
