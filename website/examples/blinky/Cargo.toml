@@ -1,9 +1,13 @@
 [package]
 name = "blinky"
-version = "0.1.0"
-edition = "2024"
+edition.workspace = true
+version.workspace = true
 
 [workspace]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
 
 [workspace.dependencies]
 nxrs-led = { path = "../../../hal/led" }

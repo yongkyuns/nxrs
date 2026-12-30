@@ -57,6 +57,7 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertEqual(block('blinky.md', 'blinky-create', 'sh').strip(), 'cargo new app/blinky')
         self.assertEqual(tomllib.loads(manifest)['dependencies']['nxrs-led'], {'workspace': True})
         self.assertEqual(command('blinky.md', 'blinky-create', project), ['cargo', 'new', str(project)])
+        self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'nxrs-led'])
         self.assertEqual(command('blinky.md', 'blinky-host', project), ['NXRS_PLATFORM=mock', 'cargo', 'run'])
         self.assertEqual(command('blinky.md', 'blinky-build', project),
                          ['cargo', 'nxrs', 'build', '--target', 'esp32s3_qemu_led_mock'])
