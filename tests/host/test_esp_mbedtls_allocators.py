@@ -340,7 +340,7 @@ class EspMbedtlsAllocatorTests(unittest.TestCase):
         (chip.parent / "chip").symlink_to("esp32s3", target_is_directory=True)
         hal = chip / "esp-hal-3rdparty"
         record = self.root / "context-hal-patches.json"
-        command = [str(ROOT / "target/debug/nxrs-build"), "--workspace-root", str(ROOT),
+        command = [str(ROOT / "target/debug/cargo-nxrs"), "--workspace-root", str(ROOT),
                    "patch-esp-hal", "--nuttx", str(nuttx), "--record", str(record)]
         hal.symlink_to(self.source_root, target_is_directory=True)
         result = subprocess.run(command, capture_output=True, text=True)

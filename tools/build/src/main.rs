@@ -14,25 +14,54 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
-fn workspace_root() -> Result<PathBuf> {
-    let mut directory = env::current_dir().map_err(|e| e.to_string())?;
-    loop {
-        if directory.join("Cargo.toml").is_file()
-            && nxrs_build::read(&directory.join("Cargo.toml"))?
-                .lines()
-                .any(|s| s.trim() == "[workspace]")
+fn sdk_root(path: &Path) -> Result<PathBuf> {
+    let root = path
+        .canonicalize()
+        .map_err(|error| format!("NXRS SDK {}: {error}", path.display()))?;
+    if !root.join("Cargo.toml").is_file() || !root.join("platform").is_dir() {
+        return Err(format!("{} is not an NXRS SDK checkout", root.display()));
+    }
+    Ok(root)
+}
+
+fn workspace_root(cwd: &Path) -> Result<PathBuf> {
+    // The Cargo workspace containing the application may be unrelated to NXRS.
+    for dir in cwd.ancestors() {
+        let marker = dir.join("tools/build/Cargo.toml");
+        if marker.is_file()
+            && nxrs_build::profile::manifest(&marker)
+                .is_ok_and(|data| data["package"]["name"] == "nxrs-build")
         {
-            return directory.canonicalize().map_err(|e| e.to_string());
-        }
-        if !directory.pop() {
-            return Err("cannot locate Nxrs workspace".into());
+            return sdk_root(dir);
         }
     }
+    if let Some(path) = env::var_os("NXRS_SDK_ROOT") {
+        return sdk_root(Path::new(&path));
+    }
+    // A local cargo install --path keeps the checkout as its SDK.
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    sdk_root(&source.join("../..")).map_err(|error| {
+        format!("{error}; set NXRS_SDK_ROOT to your checkout or reinstall cargo-nxrs")
+    })
 }
+
+fn current_application(cwd: &Path) -> Result<Option<PathBuf>> {
+    let cwd = cwd.canonicalize().map_err(|e| e.to_string())?;
+    for dir in cwd.ancestors() {
+        let manifest = dir.join("Cargo.toml");
+        if manifest.is_file() {
+            let data = nxrs_build::profile::manifest(&manifest)?;
+            return Ok(data.get("package").is_some().then_some(manifest));
+        }
+    }
+    Ok(None)
+}
+
 fn usage() -> &'static str {
     "usage:
   cargo nxrs build <app-target> [--out <path>] [--dry-run]
   cargo nxrs build --app <app> --target <target> [options]
+  cargo nxrs build --target <target> [--bin <bin>]  (from an application directory)
   cargo nxrs build --manifest-path <path> --target <target> [--bin <bin>]
   cargo nxrs config [check | show | explain CONFIG_SYMBOL | recover] [selection flags]
   cargo nxrs targets [--all]
@@ -43,7 +72,8 @@ fn usage() -> &'static str {
   cargo nxrs fetch <tls|detector>
 
 Run cargo nxrs targets to list ordinary targets or cargo nxrs targets --all for explicit configurations.
-Use --workspace-root <path> before a command to select an Nxrs checkout.
+Install from the SDK with cargo install --path tools/build --locked.
+Use --workspace-root <path> before a command or NXRS_SDK_ROOT to select an SDK.
 Run cargo nxrs build --help for build options.
 Run cargo nxrs config --help to edit and check NuttX settings.
 NuttX signed profiles require the existing signing-key, verification-root, version and counter inputs."
@@ -82,9 +112,9 @@ Examples:
   cargo nxrs config check event_demo-cores3
   cargo nxrs config explain CONFIG_DEBUG_ASSERTIONS event_demo-cores3
 
-Run from the Nxrs checkout, or pass --workspace-root <path> before config.
-In an app/ directory, config can infer the application. Scripts must provide
-any ambiguous application/target selections. Selection paths are relative to the root.
+Run from an application directory or select an application explicitly.
+Scripts must provide any ambiguous application/target selections.
+Paths follow the same rules as cargo nxrs build.
 
 Inspection needs the NuttX host tools and pinned kconfiglib==14.1.0. On macOS,
 NXRS uses python3 and caches missing Kconfig tools under target/nxrs-config.
@@ -99,6 +129,7 @@ fn build_usage() -> &'static str {
     "usage:
   cargo nxrs build <app-target> [options]
   cargo nxrs build --app <app> --target <target> [options]
+  cargo nxrs build --target <target> [options]  (from an application directory)
   cargo nxrs build --manifest-path <path> --target <target> [options]
 
 Selection:
@@ -140,7 +171,8 @@ NuttX qualification:
   --priority <priority>       Override the firmware task priority
   --stack-size <bytes>        Override the firmware task stack size
 
-Paths are relative to the selected Nxrs workspace unless absolute.
+Paths are relative to the current directory outside the SDK. Inside the SDK or
+with --workspace-root they are relative to the SDK root.
 --profile selects an Nxrs configuration; builds use Cargo's release profile."
 }
 fn profile_usage() -> &'static str {
@@ -153,7 +185,7 @@ fn profile_usage() -> &'static str {
 
 Schema and discovery use the same declared fields, HAL manifests, driver catalogues and BSP resources as the build.
 
-Manifest paths are relative to the selected Nxrs workspace unless absolute."
+Paths follow the same rules as cargo nxrs build."
 }
 fn application_names(root: &Path) -> Result<Vec<String>> {
     let mut names = vec![];
@@ -215,11 +247,11 @@ enum Operation<'a> {
     Explain(&'a str),
 }
 
-fn build_command(root: &Path, args: &[String]) -> Result<ExitCode> {
-    project_command(root, args, Operation::Build)
+fn build_command(root: &Path, base: &Path, args: &[String]) -> Result<ExitCode> {
+    project_command(root, base, args, Operation::Build)
 }
 
-fn config_command(root: &Path, args: &[String]) -> Result<ExitCode> {
+fn config_command(root: &Path, base: &Path, args: &[String]) -> Result<ExitCode> {
     let (operation, flags) = match args {
         [action, flags @ ..] if action == "check" => (Operation::Check, flags),
         [action, flags @ ..] if action == "show" => (Operation::Show, flags),
@@ -236,10 +268,10 @@ fn config_command(root: &Path, args: &[String]) -> Result<ExitCode> {
         }
         _ => (Operation::Config, args),
     };
-    project_command(root, flags, operation)
+    project_command(root, base, flags, operation)
 }
 
-fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Result<ExitCode> {
+fn project_command(root: &Path, base: &Path, args: &[String], operation: Operation<'_>) -> Result<ExitCode> {
     let (mut app, mut manifest, mut platform, mut profile, mut out, mut bin) =
         (None, None, None, None, None, None);
     let mut target = None;
@@ -263,7 +295,7 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     let mut stack = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--html" => html = Some(root.join(args.next().ok_or("missing HTML template")?)),
+            "--html" => html = Some(base.join(args.next().ok_or("missing HTML template")?)),
             "--unmodified-browser-std" => web_fix = false,
             "--dry-run" => dry = true,
             "--size-optimized" => options.size = true,
@@ -288,8 +320,8 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             }
             "--platform" => platform = Some(args.next().ok_or("missing --platform")?.clone()),
             "--profile" => profile = Some(args.next().ok_or("missing --profile")?.clone()),
-            "--overlay" => overlays.push(PathBuf::from(args.next().ok_or("missing overlay path")?)),
-            "--out" => out = Some(root.join(args.next().ok_or("missing output path")?)),
+            "--overlay" => overlays.push(base.join(args.next().ok_or("missing overlay path")?)),
+            "--out" => out = Some(base.join(args.next().ok_or("missing output path")?)),
             "--bin" => bin = Some(args.next().ok_or("missing binary")?.clone()),
             "--feature" | "--features" => {
                 let list = args.next().ok_or("missing Cargo feature list")?;
@@ -307,7 +339,7 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
             "--clean" => options.clean = true,
             "--target-c-source" => options
                 .helpers
-                .push(root.join(args.next().ok_or("missing helper source")?)),
+                .push(base.join(args.next().ok_or("missing helper source")?)),
             "--kconfig-enable" => options
                 .enable
                 .push(args.next().ok_or("missing symbol")?.clone()),
@@ -367,14 +399,15 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     if target.is_some() && (platform.is_some() || profile.is_some()) {
         return Err("choose an app-target or an explicit platform/profile".into());
     }
-    if !matches!(operation, Operation::Build) && app.is_none() && manifest.is_none() {
-        let cwd = env::current_dir().map_err(|e| e.to_string())?;
-        if let Ok(app_path) = cwd.strip_prefix(root.join("app")) {
-            if let Some(entry) = app_path.components().next() {
-                app = entry.as_os_str().to_str().map(str::to_owned);
-            }
-        }
-        if app.is_none() {
+    if app.is_none() && manifest.is_none() {
+        let cwd = env::current_dir()
+            .and_then(|path| path.canonicalize())
+            .map_err(|e| e.to_string())?;
+        manifest = current_application(&cwd)?;
+        if manifest.is_none()
+            && cwd.starts_with(root)
+            && !matches!(operation, Operation::Build)
+        {
             let choices = application_names(root)?;
             app = Some(config_tui::select(
                 "application",
@@ -386,14 +419,12 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     }
     let path = match (app, manifest) {
         (Some(name), None) => targets::app_path(root, &name)?,
-        (None, Some(p)) => {
-            if p.is_absolute() {
-                p
-            } else {
-                root.join(p)
-            }
+        (None, Some(path)) => base.join(path),
+        _ => {
+            return Err(
+                "run from an application directory or choose one --app or --manifest-path".into(),
+            )
         }
-        _ => return Err("choose one --app or --manifest-path".into()),
     };
     let mut app = App::load(&path, bin.as_deref())?;
     if expected_package.is_some_and(|s| s != app.package) {
@@ -483,7 +514,7 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
         .map(|target| targets::identity(root, &app, target))
         .transpose()?;
     let out = out.unwrap_or_else(|| {
-        let builds = root.join("target/build");
+        let builds = app.builds_dir(root);
         match identity.as_deref() {
             Some(identity) => builds.join(identity),
             None => builds.join(&app.bin).join(profile.name()),
@@ -563,9 +594,9 @@ fn project_command(root: &Path, args: &[String], operation: Operation<'_>) -> Re
     };
     Ok(ExitCode::SUCCESS)
 }
-fn profile_command(root: &Path, args: &[String]) -> Result<ExitCode> {
+fn profile_command(root: &Path, base: &Path, args: &[String]) -> Result<ExitCode> {
     if args.first().is_some_and(|arg| matches!(arg.as_str(), "schema" | "discover" | "generate")) {
-        return profile_discovery(root, args);
+        return profile_discovery(root, base, args);
     }
     let mut name = None;
     let mut os = None;
@@ -578,12 +609,15 @@ fn profile_command(root: &Path, args: &[String]) -> Result<ExitCode> {
             "--platform" => name = Some(args.next().ok_or("missing --platform value")?),
             "--target-os" => os = Some(args.next().ok_or("missing --target-os value")?),
             "--capability" => capability = Some(args.next().ok_or("missing --capability value")?),
-            "--overlay" => overlays.push(PathBuf::from(args.next().ok_or("missing overlay path")?)),
+            "--overlay" => overlays.push(base.join(args.next().ok_or("missing overlay path")?)),
             "--manifest-path" => {
-                manifest = Some(root.join(args.next().ok_or("missing --manifest-path value")?));
+                manifest = Some(base.join(args.next().ok_or("missing --manifest-path value")?));
             }
             _ => return Err(format!("unknown profile argument {arg}")),
         }
+    }
+    if manifest.is_none() {
+        manifest = current_application(&env::current_dir().map_err(|e| e.to_string())?)?;
     }
     let name = profile_or_default(root, name.ok_or("profile requires --platform")?)?;
     let profile = Profile::resolve_for_manifest(root, &name, &overlays, manifest.as_deref())?;
@@ -611,7 +645,7 @@ fn profile_command(root: &Path, args: &[String]) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn profile_discovery(root: &Path, args: &[String]) -> Result<ExitCode> {
+fn profile_discovery(root: &Path, base: &Path, args: &[String]) -> Result<ExitCode> {
     use nxrs_build_support::schema;
     if args[0] == "generate" {
         let check = match &args[1..] {
@@ -662,17 +696,18 @@ fn profile_discovery(root: &Path, args: &[String]) -> Result<ExitCode> {
         match arg.as_str() {
             "--platform" => name = Some(args_iter.next().ok_or("missing --platform value")?),
             "--manifest-path" => {
-                manifest = Some(root.join(args_iter.next().ok_or("missing --manifest-path value")?))
+                manifest = Some(base.join(args_iter.next().ok_or("missing --manifest-path value")?))
             }
-            "--overlay" => overlays.push(PathBuf::from(
-                args_iter.next().ok_or("missing --overlay value")?,
-            )),
+            "--overlay" => overlays.push(base.join(args_iter.next().ok_or("missing --overlay value")?)),
             "--overlay-schema" => overlay_schema = true,
             "--field" if args[0] == "discover" => {
                 field = Some(args_iter.next().ok_or("missing --field value")?)
             }
             _ => return Err(format!("unknown profile {} option {arg}", args[0])),
         }
+    }
+    if manifest.is_none() {
+        manifest = current_application(&env::current_dir().map_err(|e| e.to_string())?)?;
     }
     if name.is_none() && !overlays.is_empty() {
         return Err("--overlay requires --platform".into());
@@ -721,6 +756,10 @@ fn run() -> Result<ExitCode> {
         nxrs_build::linker::link(&raw[1..])?;
         return Ok(ExitCode::SUCCESS);
     }
+    // Cargo dispatches cargo-nxrs with "nxrs" as its first argument.
+    if raw.first().is_some_and(|s| s == "nxrs") {
+        raw.remove(0);
+    }
     let requested_root = if raw.first().is_some_and(|s| s == "--workspace-root") {
         let path = raw.get(1).ok_or("missing workspace root")?;
         let root = PathBuf::from(path);
@@ -748,9 +787,18 @@ fn run() -> Result<ExitCode> {
         println!("{help}");
         return Ok(ExitCode::SUCCESS);
     }
-    let root = match requested_root {
-        Some(path) => path.canonicalize().map_err(|e| e.to_string())?,
-        None => workspace_root()?,
+    let cwd = env::current_dir()
+        .and_then(|path| path.canonicalize())
+        .map_err(|e| e.to_string())?;
+    let root = match &requested_root {
+        Some(path) => sdk_root(path)?,
+        None => workspace_root(&cwd)?,
+    };
+    // Preserve SDK-root-relative paths for existing scripts and explicit SDK selection.
+    let base = if requested_root.is_some() || cwd.starts_with(&root) {
+        &root
+    } else {
+        &cwd
     };
     match command {
         "platforms" | "--list-platforms" => {
@@ -774,10 +822,10 @@ fn run() -> Result<ExitCode> {
                 nxrs_build::json::from_reader(std::io::stdin()).map_err(|e| e.to_string())?;
             println!("{}", nxrs_build::inspect::query(request)?);
         }
-        "profile" => return profile_command(&root, &raw[1..]),
+        "profile" => return profile_command(&root, base, &raw[1..]),
         "editor" => editor::select(&root, &raw[1..])?,
-        "build" => return build_command(&root, &raw[1..]),
-        "config" => return config_command(&root, &raw[1..]),
+        "build" => return build_command(&root, base, &raw[1..]),
+        "config" => return config_command(&root, base, &raw[1..]),
         "nuttx-build" => {
             let args: Vec<_> = raw[1..]
                 .iter()
@@ -789,7 +837,7 @@ fn run() -> Result<ExitCode> {
                     }
                 })
                 .collect();
-            return build_command(&root, &args);
+            return build_command(&root, base, &args);
         }
         "check"
         | "prepare-std"
@@ -846,7 +894,7 @@ fn run() -> Result<ExitCode> {
             )?;
             println!("{}", path.display());
         }
-        _ if command.starts_with("--") => return build_command(&root, &raw),
+        _ if command.starts_with("--") => return build_command(&root, base, &raw),
         _ => return Err(format!("unknown command {command}\n{}", usage())),
     }
     Ok(ExitCode::SUCCESS)

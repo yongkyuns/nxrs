@@ -52,13 +52,14 @@ class SourceWorkflowTests(unittest.TestCase):
     def test_target_command_builds_external_source_without_dry_run(self):
         project = Path(tempfile.gettempdir()).resolve() / 'hello'
         args = command('firmware.md', 'build', project)
-        self.assertEqual(args, ['cargo', 'nxrs', 'build', '--manifest-path',
-                               str(project / 'Cargo.toml'), '--target', 'esp32s3_qemu_mock'])
+        self.assertEqual(args, ['cargo', 'nxrs', 'build', '--target', 'esp32s3_qemu_mock'])
         self.assertNotIn('--dry-run', args)
         self.assertEqual(command('first-application.md', 'host', project),
-                         ['cargo', 'run', '--manifest-path', str(project / 'Cargo.toml')])
+                         ['cargo', 'run'])
 
     def test_setup_and_launch_are_explicit(self):
+        self.assertEqual(shlex.split(block('getting-started.md', 'install', 'sh')),
+                         ['cargo', 'install', '--path', 'tools/build', '--locked'])
         packages = block('firmware.md', 'packages', 'sh').splitlines()
         self.assertEqual(shlex.split(packages[1])[:4], ['sudo', 'apt-get', 'install', '-y'])
         launch = block('firmware.md', 'qemu', 'sh')

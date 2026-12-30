@@ -24,15 +24,15 @@ Write a Cargo application using ordinary Rust `std`, run it on your computer, an
 
 ## Getting started
 
-Install Git, Rust through rustup, and the native build tools for [Linux, macOS, or Windows](website/guide/getting-started.md#install-the-host-tools). Then run the checked-in greeting on your computer.
+Install Git, Rust through rustup, and the native build tools for [Linux, macOS, or Windows](website/guide/getting-started.md#install-the-host-tools). Then get the SDK and install its Cargo subcommand.
 
 ```sh
 git clone --depth 1 https://github.com/yongkyuns/nxrs.git
 cd nxrs
-cargo run --manifest-path website/examples/basic-firmware/Cargo.toml
+cargo install --path tools/build --locked
 ```
 
-The program prints `Hello from NXRS`. This example needs no board or target tools. Next, [create your own Cargo package](website/guide/first-application.md) and [boot it in QEMU](website/guide/firmware.md). The QEMU walkthrough uses Ubuntu 24.04 on x86-64.
+Installation needs no board or target tools. Next, [create your own Cargo package](website/guide/first-application.md) and [boot it in QEMU](website/guide/firmware.md). The QEMU walkthrough uses Ubuntu 24.04 on x86-64.
 
 ## Why this project?
 
@@ -54,7 +54,7 @@ See the [architecture overview](website/guide/overview.md), [services guide](web
 
 ## Building firmware
 
-Run `cargo nxrs` from the NXRS checkout. You can inspect the available applications and platforms and resolve a build plan before installing target tools.
+Run `cargo nxrs build --target <target>` from your application directory. From the SDK checkout, you can inspect the available applications and platforms and resolve a build plan before installing target tools.
 
 ```sh
 cargo nxrs apps

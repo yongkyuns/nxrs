@@ -139,10 +139,10 @@ Use `--manifest-path` and optional `--bin` for qualification binaries. The Web
 builder accepts an optional `--html` template containing one `__NXRS_SCRIPT__`
 marker and publishes its verified JS/WASM pair under `site/`.
 
-Relative build paths (`--manifest-path`, `--out`, `--html` and
-`--target-c-source`) are relative to the selected NXRS workspace root. The
-standalone controller accepts `--workspace-root <path>` before its subcommand;
-this also applies to `profile` and `config`. Command help, including
+Relative build paths (`--manifest-path`, `--out`, `--overlay`, `--html` and
+`--target-c-source`) use the current directory outside the SDK. Inside the SDK,
+or when using `--workspace-root <path>`, they use the SDK root. This also applies
+to profile and config selection. Command help, including
 `config check --help` and `config explain --help`, needs no workspace.
 Application discovery reports malformed app manifests instead of hiding them.
 
@@ -580,9 +580,27 @@ HAL helpers. Link maps and symbol checks still establish what the image retains.
 
 ## External applications and package boundaries
 
-An external product retains its own manifest, lockfile and ordinary Rust `main()`. Use `cargo
-nxrs build` with `--manifest-path` and `--workspace-root` selecting the NXRS SDK. Portable host
-Cargo fixtures supply `NXRS_SDK_ROOT` when needed. Declared dependency packages contain their
+An external product retains its own manifest, lockfile and ordinary Rust `main()`.
+Install the frontend from the SDK checkout:
+
+```sh
+cargo install --path tools/build --locked
+```
+
+From the product package directory, use `cargo nxrs build --target <target>`.
+Build, configuration and profile inspection discover the nearest Cargo package.
+Build and config require an explicit package manifest or a member directory
+when invoked from a virtual workspace. Use `--manifest-path` or `--bin` to select another manifest or binary.
+
+The SDK is selected by `--workspace-root`, an enclosing SDK checkout, then
+`NXRS_SDK_ROOT`, then the checkout used at installation. Reinstall the frontend
+after updating that checkout. The repository Cargo aliases still work without
+installation. Use `cargo firmware` in the SDK checkout to avoid Cargo’s warning
+when the installed subcommand and the legacy `nxrs` alias are both available.
+External packages default to their own `target/build/<app-target>/`.
+In-tree applications and fixtures use the SDK's `target/build/` as before.
+Generate an application lockfile with ordinary Cargo before the first firmware
+build. Portable host Cargo fixtures supply `NXRS_SDK_ROOT` when needed. Declared dependency packages contain their
 own source and build adapters.
 
 The product workspace may supply its own composition crate through

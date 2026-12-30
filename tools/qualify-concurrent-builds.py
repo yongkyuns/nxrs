@@ -164,7 +164,7 @@ def build_frontend(root: Path, parent: Path, env: dict[str, str], deadline: floa
         raise QualificationError("frontend Cargo must be 1.100.0")
     target = parent / "frontend"
     argv = ["cargo", "+1.100.0", "build", "--locked", "--manifest-path", str(root / "Cargo.toml"),
-            "-p", "nxrs-build", "--bin", "nxrs-build", "--message-format=json-render-diagnostics",
+            "-p", "nxrs-build", "--bin", "cargo-nxrs", "--message-format=json-render-diagnostics",
             "--target-dir", str(target)]
     messages = parent / "frontend-messages.jsonl"
     log = parent / "frontend-build.log"
@@ -184,10 +184,10 @@ def build_frontend(root: Path, parent: Path, env: dict[str, str], deadline: floa
         except BaseException:
             terminate_groups([child])
             raise
-    executable = target / "debug/nxrs-build"
+    executable = target / "debug/cargo-nxrs"
     records = [json.loads(line) for line in messages.read_text().splitlines() if line.strip()]
     artifacts = [record for record in records if record.get("reason") == "compiler-artifact"
-                 and record.get("target", {}).get("name") == "nxrs-build"
+                 and record.get("target", {}).get("name") == "cargo-nxrs"
                  and record.get("target", {}).get("kind") == ["bin"]]
     if (len(artifacts) != 1
             or artifacts[0].get("target", {}).get("src_path") != str(root / "tools/build/src/main.rs")

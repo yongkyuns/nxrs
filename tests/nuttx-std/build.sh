@@ -324,7 +324,7 @@ fi
 make -C "$OUT/nuttx" context CROSSDEV="$CROSSDEV" \
   NXRS_STD_ELF="$OUT/cargo/$TARGET/release/$BIN" ESPTOOL_BINDIR=.
 if test "$ESP32" = 1; then
-  "$ROOT/target/debug/nxrs-build" --workspace-root "$ROOT" patch-esp-hal \
+  "$ROOT/target/debug/cargo-nxrs" --workspace-root "$ROOT" patch-esp-hal \
     --nuttx "$OUT/nuttx" --record "$OUT/esp-hal-patches.json"
 elif test "$TARGET" = riscv32imac-unknown-nuttx-elf; then
   make -C "$OUT/nuttx/libs/libm" -j"${CARGO_BUILD_JOBS:-4}" \
@@ -341,7 +341,7 @@ request = dict(action='native-context', root=str(root), data={}, out=str(out),
                app=str(app), target=target,
                make_args=['CROSSDEV=' + prefix, 'ESPTOOL_BINDIR=.',
                           'NXRS_STD_ELF=' + str(out / 'cargo' / target / 'release' / binary)])
-result = subprocess.check_output([str(root / 'target/debug/nxrs-build'),
+result = subprocess.check_output([str(root / 'target/debug/cargo-nxrs'),
                                   '--workspace-root', str(root), 'inspect-profile'],
                                  input=json.dumps(request), text=True)
 context_path = pathlib.Path(json.loads(result))

@@ -11,18 +11,19 @@ import pty
 import re
 import select
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 
-from check_examples import ROOT, command, create_project, environment, phases, run
+from check_examples import ROOT, command, create_project, environment, install_frontend, phases, run
 
 sys.path.insert(0, str(ROOT / 'tests'))
 from rtos_harness.nuttx import verify_identity
 
-IMAGE = ROOT / 'target/build/hello-esp32s3_qemu_mock/nuttx/nuttx.merged.bin'
+BUILD_DIR = Path('target/build/hello-esp32s3_qemu_mock')
 REPORT = ROOT / 'target/first-firmware'
 
 
@@ -147,10 +148,10 @@ def boot(qemu: Path, image: Path, expected: str, log: Path) -> dict:
 
 
 def build(args: list[str], env: dict[str, str], log: Path, *,
-          expected_image: Path | None = None) -> None:
+          expected_image: Path, cwd: Path = ROOT) -> None:
     print('$ ' + shlex.join(args), flush=True)
     with log.open('w') as stream:
-        process = subprocess.Popen(args, cwd=ROOT, env=env, stdout=stream,
+        process = subprocess.Popen(args, cwd=cwd, env=env, stdout=stream,
                                    stderr=subprocess.STDOUT, start_new_session=True)
         try:
             status = process.wait(timeout=1200)
@@ -160,9 +161,8 @@ def build(args: list[str], env: dict[str, str], log: Path, *,
     if status != 0:
         print(log.read_text(errors='replace')[-16000:], flush=True)
         raise subprocess.CalledProcessError(status, args)
-    image = IMAGE if expected_image is None else expected_image
-    if not image.is_file():
-        raise FileNotFoundError(f'build did not produce {image}')
+    if not expected_image.is_file():
+        raise FileNotFoundError(f'build did not produce {expected_image}')
 
 
 def main() -> None:
@@ -181,24 +181,32 @@ def main() -> None:
     previous_image = None
     try:
         with tempfile.TemporaryDirectory(prefix='nxrs-first-firmware-') as directory:
+            env = install_frontend(Path(directory) / 'install', env)
             project = Path(directory) / 'hello'
+            output_dir = project / BUILD_DIR
+            image = output_dir / 'nuttx/nuttx.merged.bin'
             create_project(project, env)
             report['application_manifest'] = str(project / 'Cargo.toml')
             report['manifest_sha256'] = digest(project / 'Cargo.toml')
             for name, source, expected in phases():
                 (project / 'src/main.rs').write_text(source)
                 (REPORT / f'{name}.rs').write_text(source)
-                output = run(command('first-application.md', 'host', project), ROOT, env)
+                output = run(command('first-application.md', 'host', project), project, env)
                 if output.strip() != expected:
                     raise RuntimeError(f'{name}: unexpected host output')
                 args = command('firmware.md', 'build', project)
                 # Keep normal incremental state, as in the documented workflow.
                 # Successful output and the changed image must match this source.
-                build(args, env, REPORT / f'{name}-build.log')
-                image_hash = digest(IMAGE)
+                build(args, env, REPORT / f'{name}-build.log', expected_image=image, cwd=project)
+                # Retain the existing build records before the temporary
+                # application (including its target directory) is removed.
+                for pattern in ('*.json', '*.config'):
+                    for record in output_dir.glob(pattern):
+                        shutil.copy2(record, REPORT / record.name)
+                image_hash = digest(image)
                 if image_hash == previous_image:
                     raise RuntimeError(f'{name}: changed source produced the previous image')
-                row = boot(qemu, IMAGE, expected, REPORT / f'{name}-console.log')
+                row = boot(qemu, image, expected, REPORT / f'{name}-console.log')
                 row.update(phase=name, source_sha256=digest(project / 'src/main.rs'),
                            build_command=args, host_output=output.strip())
                 report['phases'].append(row)

@@ -554,14 +554,14 @@ def check_report(report: dict, source_root: Path, outputs: dict[str, Path] | Non
         return local
     frontend = report["frontend"]
     global_file(frontend)
-    require(frontend["path"] == str(original_parent / "frontend/debug/nxrs-build"), "wrong frontend artifact")
+    require(frontend["path"] == str(original_parent / "frontend/debug/cargo-nxrs"), "wrong frontend artifact")
     global_file(frontend["build_log"])
     frontend_messages = global_file(frontend["cargo_messages"])
     require(frontend["build_log"]["path"] == str(original_parent / "frontend-build.log")
             and frontend["cargo_messages"]["path"] == str(original_parent / "frontend-messages.jsonl"),
             "wrong frontend log ownership")
     require(frontend["build_argv"] == ["cargo", "+1.100.0", "build", "--locked", "--manifest-path",
-            str(original_source / "Cargo.toml"), "-p", "nxrs-build", "--bin", "nxrs-build",
+            str(original_source / "Cargo.toml"), "-p", "nxrs-build", "--bin", "cargo-nxrs",
             "--message-format=json-render-diagnostics", "--target-dir", str(original_parent / "frontend")],
             "frontend was not built with the prescribed Cargo command")
     compiler = frontend["compiler"]

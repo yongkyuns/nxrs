@@ -165,7 +165,7 @@ On macOS, NXRS uses `python3` and downloads any missing pinned Kconfig tools to 
 cargo nxrs config event_demo-cores3
 ```
 
-With no arguments, the terminal command offers application and NuttX target choices. From inside `app/<name>/`, it infers the application. Use the same `--manifest-path`, `--target`, and ordered `--overlay` arguments as your build for an external application or product variant. `cargo nxrs config --help` lists selections and examples.
+With no arguments, the terminal command offers application and NuttX target choices. From an application directory, it infers the Cargo package. Use the same `--manifest-path`, `--target`, and ordered `--overlay` arguments as your build for an external application or product variant. `cargo nxrs config --help` lists selections and examples.
 
 Press **F3** to browse NuttX product profiles in the editor. Type a profile or board name to filter the list, then use ↑ and ↓ and press Enter to open a profile for the current application. The editor keeps your command-line overlays and checks that the selected profile works with them. If you have unsaved edits, you can cancel and save them first. A failed switch leaves the current profile and draft open.
 
@@ -279,14 +279,14 @@ The frontend and its build-support dependencies run on your computer. The firmwa
 
 ### Inspect before compiling
 
-With the tutorial package beside the NXRS checkout, inspect its profile and build plan.
+From the tutorial application directory, inspect its profile and build plan.
 
 ```sh
-cargo nxrs profile --platform esp32s3-qemu-mock --manifest-path ../hello/Cargo.toml
-cargo nxrs build --manifest-path ../hello/Cargo.toml --target esp32s3_qemu_mock --dry-run
+cargo nxrs profile --platform esp32s3-qemu-mock
+cargo nxrs build --target esp32s3_qemu_mock --dry-run
 ```
 
-The first command prints the resolved profile, including source paths and any composition information. The second prints the selected binary, shell command, backend, output directory, and deployment inputs. For the first tutorial application, the default output is `target/build/hello-esp32s3_qemu_mock/`.
+The first command prints the resolved profile, including source paths and any composition information. The second prints the selected binary, shell command, backend, output directory, and deployment inputs. For the first tutorial application, the default output is `target/build/hello-esp32s3_qemu_mock/` inside that application.
 
 A dry run catches selection and profile errors without compiling. Its dependency resolution remains `pending`; driver, resource, and model feature requests are not yet a completed Cargo result. It does not resolve native Kconfig, check that the target compiler is installed, prove that an image links, or verify attached hardware. Use `cargo nxrs config check` with the same application/profile selections to check effective native settings before the real build and target execution.
 
@@ -327,7 +327,7 @@ Profile, compiler, SDK, patch, or other configuration changes can invalidate ret
 Use `--clean` when you intentionally need a fresh build or the frontend requests it for inconsistent retained state:
 
 ```sh
-cargo nxrs build --manifest-path ../hello/Cargo.toml --target esp32s3_qemu_mock --clean
+cargo nxrs build --target esp32s3_qemu_mock --clean
 ```
 
 Clean the selected output through the frontend. Its ownership checks protect unrelated directories. Do not edit generated native headers, resolved configuration, or prepared helper files as a way to configure the product; change the owning source or profile and rebuild.
@@ -338,11 +338,11 @@ Clean the selected output through the frontend. Its ownership checks protect unr
 
 The first tutorial already uses an independent Cargo workspace. Its source, manifest, and lockfile belong to the application. The NXRS checkout supplies profiles, tool integration, and pinned native inputs.
 
-Run `cargo nxrs` from that checkout and pass the external manifest. Relative `--manifest-path`, `--out`, and other build paths are resolved against the selected NXRS root. The controller also accepts `--workspace-root <path>` before its subcommand for an explicitly selected SDK checkout; this does not install the repository Cargo alias in unrelated directories.
+Install the Cargo subcommand as described in [Getting started](getting-started.md#install-the-build-command), then run it from your application. It finds the nearest Cargo package and defaults to the SDK where it was installed. Use `NXRS_SDK_ROOT` to select another SDK, or `--workspace-root <path>` before the subcommand. From outside the SDK, relative build paths refer to your current directory. Inside the SDK or with the explicit root flag they refer to the SDK root. Use `--manifest-path` if you need to select another package.
 
 As you add NXRS packages, declare normal Cargo dependencies using the actual package names and paths. Portable package checks can use Cargo directly. Selected NuttX builds use the frontend so their Cargo adapters receive a verified resolved profile and native preparation. Detached host consumers that need a profile provide `NXRS_SDK_ROOT` as described in the [external-consumer reference](../../docs/build-system.md#external-applications-and-package-boundaries).
 
-A product workspace can select its own composition package with `workspace.metadata.nxrs.device-catalogue`. Declare that package as a direct application dependency with the capability features the application consumes. Pass the same external `--manifest-path` to profile inspection and builds so both use that catalogue. Driver discovery supports local path packages, including workspace-inherited dependencies. See [product-owned catalogues](../../platform/device/README.md#own-the-catalogue-in-an-external-product) for the declarations and typed factory requirements.
+A product workspace can select its own composition package with `workspace.metadata.nxrs.device-catalogue`. Declare that package as a direct application dependency with the capability features the application consumes. Run profile inspection and builds from the same application directory, or pass the same `--manifest-path` so both use that catalogue. Driver discovery supports local path packages, including workspace-inherited dependencies. See [product-owned catalogues](../../platform/device/README.md#own-the-catalogue-in-an-external-product) for the declarations and typed factory requirements.
 
 <span id="build-workflow-optional-sdks-and-deployment"></span>
 

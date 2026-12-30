@@ -36,6 +36,7 @@ fn fixture(qualification: bool) -> TempDir {
     let temp = TempDir::new(&env::temp_dir()).unwrap();
     write(&temp.0, "Cargo.toml", "[workspace]\nresolver='2'\n");
     fs::create_dir(temp.0.join("hal")).unwrap();
+    fs::create_dir(temp.0.join("platform")).unwrap();
     write(&temp.0, "app/probe/Cargo.toml", &format!(
         "[package]\nname='probe'\nversion='0.1.0'\n[package.metadata.nxrs]\nqualification-only={qualification}\n[workspace]\n"
     ));
@@ -50,7 +51,7 @@ fn fixture(qualification: bool) -> TempDir {
 }
 
 fn frontend(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+    Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
         .current_dir(root)
         .arg("--workspace-root")
         .arg(root)

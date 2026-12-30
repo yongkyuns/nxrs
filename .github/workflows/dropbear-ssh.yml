@@ -45,7 +45,7 @@ jobs:
           components: clippy
       - name: Check build options and portable probe
         run: |
-          cargo test --locked -p nxrs-build --lib --bin nxrs-build --test cli
+          cargo test --locked -p nxrs-build --lib --bin cargo-nxrs --test cli
           cargo test --locked -p nxrs-std-ssh
           cargo clippy --locked -p nxrs-std-ssh --all-targets -- -D warnings
       - name: Check SSH harness and native port controls

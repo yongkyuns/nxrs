@@ -29,7 +29,7 @@ fn success(output: Output) -> String {
 }
 
 fn frontend(sdk: &Path, product: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_nxrs-build"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"));
     command
         .current_dir(product)
         .arg("--workspace-root")
