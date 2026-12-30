@@ -1,6 +1,6 @@
 # Guide index
 
-Use the first three guides to take a Rust program from your computer to a NuttX shell prompt. If you already have a project, jump to the task you need.
+Use the first three guides to take a Rust program from your computer to a NuttX shell prompt. If you already have a project, use the architecture chapters to review execution and ownership, then choose the implementation, configuration or qualification task you need.
 
 ## Get started
 
@@ -13,13 +13,17 @@ The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubun
 ## Choose your next task
 
 <div class="path-grid">
-  <a href="overview.md"><strong>Understand the architecture</strong><p>Learn where application logic, reusable services and hardware interfaces belong.</p></a>
+  <a href="overview.md"><strong>Understand the architecture</strong><p>Understand NuttX, Rust std, device ownership and reusable services.</p></a>
   <a href="status.md"><strong>Choose a target</strong><p>Check supported platform families and which capabilities have been exercised.</p></a>
   <a href="services.md#designing-an-application"><strong>Design an application</strong><p>Set component boundaries, communication contracts and shutdown behavior.</p></a>
   <a href="profiles.md#configure-nuttx"><strong>Configure firmware</strong><p>Inspect native settings and select a profile for your product.</p></a>
   <a href="testing.md#troubleshooting-find-the-failing-boundary"><strong>Diagnose a problem</strong><p>Find the failing boundary and choose the appropriate test environment.</p></a>
   <a href="examples.md"><strong>Explore a working example</strong><p>Run a small Rust program or follow a complete application.</p></a>
 </div>
+
+## Understand the design
+
+Start with the [architecture overview](overview.md) to see the runtime and build boundaries. [Execution models and tradeoffs](design-tradeoffs.md) compares the design with native RTOS development and cooperative Rust execution. The [hardware](hardware.md) and [concurrency](services.md) chapters explain resource ownership, communication and scheduling for implementation and review.
 
 ## Develop firmware
 

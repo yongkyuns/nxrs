@@ -128,7 +128,7 @@ The program sends three values, requests stop, and joins the worker before print
 
 Here, blocking `send` runs in top-level orchestration while the worker keeps consuming. The worker does not synchronously wait for a reply from its caller. This makes the small example's progress dependency easy to inspect. A production owner handling events should not wait indefinitely for another owner's queue to become writable.
 
-The checked-in source has tests for stop and disconnect behavior:
+The checked-in source has tests for stop and disconnect behavior. Run these from the SDK checkout:
 
 ```sh
 cargo test --manifest-path website/examples/basic-firmware/Cargo.toml --all-targets
@@ -181,6 +181,20 @@ Receive through one logical blocking selection point rather than blocking on eac
 A preferred selection arm does not preempt a handler already running. Bound handler work, check absolute deadlines between dispatches, and define ordinary-traffic progress under sustained important traffic. A closed channel is ready immediately: handle closure or remove an optional closed input instead of repeatedly selecting it.
 
 See [Event communication](../../docs/concurrency-event-communication.md#dedicated-capacity-one-logical-wait-point) for the dispatch model and [Event-path measurements](../../docs/std-channel-performance.md) for measured scope and remaining qualification.
+
+## Bound execution and interference
+
+A real-time deadline spans the point where an operation becomes due until its specified completion. When a sample must complete before its next 10 ms release, bound the full acquisition path. A FIFO-based sensor can have a different deadline for a drained batch. This includes interrupt delivery, thread wake-up, bus transfer, parsing, queue admission and any required downstream processing.
+
+Consider each execution context separately:
+
+- In interrupt context, acknowledge the source and perform bounded, qualified notification. Defer device transactions and typed application messages to task context. Avoid waiting for downstream capacity while handling an interrupt.
+- In task context, block on readiness or an explicit deadline. Drain the available work within the owning component's budget. A blocking device transfer may release the CPU, but it can still consume elapsed time and occupy a resource.
+- In a consumer, keep the handler's processing cost and lock scope small. A slow file or network operation needs independent progress from deadline-sensitive acquisition when the two cannot share a wait point.
+
+A fixed-priority scheduler gives higher-priority ready work preference. Shared locks and native allocation paths can still introduce blocking. Measure lock wait and hold time, verify the mutex protocol on the target, and reserve storage before entering time-sensitive paths. On multiple cores, include both interrupt and task access to shared state and account for the actual cache and bus behavior.
+
+A larger queue absorbs a burst within its capacity. It also permits more work to wait before processing. Choose the delivery policy and deadline first, then verify the capacity and processing rate under interference. See [the timing and memory method](performance.md#define-the-workload-and-budget) and the [embedded execution requirements](../../docs/architecture.md#embedded-execution-requirements).
 
 ## Keep I/O out of unrelated owners
 

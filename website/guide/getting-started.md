@@ -36,7 +36,7 @@ From the NXRS checkout, install the Cargo subcommand once:
 cargo install --path tools/build --locked
 ```
 
-This installs `cargo-nxrs` in Cargo's bin directory (normally `~/.cargo/bin`). It uses this checkout as its SDK, so keep the checkout and rerun the installation after updating it. Run `cargo nxrs targets` from any application directory to list the available targets. In the SDK checkout, `cargo firmware` is also available through a Cargo alias. The existing `cargo nxrs` checkout alias still works for repository development. Cargo may warn about the alias when the installed command is also on your PATH.
+This installs `cargo-nxrs` in Cargo's bin directory (normally `~/.cargo/bin`). It uses this checkout as its SDK, so keep the checkout and rerun the installation after updating it. Run `cargo nxrs targets` from any application directory to list the available targets. For repository development, `cargo firmware` is available in the SDK checkout. The [build reference](../../docs/build-system.md#external-applications-and-package-boundaries) describes SDK selection and checkout aliases.
 
 ## Create and run your application
 

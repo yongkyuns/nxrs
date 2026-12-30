@@ -35,20 +35,20 @@
 <main id="main" class="project-home" tabindex="-1">
   <section class="project-intro" aria-labelledby="project-title">
     <div class="project-message">
-      <h1 id="project-title">Build embedded firmware with <span>Rust.</span></h1>
-      <p class="lead">NXRS is an experimental, general-purpose firmware development environment built on NuttX.</p>
-      <p>Use familiar Rust APIs, compose reusable components for your hardware, and test the same application on the host and the target.</p>
+      <h1 id="project-title">Rust firmware on <span>NuttX</span></h1>
+      <p class="lead">NXRS is an experimental firmware development environment for embedded systems using Rust’s standard library.</p>
+      <p>NuttX provides real-time scheduling, POSIX-oriented I/O and board support. NXRS adds the Rust integration, capability interfaces and profile-based device composition, so ordinary Cargo applications can share code across supported boards and host tests.</p>
       <div class="actions">
         <a class="button primary" href="{{ url('guide/getting-started/') }}">Get started <span aria-hidden="true">→</span></a>
-        <a class="button secondary" href="{{ url('guide/start-here/') }}">Explore the guide</a>
+        <a class="button secondary" href="{{ url('guide/overview/') }}">Architecture overview</a>
       </div>
     </div>
     <img class="project-cover" src="{{ url('assets/docs/assets/nxrs-cover.svg') }}" alt="Stylized firmware layers above an embedded circuit board." width="760" height="620">
   </section>
 
   <section id="how-it-works" class="project-section" aria-labelledby="approach-title">
-    <h2 id="approach-title">From application to device</h2>
-    <p class="section-intro">Write the application, select its hardware, and test the behavior at each stage.</p>
+    <h2 id="approach-title">Develop, configure, qualify</h2>
+    <p class="section-intro">Follow the application’s dependencies from its Rust entry point to the RTOS and connected devices.</p>
     <div class="path-grid path-grid--three">
       <a href="{{ url('guide/overview/') }}"><strong>Write portable Rust</strong><p>Use ordinary Rust APIs, reusable services and hardware capability interfaces.</p></a>
       <a href="{{ url('guide/profiles/') }}"><strong>Compose the hardware</strong><p>Profiles select drivers, native configuration, named devices and resources.</p></a>
@@ -58,15 +58,16 @@
 
   <section id="performance" class="project-section project-split" aria-labelledby="performance-title">
     <div>
-      <h2 id="performance-title">Measure the cost of your design</h2>
-      <p>Predictable firmware needs evidence about message delivery, scheduling, memory and failure recovery. NXRS publishes matched workloads alongside the configurations and procedures used to run them.</p>
-      <p>The chart shows 99th-percentile delivery latency for 16- and 64-byte messages on one ESP32-S3 WROOM, using NuttX Rust <code>std</code> and Zephyr native queues.</p>
-      <a class="text-link" href="{{ url('reference/rtos-comparison/#delivery-results') }}">See the comparison and its limits <span aria-hidden="true">→</span></a>
+      <h2 id="performance-title">Execution and design tradeoffs</h2>
+      <p>NXRS uses ordinary Rust threads and bounded communication on the NuttX scheduler. Each firmware component owns its state, device lifetime and blocking operations. That model makes the cost of concurrency and resource sharing part of the application design.</p>
+      <p>Choose the execution model for the workload. Compare the kernel APIs, memory reservations, timing behavior and hardware coverage before selecting a target.</p>
+      <a class="text-link" href="{{ url('guide/design-tradeoffs/') }}">Compare firmware approaches <span aria-hidden="true">→</span></a>
     </div>
-    <figure class="architecture-art project-chart">
-      <img src="{{ url('assets/docs/assets/nxrs-message-comparison.svg') }}" alt="Maximum of three per-run p99 values for 16- and 64-byte streams on the same physical WROOM board." width="800" height="480" loading="lazy">
-      <figcaption>Four producers, eight queue slots, one 240 MHz core; largest per-run p99.</figcaption>
-    </figure>
+    <dl class="design-summary">
+      <div><dt>Resource ownership</dt><dd>One owner for each device and capability, with explicit startup, cancellation and release.</dd></div>
+      <div><dt>Timing and memory</dt><dd>Budget execution contexts, queues and buffers. Measure delivery, stack use and recovery on matched configurations.</dd></div>
+      <div><dt>Qualification</dt><dd><a href="{{ url('reference/rtos-comparison/') }}">Same-board RTOS measurements</a> and <a href="{{ url('guide/emulation/') }}">emulation boundaries</a> explain what each test establishes.</dd></div>
+    </dl>
   </section>
 
   <section id="platforms" class="project-section" aria-labelledby="platform-title">
@@ -146,14 +147,13 @@
   <main id="main" class="document" tabindex="-1">
     <div class="page-meta">
       <nav class="breadcrumb" aria-label="Breadcrumb"><a href="{{ url() }}">Home</a><span aria-hidden="true">/</span><a href="{{ url(current.entry) }}">{{ current.section }}</a>{% if kind not in ['reference-index', 'api-index'] %}<span aria-hidden="true">/</span><span aria-current="page">{{ title }}</span>{% endif %}</nav>
-      {% if kind != 'reference-index' %}<a class="source-link" href="{{ source_url }}">Page source ↗</a>{% endif %}
     </div>
     {% if kind == 'reference-index' %}
-    <article class="prose"><h1>Engineering reference</h1><p class="intro">Find where an interface belongs, what a target supports, or which measurements apply to your workload.</p><p>Start with a maintained explanation. The measurement guides show how to test your own configuration, and the historical reports preserve the original evidence. Use the <a href="{{ url('guide/start-here/') }}">user guide</a> to follow a task step by step.{% if has_api %} Look up public types and functions in the <a href="{{ url('api/') }}">Rust API reference</a>.{% endif %}</p>
+    <article class="prose"><h1>Engineering reference</h1><p class="intro">Find where an interface belongs, what a target supports, or which measurements apply to your workload.</p><p>Use this reference when implementing or reviewing a component, checking target configuration or reproducing a measurement. The <a href="{{ url('guide/start-here/') }}">user guide</a> provides the development workflow and explains the architectural concepts.{% if has_api %} Look up public types and functions in the <a href="{{ url('api/') }}">Rust API reference</a>.{% endif %}</p>
       <table><thead><tr><th>Your question</th><th>Start here</th></tr></thead><tbody>
         <tr><td>Where should my code belong?</td><td><a href="{{ url('reference/architecture/') }}">Architecture and ownership</a></td></tr>
         <tr><td>Which settings and tools produced my image?</td><td><a href="{{ url('guide/profiles/#build-workflow-read-the-build-output') }}">Read the build output</a></td></tr>
-        <tr><td>How do delivery, RAM and deadlines compare?</td><td><a href="{{ url('reference/rtos-comparison/') }}">Same-board comparison results</a></td></tr>
+        <tr><td>How do delivery, RAM and deadlines compare?</td><td><a href="{{ url('guide/design-tradeoffs/') }}">Execution models and tradeoffs</a> · <a href="{{ url('reference/rtos-comparison/') }}">Same-board measurements</a></td></tr>
         <tr><td>Will my application fit and meet its timing budget?</td><td><a href="{{ url('guide/performance/') }}">Performance and memory</a></td></tr>
         <tr><td>What has actually been exercised?</td><td><a href="{{ url('guide/status/') }}">Current status and validation</a></td></tr>
       </tbody></table>
@@ -184,7 +184,7 @@
         {% endif %}
         {{ body | safe }}
       </article>
-      <div class="page-footer"><a href="{{ url('guide/start-here/') }}">Guide index</a><a href="{{ config.repository }}/issues/new">Report a documentation problem ↗</a></div>
+      <div class="page-footer"><a href="{{ url('guide/start-here/') }}">Guide index</a><a class="source-link" href="{{ source_url }}">Page source ↗</a><a href="{{ config.repository }}/issues/new">Report a documentation problem ↗</a></div>
       {% if kind == 'guide' and (current.previous or current.next) %}
       <nav class="page-navigation" aria-label="Guide pagination">
         {% for item in guides if item.route == current.previous %}<a href="{{ url(item.route) }}" rel="prev"><span>Previous guide</span>{{ item.title }}</a>{% endfor %}
@@ -193,7 +193,7 @@
       {% endif %}
     {% endif %}
   </main>
-  <aside class="toc" aria-label="On this page">{% if toc %}<p class="nav-heading">On this page</p><nav>{% for item in toc %}<a href="#{{ item.id }}" class="level-{{ item.level }}">{{ item.title }}</a>{% endfor %}</nav>{% endif %}</aside>
+  <aside class="toc" aria-label="On this page">{% set section_links = toc if kind == 'reference' else toc | selectattr('level', 'equalto', 2) | list %}{% if section_links %}<p class="nav-heading">On this page</p><nav>{% for item in section_links %}<a href="#{{ item.id }}" class="level-{{ item.level }}">{{ item.title }}</a>{% endfor %}</nav>{% endif %}</aside>
 </div>
 {% endif %}
 <footer class="footer"><a href="{{ url() }}">NXRS</a><p>An independent project built on NuttX.</p><a href="{{ config.repository }}/blob/{{ revision }}/LICENSE">MIT license</a></footer>

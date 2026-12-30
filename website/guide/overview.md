@@ -1,12 +1,12 @@
 # Architecture overview
 
-Consider an application that switches an output and saves a record. The file write can use Rust’s standard library. The output uses a capability supplied by the selected board. Knowing which path an operation takes makes it easier to move the application or decide where a change belongs.
+NXRS applications are ordinary Rust programs running above NuttX. A controller may write a file through Rust `std::fs`, switch an output through a portable capability, and run its independent workers on the NuttX scheduler. The boundaries determine which code can move to a different board and which resources need target-specific setup.
 
-NuttX supplies the operating system and board support. The figure shows how NXRS connects Rust to those resources and where profiles select the bindings. Use it as a map for the ownership rules below.
+This chapter explains the application, operating-system and hardware contracts, and follows representative operations from Rust to the device. Profiles select concrete bindings at build time. Runtime behavior and resource ownership remain explicit in Rust.
 
 <figure class="architecture-art">
-  <img src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." loading="lazy">
-  <figcaption>The arrows show dependencies and the paths from Rust into NuttX. <a href="#follow-common-operations-through-the-system">Follow the example operations</a> to see which layers each uses. <a href="../../docs/assets/nxrs-architecture.svg">Open SVG</a>.</figcaption>
+  <a href="../../docs/assets/nxrs-architecture.svg" aria-label="View architecture diagram at full size"><img src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." width="800" height="650" loading="lazy"></a>
+  <figcaption>Profiles select device bindings and native configuration. Solid arrows show possible runtime calls through standard Rust APIs and device interfaces.</figcaption>
 </figure>
 
 <span id="why-nxrs-why-nxrs"></span>
@@ -30,7 +30,7 @@ NXRS keeps reusable behavior in Rust and uses NuttX for scheduling, native inter
 | Explicit workers and bounded messages | Trace ownership, progress and overload; budget stacks and queue storage |
 | Private native bindings | Localize ABI changes; test callback lifetime and native cleanup |
 
-NXRS requires a board that can afford NuttX and the chosen workload. A smaller cooperative runtime may suit a device with tighter resources. See [Performance and memory](performance.md) for measurement methods and [Current status](status.md) for tested environments.
+NXRS requires enough memory for the selected NuttX configuration and workload. [Execution models and tradeoffs](design-tradeoffs.md) compares the approach with native RTOS development and cooperative Rust tasks, including measured timing and memory costs. [Current status](status.md) identifies tested environments.
 
 <span id="why-nxrs-what-portability-promises"></span>
 
@@ -52,6 +52,8 @@ binding private. Applications can use Rust’s regular file, socket, and thread
 APIs directly. The [Rust std reference](../../docs/nuttx-std.md) explains how
 the SDK checks compatibility with NuttX.
 
+The kernel remains responsible for scheduling OS threads, blocking on native readiness, and providing synchronization and memory facilities. Rust ownership makes resource lifetimes explicit in the application. The implementation must still account for allocations, stack reservations, blocking locks, and error paths. Which standard-library functions are available depends on the selected NuttX configuration and qualified target ABI.
+
 ## Components and responsibilities
 
 | Component | Responsibility | Example of a decision it owns |
@@ -63,6 +65,8 @@ the SDK checks compatibility with NuttX.
 | Resource adapter | Expose an OS resource or peripheral bus to Rust | An I²C transaction through a registered controller |
 | Platform profile | Select hardware bindings and build configuration | Board, devices, buses, aliases and supported pin choices |
 | NuttX BSP | Initialize and register native hardware resources | Controller startup and the device node it exposes |
+
+The arrows show possible runtime calls. Applications and services use portable capability interfaces. A sensor HAL calls the device contract supplied by the catalogue and owns acquisition and the native resource lifetime. A reusable chip protocol consumes bus traits. Cargo selects the concrete implementation through the profile and catalogue.
 
 Use the layers that the operation needs. A file write or socket exchange can use `std` directly. An application can use a capability directly when it is the natural owner. Extract a service when the behavior has a useful interface, lifecycle or reuse boundary.
 
@@ -78,8 +82,9 @@ and operating-system resources. Use a HAL when the operation has a
 device-specific contract, like sampling motion or switching a board LED.
 
 The paths below show what happens behind each interface. The application
-chooses what to do with the data and errors. The selected profile and NuttX
-supply the hardware and OS resources it can use.
+chooses what to do with data and errors. The selected profile and NuttX
+supply the hardware and OS resources it can use. The native calls are subject to
+the selected target’s readiness, scheduling and resource limits.
 
 <figure class="architecture-art architecture-art--detail">
   <img src="../../docs/assets/nxrs-stack-paths.svg" alt="Six call paths from Rust to NuttX for networking, UART, storage, motion sensing, LED control, and threads." width="800" height="724" loading="lazy">

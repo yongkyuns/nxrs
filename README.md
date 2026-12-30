@@ -36,7 +36,7 @@ Installation needs no board or target tools. Next, [create your own Cargo packag
 
 ## Why this project?
 
-Firmware often needs the same device access, storage, and communication on several boards. Keeping application behavior in Cargo packages and board choices in profiles makes that behavior easier to test and reuse. Reusable components can run synchronously in the caller or own a thread when they need to make progress independently. Read the [design rationale](website/guide/overview.md#why-nxrs) and check [what has been validated](website/guide/status.md) for the target you plan to use.
+Firmware often needs the same device access, storage, and communication on several boards. Keeping application behavior in Cargo packages and board choices in profiles makes that behavior easier to test and reuse. Reusable components can run synchronously in the caller or own a thread when they need to make progress independently. Read the [architecture overview](website/guide/overview.md), [execution models and tradeoffs](website/guide/design-tradeoffs.md), and [current validation status](website/guide/status.md) for the target you plan to use.
 
 ## Architecture
 

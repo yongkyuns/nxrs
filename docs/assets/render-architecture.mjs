@@ -156,46 +156,42 @@ function cover(p) {
 }
 
 function diagram(p) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="810" viewBox="0 0 1200 810" role="img" aria-labelledby="title description">
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="650" viewBox="0 0 800 650" role="img" aria-labelledby="title description">
   <title id="title">NXRS architecture</title>
-  <desc id="description">Platform profiles configure the reusable Rust firmware group at build time. Within that group, applications connect to services, capability HALs and chip drivers. The firmware group has two separate paths: ordinary Rust APIs through a standard library compiled for NuttX, and device access through Rust peripheral wrappers. Rust std calls the C/POSIX interface through libc bindings. Both paths lead to NuttX, which provides the C library, POSIX APIs, RTOS and BSP on the embedded MCU.</desc>
-${definitions(p)}
+  <desc id="description">Profiles select devices, resources and configuration at build time. Possible runtime calls connect Rust applications, services, capability HALs and chip drivers through their interfaces. Standard Rust APIs reach NuttX through libc. Peripheral adapters use native device controls. NuttX owns the scheduler, POSIX-oriented interfaces, virtual filesystem and board support on the MCU.</desc>
+${definitions(p, 18)}
 
-  <rect width="1200" height="810" rx="24" fill="${p.canvas}"/>
+  <rect width="800" height="650" rx="18" fill="${p.canvas}"/>
 
-  <!-- Configuration is a dashed connection to the whole firmware group. -->
-  ${card({ id: 'P', x: 352, y: 32, w: 496, h: 80, title: 'Platform profiles', subtitle: 'Devices · resources · roles' })}
-  ${edge('P', 'F', 'M600 112 V170', true)}
-  <text x="616" y="148" class="edge-label">build-time composition</text>
+  ${card({ id: 'P', x: 228, y: 20, w: 344, h: 80, title: 'Profiles and overlays', subtitle: 'Devices · resources · configuration', size: 22 })}
+  ${edge('P', 'F', 'M400 100 V130', true)}
+  <text x="414" y="120" class="edge-label">build-time selection</text>
 
-  <!-- Preserve the original application → service → HAL → driver topology. -->
   <g id="node-F">
-    <rect x="48" y="172" width="1104" height="162" rx="21" fill="${p.group}" stroke="${p.groupBorder}" stroke-width="1.2"/>
-    <text x="80" y="210" class="label" font-size="22">Reusable and composable Rust firmware</text>
-    ${card({ id: 'A', x: 80, y: 244, w: 220, h: 60, title: 'Applications', size: 22 })}
-    ${card({ id: 'S', x: 353, y: 244, w: 220, h: 60, title: 'Services', size: 22 })}
-    ${card({ id: 'H', x: 626, y: 244, w: 220, h: 60, title: 'Capability HALs', size: 22 })}
-    ${card({ id: 'D', x: 899, y: 244, w: 220, h: 60, title: 'Chip drivers', size: 22 })}
-    ${edge('A', 'S', 'M300 274 H350')}
-    ${edge('S', 'H', 'M573 274 H623')}
-    ${edge('H', 'D', 'M846 274 H896')}
+    <rect x="20" y="132" width="760" height="126" rx="16" fill="${p.group}" stroke="${p.groupBorder}" stroke-width="1.2"/>
+    <text x="40" y="161" class="label" font-size="21">Rust firmware components</text>
+    ${card({ id: 'A', x: 38, y: 180, w: 166, h: 58, title: 'Application', size: 20 })}
+    ${card({ id: 'S', x: 224, y: 180, w: 166, h: 58, title: 'Services', size: 20 })}
+    ${card({ id: 'H', x: 410, y: 180, w: 166, h: 58, title: 'HALs', size: 20 })}
+    ${card({ id: 'D', x: 596, y: 180, w: 166, h: 58, title: 'Chip drivers', size: 20 })}
+    ${edge('A', 'S', 'M204 209 H222')}
+    ${edge('S', 'H', 'M390 209 H408')}
+    ${edge('H', 'D', 'M576 209 H594')}
   </g>
 
-  <!-- Two parallel paths from the firmware group, never one mandatory HAL path. -->
-  ${edge('F', 'R', 'M340 334 V400')}
-  <text x="356" y="373" class="edge-label">ordinary Rust APIs</text>
-  ${edge('F', 'W', 'M860 334 V400')}
-  <text x="876" y="373" class="edge-label">device access</text>
-  ${card({ id: 'R', x: 150, y: 402, w: 380, h: 88, title: 'Rust std', subtitle: 'Compiled for NuttX', accent: p.blue, size: 25 })}
-  ${card({ id: 'W', x: 670, y: 402, w: 380, h: 88, title: 'Rust peripheral wrappers', accent: p.orange, size: 24 })}
+  ${edge('F', 'R', 'M194 258 V310')}
+  <text x="208" y="289" class="edge-label">standard APIs</text>
+  ${edge('F', 'W', 'M606 258 V310')}
+  <text x="620" y="289" class="edge-label">device access</text>
+  ${card({ id: 'R', x: 44, y: 312, w: 300, h: 84, title: 'Rust std', subtitle: 'Files · sockets · threads', accent: p.blue, size: 23 })}
+  ${card({ id: 'W', x: 456, y: 312, w: 300, h: 84, title: 'Peripheral adapters', subtitle: 'Native device controls', accent: p.orange, size: 22 })}
 
-  <!-- Both Rust interfaces lead to the same operating-system foundation. -->
-  ${edge('R', 'N', 'M340 490 V558')}
-  <text x="356" y="530" class="edge-label">C/POSIX bindings via libc</text>
-  ${edge('W', 'N', 'M860 490 V558')}
-  ${card({ id: 'N', x: 280, y: 560, w: 640, h: 88, title: 'NuttX', subtitle: 'C library · POSIX APIs · RTOS · BSP', size: 26 })}
-  ${edge('N', 'M', 'M600 648 V708')}
-  ${card({ id: 'M', x: 450, y: 710, w: 300, h: 60, title: 'Embedded MCU', size: 22 })}
+  ${edge('R', 'N', 'M194 396 V456')}
+  <text x="208" y="429" class="edge-label">C/POSIX via libc</text>
+  ${edge('W', 'N', 'M606 396 V456')}
+  ${card({ id: 'N', x: 116, y: 458, w: 568, h: 86, title: 'NuttX', subtitle: 'Scheduler · POSIX APIs · VFS · BSP', size: 25 })}
+  ${edge('N', 'M', 'M400 544 V582')}
+  ${card({ id: 'M', x: 248, y: 584, w: 304, h: 48, title: 'Embedded MCU', size: 20 })}
 </svg>
 `;
 }

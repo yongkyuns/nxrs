@@ -136,7 +136,7 @@ Change one input at a time. Keep the failed command and original output so you c
 
 ### `cargo nxrs` is not recognized
 
-Run it from the NXRS repository root and check that `.cargo/config.toml` is present. It is a repository Cargo alias. For external applications, keep the application in its own workspace and pass its manifest to the frontend from the NXRS checkout.
+Install the command from the SDK checkout with `cargo install --path tools/build --locked`. Check that Cargo’s bin directory is on your `PATH`. For repository development, use the built-in Cargo alias `cargo firmware` from the checkout. For a standalone project, change to its Cargo package directory before building. See [Getting started](getting-started.md#install-the-build-command).
 
 `cargo nxrs --help` checks whether the build frontend can run. If `cargo` is missing too, finish the Rust installation and open a shell whose `PATH` includes the installed toolchain.
 

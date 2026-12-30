@@ -155,7 +155,7 @@ Use the same selection when building the product.
 
 ## Configure NuttX
 
-Use `cargo nxrs config` to edit the native settings for the application and profile you intend to build. Run it from the NXRS checkout with its pinned NuttX sources initialized.
+Use `cargo nxrs config` to edit the native settings for the application and profile you intend to build. Initialize the pinned NuttX sources in the SDK first. Run the command from your application directory, or select an application explicitly from the SDK checkout.
 
 On macOS, NXRS uses `python3` and downloads any missing pinned Kconfig tools to `target/nxrs-config` on first use. The cache works offline after the download. On other hosts, install the [NuttX host tools](https://nuttx.apache.org/docs/latest/quickstart/install.html) and run `python3 -m pip install -c tools/build/nuttx/python-constraints.txt kconfiglib` in the Python environment used by `olddefconfig`.
 
