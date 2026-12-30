@@ -1,0 +1,42 @@
+# CoreS3 red charge indicator; boot the selected application directly.
+board = "esp32s3-m5-cores3:nsh"
+board-dir = "../board"
+target = "xtensa-esp32s3-nuttx"
+crossdev = "xtensa-esp32s3-elf-"
+machine = "Tensilica Xtensa Processor"
+image = "nuttx.bin"
+requires-qemu = false
+hal = { led = "nuttx" }
+
+[math]
+library = "toolchain"
+f32 = "hardware"
+f64 = "software"
+software-reason = "Xtensa has no native f64 arithmetic."
+
+[build]
+size-optimized = true
+
+[led]
+device = "/dev/userleds"
+
+[kconfig.values]
+USERLED = true
+ESP32S3_M5_CORES3_CHARGE_LED = true
+USERLED_LOWER = false
+USERLED_LOWER_READSTATE = false
+USERLED_EFFECTS = false
+I2C_DRIVER = true
+ESP32S3_I2C0 = true
+ESP32S3_I2C0_MASTER_MODE = true
+ESP32S3_I2C0_SDAPIN = 12
+ESP32S3_I2C0_SCLPIN = 11
+ESP32S3_SPIRAM = false
+SMP = false
+NET = false
+ESPRESSIF_WIFI = false
+ESPRESSIF_BLE = false
+DEBUG_FEATURES = true
+SYSLOG_CONSOLE = true
+
+[init]

@@ -11,6 +11,9 @@
 #  include <nuttx/ioexpander/gpio.h>
 #  include "espressif/esp_gpio.h"
 #endif
+#ifdef CONFIG_ESP32S3_M5_CORES3_CHARGE_LED
+int cores3_red_led_initialize(void);
+#endif
 #ifdef CONFIG_WATCHDOG
 #  include "esp32s3_board_wdt.h"
 #endif
@@ -138,6 +141,10 @@ void board_late_initialize(void)
 #ifdef CONFIG_I2C_DRIVER
   int result = board_i2c_init();
   if (result < 0) syslog(LOG_ERR, "CoreS3 I2C registration failed: %d\n", result);
+#endif
+#ifdef CONFIG_ESP32S3_M5_CORES3_CHARGE_LED
+  int led = cores3_red_led_initialize();
+  if (led < 0) syslog(LOG_ERR, "CoreS3 LED registration failed: %d\n", led);
 #endif
 #ifdef CONFIG_FS_PROCFS
   int mounted = nx_mount(NULL, "/proc", "procfs", 0, NULL);

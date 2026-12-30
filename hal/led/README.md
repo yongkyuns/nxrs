@@ -67,6 +67,13 @@ reported, and dropping does **not** promise to switch outputs off. Call `set`
 explicitly where output state matters. Do not replace camera/storage's stronger
 fallible close or rollback contracts with this simpler LED lifetime.
 
+The opt-in `m5stack-cores3-blinky` profile registers the red AXP2101 charge
+indicator. Its native endpoint supports `ULEDIOC_SUPPORTED`, `ULEDIOC_SETLED`
+and `ULEDIOC_SETALL`. Writes verify the PMIC register and return I/O failures.
+Closing restores the saved LED mode; a restoration failure is logged and the
+endpoint remains busy until reset. Charging settings are outside this endpoint.
+The green download indicator has a separate hardware circuit.
+
 ## Tests and evidence limits
 
 ```sh

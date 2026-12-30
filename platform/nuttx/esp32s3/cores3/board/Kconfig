@@ -56,3 +56,13 @@ config ESP32S3_M5_CORES3_MIC
 		and register /dev/audio/pcm_in0. The speaker is not enabled.
 		Use two-channel, 16-bit PCM. Physical capture needs qualification.
 		This endpoint and its native bus references live until reset.
+
+config ESP32S3_M5_CORES3_CHARGE_LED
+	bool "Register the CoreS3 red charge indicator"
+	depends on USERLED && !USERLED_LOWER && !USERLED_EFFECTS
+	depends on BOARD_LATE_INITIALIZE && ESP32S3_I2C0_MASTER_MODE
+	depends on ESP32S3_I2C0_SDAPIN = 12 && ESP32S3_I2C0_SCLPIN = 11
+	---help---
+		Expose the AXP2101 CHGLED output through /dev/userleds.
+		Opening the device saves the charge indication mode; closing
+		requests restoration. A failed restoration prevents reopening.
