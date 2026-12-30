@@ -1,0 +1,8 @@
+# Reuse the Pico 2 W radio bring-up for its onboard CYW43439 GPIO0 LED.
+extends = "pico2w-wifi"
+hal = { led = "nuttx" }
+
+[kconfig.values]
+USERLED = true
+USERLED_LOWER = false
+RASPBERRYPI_PICO_2_CYW_USERLED = true

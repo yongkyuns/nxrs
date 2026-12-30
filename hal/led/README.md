@@ -74,6 +74,12 @@ Closing restores the saved LED mode; a restoration failure is logged and the
 endpoint remains busy until reset. Charging settings are outside this endpoint.
 The green download indicator has a separate hardware circuit.
 
+`pico2w-blinky` binds the Pico 2 W's onboard GPIO0 on the CYW43439 through
+the native USERLED endpoint. The interface must be up for register access,
+so the selected native profile includes the wireless firmware; Wi-Fi
+association is independent of LED control. Native I/O errors propagate
+through `set`. The `wroom-blinky` profile uses the Freenove GPIO2 LED directly.
+
 ## Tests and evidence limits
 
 ```sh

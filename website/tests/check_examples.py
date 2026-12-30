@@ -183,7 +183,7 @@ def main() -> None:
             raise RuntimeError('Blinky: expected an unbound LED profile')
         report['checks'].append('Blinky unbound profile is accepted and HAL returns Unsupported')
         for tag, profile in [('blinky-build', 'wroom-blinky'),
-                             ('blinky-board', 'nrf5340-dk-buttons')]:
+                             ('blinky-board', 'pico2w-blinky')]:
             args = command('blinky.md', tag, blinky)
             if tag == 'blinky-build':
                 args.append('--dry-run')
@@ -191,12 +191,11 @@ def main() -> None:
             selected = plan['bin'], plan['command'], plan['deployment']['platform']
             if selected != ('blinky', 'blinky', profile):
                 raise RuntimeError(f'Blinky: unexpected build selection for {profile}')
-            if tag == 'blinky-build':
-                if Path(plan['output']) != blinky.resolve() / BLINKY_BUILD_DIR:
-                    raise RuntimeError('Blinky: build output differs from the illustrated QEMU path')
-                if not any(p['capability'] == 'led' and p['implementation'] == 'nuttx'
-                           for p in plan['deployment']['providers']):
-                    raise RuntimeError('Blinky: WROOM must use the native LED driver')
+            if tag == 'blinky-build' and Path(plan['output']) != blinky.resolve() / BLINKY_BUILD_DIR:
+                raise RuntimeError('Blinky: build output differs from the illustrated QEMU path')
+            if not any(p['capability'] == 'led' and p['implementation'] == 'nuttx'
+                       for p in plan['deployment']['providers']):
+                raise RuntimeError(f'Blinky: {profile} must use the native LED driver')
         report['checks'].append('cargo-new Blinky source, host mock, QEMU and board profile selection')
 
     env = environment()
