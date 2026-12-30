@@ -273,7 +273,7 @@ nsh> ifup wlan0
 nsh> blinky
 ```
 
-The wireless firmware is needed for LED control even without joining a Wi-Fi network. The concurrent Pico build cross-linked with the native CYW43439 LED path. Its unpadded image is 446,820 bytes, including approximately 220 KiB of wireless-chip firmware and regulatory data. Visible blinking still requires physical verification. A conventional non-wireless Pico 2 has a different LED circuit and must use its own native board configuration.
+The wireless firmware is needed for LED control even without joining a Wi-Fi network. The concurrent Pico build cross-linked with the native CYW43439 LED path. Its unpadded image is 423,888 bytes, including approximately 220 KiB of wireless-chip firmware and regulatory data. Visible blinking still requires physical verification. A conventional non-wireless Pico 2 has a different LED circuit and must use its own native board configuration.
 
 ### CoreS3 physical LED
 
@@ -294,10 +294,10 @@ How much flash does this design need? The table compares three builds of the che
 | WROOM build | Linked text + data | Unpadded `nuttx.bin` |
 | --- | ---: | ---: |
 | NuttX C control | 159,476 B | 212,608 B |
-| Rust with `println!` | 195,684 B | 219,152 B |
-| Rust with `log` facade | 194,812 B | 219,144 B |
+| Rust with `log` facade (default build) | 179,612 B | 214,868 B |
+| Rust with preformatted terminal output | 178,512 B | 214,700 B |
 
-The Rust logging build adds 35,336 bytes of linked text and data over the C control, and 6,536 bytes to the unpadded flash image (3.1%). ESP32-S3 segment alignment accounts for the difference between those measures. The merged flash image is 4 MiB in all three cases, which includes unused padding. The logging facade saves 872 linked bytes compared with `println!` in this workload; its main benefit is level filtering and selectable output. Other applications and format arguments can change these costs.
+The default Rust logging build adds 20,136 bytes of linked text and data over the C control, and 2,260 bytes to the unpadded flash image (1.1%). ESP32-S3 segment alignment accounts for the difference between those measures. The merged flash image is 4 MiB in all three cases, which includes unused padding. Size optimization is enabled by default, including cross-crate link-time optimization and compact ESP32-S3 inlining. Removing the logging facade saves another 1,100 linked bytes in this workload. The facade provides level filtering and selectable output.
 
 These are matched build measurements using the pinned NuttX and target toolchain. All three images completed the same workload twice in QEMU. They show the cost of this specific combination of Rust runtime, HAL, messaging, and logging. Runtime RAM and stack high-water require separate measurements. The [C control and reproduction steps](../../tests/service-footprint/README.md#blinky-size-comparison) are available for repeating the comparison after toolchain updates.
 

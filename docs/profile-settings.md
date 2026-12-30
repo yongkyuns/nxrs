@@ -21,13 +21,13 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `boot-watchdog-ms` | integer. Minimum 1. Maximum 300000. Default 9000 | Inherited boot watchdog timeout in milliseconds. |
 | `build` | object | Compiler, ABI and diagnostic build settings. |
 | `build.abi-profile` | string. Allowed active, minimal | Native ABI qualification scope. |
-| `build.compact-inlining` | boolean | Select compact LLVM inlining policy. |
+| `build.compact-inlining` | boolean | Select compact LLVM inlining (enabled by default for size-optimized ESP32-S3). |
 | `build.diagnostics` | boolean | Enable bounded diagnostic capture. |
 | `build.diagnostics-heap-backtrace-depth` | integer. Minimum 0. Maximum 16 | Saved heap allocation backtrace frames. |
 | `build.diagnostics-trace-bytes` | integer. Minimum 4096. Maximum 4194304. Multiple of 4. Default 32768 | Diagnostic trace storage in bytes. |
 | `build.panic-immediate-abort` | boolean | Abort immediately on panic with trace-only backtraces. |
 | `build.protected-runtime` | boolean | Select supported protected NuttX runtime. |
-| `build.size-optimized` | boolean | Select firmware size optimization. |
+| `build.size-optimized` | boolean | Select firmware size optimization (enabled by default for NuttX). |
 | `build.trace-only-backtrace` | boolean | Use trace-only panic backtraces. |
 | `button` | object. Required fields device, index | One logical momentary button on a native input device. |
 | `button.device` | string | Registered NuttX button device path. |

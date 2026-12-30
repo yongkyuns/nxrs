@@ -433,16 +433,21 @@ help identify cached native builds and are recorded with the build inputs.
 
 ## Firmware compiler optimization
 
-The NXRS Cargo release profile uses `opt-level = "z"`. Per-package overrides
-include `"s"` for Motion Tracker and level 3 for image processing and
-detection. External Cargo workspaces choose their own release optimization
-levels. [Workspace release settings](../Cargo.toml)
+The NXRS Cargo release profile uses `opt-level = "z"` and one code generation
+unit. Per-package overrides include `"s"` for Motion Tracker and level 3 for
+image processing and detection. [Workspace release settings](../Cargo.toml)
 
-For NuttX, `size-optimized = true` in the profile's `[build]` table enables
-fat cross-crate Rust LTO and sets debug metadata to level 0, or level 1 for a
-diagnostic build. When size optimization is off, the frontend sets
-`lto = false` and debug metadata to level 1. `--size-optimized` selects the
-same policy when the profile leaves it unset.
+NuttX builds enable size optimization by default, including fat cross-crate
+Rust LTO. Detached Cargo workspaces inherit the same base optimization level
+and code generation unit count when those values are absent from their Cargo
+release profile, merged Cargo configuration and environment. Explicit optimization
+levels, code generation unit counts and per-package overrides remain available
+for performance-sensitive code. Diagnostic builds retain debug metadata at
+level 1; ordinary size builds use level 0.
+
+Set `size-optimized = false` in a profile's `[build]` table to select the
+standard Cargo release settings, disable LTO and keep debug metadata at level 1.
+`--size-optimized` remains available for existing build commands.
 
 Size-optimized ESP32-S3 NuttX builds also default to compact LLVM inlining.
 The frontend passes `-Cllvm-args=-inline-threshold=0` to rustc, so more calls

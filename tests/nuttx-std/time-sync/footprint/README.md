@@ -24,8 +24,8 @@ that previously used a different clock configuration.
 
 Use the toolchain setup from the [clock fixture](../../clock-control/README.md#reproduce).
 From the repository root, build both variants with the same source and native
-configuration. The normal frontend's `--size-optimized` option is required:
-without it the frontend disables LTO despite the Cargo manifest's setting.
+configuration. These commands explicitly select size optimization, which is
+also the default NuttX build policy.
 
 ```sh
 export MAKEFLAGS="EXTRALINKCMDS=--wrap=systick_initialize"

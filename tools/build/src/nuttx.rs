@@ -387,7 +387,7 @@ fn build_flag(settings: &Value, key: &str, default: bool) -> Result<bool> {
 }
 
 fn size_policy(settings: &Value, target: &str, options: &Options) -> Result<(bool, bool)> {
-    let size = build_flag(settings, "size-optimized", options.size)?;
+    let size = build_flag(settings, "size-optimized", true)?;
     let supports_compact = size && target == "xtensa-esp32s3-nuttx";
     let compact = build_flag(
         settings,
@@ -464,7 +464,7 @@ impl BuildPolicy {
             json!({"kind":"command line", "argument":"--panic-diagnostics"})
         } else { origin(key, cli, default) };
         report["build-policy"] = json!({
-            "size-optimized":{"value":self.size, "origin":origin("size-optimized", options.size.then_some("--size-optimized"), "disabled unless selected")},
+            "size-optimized":{"value":self.size, "origin":origin("size-optimized", options.size.then_some("--size-optimized"), "enabled for NuttX")},
             "compact-inlining":{"value":self.compact_inlining, "origin":origin("compact-inlining", options.compact_inlining.then_some("--compact-inlining"), "enabled for size-optimized ESP32-S3")},
             "trace-only-backtrace":{"value":self.trace, "origin":panic_origin("trace-only-backtrace", options.trace.then_some("--trace-only-backtrace"), "trace-only standard library")},
             "panic-immediate-abort":{"value":self.immediate, "origin":panic_origin("panic-immediate-abort", options.immediate.then_some("--panic-immediate-abort"), "enabled unless trace-only reporting is explicitly selected or trace-only is disabled")},
@@ -750,6 +750,23 @@ fn target_spec(out: &Path, tools: &Tools, rustc: &Path, app: &App, p: &Profile, 
     Ok(target_arg)
 }
 
+fn size_release_defaults(
+    release: &Value,
+    configured: &Value,
+    inherited: impl Fn(&str) -> bool,
+) -> Vec<(&'static str, &'static str)> {
+    [
+        ("opt-level", "CARGO_PROFILE_RELEASE_OPT_LEVEL", "z"),
+        ("codegen-units", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1"),
+    ]
+    .into_iter()
+    .filter(|(field, variable, _)| {
+        release.get(field).is_none() && configured.get(field).is_none() && !inherited(variable)
+    })
+    .map(|(_, variable, value)| (variable, value))
+    .collect()
+}
+
 fn cargo_command(
     root: &Path,
     app: &App,
@@ -774,7 +791,8 @@ fn cargo_command(
     if immediate || tools.esp || tools.sim {
         flags.push("-Zunstable-options".into());
     }
-    if env::var("NXRS_NUTTX_DIAGNOSTIC_UNWIND").as_deref() == Ok("1") {
+    let diagnostic_unwind = env::var("NXRS_NUTTX_DIAGNOSTIC_UNWIND").as_deref() == Ok("1");
+    if diagnostic_unwind {
         flags.extend(["-C".into(), "force-unwind-tables=yes".into()]);
     }
     let mut cargo = tools.command(tools.cargo.to_str().ok_or("cargo path UTF-8")?);
@@ -794,10 +812,47 @@ fn cargo_command(
             "CARGO_PROFILE_RELEASE_LTO",
             if size { "fat" } else { "false" },
         )
-        .env("CARGO_PROFILE_RELEASE_DEBUG", if size && p.diagnostics()?.is_none() { "0" } else { "1" })
+        .env(
+            "CARGO_PROFILE_RELEASE_DEBUG",
+            if size && !options.panic_diagnostics && !diagnostic_unwind && p.diagnostics()?.is_none() { "0" } else { "1" },
+        )
         .env("CARGO_PROFILE_RELEASE_STRIP", "none")
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"));
+    if size {
+        // Cargo owns workspace discovery, including detached applications. Fill
+        // only missing base release settings; explicit settings and package
+        // overrides continue to control speed-sensitive code.
+        let workspace = output(
+            tools.command(tools.cargo.to_str().ok_or("cargo path UTF-8")?)
+                .current_dir(root)
+                .args(["locate-project", "--workspace", "--message-format", "plain", "--manifest-path"])
+                .arg(dunce::simplified(&app.manifest)),
+        )?;
+        let manifest = crate::profile::manifest(Path::new(workspace.trim()))?;
+        let release = &manifest["profile"]["release"];
+        let inherited = |name: &str| env::var_os(name).is_some();
+        if !size_release_defaults(release, &Value::Null, inherited).is_empty() {
+            // Query Cargo's merged configuration too. This respects release
+            // settings in .cargo/config.toml and explicit --config inputs.
+            let mut query = tools.command(tools.cargo.to_str().ok_or("cargo path UTF-8")?);
+            query.current_dir(root).args([
+                "-Zunstable-options", "config", "get", "--format=json-value", "profile.release",
+            ]);
+            if let Some(config) = env::var_os("NXRS_CARGO_CONFIG") {
+                query.arg("--config").arg(config);
+            }
+            let result = query.output().map_err(|e| e.to_string())?;
+            let configured = if result.status.success() {
+                serde_json::from_slice(&result.stdout).map_err(|e| e.to_string())?
+            } else if String::from_utf8_lossy(&result.stderr).contains("config value `profile.release` is not set") {
+                Value::Null
+            } else {
+                return Err("could not read Cargo release configuration".into());
+            };
+            cargo.envs(size_release_defaults(release, &configured, inherited));
+        }
+    }
     if tools.esp || tools.sim {
         cargo.arg("-Zjson-target-spec");
     }
@@ -2182,20 +2237,20 @@ mod tests {
         let defaults = Options::default();
         assert_eq!(
             size_policy(&Value::Null, target, &defaults).unwrap(),
-            (false, false)
-        );
-        let optimized = json!({"size-optimized": true});
-        assert_eq!(
-            size_policy(&optimized, target, &defaults).unwrap(),
             (true, true)
         );
         assert_eq!(
-            size_policy(&optimized, arm, &defaults).unwrap(),
+            size_policy(&Value::Null, arm, &defaults).unwrap(),
             (true, false)
+        );
+        let disabled = json!({"size-optimized": false});
+        assert_eq!(
+            size_policy(&disabled, target, &defaults).unwrap(),
+            (false, false)
         );
         let compact = json!({"size-optimized": true, "compact-inlining": true});
         assert!(size_policy(&compact, arm, &defaults).is_err());
-        assert!(size_policy(&json!({"compact-inlining": true}), target, &defaults).is_err());
+        assert!(size_policy(&json!({"size-optimized": false, "compact-inlining": true}), target, &defaults).is_err());
         assert!(size_policy(&json!({"compact-inlining": "true"}), target, &defaults).is_err());
 
         let cli_size = Options {
@@ -2206,6 +2261,7 @@ mod tests {
             size_policy(&Value::Null, target, &cli_size).unwrap(),
             (true, true)
         );
+        assert_eq!(size_policy(&disabled, target, &cli_size).unwrap(), (false, false));
         let cli = Options {
             size: true,
             compact_inlining: true,
@@ -2218,6 +2274,19 @@ mod tests {
             (true, false)
         );
         assert_eq!(size_policy(&standard, target, &cli).unwrap(), (true, false));
+    }
+
+    #[test]
+    fn size_release_defaults_respect_explicit_cargo_settings() {
+        assert_eq!(size_release_defaults(&Value::Null, &Value::Null, |_| false), vec![
+            ("CARGO_PROFILE_RELEASE_OPT_LEVEL", "z"),
+            ("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1"),
+        ]);
+        assert_eq!(size_release_defaults(&json!({"opt-level": 3}), &Value::Null, |_| false), vec![
+            ("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1"),
+        ]);
+        assert!(size_release_defaults(&Value::Null, &json!({"codegen-units": 8}), |name|
+            name == "CARGO_PROFILE_RELEASE_OPT_LEVEL").is_empty());
     }
 
     #[test]
