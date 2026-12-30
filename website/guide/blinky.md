@@ -30,15 +30,12 @@ name = "blinky"
 version = "0.1.0"
 edition = "2024"
 
-[package.metadata.nxrs]
-required-capabilities = ["led"]
-
 [dependencies]
-nxrs-led = { path = "../../hal/led" }
+nxrs-led.workspace = true
 ```
 
-- `nxrs-led` is an ordinary Cargo dependency. Its Rust library name is `led`.
-- `required-capabilities` tells the firmware builder that this application needs an LED provider. The build fails if the selected profile lacks that binding.
+- `nxrs-led.workspace = true` inherits the LED dependency from the [workspace manifest](../../Cargo.toml). Its Rust library name is `led`.
+- NXRS discovers the HAL through the Cargo dependency graph. The selected profile supplies the device provider.
 - The package name also supplies the default firmware command, `blinky`. For the default entry settings, see [application entry metadata](../../docs/build-system.md#configuration-and-ownership).
 
 ## 3. Write the application
@@ -80,7 +77,7 @@ fn blink(leds: &mut impl Led) -> Result<(), DeviceError> {
 }
 ```
 
-The application performs three blinks and returns with the LED off.
+The application performs three blinks and returns with the LED off. If the selected profile has no LED provider, `led::open()` returns `DeviceError::Unsupported` and `main` propagates that error.
 
 | Operation | Purpose |
 | --- | --- |
@@ -125,7 +122,7 @@ From `app/blinky`, run `cd ../..` to return to the NXRS checkout and prepare the
 cargo nxrs build --target esp32s3_qemu_led_mock
 ```
 
-The existing [LED mock profile](../../tests/profiles/esp32s3-qemu-led-mock.toml) builds an ESP32-S3 firmware image and selects the simulated LED. NXRS resolves the current manifest, validates its required capability and invokes the target compiler. The application source remains the same as the host build.
+The existing [LED mock profile](../../tests/profiles/esp32s3-qemu-led-mock.toml) builds an ESP32-S3 firmware image and selects the simulated LED. NXRS resolves the manifest and selected profile, then invokes the target compiler. The application source remains the same as the host build.
 
 The image is in the workspace’s `target/build/` directory. Boot it from `app/blinky`:
 

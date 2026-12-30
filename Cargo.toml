@@ -165,6 +165,9 @@ device-catalogue = "platform/device"
 edition = "2021"
 version = "0.1.0"
 
+[workspace.dependencies]
+nxrs-led = { path = "hal/led" }
+
 [patch.crates-io]
 # TensorFlow-compatible SAME padding and equivalent Rust convolution reductions;
 # provenance and regression witnesses are recorded under upstream/microflow. The macro compiler

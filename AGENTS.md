@@ -263,8 +263,9 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   with no selector for unbound capabilities; do not collapse OS names to `hardware`.
 - Cargo manifests declare component dependencies. The product profile selects
   hardware, providers and hardware-dependent build inputs. Use one app entry
-  path and use portable capability results to handle absent optional hardware.
-  Declare required capabilities and surface genuine initialization errors.
+  path and handle unsupported hardware and initialization failures through
+  portable capability results. Declare `required-capabilities` only when a
+  product needs build-time rejection of profiles lacking a binding.
   Keep Cargo features to a minimum. Reserve additive features for independent
   software functionality, formats, algorithms, driver implementations and
   diagnostics at the owning module boundary. Product-controlled implementation
