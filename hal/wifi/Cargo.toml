@@ -8,9 +8,6 @@ build = "../../tools/build-support/cargo/capability.rs"
 probe = []
 managed = ["messaging/channels"]
 
-[lib]
-name = "wifi"
-
 [dependencies]
 cfg-if = "=1.0.5"
 radio-types = { path = "../../shared/radio-types" }

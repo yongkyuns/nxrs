@@ -3,9 +3,6 @@ name = "health"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-name = "health"
-
 [features]
 sources = ["dep:messaging", "dep:ppg", "dep:temperature"]
 

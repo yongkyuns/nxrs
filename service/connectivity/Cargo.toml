@@ -3,9 +3,6 @@ name = "connectivity"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-name = "connectivity"
-
 [package.metadata.nxrs.profile-features]
 wifi = { feature = "wifi", consumer-feature = "ip" }
 cellular = { feature = "cellular", consumer-feature = "ip" }

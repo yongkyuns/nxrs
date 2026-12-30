@@ -25,4 +25,3 @@ required-capabilities = ["imu", "gnss"]
 [package.metadata.nxrs.firmware]
 command = "motion_replay"
 stack-size = 24576
-priority = 100

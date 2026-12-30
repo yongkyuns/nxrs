@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
 
-[lib]
-name = "button"
-
 [package.metadata.nxrs]
 kind = "capability"
 platforms = ["nuttx"]

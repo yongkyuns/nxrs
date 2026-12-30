@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 build = "../../tools/detector-build-support/cargo.rs"
 
-[lib]
-name = "detector"
-
 [features]
 # Internal dependency inclusion, derived from the product profile by build tools.
 # Explicit selection is also supported for standalone HAL/model qualification.

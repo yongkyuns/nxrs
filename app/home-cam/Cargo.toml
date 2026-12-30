@@ -3,13 +3,6 @@ name = "home-cam"
 version.workspace = true
 edition.workspace = true
 
-[[bin]]
-name = "home-cam"
-path = "src/main.rs"
-
-[lib]
-name = "home_cam"
-
 [dependencies]
 connectivity = { path = "../../service/connectivity" }
 console = { path = "../../hal/console" }
@@ -31,7 +24,3 @@ wifi = { path = "../../hal/wifi" }
 
 [package.metadata.nxrs]
 required-capabilities = ["camera", "wifi", "tls", "settings", "console", "execution"]
-
-[package.metadata.nxrs.firmware]
-bin = "home-cam"
-command = "home_cam"

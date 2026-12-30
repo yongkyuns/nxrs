@@ -9,9 +9,6 @@ qualification-only = true
 required-capabilities = ["gnss"]
 
 [package.metadata.nxrs.firmware]
-bin = "device-composition-gnss"
-command = "device_composition_gnss"
-priority = 100
 stack-size = 8192
 
 [dependencies]

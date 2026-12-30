@@ -317,6 +317,8 @@ class ArchitectureTests(unittest.TestCase):
         platform = Path(self.packages['platform']['manifest_path']).parent
         (platform / 'src/main.rs').write_text('fn f(name: &str) { if name == "app" {} }')
         self.assertTrue(self.violations())
+        (platform / 'src/main.rs').write_text('fn f() { app_main(); }')
+        self.assertTrue(self.violations())
         (platform / 'src/main.rs').write_text('fn main() {}')
         script = platform / 'build.sh'
         script.write_text('exec build --app-manifest app/demo/Cargo.toml')
@@ -558,13 +560,14 @@ class PublicNamespaceTests(unittest.TestCase):
         root = SOURCE.parents[1]
         workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']
         names = set()
-        for member in workspace['members']:
-            path = Path(member)
+        members = {directory.relative_to(root) for pattern in workspace['members']
+                   for directory in root.glob(pattern) if directory.is_dir()}
+        for path in sorted(members):
             if path.parts[0] not in {'hal', 'service'}:
                 continue
             if CHECK.layer(path) == 'build-support':
                 continue
-            data = tomllib.loads((root / member / 'Cargo.toml').read_text())
+            data = tomllib.loads((root / path / 'Cargo.toml').read_text())
             name = data.get('lib', {}).get('name', data['package']['name'].replace('-', '_'))
             self.assertFalse(name.startswith('nxrs_'), name)
             self.assertNotIn(name, names)

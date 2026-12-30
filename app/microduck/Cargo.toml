@@ -4,13 +4,7 @@ version.workspace = true
 edition.workspace = true
 license = "MIT AND Apache-2.0"
 
-[lib]
-name = "microduck"
-
 [package.metadata.nxrs.firmware]
-bin = "microduck"
-command = "microduck"
-priority = 100
 # Initial reservation; the profile reports the measured stack high water.
 stack-size = 16384
 
@@ -23,10 +17,6 @@ os = { path = "../../os", features = ["probe"] }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
-
-[[bin]]
-name = "microduck"
-path = "src/main.rs"
 
 [[test]]
 name = "memory_qualification"

@@ -12,9 +12,6 @@ path = "src/main.rs"
 qualification-only = true
 
 [package.metadata.nxrs.firmware]
-bin = "microduck-dxl"
-command = "microduck_dxl"
-priority = 100
 stack-size = 8192
 
 [features]

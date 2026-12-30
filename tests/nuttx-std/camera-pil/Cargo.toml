@@ -14,5 +14,4 @@ camera = { path = "../../../hal/camera", features = ["software-jpeg"] }
 required-capabilities = ["camera", "wifi", "tls", "settings", "console", "execution"]
 
 [package.metadata.nxrs.firmware]
-bin = "nxrs-camera-pil"
 command = "home_cam"

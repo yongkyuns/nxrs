@@ -3,9 +3,6 @@ name = "media-recording"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-name = "media_recording"
-
 [features]
 # Explicit software functionality. Contract-only consumers need no Rust std.
 recording = []

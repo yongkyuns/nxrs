@@ -15,9 +15,6 @@ path = "src/main.rs"
 required-capabilities = ["ble", "console", "execution", "tls"]
 
 [package.metadata.nxrs.firmware]
-bin = "microduck-pil"
-command = "microduck_pil"
-priority = 100
 stack-size = 20480
 
 [dependencies]

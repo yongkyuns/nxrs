@@ -10,7 +10,3 @@ wifi = { path = "../../../hal/wifi" }
 [package.metadata.nxrs]
 required-capabilities = ["wifi"]
 qualification-only = true
-
-[[bin]]
-name = "nxrs-std-ssh"
-path = "src/main.rs"

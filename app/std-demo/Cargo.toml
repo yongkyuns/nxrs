@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 
 [package.metadata.nxrs.firmware]
-bin = "std-demo"
-command = "std_demo"
-priority = 100
 stack-size = 65536
 
 [features]
@@ -15,10 +12,6 @@ probe = []
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
-
-[[bin]]
-name = "std-demo"
-path = "src/main.rs"
 
 [[test]]
 name = "memory_qualification"

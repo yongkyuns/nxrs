@@ -7,9 +7,6 @@ build = "../../tools/build-support/cargo/resource.rs"
 [package.metadata.nxrs]
 kind = "native-resource"
 
-[lib]
-name = "pwm"
-
 [dependencies]
 embedded-hal = "=1.0.0"
 

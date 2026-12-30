@@ -395,12 +395,13 @@ def inspect_sources(metadata: dict, root: Path) -> list[str]:
         if package['id'] not in members or directory.relative_to(root).parts[0] != 'app':
             continue
         data = tomllib.loads((directory / 'Cargo.toml').read_text())
-        identities.update({directory.name, package['name']})
+        firmware = data.get('package', {}).get('metadata', {}).get('nxrs', {}).get('firmware', {})
+        bins = data.get('bin', [])
+        binary = firmware.get('bin', bins[0]['name'] if len(bins) == 1 else package['name'])
+        command = firmware.get('command', binary.replace('-', '_'))
+        identities.update({directory.name, package['name'], binary, command})
         app_directories.add(directory.name)
-        command = data.get('package', {}).get('metadata', {}).get('nxrs', {}).get('firmware', {}).get('command')
-        if command:
-            identities.add(command)
-            entry_symbols.add(command + "_main")
+        entry_symbols.add(command + "_main")
     platform_sources = [root / name for name in
                         ('platform', 'tools/build', 'tools/build-support', 'tools/detector-build-support')]
     for path in (path for directory in platform_sources for path in directory.rglob('*')):

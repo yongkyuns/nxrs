@@ -3,9 +3,6 @@ name = "ui"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-name = "ui"
-
 [dependencies]
 display = { path = "../../hal/display" }
 touch = { path = "../../hal/touch" }

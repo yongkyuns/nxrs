@@ -74,7 +74,7 @@ def blinky_sources() -> tuple[str, str]:
     checked = tomllib.loads((reference / 'Cargo.toml').read_text())
     published = tomllib.loads(manifest)
     sdk = tomllib.loads((ROOT / 'Cargo.toml').read_text())
-    if 'hal/led' not in sdk['workspace']['members']:
+    if not any(ROOT / 'hal/led' in ROOT.glob(pattern) for pattern in sdk['workspace']['members']):
         raise ValueError('LED must be a workspace member')
     reference_workspace = checked.pop('workspace')
     if reference_workspace['package'] != sdk['workspace']['package']:
@@ -102,11 +102,15 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     for member in ('hal/led', 'tools/build-support'):
         shutil.copytree(ROOT / member, workspace / member,
                         ignore=shutil.ignore_patterns("target", ".git"))
-    (workspace / 'Cargo.toml').write_text(
-        '[workspace]\nmembers = ["hal/led", "tools/build-support"]\nresolver = "2"\n\n[workspace.package]\n'
+    workspace_manifest = workspace / 'Cargo.toml'
+    workspace_manifest.write_text(
+        '[workspace]\nmembers = ["app/*", "hal/*", "tools/build-support"]\nresolver = "2"\n\n[workspace.package]\n'
         f'edition = {json.dumps(defaults["edition"])}\nversion = {json.dumps(defaults["version"])}\n')
+    original_workspace = workspace_manifest.read_bytes()
     run(shlex.split(block('blinky.md', 'blinky-create', 'sh')), workspace, env)
     run(command('blinky.md', 'blinky-add', project), project, env)
+    if workspace_manifest.read_bytes() != original_workspace:
+        raise ValueError('Cargo did not discover Blinky through the workspace glob')
     manifest_path = project / 'Cargo.toml'
     generated = tomllib.loads(manifest_path.read_text())
     # Cargo adds a version requirement even for local workspace members.

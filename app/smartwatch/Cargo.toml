@@ -7,9 +7,6 @@ edition.workspace = true
 required-capabilities = ["display"]
 
 [package.metadata.nxrs.firmware]
-bin = "smartwatch"
-command = "smartwatch"
-priority = 100
 stack-size = 12288
 
 [dependencies]
@@ -28,7 +25,3 @@ flash = { path = "../../hal/flash" }
 recording = { path = "../../service/recording" }
 settings = { path = "../../hal/settings" }
 tls = { path = "../../shared/tls", features = ["pairing"] }
-
-[[bin]]
-name = "smartwatch"
-path = "src/main.rs"

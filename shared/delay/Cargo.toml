@@ -3,8 +3,5 @@ name = "delay"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-name = "delay"
-
 [dependencies]
 embedded-hal = "=1.0.0"
