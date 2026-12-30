@@ -107,14 +107,35 @@ impl<const N: usize> Default for Text<N> {
 
 impl<const N: usize> fmt::Write for Text<N> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        let end = self.len.checked_add(text.len()).ok_or(fmt::Error)?;
-        self.bytes
-            .get_mut(self.len..end)
-            .ok_or(fmt::Error)?
-            .copy_from_slice(text.as_bytes());
-        self.len = end;
-        Ok(())
+        append(&mut self.bytes, &mut self.len, text)
     }
+
+    fn write_char(&mut self, value: char) -> fmt::Result {
+        if value.is_ascii() {
+            *self.bytes.get_mut(self.len).ok_or(fmt::Error)? = value as u8;
+            self.len += 1;
+            return Ok(());
+        }
+        append_char(&mut self.bytes, &mut self.len, value)
+    }
+}
+
+// Keep direct string writes specialized to the buffer capacity. UTF-8 encoding
+// is independent of that capacity and can share one compiled implementation.
+#[inline(always)]
+fn append(bytes: &mut [u8], len: &mut usize, text: &str) -> fmt::Result {
+    let end = len.checked_add(text.len()).ok_or(fmt::Error)?;
+    bytes
+        .get_mut(*len..end)
+        .ok_or(fmt::Error)?
+        .copy_from_slice(text.as_bytes());
+    *len = end;
+    Ok(())
+}
+
+#[inline(never)]
+fn append_char(bytes: &mut [u8], len: &mut usize, value: char) -> fmt::Result {
+    append(bytes, len, value.encode_utf8(&mut [0; 4]))
 }
 
 impl<const N: usize> AsRef<[u8]> for Text<N> {
@@ -175,6 +196,11 @@ mod tests {
         assert_eq!(text.bytes(), "é".as_bytes());
         text.write_char('!').unwrap();
         assert_eq!(text.bytes(), "é!".as_bytes());
+        let mut text = Text::<5>::new();
+        text.write_char('💡').unwrap();
+        assert!(text.write_char('é').is_err());
+        text.write_char('!').unwrap();
+        assert_eq!(text.bytes(), "💡!".as_bytes());
     }
 
     #[test]
