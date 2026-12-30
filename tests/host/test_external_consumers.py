@@ -147,10 +147,10 @@ class ExternalConsumerTests(unittest.TestCase):
         lock = (directory / "Cargo.lock").read_bytes()
         for capability, other in (("imu", "gnss"), ("gnss", "imu")):
             tree = command("tree", "--offline", "--locked", "-e", "normal",
-                           "-p", capability).stdout
-            for excluded in (other, "navigation",
-                             "telemetry", "sensor_fusion", "stack-algebra"):
-                self.assertNotIn(excluded, tree)
+                           "--prefix", "none", "--format", "{p}", "-p", capability).stdout
+            packages = {line.split()[0] for line in tree.splitlines() if line.strip()}
+            for excluded in (other, "navigation", "telemetry", "sensor_fusion", "stack-algebra"):
+                self.assertNotIn(excluded, packages)
         generic = command("tree", "--offline", "--locked", "-e", "normal",
                           "-p", "telemetry", "--no-default-features").stdout
         self.assertEqual(len(generic.strip().splitlines()), 1, generic)
