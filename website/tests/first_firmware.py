@@ -19,7 +19,8 @@ import tempfile
 import time
 
 from check_examples import (BLINKY_BUILD_DIR, ROOT, command, create_blinky_project,
-                            create_project, environment, install_frontend, phases, run, run_blinky_host)
+                            create_project, environment, install_frontend, phases, run, run_blinky_host,
+                            validate_blinky_output)
 
 sys.path.insert(0, str(ROOT / 'tests'))
 from rtos_harness.nuttx import verify_identity
@@ -44,7 +45,9 @@ def validate_response(text: str, sent: str, expected: str) -> None:
     # Accept only that exact echo; keep application output and raw logs intact.
     if lines and lines[0] in (sent, '\x1b[K' + sent):
         lines.pop(0)
-    if lines != expected.splitlines():
+    if sent == 'blinky':
+        validate_blinky_output('\n'.join(lines), expected)
+    elif lines != expected.splitlines():
         raise ValueError(f'{sent!r}: expected {expected.splitlines()!r}, got {lines!r}')
 
 
