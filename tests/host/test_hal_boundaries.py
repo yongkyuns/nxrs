@@ -243,7 +243,7 @@ class HalBoundariesTests(unittest.TestCase):
         manifest = tomllib.loads((ROOT / "platform/device/Cargo.toml").read_text())
         for target in manifest.get("target", {}).values():
             for dependency in target.get("dependencies", {}).values():
-                if isinstance(dependency, dict) and dependency.get("path", "").startswith("../../driver/"):
+                if isinstance(dependency, dict) and dependency.get("path", "").startswith("../../"):
                     directory = (ROOT / "platform/device" / dependency["path"]).resolve()
                     for source in (directory / "Cargo.toml", directory / "bindings.toml"):
                         if source.is_file():
@@ -396,8 +396,8 @@ def wiring_errors(root, selector):
 
 def capabilities(root):
     workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']
-    for member in workspace['members']:
-        directory = root / member
+    directories = {directory for pattern in workspace['members'] for directory in root.glob(pattern) if directory.is_dir()}
+    for directory in sorted(directories):
         manifest = tomllib.loads((directory / 'Cargo.toml').read_text())
         metadata = manifest.get('package', {}).get('metadata', {}).get('nxrs', {})
         if metadata.get('kind') == 'capability':
@@ -450,7 +450,7 @@ class WiringNegativeControls(unittest.TestCase):
     def test_inventory_follows_workspace_metadata_not_a_named_hal_list(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'Cargo.toml').write_text('[workspace]\nmembers=["hal/new-device","shared/native-support","shared/data"]\n')
+            (root / 'Cargo.toml').write_text('[workspace]\nmembers=["hal/*","shared/*"]\n')
             for name, metadata in [('hal/new-device', '[package.metadata.nxrs]\nkind="capability"\n'), ('shared/native-support', '[package.metadata.nxrs]\nkind="capability"\n'), ('shared/data', '')]:
                 path = root / name
                 path.mkdir(parents=True)

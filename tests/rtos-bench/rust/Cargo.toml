@@ -7,7 +7,6 @@ build = "build.rs"
 [package.metadata.nxrs.firmware]
 bin = "rt-bench"
 command = "rt_bench"
-priority = 100
 stack-size = 65536
 
 [dependencies]

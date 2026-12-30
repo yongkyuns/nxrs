@@ -9,7 +9,6 @@ qualification-only = true
 required-capabilities = ["button", "led"]
 
 [package.metadata.nxrs.firmware]
-command = "button_capture"
 stack-size = 8192
 
 [dependencies]

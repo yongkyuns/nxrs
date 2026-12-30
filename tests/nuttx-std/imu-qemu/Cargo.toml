@@ -17,9 +17,6 @@ qualification-only = true
 required-capabilities = ["imu"]
 
 [package.metadata.nxrs.firmware]
-bin = "imu-qemu"
-command = "imu_qemu"
-priority = 100
 stack-size = 16384
 
 [[bin]]

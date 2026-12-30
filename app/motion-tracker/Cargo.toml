@@ -8,14 +8,7 @@ required-capabilities = ["imu", "gnss"]
 diagnostic-features = ["probe"]
 
 [package.metadata.nxrs.firmware]
-bin = "motion-tracker"
-command = "motion_tracker"
-priority = 100
 stack-size = 24576
-
-[[bin]]
-name = "motion-tracker"
-path = "src/main.rs"
 
 [features]
 probe = ["navigation/probe"]

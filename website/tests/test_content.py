@@ -97,7 +97,8 @@ class ContentTests(unittest.TestCase):
             self.assertTrue((ROOT / (name if name in sources else 'docs/' + name)).is_file(), name)
 
     def test_firmware_coverage_matrix_matches_workspace_inventory(self):
-        members = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['members']
+        patterns = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['members']
+        members = {path.relative_to(ROOT).as_posix() for pattern in patterns for path in ROOT.glob(pattern) if path.is_dir()}
         matrix = (ROOT / 'docs/test-coverage.md').read_text()
         for directory, heading in (
             ('driver', 'Drivers'), ('hal', 'HALs'),

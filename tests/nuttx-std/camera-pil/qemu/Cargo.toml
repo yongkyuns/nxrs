@@ -20,5 +20,4 @@ media-stream = { path = "../../../../service/media-stream" }
 required-capabilities = ["camera"]
 
 [package.metadata.nxrs.firmware]
-bin = "nxrs-camera-pil-qemu"
 command = "cam_pil_qemu"

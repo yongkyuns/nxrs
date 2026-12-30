@@ -18,7 +18,6 @@ required-capabilities = ["imu"]
 [package.metadata.nxrs.firmware]
 bin = "imu-qualification"
 command = "imu_qualification"
-priority = 100
 stack-size = 32768
 
 [[bin]]

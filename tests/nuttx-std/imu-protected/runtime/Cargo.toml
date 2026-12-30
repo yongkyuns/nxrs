@@ -11,9 +11,6 @@ acquisition = { path = "../../../../shared/acquisition" }
 qualification-only = true
 
 [package.metadata.nxrs.firmware]
-bin = "protected-runtime-witness"
-command = "protected_runtime_witness"
-priority = 100
 stack-size = 8192
 
 [[bin]]

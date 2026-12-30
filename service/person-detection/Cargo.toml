@@ -3,9 +3,6 @@ name = "person-detection"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-name = "person_detection"
-
 [features]
 default = ["inference"]
 inference = ["dep:detector"]

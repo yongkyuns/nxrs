@@ -7,9 +7,6 @@ edition.workspace = true
 required-capabilities = ["imu"]
 
 [package.metadata.nxrs.firmware]
-bin = "dual-imu-demo"
-command = "dual_imu_demo"
-priority = 100
 stack-size = 65536
 
 [dependencies]
@@ -17,7 +14,3 @@ device = { path = "../../platform/device", features = ["imu"] }
 navigation = { path = "../../service/navigation" }
 imu = { path = "../../hal/imu" }
 messaging = { path = "../../shared/messaging" }
-
-[[bin]]
-name = "dual-imu-demo"
-path = "src/main.rs"

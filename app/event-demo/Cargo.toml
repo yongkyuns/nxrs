@@ -7,9 +7,6 @@ edition.workspace = true
 required-capabilities = ["imu", "gnss"]
 
 [package.metadata.nxrs.firmware]
-bin = "event-demo"
-command = "event_demo"
-priority = 100
 stack-size = 65536
 
 [dependencies]
@@ -18,7 +15,3 @@ navigation = { path = "../../service/navigation" }
 imu = { path = "../../hal/imu" }
 messaging = { path = "../../shared/messaging" }
 gnss = { path = "../../hal/gnss" }
-
-[[bin]]
-name = "event-demo"
-path = "src/main.rs"

@@ -10,7 +10,6 @@ qualification-only = true
 [package.metadata.nxrs.firmware]
 bin = "cq-scale"
 command = "cq_scale"
-priority = 100
 stack-size = 8192
 
 [target.'cfg(not(target_os = "nuttx"))'.dependencies]

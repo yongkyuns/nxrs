@@ -3,9 +3,6 @@ name = "media-stream"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-name = "media_stream"
-
 [features]
 default = ["server"]
 server = ["dep:camera"]

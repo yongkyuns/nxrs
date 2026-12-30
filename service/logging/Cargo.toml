@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 build = "../../tools/protobuf-codegen/cargo/encode_telemetry.rs"
 
-[lib]
-name = "logging"
-
 [features]
 telemetry = ["dep:micropb", "dep:arrayvec", "dep:nxrs-protobuf-codegen"]
 

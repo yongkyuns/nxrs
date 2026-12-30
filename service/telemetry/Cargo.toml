@@ -3,9 +3,6 @@ name = "telemetry"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-name = "telemetry"
-
 [features]
 default = []
 queued-logs = ["dep:messaging"]

@@ -8,9 +8,6 @@ publish = false
 [package.metadata.nxrs]
 kind = "native-resource"
 
-[lib]
-name = "acquisition"
-
 [features]
 probe = ["dep:embedded-hal"]
 playback = []

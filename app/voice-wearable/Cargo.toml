@@ -7,16 +7,7 @@ edition.workspace = true
 required-capabilities = ["audio", "button", "led", "battery", "flash", "settings"]
 
 [package.metadata.nxrs.firmware]
-bin = "voice-wearable"
-command = "voice_wearable"
 stack-size = 24576
-
-[[bin]]
-name = "voice-wearable"
-path = "src/main.rs"
-
-[lib]
-name = "voice_wearable"
 
 [dependencies]
 audio = { path = "../../hal/audio" }

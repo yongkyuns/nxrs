@@ -24,15 +24,15 @@ _SPEC.loader.exec_module(PLATFORM_CONFIG)
 # An independent expected inventory, not discovery using the frontend under test.
 # Keep exact equality so missing, duplicate and unexpected apps cannot pass.
 FIRMWARE_APPS = {
-    "home-cam": ("home-cam", "home-cam", "home_cam"),
-    "motion-tracker": ("motion-tracker", "motion-tracker", "motion_tracker"),
-    "microduck": ("microduck", "microduck", "microduck"),
-    "smartwatch": ("smartwatch", "smartwatch", "smartwatch"),
-    "voice-wearable": ("voice-wearable", "voice-wearable", "voice_wearable"),
-    "event-demo": ("event-demo", "event-demo", "event_demo"),
-    "dual-imu-demo": ("dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
-    "std-demo": ("std-demo", "std-demo", "std_demo"),
-    "ao-stress": ("ao-stress", "ao-stress", "ao_stress"),
+    "home-cam": ("home-cam", "home-cam", "home_cam", 32768),
+    "motion-tracker": ("motion-tracker", "motion-tracker", "motion_tracker", 24576),
+    "microduck": ("microduck", "microduck", "microduck", 16384),
+    "smartwatch": ("smartwatch", "smartwatch", "smartwatch", 12288),
+    "voice-wearable": ("voice-wearable", "voice-wearable", "voice_wearable", 24576),
+    "event-demo": ("event-demo", "event-demo", "event_demo", 65536),
+    "dual-imu-demo": ("dual-imu-demo", "dual-imu-demo", "dual_imu_demo", 65536),
+    "std-demo": ("std-demo", "std-demo", "std_demo", 65536),
+    "ao-stress": ("ao-stress", "ao-stress", "ao_stress", 65536),
 }
 def firmware_profiles():
     paths = [*PLATFORMS.glob("**/profile.toml"), *PLATFORMS.glob("**/profiles/*.toml"),
@@ -132,18 +132,6 @@ class FirmwareFrontendTests(unittest.TestCase):
             text=True,
             timeout=60,
         )
-
-    def test_firmware_apps_keep_build_metadata_in_cargo(self):
-        for app, (package, binary, command) in FIRMWARE_APPS.items():
-            with self.subTest(app=app):
-                manifest = ROOT / "app" / app / "Cargo.toml"
-                data = tomllib.loads(manifest.read_text())
-                self.assertEqual(data["package"]["name"], package)
-                firmware = data["package"]["metadata"]["nxrs"]["firmware"]
-                self.assertEqual(firmware["bin"], binary)
-                self.assertEqual(firmware["command"], command)
-                self.assertGreater(firmware.get("priority", 100), 0)
-                self.assertGreater(firmware.get("stack-size", 32768), 0)
 
     def test_emulator_profiles_reuse_native_device_composition(self):
         physical = "esp32s3-devkit-imu-qualification"
@@ -904,7 +892,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError) as failure:
             self.cargo_firmware("build", "voice_wearable-nrf5340_dk", "--dry-run")
         self.assertIn("missing required capability", failure.exception.stderr)
-        for app,(package,binary,command) in FIRMWARE_APPS.items():
+        for app, (package, binary, command, stack) in FIRMWARE_APPS.items():
             output = json.loads(self.cargo_firmware(
                 "build", app.replace("-", "_") + "-" + profiles.get(app, "pico2-mock").replace("-", "_"), "--dry-run",
             ).stdout)
@@ -912,6 +900,9 @@ class FirmwareFrontendTests(unittest.TestCase):
             self.assertEqual(output["bin"],binary)
             self.assertEqual(output["command"],command)
             self.assertEqual(output["backend"],"nuttx")
+            entry = output["deployment"]["resource-budgets"]["registered-command"]
+            self.assertEqual(entry["priority"], 100)
+            self.assertEqual(entry["stack-bytes"], stack)
         watch = json.loads(self.cargo_firmware("build", "smartwatch-nrf5340", "--dry-run").stdout)
         explicit = json.loads(self.cargo_firmware(
             "build", "--app", "smartwatch", "--profile", "nrf5340-dk-smartwatch", "--dry-run",

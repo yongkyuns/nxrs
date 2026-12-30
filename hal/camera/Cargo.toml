@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
 
-[lib]
-name = "camera"
-
 [features]
 # Explicit software functionality, not an OS or hardware-provider selection.
 # No defaults: contract-only and physical-camera consumers need no file replay.

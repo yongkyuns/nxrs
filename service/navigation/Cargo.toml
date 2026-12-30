@@ -4,9 +4,6 @@ version.workspace = true
 edition.workspace = true
 build = "../../tools/protobuf-codegen/cargo/encode_telemetry.rs"
 
-[lib]
-name = "navigation"
-
 [features]
 default = ["fusion"]
 fusion = ["dep:sensor_fusion", "dep:stack-algebra"]

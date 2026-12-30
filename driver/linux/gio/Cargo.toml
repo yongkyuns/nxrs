@@ -6,9 +6,6 @@ edition.workspace = true
 publish = false
 links = "nxrs_linux_gio"
 
-[lib]
-name = "linux_gio"
-
 [features]
 # Additive clients identify the Cargo edges that actually consume this helper.
 wifi = []
