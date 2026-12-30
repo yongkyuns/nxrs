@@ -2,6 +2,7 @@
 extends = "m5stack-cores3-gnss"
 overlays = ["dual-imu-battery.overlay.toml"]
 cpus = 2
+iram-layout = "platform/nuttx/esp32s3/linker/esp32s3-navigation-numerics.ld"
 hal = { wifi = "nuttx", display = "nuttx", touch = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx", battery = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx", console = "nuttx", syslog = "nuttx", time = "nuttx" }
 
 [console]
