@@ -103,7 +103,7 @@ The command will be:
 cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock
 ```
 
-Run it after installing the tools in that chapter. `cargo nxrs` is an alias provided by the NXRS checkout. Its `--manifest-path` selects your external source package; `--profile` selects the target configuration. The build compiles the application, its Rust standard library, and NuttX into one target image.
+Run it after installing the tools in that chapter. `cargo nxrs` is an alias provided by the NXRS checkout. Its `--manifest-path` selects your external source package, and `--target` selects the target configuration. The build compiles the application, its Rust standard library, and NuttX into one target image.
 
 The [build reference](../../docs/build-system.md#external-applications-and-package-boundaries) covers external workspaces and SDK-root selection in more detail.
 

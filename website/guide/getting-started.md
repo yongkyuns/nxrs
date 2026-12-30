@@ -14,7 +14,7 @@ Install [Git](https://git-scm.com/install/) and [Rust through rustup](https://ru
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
 - **Windows:** Visual Studio C++ Build Tools with the Rust MSVC toolchain.
 
-The first host program only needs the tools above. Install Python and the ESP32-S3 tools when you reach [Prepare Ubuntu](firmware.md#prepare-ubuntu).
+The first host program needs only these tools and has no Cargo library dependencies. For firmware builds, [Prepare Ubuntu](firmware.md#prepare-ubuntu) installs the pinned native sources, ESP32-S3 toolchain and Python packages. Repository Python checks require Python 3.11 or newer. The Ubuntu tutorial uses Python 3.12.
 
 ## Get the NXRS source
 
@@ -24,7 +24,7 @@ cd nxrs
 rustup show
 ```
 
-`rustup show` lists the active toolchain. Check that it matches `rust-toolchain.toml` in the checkout. Keep the terminal in the NXRS root so Cargo uses that toolchain. The next guide creates your program in an unused sibling directory, `../my-firmware`. Initialize the NuttX submodules later, during target setup.
+The checkout selects the Rust and Cargo version specified in [rust-toolchain.toml](../../rust-toolchain.toml) through rustup. Check the active version with `rustup show`. The repository’s [Cargo.lock](../../Cargo.lock) pins the resolved Rust library dependencies for `--locked` builds. Keep the terminal in the NXRS root so Cargo uses the pinned toolchain. The next guide creates your program in an unused sibling directory, `../my-firmware`. Initialize the NuttX submodules later, during target setup.
 
 ## Create and run your application
 
