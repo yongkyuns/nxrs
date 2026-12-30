@@ -1,11 +1,16 @@
 # Engineering documentation
 
-Start with [the user guide](../website/guide/start-here.md) for the learning path,
-[configuration and building](../website/guide/profiles.md) for everyday development,
-or the [Rust API catalog](../website/api.md) for types and methods.
-[Execution models and tradeoffs](../website/guide/design-tradeoffs.md) explains how
-NXRS relates to NuttX, Zephyr, FreeRTOS and Embassy. The references
-below describe the current contracts and the evidence needed to change them.
+Use these references when implementing or reviewing firmware, integrating a
+new target, or reproducing a measurement. Start with the guide that matches
+your task.
+
+| Start here | What you need |
+| --- | --- |
+| 🧭 [User guide](../website/guide/start-here.md) | Application tutorials and architectural concepts |
+| 🛠️ [Configure and build](../website/guide/profiles.md) | Target selection, profiles and overlays |
+| 📚 [Rust API catalog](../website/api.md) | Public types, interfaces and methods |
+| 🧪 [Testing and qualification](../website/guide/testing.md) | Test environments, troubleshooting and measurement |
+| 📊 [Execution models and tradeoffs](../website/guide/design-tradeoffs.md) | Deployment choices and measured RTOS comparisons |
 
 <span id="framework-and-development"></span>
 

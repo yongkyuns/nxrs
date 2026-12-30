@@ -39,7 +39,7 @@
       <p class="lead">NXRS is an independent, experimental firmware development environment for embedded systems using Rust’s standard library.</p>
       <p>Build ordinary Cargo applications with reusable services and hardware capabilities. Profiles select the target and device bindings, so application code can be shared across supported boards and host tests.</p>
       <div class="actions">
-        <a class="button primary" href="{{ url('guide/getting-started/') }}">Get started <span aria-hidden="true">→</span></a>
+        <a class="button primary" href="{{ url('guide/getting-started/') }}"><span aria-hidden="true">🚀</span> Get started</a>
         <a class="button secondary" href="{{ url('guide/overview/') }}">Architecture overview</a>
       </div>
     </div>
@@ -50,9 +50,9 @@
     <h2 id="approach-title">Develop, configure, qualify</h2>
     <p class="section-intro">Follow the application’s dependencies from its Rust entry point to the RTOS and connected devices.</p>
     <div class="path-grid path-grid--three">
-      <a href="{{ url('guide/overview/') }}"><strong>Write portable Rust</strong><p>Use ordinary Rust APIs, reusable services and hardware capability interfaces.</p></a>
-      <a href="{{ url('guide/profiles/') }}"><strong>Compose the hardware</strong><p>Profiles select drivers, native configuration, named devices and resources.</p></a>
-      <a href="{{ url('guide/testing/') }}"><strong>Validate the behavior</strong><p>Exercise the application on a host, in firmware emulation and on physical hardware.</p></a>
+      <a href="{{ url('guide/overview/') }}"><strong><span class="task-icon" aria-hidden="true">🧭</span>Write portable Rust</strong><p>Use ordinary Rust APIs, reusable services and hardware capability interfaces.</p></a>
+      <a href="{{ url('guide/profiles/') }}"><strong><span class="task-icon" aria-hidden="true">🛠️</span>Compose the hardware</strong><p>Profiles select drivers, native configuration, named devices and resources.</p></a>
+      <a href="{{ url('guide/testing/') }}"><strong><span class="task-icon" aria-hidden="true">🧪</span>Validate the behavior</strong><p>Exercise the application on a host, in firmware emulation and on physical hardware.</p></a>
     </div>
   </section>
 
@@ -89,8 +89,8 @@
       <a class="text-link" href="{{ url('guide/examples/') }}">All examples <span aria-hidden="true">→</span></a>
     </div>
     <div class="path-grid path-grid--four">
-      {% for key, label, detail in [('motion-tracker', 'Motion Tracker', 'Recorded sensor playback and paired navigation.'), ('home-cam', 'Home Cam', 'Camera capture, encoding and the live viewer.'), ('smartwatch', 'Smartwatch', 'Health data, gestures and paired controls.'), ('voice-wearable', 'Voice wearable', 'Recording, connectivity and voice interaction.')] %}
-      <a href="{{ url('guide/' ~ key ~ '/') }}"><strong>{{ label }}</strong><p>{{ detail }}</p></a>
+      {% for key, icon, label, detail in [('motion-tracker', '📍', 'Motion Tracker', 'Recorded sensor playback and paired navigation.'), ('home-cam', '📷', 'Home Cam', 'Camera capture, encoding and the live viewer.'), ('smartwatch', '⌚', 'Smartwatch', 'Health data, gestures and paired controls.'), ('voice-wearable', '🎙️', 'Voice wearable', 'Recording, connectivity and voice interaction.')] %}
+      <a href="{{ url('guide/' ~ key ~ '/') }}"><strong><span class="task-icon" aria-hidden="true">{{ icon }}</span>{{ label }}</strong><p>{{ detail }}</p></a>
       {% endfor %}
     </div>
   </section>
@@ -151,11 +151,11 @@
     {% if kind == 'reference-index' %}
     <article class="prose"><h1>Engineering reference</h1><p class="intro">Find where an interface belongs, what a target supports, or which measurements apply to your workload.</p><p>Use this reference when implementing or reviewing a component, checking target configuration or reproducing a measurement. The <a href="{{ url('guide/start-here/') }}">user guide</a> provides the development workflow and explains the architectural concepts.{% if has_api %} Look up public types and functions in the <a href="{{ url('api/') }}">Rust API reference</a>.{% endif %}</p>
       <table><thead><tr><th>Your question</th><th>Start here</th></tr></thead><tbody>
-        <tr><td>Where should my code belong?</td><td><a href="{{ url('reference/architecture/') }}">Architecture and ownership</a></td></tr>
-        <tr><td>Which settings and tools produced my image?</td><td><a href="{{ url('guide/profiles/#build-workflow-read-the-build-output') }}">Read the build output</a></td></tr>
-        <tr><td>How do delivery, RAM and deadlines compare?</td><td><a href="{{ url('guide/design-tradeoffs/') }}">Execution models and tradeoffs</a> · <a href="{{ url('reference/rtos-comparison/') }}">Same-board measurements</a></td></tr>
-        <tr><td>Will my application fit and meet its timing budget?</td><td><a href="{{ url('guide/performance/') }}">Performance and memory</a></td></tr>
-        <tr><td>What has actually been exercised?</td><td><a href="{{ url('guide/status/') }}">Current status and validation</a></td></tr>
+        <tr><td><span class="task-icon" aria-hidden="true">🧭</span>Where should my code belong?</td><td><a href="{{ url('reference/architecture/') }}">Architecture and ownership</a></td></tr>
+        <tr><td><span class="task-icon" aria-hidden="true">🛠️</span>Which settings and tools produced my image?</td><td><a href="{{ url('guide/profiles/#build-workflow-read-the-build-output') }}">Read the build output</a></td></tr>
+        <tr><td><span class="task-icon" aria-hidden="true">📊</span>How do delivery, RAM and deadlines compare?</td><td><a href="{{ url('guide/design-tradeoffs/') }}">Execution models and tradeoffs</a> · <a href="{{ url('reference/rtos-comparison/') }}">Same-board measurements</a></td></tr>
+        <tr><td><span class="task-icon" aria-hidden="true">🧪</span>Will my application fit and meet its timing budget?</td><td><a href="{{ url('guide/performance/') }}">Performance and memory</a></td></tr>
+        <tr><td><span class="task-icon" aria-hidden="true">📋</span>What has actually been exercised?</td><td><a href="{{ url('guide/status/') }}">Current status and validation</a></td></tr>
       </tbody></table>
       <nav aria-label="Reference topics">
         <ul class="reference-topics">
