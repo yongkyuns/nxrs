@@ -56,7 +56,7 @@ class SourceWorkflowTests(unittest.TestCase):
         project = Path(tempfile.gettempdir()).resolve() / 'blinky'
         self.assertEqual(block('blinky.md', 'blinky-create', 'sh').strip(), 'cargo new app/blinky')
         self.assertEqual(tomllib.loads(manifest)['dependencies']['led'],
-                         {'version': '0.1.0', 'path': '../../hal/led'})
+                         {'path': '../../hal/led'})
         self.assertEqual(command('blinky.md', 'blinky-create', project), ['cargo', 'new', str(project)])
         self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'led'])
         self.assertEqual(command('blinky.md', 'blinky-host', project), ['NXRS_PLATFORM=mock', 'cargo', 'run'])

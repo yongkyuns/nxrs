@@ -107,9 +107,13 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
         f'edition = {json.dumps(defaults["edition"])}\nversion = {json.dumps(defaults["version"])}\n')
     run(shlex.split(block('blinky.md', 'blinky-create', 'sh')), workspace, env)
     run(command('blinky.md', 'blinky-add', project), project, env)
-    generated = tomllib.loads((project / 'Cargo.toml').read_text())
-    if generated != tomllib.loads(manifest):
-        raise ValueError('cargo add did not generate the documented Blinky manifest')
+    manifest_path = project / 'Cargo.toml'
+    generated = tomllib.loads(manifest_path.read_text())
+    # Cargo adds a version requirement even for local workspace members.
+    version = generated['dependencies']['led'].pop('version', None)
+    if version not in (None, defaults['version']) or generated != tomllib.loads(manifest):
+        raise ValueError('cargo add did not generate the documented Blinky dependency')
+    manifest_path.write_text(manifest)
     (project / 'src/main.rs').write_text(source)
 
 

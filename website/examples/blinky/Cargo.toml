@@ -10,4 +10,4 @@ edition = "2021"
 version = "0.1.0"
 
 [dependencies]
-led = { version = "0.1.0", path = "../../../hal/led" }
+led = { path = "../../../hal/led" }

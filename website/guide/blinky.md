@@ -28,7 +28,7 @@ From `app/blinky`, add the LED crate with Cargo.
 cargo add led
 ```
 
-Cargo finds the dependency in the NXRS workspace and updates `Cargo.toml` for you. The package also inherits the workspace edition and version.
+Cargo finds the dependency in the NXRS workspace and updates `Cargo.toml` for you. The package also inherits the workspace edition and version. Cargo includes `version = "0.1.0"` in the generated entry. You can keep that requirement; the local path alone also selects the SDK crate. Here is the minimal equivalent manifest.
 
 <!-- tutorial:blinky-manifest -->
 ```toml
@@ -38,7 +38,7 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
-led = { version = "0.1.0", path = "../../hal/led" }
+led = { path = "../../hal/led" }
 ```
 
 - Cargo finds the local `led` package using the [workspace members](../../Cargo.toml) and writes its relative path automatically. The application imports `led` directly in Rust.
