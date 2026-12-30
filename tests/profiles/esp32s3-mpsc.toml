@@ -6,6 +6,8 @@ hal = {}
 iram-layout = "platform/nuttx/esp32s3/linker/esp32s3-mpsc.ld"
 
 [build]
+# Keep the optimization policy matched to the ESP32-S3 comparison board.
+size-optimized = false
 trace-only-backtrace = true
 
 [init]

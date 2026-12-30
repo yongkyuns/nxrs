@@ -103,7 +103,7 @@
           "type": "string"
         },
         "compact-inlining": {
-          "description": "Select compact LLVM inlining policy.",
+          "description": "Select compact LLVM inlining (enabled by default for size-optimized ESP32-S3).",
           "type": "boolean"
         },
         "diagnostics": {
@@ -133,7 +133,7 @@
           "type": "boolean"
         },
         "size-optimized": {
-          "description": "Select firmware size optimization.",
+          "description": "Select firmware size optimization (enabled by default for NuttX).",
           "type": "boolean"
         },
         "trace-only-backtrace": {

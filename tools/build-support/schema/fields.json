@@ -166,8 +166,8 @@
       "description": "Compiler, ABI and diagnostic build settings.",
       "properties": {
         "abi-profile": {"type": "string", "description": "Native ABI qualification scope.", "enum": ["active", "minimal"]},
-        "size-optimized": {"type": "boolean", "description": "Select firmware size optimization."},
-        "compact-inlining": {"type": "boolean", "description": "Select compact LLVM inlining policy."},
+        "size-optimized": {"type": "boolean", "description": "Select firmware size optimization (enabled by default for NuttX)."},
+        "compact-inlining": {"type": "boolean", "description": "Select compact LLVM inlining (enabled by default for size-optimized ESP32-S3)."},
         "diagnostics": {"type": "boolean", "description": "Enable bounded diagnostic capture."},
         "diagnostics-trace-bytes": {"type": "integer", "description": "Diagnostic trace storage in bytes.", "minimum": 4096, "maximum": 4194304, "multipleOf": 4, "default": 32768},
         "diagnostics-heap-backtrace-depth": {"type": "integer", "description": "Saved heap allocation backtrace frames.", "minimum": 0, "maximum": 16},

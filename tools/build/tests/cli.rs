@@ -796,10 +796,14 @@ fn profile_and_dry_run_explain_effective_panic_policy_and_command_budget() {
     let reporting = inspect(&[]);
     assert_eq!(reporting["deployment"]["build-policy"]["panic-immediate-abort"]["value"], false);
     assert_eq!(reporting["deployment"]["build-policy"]["panic-reporting"], true);
+    assert_eq!(reporting["deployment"]["build-policy"]["size-optimized"]["value"], true);
+    assert_eq!(reporting["deployment"]["build-policy"]["size-optimized"]["origin"]["kind"], "default");
+    assert_eq!(reporting["deployment"]["build-policy"]["compact-inlining"]["value"], true);
     fs::write(&path, "board='fixture:nsh'\ntarget='xtensa-esp32s3-nuttx'\n[math]\nlibrary='toolchain'\nf32='hardware'\nf64='software'\nsoftware-reason='Explicit CLI test arithmetic selection.'\n[build]\nsize-optimized=false\n").unwrap();
     let explicit = inspect(&["--size-optimized"]);
     assert_eq!(explicit["deployment"]["build-policy"]["size-optimized"]["value"], false);
     assert_eq!(explicit["deployment"]["build-policy"]["size-optimized"]["origin"]["kind"], "profile");
+    assert_eq!(explicit["deployment"]["build-policy"]["compact-inlining"]["value"], false);
     assert!(!root.0.join("target").exists());
 }
 

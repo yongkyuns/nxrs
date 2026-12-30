@@ -161,7 +161,7 @@ NuttX qualification:
   --qualification-mutex-reason <reason>
                               Required explanation retained with the control
   --abi-profile <profile>     Select active or minimal ABI checks
-  --size-optimized            Enable size qualification settings
+  --size-optimized            Select size optimization (the NuttX default)
   --compact-inlining          Request compact LLVM inlining (already on for size-optimized ESP32-S3)
   --panic-diagnostics        Enable formatted panic reports and full backtraces
   --trace-only-backtrace      Retain panic reporting with trace-only backtraces

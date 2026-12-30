@@ -116,4 +116,4 @@ python3 tests/service-footprint/build_c.py \
   --command blinky --stack-size 32768 --out target/blinky-size-c --reuse-kernel
 ```
 
-For the `println!` control, use a disposable checkout of the same Rust example, remove the logger installation and replace the `log::info!` and `log::error!` calls with `println!` and `eprintln!`, preserving the `[INFO blinky]` and `[ERROR blinky]` message prefixes. Build with the same target. Confirm the six ordered transitions, at least two timer events and successful exit on QEMU for each image.
+For the preformatted-output control, use a disposable checkout of the same Rust example. Remove the logger installation, replace fixed log messages with `io::stdout().lock().write_all(...)`, and use `writeln!` for the two formatted error messages. Preserve the `[INFO blinky]` and `[ERROR blinky]` prefixes and newlines. Build with the same default target settings. Confirm the six ordered transitions, at least two timer events and successful exit on QEMU for each image.
