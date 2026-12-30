@@ -34,7 +34,7 @@ The hardware profile selects actual devices and their resources. The application
 From the NXRS root after [host setup](getting-started.md), run the host scenario to verify actual rendered pixels, gestures and recovery.
 
 ```sh
-cargo test --locked -p nxrs-native-integration --test smartwatch --release
+cargo test -p nxrs-native-integration --test smartwatch --release
 ```
 
 To run the ordinary NuttX application with native LCD, touch and sensor models, follow the [SIM commands and expected results](../../app/smartwatch/README.md#run-the-watch-on-native-nuttx-sim) in the source repository. The Nordic reference build is:

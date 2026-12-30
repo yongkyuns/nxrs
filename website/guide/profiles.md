@@ -282,8 +282,8 @@ The frontend and its build-support dependencies run on your computer. The firmwa
 With the tutorial package beside the NXRS checkout, inspect its profile and build plan.
 
 ```sh
-cargo nxrs profile --platform esp32s3-qemu-mock --manifest-path ../my-firmware/Cargo.toml
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock --dry-run
+cargo nxrs profile --platform esp32s3-qemu-mock --manifest-path ../hello/Cargo.toml
+cargo nxrs build --manifest-path ../hello/Cargo.toml --target esp32s3_qemu_mock --dry-run
 ```
 
 The first command prints the resolved profile, including source paths and any composition information. The second prints the selected binary, shell command, backend, output directory, and deployment inputs. For the first tutorial application, the default output is `target/build/hello-esp32s3_qemu_mock/`.
@@ -327,7 +327,7 @@ Profile, compiler, SDK, patch, or other configuration changes can invalidate ret
 Use `--clean` when you intentionally need a fresh build or the frontend requests it for inconsistent retained state:
 
 ```sh
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock --clean
+cargo nxrs build --manifest-path ../hello/Cargo.toml --target esp32s3_qemu_mock --clean
 ```
 
 Clean the selected output through the frontend. Its ownership checks protect unrelated directories. Do not edit generated native headers, resolved configuration, or prepared helper files as a way to configure the product; change the owning source or profile and rebuild.
@@ -457,14 +457,14 @@ check. Opening a physical device verifies that acquisition can start.
 For host code using profile-selected HALs, `NXRS_PLATFORM` selects the profile. For example, check the LED HAL with the Linux host integration:
 
 ```sh
-NXRS_PLATFORM=linux cargo check --locked -p nxrs-led
+NXRS_PLATFORM=linux cargo check -p nxrs-led
 ```
 
 On Windows, PowerShell uses an environment assignment before the command and removes it afterward:
 
 ```powershell
 $env:NXRS_PLATFORM = "windows"
-cargo check --locked -p nxrs-led
+cargo check -p nxrs-led
 Remove-Item Env:NXRS_PLATFORM
 ```
 

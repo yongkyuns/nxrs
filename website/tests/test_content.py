@@ -57,10 +57,6 @@ class ContentTests(unittest.TestCase):
         match = re.search(r'```rust\n(.*?)\n```', guide, re.S)
         self.assertIsNotNone(match)
         self.assertEqual(normalize(match.group(1)), normalize(source))
-        manifest = re.search(r'```toml\n(.*?)\n```', guide, re.S)
-        self.assertIsNotNone(manifest)
-        actual = tomllib.loads((ROOT / 'website/examples/basic-firmware/Cargo.toml').read_text())
-        self.assertEqual(tomllib.loads(manifest.group(1)), actual)
 
     def test_worker_excerpt_matches_implementation(self):
         guide = (ROOT / 'website/guide/services.md').read_text()

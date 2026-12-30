@@ -22,12 +22,12 @@ The first host program needs only these tools and has no Cargo library dependenc
 ```sh
 git clone --depth 1 https://github.com/yongkyuns/nxrs.git
 cd nxrs
-cargo run --locked --manifest-path website/examples/basic-firmware/Cargo.toml --bin hello
+cargo run --manifest-path website/examples/basic-firmware/Cargo.toml
 ```
 
 The program prints `Hello from NXRS`. The shallow clone keeps the first download small. Omit `--depth 1` if you need the full repository history.
 
-The checkout selects the Rust and Cargo version specified in [rust-toolchain.toml](../../rust-toolchain.toml) through rustup. Run `rustup show` to check the active version. The repository’s [Cargo.lock](../../Cargo.lock) pins the resolved Rust library dependencies for `--locked` builds. Keep the terminal in the NXRS root so Cargo uses the pinned toolchain. The next guide creates your program in an unused sibling directory, `../my-firmware`. Initialize the NuttX submodules later, during target setup.
+The checkout selects the Rust and Cargo version specified in [rust-toolchain.toml](../../rust-toolchain.toml) through rustup. Run `rustup show` to check the active version. The repository’s [Cargo.lock](../../Cargo.lock) records the resolved Rust dependencies. CI and firmware builds check the lockfile with `--locked`. Keep the terminal in the NXRS root so Cargo uses the pinned toolchain. The next guide creates your program in an unused sibling directory, `../hello`. Initialize the NuttX submodules later, during target setup.
 
 ## Create and run your application
 
@@ -42,8 +42,8 @@ Keep the first failing command and its output. [Troubleshooting](testing.md#trou
 After the walkthrough, `std-demo` provides separate examples of collections, channels, synchronization, and deadlines:
 
 ```sh
-cargo run --locked -p nxrs-std-demo -- --list
-cargo run --locked -p nxrs-std-demo -- --case channels
+cargo run -p nxrs-std-demo -- --list
+cargo run -p nxrs-std-demo -- --case channels
 ```
 
 See [Standard-library APIs](standard-library.md) for more recipes.

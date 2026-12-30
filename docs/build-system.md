@@ -55,8 +55,9 @@ schema.
 
 ## Configuration and ownership
 
-The application's firmware metadata table owns entry facts: binary, command,
-priority and stack size. Optional `required-capabilities` metadata supplies early
+For a package with a single binary, NXRS derives the shell command from its
+name (replacing hyphens with underscores), uses priority 100 and reserves a 32 KiB entry stack. Optional firmware
+metadata overrides the binary, command, priority and stack size. Optional `required-capabilities` metadata supplies early
 admission checks; Cargo dependencies select components. App/service source and
 manifests stay platform-free. Application-entry metadata under
 `package.metadata.nxrs` accepts `firmware`, `required-capabilities`, and the boolean
