@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="620" viewBox="0 0 760 620" role="img" aria-labelledby="title description">
+  <title id="title">Embedded firmware cover illustration</title>
+  <desc id="description">Two stylized software layers float above a microcontroller circuit board. The illustration uses NXRS's blue and orange accents.</desc>
+  <defs>
+    <style>
+      :root { --canvas: #FCFDFE; --surface: #FFFFFF; --group: #F4F7FB; --border: #D7E1EB; --groupBorder: #CCD9E6; --ink: #203042; --secondary: #596B7D; --line: #8A9CAF; --blue: #73B9E2; --orange: #F08A4B; --shadow: #24374A; }
+      @media (prefers-color-scheme: dark) { :root { --canvas: #10161F; --surface: #1A2533; --group: #141E2B; --border: #34465A; --groupBorder: #3B5066; --ink: #E5EDF5; --secondary: #ACBDCE; --line: #8199B1; --blue: #83C5EA; --orange: #F2A06A; --shadow: #000000; } }
+    </style>
+    <radialGradient id="ambient">
+      <stop stop-color="var(--blue)" stop-opacity=".19"/>
+      <stop offset="1" stop-color="var(--blue)" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="surface" x2="1" y2="1">
+      <stop stop-color="var(--surface)"/>
+      <stop offset="1" stop-color="var(--group)"/>
+    </linearGradient>
+  </defs>
+
+  <ellipse cx="380" cy="344" rx="378" ry="276" fill="url(#ambient)"/>
+  <ellipse cx="380" cy="562" rx="240" ry="32" fill="var(--shadow)" opacity=".10"/>
+
+  <!-- Embedded board, drawn as an isometric substrate with a visible edge. -->
+  <path d="M62 342 L429 554 L698 399 V414 L429 569 L62 357 Z" fill="var(--groupBorder)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round"/>
+  <g transform="matrix(.866 .5 -.866 .5 380 370)">
+    <rect x="-212" y="-155" width="424" height="310" rx="22" fill="url(#surface)" stroke="var(--line)" stroke-width="2"/>
+    <rect x="-200" y="-143" width="400" height="286" rx="17" fill="none" stroke="var(--groupBorder)" stroke-width="1.5"/>
+    <g fill="var(--orange)" opacity=".86">
+    <rect x="-182" y="-146" width="12" height="19" rx="3"/>
+    <rect x="-182" y="127" width="12" height="19" rx="3"/>
+    <rect x="-150" y="-146" width="12" height="19" rx="3"/>
+    <rect x="-150" y="127" width="12" height="19" rx="3"/>
+    <rect x="-118" y="-146" width="12" height="19" rx="3"/>
+    <rect x="-118" y="127" width="12" height="19" rx="3"/>
+    <rect x="-86" y="-146" width="12" height="19" rx="3"/>
+    <rect x="-86" y="127" width="12" height="19" rx="3"/>
+    <rect x="-54" y="-146" width="12" height="19" rx="3"/>
+    <rect x="-54" y="127" width="12" height="19" rx="3"/>
+    <rect x="-22" y="-146" width="12" height="19" rx="3"/>
+    <rect x="-22" y="127" width="12" height="19" rx="3"/>
+    <rect x="10" y="-146" width="12" height="19" rx="3"/>
+    <rect x="10" y="127" width="12" height="19" rx="3"/>
+    <rect x="42" y="-146" width="12" height="19" rx="3"/>
+    <rect x="42" y="127" width="12" height="19" rx="3"/>
+    <rect x="74" y="-146" width="12" height="19" rx="3"/>
+    <rect x="74" y="127" width="12" height="19" rx="3"/>
+    <rect x="106" y="-146" width="12" height="19" rx="3"/>
+    <rect x="106" y="127" width="12" height="19" rx="3"/>
+    <rect x="138" y="-146" width="12" height="19" rx="3"/>
+    <rect x="138" y="127" width="12" height="19" rx="3"/>
+    <rect x="170" y="-146" width="12" height="19" rx="3"/>
+    <rect x="170" y="127" width="12" height="19" rx="3"/>
+    </g>
+    <g fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-82 -48 H-112 V-90 H-176 M-82 -30 H-136 V-64 H-188 M-82 2 H-156 V28 H-190 M-82 40 H-116 V92 H-170"/>
+      <path d="M82 -48 H112 V-98 H172 M82 -12 H134 V-52 H184 M82 24 H152 V56 H186 M82 42 H112 V94 H172"/>
+      <path d="M-38 -58 V-94 H-54 V-127 M0 -58 V-127 M38 -58 V-94 H54 V-127 M-38 58 V100 H-54 V127 M0 58 V127 M38 58 V100 H54 V127"/>
+    </g>
+    <g fill="var(--groupBorder)" stroke="var(--line)" stroke-width="1.5">
+      <rect x="-187" y="-31" width="31" height="24" rx="5"/>
+      <rect x="156" y="-31" width="31" height="24" rx="5"/>
+      <rect x="-188" y="61" width="34" height="23" rx="5"/>
+      <rect x="151" y="-84" width="37" height="22" rx="5"/>
+    </g>
+    <g fill="var(--line)">
+    <rect x="-82" y="-50" width="14" height="7" rx="2"/>
+    <rect x="68" y="-50" width="14" height="7" rx="2"/>
+    <rect x="-82" y="-32" width="14" height="7" rx="2"/>
+    <rect x="68" y="-32" width="14" height="7" rx="2"/>
+    <rect x="-82" y="-14" width="14" height="7" rx="2"/>
+    <rect x="68" y="-14" width="14" height="7" rx="2"/>
+    <rect x="-82" y="4" width="14" height="7" rx="2"/>
+    <rect x="68" y="4" width="14" height="7" rx="2"/>
+    <rect x="-82" y="22" width="14" height="7" rx="2"/>
+    <rect x="68" y="22" width="14" height="7" rx="2"/>
+    <rect x="-82" y="40" width="14" height="7" rx="2"/>
+    <rect x="68" y="40" width="14" height="7" rx="2"/>
+    </g>
+    <rect x="-69" y="-58" width="138" height="116" rx="10" fill="var(--groupBorder)" stroke="var(--line)" stroke-width="2"/>
+    <rect x="-49" y="-38" width="98" height="76" rx="7" fill="var(--blue)" opacity=".32"/>
+    <circle cx="-52" cy="-41" r="4" fill="var(--orange)"/>
+    <g fill="var(--surface)" stroke="var(--line)" stroke-width="2">
+      <circle cx="-188" cy="-108" r="7"/>
+      <circle cx="188" cy="108" r="7"/>
+      <circle cx="-188" cy="108" r="7"/>
+      <circle cx="188" cy="-108" r="7"/>
+    </g>
+  </g>
+
+  <!-- The floating layers establish depth; their symbols are illustrative. -->
+  <g fill="none" stroke="var(--blue)" stroke-width="1.8" stroke-dasharray="5 9" opacity=".68">
+    <path d="M226 116 V347 M534 134 V394 M396 214 V459 M358 36 V238"/>
+  </g>
+
+  <g transform="matrix(.866 .5 -.866 .5 380 264)">
+    <rect x="-110" y="-85" width="220" height="170" rx="17" fill="var(--groupBorder)" stroke="var(--line)" stroke-width="2"/>
+  </g>
+  <g transform="matrix(.866 .5 -.866 .5 380 249)">
+    <rect x="-110" y="-85" width="220" height="170" rx="17" fill="url(#surface)" stroke="var(--blue)" stroke-width="2.5"/>
+    <rect x="-110" y="-85" width="220" height="170" rx="17" fill="var(--blue)" opacity=".11"/>
+    <rect x="-85" y="-60" width="170" height="120" rx="11" fill="none" stroke="var(--blue)" stroke-width="1.4" opacity=".40"/>
+    <g fill="none" stroke="var(--blue)" stroke-width="7" stroke-linecap="round">
+      <path d="M-52 -34 H52 M-52 0 H52 M-52 34 H52"/>
+    </g>
+    <g fill="var(--orange)">
+      <circle cx="-20" cy="-34" r="9"/><circle cx="24" cy="0" r="9"/><circle cx="-8" cy="34" r="9"/>
+    </g>
+  </g>
+
+  <g transform="matrix(.866 .5 -.866 .5 380 140)">
+    <rect x="-98" y="-80" width="196" height="160" rx="16" fill="var(--groupBorder)" stroke="var(--line)" stroke-width="2"/>
+  </g>
+  <g transform="matrix(.866 .5 -.866 .5 380 125)">
+    <rect x="-98" y="-80" width="196" height="160" rx="16" fill="url(#surface)" stroke="var(--orange)" stroke-width="2.5"/>
+    <rect x="-98" y="-80" width="196" height="160" rx="16" fill="var(--orange)" opacity=".09"/>
+    <rect x="-76" y="-58" width="152" height="116" rx="10" fill="none" stroke="var(--orange)" stroke-width="1.4" opacity=".38"/>
+    <path d="M-27 -26 L-54 0 L-27 26 M27 -26 L54 0 L27 26 M11 -36 L-11 36" fill="none" stroke="var(--orange)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

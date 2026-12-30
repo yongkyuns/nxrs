@@ -701,8 +701,10 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('.project-message').get_by_role('link', name='Get started')).to_have_attribute('href', prefix + 'guide/getting-started/')
             expect(page.get_by_role('link', name='Current target support')).to_be_visible()
             expect(page.locator('#examples .path-grid a')).to_have_count(4)
-            expect(page.locator('.project-architecture img')).to_have_js_property('complete', True)
-            assert page.locator('.project-architecture img').evaluate('(img) => img.naturalWidth > 0')
+            expect(page.locator('.project-cover')).to_have_js_property('complete', True)
+            assert page.locator('.project-cover').evaluate('(img) => img.naturalWidth > 0')
+            expect(page.locator('.project-cover')).to_have_attribute('src', prefix + 'assets/docs/assets/nxrs-cover.svg')
+            expect(page.locator('.project-home a[href$=".svg"]')).to_have_count(0)
             assert 'fusion' not in page.locator('main').inner_text().lower()
             assert page.locator('iframe').count() == 0
             assert page.locator('.brand img').evaluate('(img) => img.complete && img.naturalWidth > 0')
