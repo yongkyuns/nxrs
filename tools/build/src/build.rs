@@ -21,6 +21,15 @@ pub struct App {
     pub stack: u32,
 }
 impl App {
+    pub fn builds_dir(&self, sdk: &Path) -> PathBuf {
+        let owner = if self.manifest.starts_with(sdk) {
+            sdk
+        } else {
+            self.manifest.parent().expect("canonical manifest parent")
+        };
+        owner.join("target/build")
+    }
+
     pub fn load(path: &Path, bin: Option<&str>) -> Result<Self> {
         let path = path.canonicalize().map_err(|e| e.to_string())?;
         let data = manifest(&path)?;

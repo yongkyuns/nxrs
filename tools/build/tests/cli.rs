@@ -17,6 +17,11 @@ fn fixture() -> TempDir {
     fs::create_dir_all(host_profile(&root.0).parent().unwrap()).unwrap();
     fs::create_dir_all(root.0.join("hal")).unwrap();
     fs::create_dir_all(root.0.join("app/probe/src")).unwrap();
+    fs::create_dir_all(root.0.join("tools/build")).unwrap();
+    fs::write(
+        root.0.join("tools/build/Cargo.toml"),
+        "[package]\nname = \"nxrs-build\"\n",
+    ).unwrap();
     fs::write(root.0.join("Cargo.toml"), "[workspace]\nresolver = \"2\"\n").unwrap();
     fs::write(
         host_profile(&root.0),
@@ -67,7 +72,7 @@ path = "src/main.rs"
 fn editor_switch_preserves_project_settings_on_invalid_build() {
     let root = fixture();
     let editor = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+        Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
             .current_dir(&root.0)
             .arg("editor")
             .args(args)
@@ -118,7 +123,7 @@ fn editor_check_rejects_stale_metadata_features_and_can_select_host() {
     .unwrap();
 
     let editor = |action: &str| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nxrs-build"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"));
         command.current_dir(&root.0).args(["editor", action]);
         command
     };
@@ -299,7 +304,7 @@ fn editor_prompts_for_compatible_workspace_entries_even_with_cached_builds() {
         ("unprepared-test", "3", "qualification"),
         ("unprepared", "", ""),
     ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
             .current_dir(&root.0)
             .args(["editor", "select-profile"])
             .stdin(Stdio::piped())
@@ -327,7 +332,7 @@ fn editor_prompts_for_compatible_workspace_entries_even_with_cached_builds() {
         assert!(!errors.contains("Cached profile"), "{errors}");
         assert!(!root.0.join(".zed/settings.json").exists());
     }
-    let mut normal = Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+    let mut normal = Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
         .current_dir(&root.0)
         .args(["editor", "select"])
         .stdin(Stdio::piped())
@@ -442,7 +447,7 @@ fn typed_imu_profile(mode: &str) -> String {
 }
 
 fn frontend(root: &Path, cwd: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+    Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
         .current_dir(cwd)
         .arg("--workspace-root")
         .arg(root)
@@ -522,6 +527,86 @@ fn platform_defaults_are_declared_by_profiles() {
 }
 
 #[test]
+fn installed_subcommand_discovers_the_application_and_keeps_builds_local() {
+    let sdk = fixture();
+    let product = TempDir::new(&env::temp_dir()).unwrap();
+    fs::create_dir_all(product.0.join("tools/build")).unwrap();
+    fs::create_dir(product.0.join("platform")).unwrap();
+    fs::write(
+        product.0.join("tools/build/Cargo.toml"),
+        "[package]\nname='product-tools'\nversion='0.1.0'\n",
+    ).unwrap();
+    fs::write(
+        product.0.join("Cargo.toml"),
+        "[workspace]\nresolver='2'\nmembers=['hello','other']\n",
+    ).unwrap();
+    for name in ["hello", "other"] {
+        let member = product.0.join(name);
+        fs::create_dir_all(member.join("src")).unwrap();
+        fs::write(
+            member.join("Cargo.toml"),
+            format!(
+                "[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\n\
+                 [[bin]]\nname='probe'\npath='src/main.rs'\n"
+            ),
+        ).unwrap();
+        fs::write(member.join("src/main.rs"), "fn main() {}\n").unwrap();
+    }
+    let invoke = |cwd: &Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
+            .current_dir(cwd)
+            .env("NXRS_SDK_ROOT", &sdk.0)
+            .arg("nxrs")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let product = product.0.canonicalize().unwrap();
+    let platform = env::consts::OS;
+    let args = ["build", "--target", platform, "--dry-run"];
+    for name in ["hello", "other"] {
+        let directory = product.join(name);
+        let plan: Value =
+            serde_json::from_str(&success(invoke(&directory.join("src"), &args))).unwrap();
+        assert_eq!(
+            plan["deployment"]["app_manifest"],
+            json!(directory.join("Cargo.toml"))
+        );
+        assert_eq!(
+            plan["output"],
+            json!(directory.join(format!("target/build/probe-{platform}")))
+        );
+    }
+    let sdk_dir = sdk.0.canonicalize().unwrap();
+    let plan: Value = serde_json::from_str(&success(invoke(&sdk_dir.join("app/probe"), &args)))
+        .unwrap();
+    assert_eq!(plan["output"], json!(sdk_dir.join(format!("target/build/probe-{platform}"))));
+    let error = failure(invoke(&product, &args));
+    assert!(error.contains("application directory"), "{error}");
+    let error = failure(invoke(&product, &["config", "check", "--target", platform]));
+    assert!(error.contains("application directory"), "{error}");
+    let plan: Value = serde_json::from_str(&success(invoke(
+        &product,
+        &[
+            "build", "--manifest-path", "other/Cargo.toml", "--target", platform,
+            "--out", "artifacts", "--dry-run",
+        ],
+    ))).unwrap();
+    assert_eq!(
+        plan["deployment"]["app_manifest"],
+        json!(product.join("other/Cargo.toml"))
+    );
+    assert_eq!(plan["output"], json!(product.join("artifacts")));
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
+        .current_dir(&product)
+        .env_remove("NXRS_SDK_ROOT")
+        .args(["nxrs", "targets"])
+        .output()
+        .unwrap();
+    assert!(success(output).lines().any(|target| target == platform));
+}
+
+#[test]
 fn help_does_not_require_a_workspace() {
     let outside = TempDir::new(&env::temp_dir()).unwrap();
     for args in [
@@ -532,7 +617,7 @@ fn help_does_not_require_a_workspace() {
         vec!["build", "-h"],
         vec!["profile", "--help"],
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+        let output = Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
             .current_dir(&outside.0)
             .args(&args)
             .output()

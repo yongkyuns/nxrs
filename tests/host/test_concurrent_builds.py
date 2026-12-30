@@ -66,7 +66,7 @@ class Witness:
         self.git("add", ".")
         self.git("commit", "-qm", "synthetic source inputs")
         revision = self.git("rev-parse", "HEAD")
-        frontend_path = write(self.parent / "frontend/debug/nxrs-build", "fixture controller bytes\n")
+        frontend_path = write(self.parent / "frontend/debug/cargo-nxrs", "fixture controller bytes\n")
         frontend_log = write(self.parent / "frontend-build.log", "fixture frontend log\n")
         frontend_messages = write(self.parent / "frontend-messages.jsonl", "\n".join(json.dumps(row) for row in [
             {"reason": "compiler-artifact", "package_id": f"path+{(self.root / 'tools/build').as_uri()}#nxrs-build@0.1.0",
@@ -79,7 +79,7 @@ class Witness:
                        "inputs": {name: sha(self.root / name) for name in CHECK.SOURCE_INPUTS}},
             "frontend": {"path": str(frontend_path), "sha256": sha(frontend_path),
                 "build_argv": ["cargo", "+1.100.0", "build", "--locked", "--manifest-path", str(self.root / "Cargo.toml"),
-                               "-p", "nxrs-build", "--bin", "nxrs-build", "--message-format=json-render-diagnostics",
+                               "-p", "nxrs-build", "--bin", "cargo-nxrs", "--message-format=json-render-diagnostics",
                                "--target-dir", str(self.parent / "frontend")],
                 "compiler": {"path": "/immutable/rust/bin/rustc", "sha256": "1" * 64,
                              "version": "rustc 1.100.0 (fixture)\nhost: x86_64-unknown-linux-gnu"},
@@ -223,7 +223,7 @@ class Witness:
             "effective": ["-o", str(cargo_binary.parent / "deps/event_demo-fixture"), "-r", "--gc-sections", "-u", "main", f"-Map={out / 'rust-partial.map'}"]})
         write(out / "rust-input.elf", cargo_binary.read_bytes())
         write(out / "rust-partial.map", "fixture link map\n")
-        write(out / "nxrs-nuttx-link", (self.parent / "frontend/debug/nxrs-build").read_bytes())
+        write(out / "nxrs-nuttx-link", (self.parent / "frontend/debug/cargo-nxrs").read_bytes())
         write(out / "nuttx/nuttx", elf(2))
         write(out / "nuttx/nuttx.bin", b"fixture image\n")
         write(out / "downloads.sha256", "fixture toolchain provenance\n")

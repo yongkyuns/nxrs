@@ -2,11 +2,11 @@
 
 Build the `hello` package from [Your first application](first-application.md) and run it at the NuttX shell prompt. Then change the greeting, rebuild, and check that QEMU boots the new image.
 
-The walkthrough uses Ubuntu 24.04 on x86-64 and emulates an ESP32-S3 in QEMU. It needs no physical board. If you finished the host tutorial on another computer, bring the source, manifest, and lockfile to Ubuntu. Place `hello` beside the NXRS checkout so the commands can find `../hello/Cargo.toml`.
+The walkthrough uses Ubuntu 24.04 on x86-64 and emulates an ESP32-S3 in QEMU. It needs no physical board. If you finished the host tutorial on another computer, bring the source, manifest, and lockfile to Ubuntu. The instructions below assume `hello` is beside the NXRS checkout.
 
 ## Prepare Ubuntu
 
-Run the Ubuntu setup and build commands from the NXRS checkout in Bash. The pinned ESP32-S3 compiler and emulator need the following native tools and libraries.
+Run the Ubuntu setup commands from the NXRS checkout in Bash. The pinned ESP32-S3 compiler and emulator need the following native tools and libraries.
 
 <!-- tutorial:packages -->
 ```sh
@@ -14,7 +14,7 @@ sudo apt-get update
 sudo apt-get install -y build-essential git curl xz-utils unzip patch cmake ninja-build pkg-config python3 python3-venv bison flex gperf kconfig-frontends genromfs libncurses-dev zlib1g-dev libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
 ```
 
-Rust must already be installed through rustup, as described in [Getting started](getting-started.md). Initialize the pinned native sources and a Python environment:
+Rust and the Cargo subcommand must already be installed as described in [Getting started](getting-started.md). Initialize the pinned native sources and a Python environment:
 
 <!-- tutorial:prepare -->
 ```sh
@@ -31,20 +31,26 @@ The build frontend discovers this local tool bundle. Do not source its `environm
 
 ## Build your source
 
-<!-- tutorial:build -->
+Switch from the SDK to your application directory. Keep the Python environment active.
+
 ```sh
-cargo nxrs build --manifest-path ../hello/Cargo.toml --target esp32s3_qemu_mock
+cd ../hello
 ```
 
-This compiles the `hello` binary, Rust standard-library integration, and NuttX. The profile supplies the board and operating-system configuration; it does not add hardware dependencies to this standard-library-only application.
+<!-- tutorial:build -->
+```sh
+cargo nxrs build --target esp32s3_qemu_mock
+```
 
-The output directory is:
+This uses the application’s `Cargo.lock` and compiles the `hello` binary, Rust standard-library integration, and NuttX. If you skipped the host build, run `cargo generate-lockfile` first. The profile supplies the board and operating-system configuration; it does not add hardware dependencies to this standard-library-only application.
+
+The output directory in your application is:
 
 ```text
 target/build/hello-esp32s3_qemu_mock/
 ```
 
-Its `nuttx/nuttx` file is the target ELF. `nuttx/nuttx.merged.bin` is the flash image QEMU will boot. These are local build outputs, not files to copy into your application directory.
+Its `nuttx/nuttx` file is the target ELF. `nuttx/nuttx.merged.bin` is the flash image QEMU will boot. Cargo and NXRS keep generated files under your application’s `target/` directory.
 
 The directory also records the resolved profile, effective NuttX configuration, selected sources, and image checks. [Understand the build system](profiles.md#build-workflow-read-the-build-output) explains those records and how to distinguish configuration, Cargo compilation, native linking, and artifact validation.
 
@@ -53,7 +59,7 @@ The directory also records the resolved profile, effective NuttX configuration, 
 <!-- tutorial:qemu -->
 ```sh
 (
-  source target/qemu-tools/environment.sh
+  source ../nxrs/target/qemu-tools/environment.sh
   qemu-system-xtensa -nographic -machine esp32s3 -nic none -no-reboot -snapshot \
     -drive file=target/build/hello-esp32s3_qemu_mock/nuttx/nuttx.merged.bin,if=mtd,format=raw
 )
@@ -74,7 +80,7 @@ nsh> echo $?
 
 ## Edit, rebuild, and run again
 
-Change `../hello/src/main.rs` to:
+Change `src/main.rs` to:
 
 <!-- tutorial:modified-source -->
 ```rust
@@ -86,7 +92,7 @@ fn main() {
 Run the host command again:
 
 ```sh
-cargo run --manifest-path ../hello/Cargo.toml
+cargo run
 ```
 
 Then repeat the **build** and **QEMU** commands above. At `nsh>`, `hello` must now print:
@@ -113,10 +119,10 @@ Then [Build a controller](controller.md) uses a separate source package with the
 
 | Symptom | Check |
 | --- | --- |
-| `no such command: nxrs` | Run `cargo nxrs` from the NXRS checkout, where `.cargo/config.toml` defines the alias. |
+| `no such command: nxrs` | Install `cargo-nxrs` from the SDK as described in [Getting started](getting-started.md#install-the-build-command) and check that Cargo’s bin directory is on your PATH. |
 | `Linux x86_64 required` | Use an x86-64 Linux environment for the pinned target bundle. |
 | Missing Kconfig tools, compiler, or shared library | Complete both dependency-installation blocks and the tool installer above. Keep the Python environment active. |
-| Manifest or lockfile error | Check `../hello/Cargo.toml` and run the host Cargo command to refresh its lockfile after editing dependencies. |
+| Manifest or lockfile error | Check `Cargo.toml` and run the host Cargo command to refresh its lockfile after editing dependencies. |
 | Host compilation unexpectedly uses the target compiler | Open a fresh Bash shell and activate only `target/tutorial-venv`. Use the QEMU environment in the shown subshell. |
 | `hello: command not found` in NSH | Check the binary name, optional command metadata, build result and image path. |
 | Old greeting after rebuilding | Stop the old QEMU process, check the build exit status, and boot the newly built image. |

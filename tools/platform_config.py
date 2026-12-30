@@ -17,7 +17,7 @@ def _frontend():
     result=subprocess.run(['cargo','+1.100.0','build','--quiet','--locked','-p','nxrs-build','--target-dir',str(ROOT/'target')],cwd=ROOT,env=environment,text=True,capture_output=True,timeout=120)
     if result.returncode:
         raise ValueError(result.stderr.strip())
-    return ROOT/'target/debug'/('nxrs-build.exe' if os.name=='nt' else 'nxrs-build')
+    return ROOT/'target/debug'/('cargo-nxrs.exe' if os.name=='nt' else 'cargo-nxrs')
 
 
 def _cli(command, arguments):

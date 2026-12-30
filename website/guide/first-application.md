@@ -2,7 +2,7 @@
 
 Before you add a board or a device driver, get the smallest piece of your firmware working in ordinary Cargo. Create an independent Cargo package, run a greeting on your computer, and build the same program for NuttX.
 
-Complete the [host setup](getting-started.md) and run the commands on this page from the NXRS checkout. Cargo then uses the checkout’s pinned Rust toolchain for your new package.
+Complete the [host setup](getting-started.md), including the Cargo subcommand installation. Start in the NXRS checkout to create your application, then work directly in its own directory.
 
 ## Create a source project
 
@@ -24,11 +24,15 @@ fn main() {
 
 ## Build and run on the host
 
-Build and run the program using the manifest created by Cargo.
+Enter the new application directory and build it with ordinary Cargo.
+
+```sh
+cd ../hello
+```
 
 <!-- tutorial:host -->
 ```sh
-cargo run --manifest-path ../hello/Cargo.toml
+cargo run
 ```
 
 Expected application output:
@@ -37,7 +41,7 @@ Expected application output:
 Hello from NXRS
 ```
 
-From inside the application directory the equivalent command is `cargo run`. Passing the manifest path lets the checkout select the pinned Rust toolchain. It creates `Cargo.lock` automatically. Commit the source, manifest, and lockfile in your application’s repository.
+Cargo uses your host Rust toolchain and creates `Cargo.lock` automatically. Commit the source, manifest, and lockfile in your application’s repository.
 
 ## Understand the files you own
 
@@ -52,15 +56,15 @@ Keep your package in a separate directory from the NXRS checkout. You can add re
 
 ## Build the same project for NuttX
 
-[Building for NuttX](firmware.md) continues with `../hello/Cargo.toml`, including complete Ubuntu setup, the build command, QEMU startup, expected shell output, and an edit/rebuild cycle.
+[Building for NuttX](firmware.md) continues with this application, including complete Ubuntu setup, the build command, QEMU startup, expected shell output, and an edit/rebuild cycle.
 
 The command uses the same Cargo manifest and source:
 
 ```sh
-cargo nxrs build --manifest-path ../hello/Cargo.toml --target esp32s3_qemu_mock
+cargo nxrs build --target esp32s3_qemu_mock
 ```
 
-Run it after installing the tools in that chapter. `cargo nxrs` is an alias provided by the NXRS checkout. Its `--manifest-path` selects your external package, and `--target` selects the target configuration.
+Run it from the application directory after preparing the target tools in that chapter. NXRS discovers the current Cargo package and uses `--target` to choose its firmware configuration.
 
 <span id="add-firmware-metadata"></span>
 

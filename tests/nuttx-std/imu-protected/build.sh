@@ -130,7 +130,7 @@ kconfig-tweak --file .config --set-val NUTTX_USERSPACE "$user_address"
 make PREBUILD= context > "$OUT/context.log" 2>&1
 env -u RUSTC -u CARGO_BUILD_RUSTC -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_BUILD_TARGET \
   cargo +1.100.0 run --quiet --locked --manifest-path "$ROOT/tools/build/Cargo.toml" \
-    --target-dir "$ROOT/target" --bin nxrs-build -- --workspace-root "$ROOT" \
+    --target-dir "$ROOT/target" --bin cargo-nxrs -- --workspace-root "$ROOT" \
     patch-esp-hal --nuttx "$NUTTX" --record "$OUT/esp-hal-patches.json" >> "$OUT/context.log" 2>&1
 if ! make PREBUILD= -j"${NXRS_IMU_WITNESS_JOBS:-4}" > "$OUT/build.log" 2>&1; then
   tail -n 40 "$OUT/build.log" >&2

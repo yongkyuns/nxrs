@@ -53,7 +53,7 @@ def selected_helpers(app, invocation_names):
 
 def capture_native_context(tree, variables, out, env):
     """Use the shared Make capture with the final application's exact flags."""
-    tool = ROOT / 'target/debug/nxrs-build'
+    tool = ROOT / 'target/debug/cargo-nxrs'
     if not tool.is_file():
         raise ValueError('build the host tool with cargo +1.100.0 build -p nxrs-build first')
     request = dict(action='native-context', data={}, root=str(ROOT), out=str(tree),

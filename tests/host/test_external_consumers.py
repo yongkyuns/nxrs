@@ -245,7 +245,7 @@ class ExternalConsumerTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         suffix = ".exe" if sys.platform == "win32" else ""
-        frontend = compiler_output / "debug" / ("nxrs-build" + suffix)
+        frontend = compiler_output / "debug" / ("cargo-nxrs" + suffix)
         output = self.directory / "product"
         result = subprocess.run(
             [str(frontend), "--workspace-root", str(ROOT), "build", "--target", "mock",

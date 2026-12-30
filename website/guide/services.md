@@ -103,16 +103,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 ```
 
-Keep your manifest unchanged. From the NXRS checkout, run the program on your computer.
+Keep your manifest unchanged. From your application directory, run the program on your computer.
 
 ```sh
-cargo run --manifest-path ../hello/Cargo.toml
+cargo run
 ```
 
-You should see `Processed total: 6`. To run the same worker on NuttX, complete the [target setup](firmware.md#prepare-ubuntu) and build it from the checkout.
+You should see `Processed total: 6`. To run the same worker on NuttX, complete the [target setup](firmware.md#prepare-ubuntu) and build it from the same application directory.
 
 ```sh
-cargo nxrs build --manifest-path ../hello/Cargo.toml --target esp32s3_qemu_mock
+cargo nxrs build --target esp32s3_qemu_mock
 ```
 
 Start QEMU with the command in [Building for NuttX](firmware.md#boot-qemu). The binary and shell command remain `hello`, but now execute the worker:

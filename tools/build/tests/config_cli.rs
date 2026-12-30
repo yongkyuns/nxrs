@@ -7,7 +7,7 @@ use std::{
 };
 
 fn frontend(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+    Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
         .current_dir(root)
         .arg("--workspace-root")
         .arg(root)
@@ -79,7 +79,7 @@ fn config_help_is_complete_before_workspace_discovery() {
         &["--workspace-root", "missing", "config", "--help"],
     ];
     for args in cases {
-        let output = Command::new(env!("CARGO_BIN_EXE_nxrs-build"))
+        let output = Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"))
             .current_dir(&outside.0)
             .args(*args)
             .output()

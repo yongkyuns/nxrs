@@ -97,7 +97,7 @@ jobs:
         run: |
           source target/qemu-tools/environment.sh
           cargo build --locked -p nxrs-build
-          NXRS_CONFIG_CLI="$GITHUB_WORKSPACE/target/debug/nxrs-build" python3 tests/host/test_nuttx_config.py -v
+          NXRS_CONFIG_CLI="$GITHUB_WORKSPACE/target/debug/cargo-nxrs" python3 tests/host/test_nuttx_config.py -v
           python3 -m unittest discover -s tests/host -p test_mcuboot_image.py -v
           python3 -m unittest discover -s tests/host -p test_mcuboot_build.py -v
           python3 tests/host/test_netdev_lifecycle.py -v

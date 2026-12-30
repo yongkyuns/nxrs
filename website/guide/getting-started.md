@@ -18,16 +18,25 @@ The first host program needs only these tools and has no Cargo library dependenc
 
 ## Get the NXRS source
 
-<!-- tutorial:quick-start -->
 ```sh
 git clone --depth 1 https://github.com/yongkyuns/nxrs.git
 cd nxrs
-cargo run --manifest-path website/examples/basic-firmware/Cargo.toml
 ```
 
-The program prints `Hello from NXRS`. The shallow clone keeps the first download small. Omit `--depth 1` if you need the full repository history.
+The shallow clone keeps the first download small. Omit `--depth 1` if you need the full repository history.
 
-The checkout selects the Rust and Cargo version specified in [rust-toolchain.toml](../../rust-toolchain.toml) through rustup. Run `rustup show` to check the active version. The repository’s [Cargo.lock](../../Cargo.lock) records the resolved Rust dependencies. CI and firmware builds check the lockfile with `--locked`. Keep the terminal in the NXRS root so Cargo uses the pinned toolchain. The next guide creates your program in an unused sibling directory, `../hello`. Initialize the NuttX submodules later, during target setup.
+The checkout selects the Rust and Cargo version specified in [rust-toolchain.toml](../../rust-toolchain.toml) through rustup. Run `rustup show` to check the active version. The repository’s [Cargo.lock](../../Cargo.lock) records the resolved Rust dependencies. CI and firmware builds check the lockfile with `--locked`. The next guide creates your program in an unused sibling directory, `../hello`. Initialize the NuttX submodules later, during target setup.
+
+## Install the build command
+
+From the NXRS checkout, install the Cargo subcommand once:
+
+<!-- tutorial:install -->
+```sh
+cargo install --path tools/build --locked
+```
+
+This installs `cargo-nxrs` in Cargo's bin directory (normally `~/.cargo/bin`). It uses this checkout as its SDK, so keep the checkout and rerun the installation after updating it. Run `cargo nxrs targets` from any application directory to list the available targets. In the SDK checkout, `cargo firmware` is also available through a Cargo alias. The existing `cargo nxrs` checkout alias still works for repository development. Cargo may warn about the alias when the installed command is also on your PATH.
 
 ## Create and run your application
 

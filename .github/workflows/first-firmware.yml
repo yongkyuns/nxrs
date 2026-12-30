@@ -92,8 +92,6 @@ jobs:
           name: first-firmware-tutorial
           path: |
             target/first-firmware/
-            target/build/hello-esp32s3_qemu_mock/*.json
-            target/build/hello-esp32s3_qemu_mock/*.config
             target/controller-tutorial/
             target/pulse-controller-tutorial/
             target/build/controller-esp32s3_qemu_led_mock/*.json

@@ -107,7 +107,7 @@ impl Session {
         let out = if name == self.opening_output.0 {
             self.opening_output.1.clone()
         } else {
-            self.root.join("target/build").join(&self.app.bin).join(name)
+            self.app.builds_dir(&self.root).join(&self.app.bin).join(name)
         };
         crate::build::check_output(&self.root, &out)?;
         let session = self.with_profile(profile, out)?;
