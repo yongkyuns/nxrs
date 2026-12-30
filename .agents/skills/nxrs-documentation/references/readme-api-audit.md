@@ -6,9 +6,10 @@ reviewing changed public behavior. Apply the main skill's evidence requirements.
 ## README: the shortest useful route into the project
 
 Read the current README, target audience, and linked source before editing.
-The root README introduces general-purpose Rust firmware on NuttX, not a specific
-application. A component README introduces the component's responsibility and
-how its caller uses it; it need not restate the entire framework.
+The root README introduces NXRS as an independent, general-purpose Rust
+firmware development environment. Name the underlying OS when explaining
+the relevant target integration. A component README introduces the component's
+responsibility and how its caller uses it; it need not restate the entire framework.
 
 - Establish what the project/component is, who benefits, and current scope.
   Describe what works with concrete capabilities rather than feature-count or

@@ -35,9 +35,9 @@
 <main id="main" class="project-home" tabindex="-1">
   <section class="project-intro" aria-labelledby="project-title">
     <div class="project-message">
-      <h1 id="project-title">Rust firmware on <span>NuttX</span></h1>
-      <p class="lead">NXRS is an experimental firmware development environment for embedded systems using Rust’s standard library.</p>
-      <p>NuttX provides real-time scheduling, POSIX-oriented I/O and board support. NXRS adds the Rust integration, capability interfaces and profile-based device composition, so ordinary Cargo applications can share code across supported boards and host tests.</p>
+      <h1 id="project-title">Embedded firmware in <span>Rust</span></h1>
+      <p class="lead">NXRS is an independent, experimental firmware development environment for embedded systems using Rust’s standard library.</p>
+      <p>Build ordinary Cargo applications with reusable services and hardware capabilities. Profiles select the target and device bindings, so application code can be shared across supported boards and host tests.</p>
       <div class="actions">
         <a class="button primary" href="{{ url('guide/getting-started/') }}">Get started <span aria-hidden="true">→</span></a>
         <a class="button secondary" href="{{ url('guide/overview/') }}">Architecture overview</a>
@@ -59,7 +59,7 @@
   <section id="performance" class="project-section project-split" aria-labelledby="performance-title">
     <div>
       <h2 id="performance-title">Execution and design tradeoffs</h2>
-      <p>NXRS uses ordinary Rust threads and bounded communication on the NuttX scheduler. Each firmware component owns its state, device lifetime and blocking operations. That model makes the cost of concurrency and resource sharing part of the application design.</p>
+      <p>NXRS uses ordinary Rust threads and bounded communication. Each firmware component owns its state, device lifetime and blocking operations. That model makes the cost of concurrency and resource sharing part of the application design.</p>
       <p>Choose the execution model for the workload. Compare the kernel APIs, memory reservations, timing behavior and hardware coverage before selecting a target.</p>
       <a class="text-link" href="{{ url('guide/design-tradeoffs/') }}">Compare firmware approaches <span aria-hidden="true">→</span></a>
     </div>
@@ -77,7 +77,7 @@
     </div>
     <dl class="platform-grid">
       <div><dt>Host development</dt><dd>Linux, macOS, Windows</dd></div>
-      <div><dt>NuttX board families</dt><dd>ESP32-S3 WROOM and CoreS3, Pico 2 W</dd></div>
+      <div><dt>Embedded boards</dt><dd>ESP32-S3 WROOM and CoreS3, Pico 2 W</dd></div>
       <div><dt>Nordic qualification</dt><dd>nRF5340 and nRF52840 cross-builds and emulation</dd></div>
     </dl>
     <p class="section-note">Device support varies by profile and board. Check the configured peripherals and the qualification evidence for your target.</p>
@@ -196,7 +196,7 @@
   <aside class="toc" aria-label="On this page">{% set section_links = toc if kind == 'reference' else toc | selectattr('level', 'equalto', 2) | list %}{% if section_links %}<p class="nav-heading">On this page</p><nav>{% for item in section_links %}<a href="#{{ item.id }}" class="level-{{ item.level }}">{{ item.title }}</a>{% endfor %}</nav>{% endif %}</aside>
 </div>
 {% endif %}
-<footer class="footer"><a href="{{ url() }}">NXRS</a><p>An independent project built on NuttX.</p><a href="{{ config.repository }}/blob/{{ revision }}/LICENSE">MIT license</a></footer>
+<footer class="footer"><a href="{{ url() }}">NXRS</a><p>An independent open-source firmware project.</p><a href="{{ config.repository }}/blob/{{ revision }}/LICENSE">MIT license</a></footer>
 <dialog id="search-dialog" aria-labelledby="search-title"><div class="search-heading"><h2 id="search-title">Search this site</h2><button class="utility" id="search-close" type="button" aria-label="Close search">Close <kbd>Esc</kbd></button></div><label for="search-input">Search guides, API libraries and engineering references</label><input id="search-input" type="search" autocomplete="off" placeholder="Try “profiles”, “shutdown”, or “memory”…"><p id="search-status" role="status">Type to search.</p><ol id="search-results"></ol></dialog>
 </body>
 </html>

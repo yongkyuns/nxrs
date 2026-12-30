@@ -2,11 +2,11 @@
 
 Choose a firmware environment according to how your application acquires resources, makes progress while operations block, and uses memory. A compact control loop and a connected device with a filesystem and radio have different requirements.
 
-NXRS uses Rust's standard library on the NuttX real-time operating system (RTOS). This chapter compares that development model with native NuttX, Zephyr, FreeRTOS and Embassy and examines measured timing and memory costs. See [current status](status.md) for supported targets and qualification.
+NXRS uses Rust's standard library with platform-specific implementations. This chapter compares its current embedded runtime and development model with native NuttX, Zephyr, FreeRTOS and Embassy, and examines measured timing and memory costs. See [current status](status.md) for supported targets and qualification.
 
 ## Where NXRS fits
 
-NuttX provides scheduling, native drivers, filesystem and networking facilities, and board support. Its interfaces are guided by POSIX. Rust's standard library uses those interfaces through the target's C library bindings. NXRS supplies the target integration, reusable Rust components and build-time device composition. [Architecture overview](overview.md) follows calls across those boundaries.
+For the current embedded targets, the NuttX real-time operating system (RTOS) provides scheduling, native drivers, filesystem and networking facilities, and board support. Its interfaces are guided by POSIX. Rust's standard library uses those interfaces through the target's C library bindings. NXRS supplies the target integration, reusable Rust components and build-time device composition. [Architecture overview](overview.md) follows calls across those boundaries.
 
 This approach is useful when firmware shares protocols, algorithms or tests with computer software, or when application behavior must survive a change of board. Budget the configured OS, selected Rust dependencies, thread stacks and native resources against that reuse.
 

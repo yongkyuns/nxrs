@@ -18,9 +18,9 @@
   <a href="https://yongkyuns.github.io/nxrs/reference/">Engineering reference</a>
 </p>
 
-**NXRS is an experimental, general-purpose Rust firmware development environment built on [Apache NuttX](https://nuttx.apache.org/).**
+**NXRS is an independent, experimental development environment for portable Rust firmware.**
 
-Write a Cargo application using ordinary Rust `std`, run it on your computer, and build the same source for NuttX. NuttX supplies the RTOS and board support. NXRS supplies the Rust integration, peripheral interfaces, and profiles that connect an application to a target.
+Write a Cargo application using ordinary Rust `std`, run it on your computer, and build the same source for a supported embedded target. Reusable services, hardware capabilities, and declarative profiles connect the application to the selected platform.
 
 ## Getting started
 
@@ -41,12 +41,12 @@ Firmware often needs the same device access, storage, and communication on sever
 ## Architecture
 
 <!-- Regenerate with: node docs/assets/render-architecture.mjs -->
-<img src="docs/assets/nxrs-architecture.svg" alt="NXRS architecture: reusable Rust firmware uses Rust std and peripheral interfaces above the NuttX RTOS and BSP. Platform profiles select hardware bindings at build time." width="760">
+<img src="docs/assets/nxrs-architecture.svg" alt="NXRS architecture: reusable Rust firmware uses Rust std and peripheral interfaces above the operating system and target hardware. Platform profiles select hardware bindings at build time." width="760">
 
-- **NuttX** provides scheduling, board support, controller drivers, and native resources.
+- **The target operating system** provides scheduling, native I/O, and device resources. Current embedded boards use [Apache NuttX](https://nuttx.apache.org/) as their RTOS.
 - **Rust std and peripheral wrappers** expose OS facilities and hardware access to Rust.
 - **Drivers, HALs, services, and applications** separate device protocols, capabilities, reusable behavior, and product composition.
-- **Profiles and overlays** select devices, resources, and target configuration. NuttX retains native pin and controller setup.
+- **Profiles and overlays** select devices, resources, and target configuration. Board support owns native pin and controller setup.
 
 Use `std` directly for operations it already describes. A handwritten Rust `main()` constructs the components needed by an application; there is no required generated application graph.
 

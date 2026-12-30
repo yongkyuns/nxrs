@@ -1,6 +1,6 @@
 {
   "name": "NXRS",
-  "description": "A Rust firmware development environment built on NuttX.",
+  "description": "An independent development environment for portable Rust firmware.",
   "url": "https://yongkyuns.github.io/nxrs/",
   "repository": "https://github.com/yongkyuns/nxrs",
   "guides": [
@@ -8,7 +8,7 @@
     ["getting-started", "Getting started", "Install Rust and the native build tools, then prepare the NXRS checkout."],
     ["first-application", "Your first application", "Create an independent Cargo application"],
     ["firmware", "Building for NuttX", "Prepare a target and build firmware"],
-    ["overview", "Architecture overview", "Runtime and build boundaries, NuttX, Rust and component ownership"],
+    ["overview", "Architecture overview", "Runtime and build boundaries, Rust APIs and component ownership"],
     ["design-tradeoffs", "Execution models and tradeoffs", "Compare NXRS, native RTOS development and cooperative Rust execution with measured constraints"],
     ["hardware", "Drivers and HALs", "Resources, devices and capability interfaces"],
     ["services", "Services and concurrency", "Typed commands, event-driven ownership and scheduling"],
@@ -22,8 +22,8 @@
     ["emulation", "Device emulation and simulation", "Choose CPU instruction, NuttX SIM, or HAL-level fixtures"],
     ["performance", "Performance and memory", "Understand results and measure your workload"],
     ["examples", "NXRS examples", "Learning programs and optional application examples"],
-    ["motion-tracker", "Motion Tracker in the browser", "Drive a NuttX dashboard, pair over BLE, and accelerate recorded sensor playback"],
-    ["home-cam", "Home Cam in the browser", "Run the camera capture, JPEG encoding and stream pipeline in NuttX"],
+    ["motion-tracker", "Motion Tracker in the browser", "Run the tracker dashboard, pair over BLE, and accelerate recorded sensor playback"],
+    ["home-cam", "Home Cam in the browser", "Run the camera capture, JPEG encoding and stream pipeline"],
     ["smartwatch", "Smartwatch in the browser", "Try the watch display, gestures, activity and paired controls"],
     ["voice-wearable", "Voice wearable in the browser", "Try button gestures, recording, offline behavior and paired voice transfer"],
     ["status", "Current status", "Implementation, validation and ongoing work"]
