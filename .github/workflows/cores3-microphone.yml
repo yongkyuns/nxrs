@@ -95,12 +95,13 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal
           bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs cmake ninja-build libncurses-dev xxd zlib1g-dev libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
           python3 -m venv target/audio-venv
-          target/audio-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          target/audio-venv/bin/pip install -c tools/build/nuttx/python-constraints.txt kconfiglib esptool
           echo "$GITHUB_WORKSPACE/target/audio-venv/bin" >> "$GITHUB_PATH"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: target/qemu-tools/*.tar.xz
-          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+          key: qemu-linux-x64-${{ hashFiles('tools/install-qemu-tools.sh') }}
+          restore-keys: qemu-linux-x64-
       - name: Install hash-verified Xtensa tools
         run: bash tools/install-qemu-tools.sh
       - name: Check board rollback, codec startup and evidence failure controls

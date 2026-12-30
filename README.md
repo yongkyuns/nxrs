@@ -27,7 +27,7 @@ Write a Cargo application using ordinary Rust `std`, run it on your computer, an
 Install Git, Rust through rustup, and the native build tools for [Linux, macOS, or Windows](website/guide/getting-started.md#install-the-host-tools). Then run the checked-in greeting on your computer.
 
 ```sh
-git clone https://github.com/yongkyuns/nxrs.git
+git clone --depth 1 https://github.com/yongkyuns/nxrs.git
 cd nxrs
 cargo run --locked --manifest-path website/examples/basic-firmware/Cargo.toml --bin hello
 ```

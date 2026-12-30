@@ -84,7 +84,7 @@ jobs:
           bash .github/scripts/install-ubuntu-packages.sh \
             gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi \
             bison flex gperf kconfig-frontends genromfs libncurses-dev cmake build-essential
-          python -m pip install kconfiglib==14.1.0 bumble==0.0.236
+          python -m pip install -c tools/build/nuttx/python-constraints.txt kconfiglib bumble==0.0.236
           rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

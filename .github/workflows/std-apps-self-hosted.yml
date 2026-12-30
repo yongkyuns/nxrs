@@ -311,7 +311,7 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal
           rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
           python3 -m venv target/std-apps-arm-venv
-          target/std-apps-arm-venv/bin/pip install kconfiglib==14.1.0
+          target/std-apps-arm-venv/bin/pip install -c tools/build/nuttx/python-constraints.txt kconfiglib
           echo "$GITHUB_WORKSPACE/target/std-apps-arm-venv/bin" >> "$GITHUB_PATH"
       - name: Cross-link Nordic std workloads
         shell: bash

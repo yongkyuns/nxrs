@@ -88,7 +88,7 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal
           rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
           python3 -m venv target/rtbench-venv
-          target/rtbench-venv/bin/pip install kconfiglib==14.1.0
+          target/rtbench-venv/bin/pip install -c tools/build/nuttx/python-constraints.txt kconfiglib
           echo "$GITHUB_WORKSPACE/target/rtbench-venv/bin" >> "$GITHUB_PATH"
       - name: Build Rust NuttX image
         id: rust-build

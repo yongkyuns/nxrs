@@ -75,7 +75,7 @@ jobs:
 
           rustup toolchain install 1.100.0 --profile minimal
           rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
-          python3 -m pip install --break-system-packages kconfiglib==14.1.0
+          python3 -m pip install -c tools/build/nuttx/python-constraints.txt --break-system-packages kconfiglib
 
       - name: Host rejection controls and native std execution
         shell: bash
