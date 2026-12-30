@@ -721,10 +721,16 @@ async def retain_failure(monitor, error, log_path, image):
 def psram_arguments(image):
     config = image.with_name('.config')
     if not config.is_file():
-        return []
+        config = image.with_name('resolved.config')
+    if not config.is_file():
+        raise ValueError(f'Missing firmware configuration beside {image}: '
+                         'retain .config or resolved.config with the image')
     text = config.read_text()
-    if 'CONFIG_ESP32S3_SPIRAM=y' not in text.splitlines():
+    lines = text.splitlines()
+    if '# CONFIG_ESP32S3_SPIRAM is not set' in lines:
         return []
+    if 'CONFIG_ESP32S3_SPIRAM=y' not in lines:
+        raise ValueError(f'Missing ESP32-S3 PSRAM setting in {config}')
     size = re.search(r'^CONFIG_ESP32S3_SPIRAM_SIZE=(\d+)$', text, re.MULTILINE)
     if not size or int(size[1]) not in (2 << 20, 4 << 20, 8 << 20, 16 << 20):
         raise ValueError('Unsupported ESP32-S3 PSRAM size in firmware configuration')
@@ -732,6 +738,7 @@ def psram_arguments(image):
 
 
 async def run(args, log, exercise=scenario, attach_controller=None):
+    memory_args = psram_arguments(args.image)
     output = subprocess.check_output([args.nm, args.image.with_name('nuttx')], text=True)
     addresses = {}
     for line in output.splitlines():
@@ -750,7 +757,7 @@ async def run(args, log, exercise=scenario, attach_controller=None):
                        '-qtest-log', '/dev/null',
                        '-qtest', f'unix:{path / "qtest"},server=on,wait=off',
                        '-drive', f'file={args.image},if=mtd,format=raw']
-            command.extend(psram_arguments(args.image))
+            command.extend(memory_args)
             if args.qemu_data:
                 command[1:1] = ['-L', args.qemu_data]
             if not args.wall_clock:

@@ -45,7 +45,11 @@ class MemoryConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             image = Path(directory) / 'nuttx.merged.bin'
             config = image.with_name('.config')
-            self.assertEqual(psram_arguments(image), [])
+            with self.assertRaisesRegex(ValueError, 'Missing firmware configuration'):
+                psram_arguments(image)
+            config.write_text('')
+            with self.assertRaisesRegex(ValueError, 'Missing ESP32-S3 PSRAM setting'):
+                psram_arguments(image)
             config.write_text('# CONFIG_ESP32S3_SPIRAM is not set\n')
             self.assertEqual(psram_arguments(image), [])
             config.write_text('CONFIG_ESP32S3_SPIRAM=y\nCONFIG_ESP32S3_SPIRAM_SIZE=8388608\n')
@@ -53,6 +57,10 @@ class MemoryConfigTests(unittest.TestCase):
             config.write_text('CONFIG_ESP32S3_SPIRAM=y\n')
             with self.assertRaisesRegex(ValueError, 'PSRAM size'):
                 psram_arguments(image)
+            config.unlink()
+            image.with_name('resolved.config').write_text(
+                'CONFIG_ESP32S3_SPIRAM=y\nCONFIG_ESP32S3_SPIRAM_SIZE=8388608\n')
+            self.assertEqual(psram_arguments(image), ['-m', '8M'])
 
 
 class HeapRecoveryTests(unittest.TestCase):

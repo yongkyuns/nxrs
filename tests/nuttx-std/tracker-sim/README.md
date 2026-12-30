@@ -168,6 +168,11 @@ virtual controller on UART2/H4 and an independent central. NuttX owns the
 guest Bluetooth host and GATT. OpenSSL acts as the TLS-PSK client and
 verifies the decrypted tracker schema. Pairing keys stay in process memory.
 
+When replaying an archived build, keep its matching `nuttx` ELF and `.config`
+or `resolved.config` beside `nuttx.merged.bin`. The runner uses the effective
+configuration to set QEMU's PSRAM size. Without the configured PSRAM, the
+firmware can stall during NuttX startup before any sensor or BLE work begins.
+
 The scenario checks tab selection, QR cancellation and rotation, rejection of
 the old key, authenticated telemetry, a paused BLE reader, reconnect, rendering adjacent tiles sent over BLE across a simulated boundary, GNSS
 freshness and recovery, battery state, and a clean app restart with preferences
