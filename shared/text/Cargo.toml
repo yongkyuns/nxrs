@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-text"
+name = "text"
 version.workspace = true
 edition.workspace = true
 

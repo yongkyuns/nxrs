@@ -52,20 +52,20 @@ jobs:
           python tools/microduck/export_policy.py --onnx target/microduck-velstand.onnx --openmd-dir target --check
       - name: Check behavior, native values and allocation
         run: |
-          cargo test --locked -p nxrs-microduck -p nxrs-dynamixel -p nxrs-feetech
-          cargo test --locked -p nxrs-os --features probe
-          cargo test --locked --release -p nxrs-microduck --features probe --test memory_qualification
+          cargo test --locked -p microduck -p dynamixel -p feetech
+          cargo test --locked -p os --features probe
+          cargo test --locked --release -p microduck --features probe --test memory_qualification
           cargo test --locked --release -p nxrs-microduck-pil
-          cargo test --locked -p nxrs-console
-          cargo fmt --check -p nxrs-feetech -p nxrs-microduck-dynamixel -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-os -p nxrs-console
-          cargo clippy --locked -p nxrs-feetech -p nxrs-microduck -p nxrs-microduck-pil -p nxrs-os -p nxrs-console --all-targets --features probe -- -D warnings
+          cargo test --locked -p console
+          cargo fmt --check -p feetech -p nxrs-microduck-dynamixel -p microduck -p nxrs-microduck-pil -p os -p console
+          cargo clippy --locked -p feetech -p microduck -p nxrs-microduck-pil -p os -p console --all-targets --features probe -- -D warnings
           python -m unittest discover -s tests/host -p test_console_binary.py
           python -m unittest discover -s tests/host -p test_console_output.py
           python -m unittest discover -s tests/host -p test_platform_profiles.py
       - name: Exercise paced and throughput reports
         run: |
-          cargo run --locked --release -p nxrs-microduck -- --steps 10
-          cargo run --locked --release -p nxrs-microduck -- --steps 100 --unpaced
+          cargo run --locked --release -p microduck -- --steps 10
+          cargo run --locked --release -p microduck -- --steps 100 --unpaced
       - name: Get the pinned official MuJoCo robot
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

@@ -1856,7 +1856,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-acquisition"
+name = "acquisition"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
@@ -1864,7 +1864,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-adc"
+name = "adc"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
@@ -1874,72 +1874,72 @@ dependencies = [
 name = "nxrs-allocation-probe"
 version = "0.1.0"
 dependencies = [
- "nxrs-acquisition",
+ "acquisition",
 ]
 
 [[package]]
-name = "nxrs-ao-stress"
+name = "ao-stress"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
- "nxrs-messaging",
+ "messaging",
 ]
 
 [[package]]
-name = "nxrs-audio"
+name = "audio"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-messaging",
+ "messaging",
 ]
 
 [[package]]
-name = "nxrs-axp2101"
+name = "axp2101"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
- "nxrs-peripheral",
+ "peripheral",
 ]
 
 [[package]]
-name = "nxrs-battery"
+name = "battery"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
- "nxrs-peripheral",
+ "peripheral",
 ]
 
 [[package]]
-name = "nxrs-ble"
+name = "ble"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
  "log",
  "nxrs-build-support",
- "nxrs-linux-gio",
- "nxrs-messaging",
- "nxrs-radio-types",
+ "linux-gio",
+ "messaging",
+ "radio-types",
 ]
 
 [[package]]
-name = "nxrs-bmi270"
+name = "bmi270"
 version = "0.1.0"
 dependencies = [
  "bmi2",
  "embedded-hal",
- "nxrs-peripheral",
+ "peripheral",
 ]
 
 [[package]]
-name = "nxrs-boot"
+name = "boot"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
- "nxrs-firmware-update",
+ "firmware-update",
 ]
 
 [[package]]
@@ -1954,15 +1954,15 @@ dependencies = [
  "dunce",
  "embedded-hal",
  "libc",
- "nxrs-acquisition",
- "nxrs-bmi270",
+ "acquisition",
+ "bmi270",
  "nxrs-build-support",
  "nxrs-detector-build-support",
- "nxrs-gpio",
- "nxrs-i2c",
- "nxrs-lsm6dso",
- "nxrs-messaging",
- "nxrs-ubx-driver",
+ "gpio",
+ "i2c",
+ "lsm6dso",
+ "messaging",
+ "ubx",
  "ratatui",
  "regex",
  "serde_json",
@@ -1983,78 +1983,78 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-button"
+name = "button"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-messaging",
+ "messaging",
 ]
 
 [[package]]
-name = "nxrs-camera"
+name = "camera"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
  "jpeg-encoder",
  "nxrs-build-support",
- "nxrs-os",
+ "os",
 ]
 
 [[package]]
 name = "nxrs-camera-pil"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
- "nxrs-connectivity-service",
- "nxrs-detector",
- "nxrs-home-cam",
+ "camera",
+ "connectivity",
+ "detector",
+ "home-cam",
 ]
 
 [[package]]
 name = "nxrs-camera-pil-qemu"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
- "nxrs-detector",
- "nxrs-home-cam",
- "nxrs-media-stream-service",
- "nxrs-person-detection-service",
+ "camera",
+ "detector",
+ "home-cam",
+ "media-stream",
+ "person-detection",
 ]
 
 [[package]]
 name = "nxrs-camera-test-support"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
- "nxrs-media-recording",
+ "camera",
+ "media-recording",
 ]
 
 [[package]]
-name = "nxrs-cellular"
+name = "cellular"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-sim7080",
+ "sim7080",
  "ppproto",
 ]
 
 [[package]]
-name = "nxrs-connectivity-service"
+name = "connectivity"
 version = "0.1.0"
 dependencies = [
- "nxrs-ble",
- "nxrs-cellular",
- "nxrs-recording-service",
- "nxrs-tls",
- "nxrs-wifi",
+ "ble",
+ "cellular",
+ "recording",
+ "tls",
+ "wifi",
 ]
 
 [[package]]
-name = "nxrs-console"
+name = "console"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2062,14 +2062,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-delay"
+name = "delay"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
 ]
 
 [[package]]
-name = "nxrs-detector"
+name = "detector"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2077,7 +2077,7 @@ dependencies = [
  "nalgebra",
  "nxrs-build-support",
  "nxrs-detector-build-support",
- "nxrs-os",
+ "os",
  "zune-jpeg",
 ]
 
@@ -2089,112 +2089,112 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-device"
+name = "device"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
- "nxrs-audio",
- "nxrs-axp2101",
- "nxrs-battery",
- "nxrs-bmi270",
+ "acquisition",
+ "audio",
+ "axp2101",
+ "battery",
+ "bmi270",
  "nxrs-build-support",
- "nxrs-button",
- "nxrs-camera",
- "nxrs-delay",
- "nxrs-display",
- "nxrs-gnss",
- "nxrs-i2c",
- "nxrs-imu",
- "nxrs-led",
- "nxrs-lsm6dso",
- "nxrs-max30208",
- "nxrs-max86141",
- "nxrs-messaging",
- "nxrs-npm1300",
- "nxrs-peripheral",
- "nxrs-ppg",
- "nxrs-spi",
- "nxrs-temperature",
- "nxrs-touch",
- "nxrs-ubx-driver",
+ "button",
+ "camera",
+ "delay",
+ "display",
+ "gnss",
+ "i2c",
+ "imu",
+ "led",
+ "lsm6dso",
+ "max30208",
+ "max86141",
+ "messaging",
+ "npm1300",
+ "peripheral",
+ "ppg",
+ "spi",
+ "temperature",
+ "touch",
+ "ubx",
 ]
 
 [[package]]
 name = "nxrs-device-composition-gnss"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-gnss",
+ "device",
+ "gnss",
 ]
 
 [[package]]
 name = "nxrs-device-composition-imu"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-imu",
+ "device",
+ "imu",
 ]
 
 [[package]]
-name = "nxrs-display"
+name = "display"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
- "nxrs-ili9342c",
+ "ili9342c",
 ]
 
 [[package]]
 name = "nxrs-display-qualification"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-display",
+ "device",
+ "display",
 ]
 
 [[package]]
-name = "nxrs-dual-imu-demo"
+name = "dual-imu-demo"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-imu",
- "nxrs-messaging",
- "nxrs-navigation-services",
+ "device",
+ "imu",
+ "messaging",
+ "navigation",
 ]
 
 [[package]]
-name = "nxrs-dynamixel"
+name = "dynamixel"
 version = "0.1.0"
 dependencies = [
  "dynamixel-rs",
 ]
 
 [[package]]
-name = "nxrs-enrollment"
+name = "enrollment"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-event-demo"
+name = "event-demo"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-messaging",
- "nxrs-navigation-services",
+ "device",
+ "gnss",
+ "imu",
+ "messaging",
+ "navigation",
 ]
 
 [[package]]
-name = "nxrs-feetech"
+name = "feetech"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-firmware-update"
+name = "firmware-update"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-flash"
+name = "flash"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2209,21 +2209,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-gnss"
+name = "gnss"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-gpio",
- "nxrs-messaging",
- "nxrs-peripheral",
- "nxrs-simulation",
- "nxrs-ubx-driver",
+ "gpio",
+ "messaging",
+ "peripheral",
+ "simulation",
+ "ubx",
 ]
 
 [[package]]
-name = "nxrs-gpio"
+name = "gpio"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
@@ -2231,41 +2231,41 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-health-service"
+name = "health"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
- "nxrs-imu",
- "nxrs-messaging",
- "nxrs-ppg",
- "nxrs-temperature",
+ "imu",
+ "messaging",
+ "ppg",
+ "temperature",
 ]
 
 [[package]]
-name = "nxrs-home-cam"
+name = "home-cam"
 version = "0.1.0"
 dependencies = [
- "nxrs-audio",
- "nxrs-boot",
- "nxrs-camera",
- "nxrs-connectivity-service",
- "nxrs-console",
- "nxrs-detector",
- "nxrs-device",
- "nxrs-enrollment",
- "nxrs-firmware-update",
- "nxrs-media-stream-service",
- "nxrs-os",
- "nxrs-person-detection-service",
- "nxrs-settings",
- "nxrs-ssh",
- "nxrs-tls",
- "nxrs-watchdog",
- "nxrs-wifi",
+ "audio",
+ "boot",
+ "camera",
+ "connectivity",
+ "console",
+ "detector",
+ "device",
+ "enrollment",
+ "firmware-update",
+ "media-stream",
+ "os",
+ "person-detection",
+ "settings",
+ "ssh",
+ "tls",
+ "watchdog",
+ "wifi",
 ]
 
 [[package]]
-name = "nxrs-i2c"
+name = "i2c"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
@@ -2273,35 +2273,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-ili9342c"
+name = "ili9342c"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-imu"
+name = "imu"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
  "embedded-hal",
  "log",
- "nxrs-acquisition",
- "nxrs-bmi270",
+ "acquisition",
+ "bmi270",
  "nxrs-build-support",
- "nxrs-gpio",
- "nxrs-i2c",
- "nxrs-lsm6dso",
- "nxrs-messaging",
- "nxrs-peripheral",
- "nxrs-simulation",
- "nxrs-spi",
+ "gpio",
+ "i2c",
+ "lsm6dso",
+ "messaging",
+ "peripheral",
+ "simulation",
+ "spi",
 ]
 
 [[package]]
 name = "nxrs-imu-qemu"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-imu",
- "nxrs-messaging",
+ "device",
+ "imu",
+ "messaging",
 ]
 
 [[package]]
@@ -2309,20 +2309,20 @@ name = "nxrs-imu-qualification"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
- "nxrs-device",
- "nxrs-imu",
- "nxrs-messaging",
+ "device",
+ "imu",
+ "messaging",
 ]
 
 [[package]]
 name = "nxrs-journal-qualification"
 version = "0.1.0"
 dependencies = [
- "nxrs-telemetry-service",
+ "telemetry",
 ]
 
 [[package]]
-name = "nxrs-led"
+name = "led"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2330,14 +2330,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-linux-gio"
+name = "linux-gio"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
 ]
 
 [[package]]
-name = "nxrs-lock-order"
+name = "lock-order"
 version = "0.1.0"
 
 [[package]]
@@ -2345,72 +2345,72 @@ name = "nxrs-log-qualification"
 version = "0.1.0"
 dependencies = [
  "log",
- "nxrs-log-router",
+ "logging",
 ]
 
 [[package]]
-name = "nxrs-log-router"
+name = "logging"
 version = "0.1.0"
 dependencies = [
  "arrayvec",
  "log",
  "micropb",
- "nxrs-os",
+ "os",
  "nxrs-protobuf-codegen",
- "nxrs-text",
+ "text",
 ]
 
 [[package]]
-name = "nxrs-lsm6dso"
+name = "lsm6dso"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
- "nxrs-peripheral",
+ "peripheral",
 ]
 
 [[package]]
 name = "nxrs-lvgl-qualification"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-display",
+ "device",
+ "display",
 ]
 
 [[package]]
-name = "nxrs-map-service"
+name = "maps"
 version = "0.1.0"
 dependencies = [
  "log",
 ]
 
 [[package]]
-name = "nxrs-max30208"
+name = "max30208"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
- "nxrs-peripheral",
+ "peripheral",
 ]
 
 [[package]]
-name = "nxrs-max86141"
+name = "max86141"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
- "nxrs-peripheral",
+ "peripheral",
 ]
 
 [[package]]
-name = "nxrs-media-recording"
+name = "media-recording"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
+ "camera",
 ]
 
 [[package]]
-name = "nxrs-media-stream-service"
+name = "media-stream"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
+ "camera",
 ]
 
 [[package]]
@@ -2425,7 +2425,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-messaging"
+name = "messaging"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
@@ -2433,11 +2433,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-microduck"
+name = "microduck"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
- "nxrs-os",
+ "os",
 ]
 
 [[package]]
@@ -2445,10 +2445,10 @@ name = "nxrs-microduck-dynamixel"
 version = "0.1.0"
 dependencies = [
  "half",
- "nxrs-acquisition",
- "nxrs-dynamixel",
- "nxrs-feetech",
- "nxrs-microduck",
+ "acquisition",
+ "dynamixel",
+ "feetech",
+ "microduck",
 ]
 
 [[package]]
@@ -2456,39 +2456,39 @@ name = "nxrs-microduck-pil"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
- "nxrs-connectivity-service",
- "nxrs-console",
- "nxrs-microduck",
- "nxrs-os",
- "nxrs-tls",
+ "connectivity",
+ "console",
+ "microduck",
+ "os",
+ "tls",
 ]
 
 [[package]]
-name = "nxrs-motion-tracker"
+name = "motion-tracker"
 version = "0.1.0"
 dependencies = [
  "log",
  "nxrs-allocation-probe",
- "nxrs-battery",
- "nxrs-boot",
- "nxrs-connectivity-service",
- "nxrs-console",
- "nxrs-device",
- "nxrs-display",
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-log-router",
- "nxrs-map-service",
- "nxrs-messaging",
- "nxrs-navigation-services",
- "nxrs-os",
- "nxrs-settings",
- "nxrs-telemetry-service",
- "nxrs-text",
- "nxrs-tls",
- "nxrs-touch",
- "nxrs-ui-service",
- "nxrs-watchdog",
+ "battery",
+ "boot",
+ "connectivity",
+ "console",
+ "device",
+ "display",
+ "gnss",
+ "imu",
+ "logging",
+ "maps",
+ "messaging",
+ "navigation",
+ "os",
+ "settings",
+ "telemetry",
+ "text",
+ "tls",
+ "touch",
+ "ui",
+ "watchdog",
  "qrcodegen",
  "qrcodegen-no-heap",
 ]
@@ -2497,63 +2497,63 @@ dependencies = [
 name = "nxrs-native-integration"
 version = "0.1.0"
 dependencies = [
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-allocation-probe",
- "nxrs-camera",
+ "camera",
  "nxrs-camera-test-support",
- "nxrs-display",
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-media-recording",
- "nxrs-messaging",
- "nxrs-navigation-services",
- "nxrs-smartwatch",
- "nxrs-touch",
- "nxrs-ui-service",
+ "display",
+ "gnss",
+ "imu",
+ "media-recording",
+ "messaging",
+ "navigation",
+ "smartwatch",
+ "touch",
+ "ui",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "nxrs-navigation-services"
+name = "navigation"
 version = "0.1.0"
 dependencies = [
  "arrayvec",
  "log",
  "micropb",
  "nxrs-allocation-probe",
- "nxrs-connectivity-service",
- "nxrs-device",
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-log-router",
- "nxrs-map-service",
- "nxrs-messaging",
+ "connectivity",
+ "device",
+ "gnss",
+ "imu",
+ "logging",
+ "maps",
+ "messaging",
  "nxrs-protobuf-codegen",
- "nxrs-simulation",
- "nxrs-telemetry-service",
- "nxrs-text",
- "nxrs-tls",
+ "simulation",
+ "telemetry",
+ "text",
+ "tls",
  "ryu",
  "sensor_fusion",
  "stack-algebra",
 ]
 
 [[package]]
-name = "nxrs-npm1300"
+name = "npm1300"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
- "nxrs-peripheral",
+ "peripheral",
 ]
 
 [[package]]
 name = "nxrs-nuttx-app"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
+ "camera",
  "nxrs-camera-test-support",
- "nxrs-media-recording",
+ "media-recording",
  "nxrs-nuttx-support",
 ]
 
@@ -2561,12 +2561,12 @@ dependencies = [
 name = "nxrs-nuttx-support"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
- "nxrs-media-recording",
+ "camera",
+ "media-recording",
 ]
 
 [[package]]
-name = "nxrs-os"
+name = "os"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2576,7 +2576,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-peripheral"
+name = "peripheral"
 version = "0.1.0"
 
 [[package]]
@@ -2584,49 +2584,49 @@ name = "nxrs-peripheral-qualification"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
- "nxrs-acquisition",
- "nxrs-adc",
- "nxrs-boot",
- "nxrs-flash",
- "nxrs-gpio",
- "nxrs-pwm",
- "nxrs-rtc",
- "nxrs-watchdog",
+ "acquisition",
+ "adc",
+ "boot",
+ "flash",
+ "gpio",
+ "pwm",
+ "rtc",
+ "watchdog",
 ]
 
 [[package]]
 name = "nxrs-persistence-qualification"
 version = "0.1.0"
 dependencies = [
- "nxrs-settings",
+ "settings",
 ]
 
 [[package]]
-name = "nxrs-person-detection-service"
+name = "person-detection"
 version = "0.1.0"
 dependencies = [
- "nxrs-detector",
+ "detector",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "nxrs-ppg"
+name = "ppg"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-gpio",
- "nxrs-messaging",
- "nxrs-peripheral",
+ "gpio",
+ "messaging",
+ "peripheral",
 ]
 
 [[package]]
 name = "nxrs-protected-runtime-witness"
 version = "0.1.0"
 dependencies = [
- "nxrs-acquisition",
+ "acquisition",
 ]
 
 [[package]]
@@ -2638,18 +2638,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-pulse"
+name = "pulse"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-gpio",
- "nxrs-pwm",
+ "gpio",
+ "pwm",
 ]
 
 [[package]]
-name = "nxrs-pwm"
+name = "pwm"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
@@ -2657,45 +2657,45 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-radio-types"
+name = "radio-types"
 version = "0.1.0"
 
 [[package]]
 name = "nxrs-recording-qualification"
 version = "0.1.0"
 dependencies = [
- "nxrs-flash",
- "nxrs-recording-service",
+ "flash",
+ "recording",
 ]
 
 [[package]]
-name = "nxrs-recording-service"
+name = "recording"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
- "nxrs-flash",
+ "flash",
 ]
 
 [[package]]
 name = "nxrs-renode-wearable-peer"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-settings",
- "nxrs-smartwatch",
- "nxrs-tls",
- "nxrs-voice-wearable",
+ "device",
+ "settings",
+ "smartwatch",
+ "tls",
+ "voice-wearable",
 ]
 
 [[package]]
 name = "nxrs-rt-bench"
 version = "0.1.0"
 dependencies = [
- "nxrs-messaging",
+ "messaging",
 ]
 
 [[package]]
-name = "nxrs-rtc"
+name = "rtc"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2703,7 +2703,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-settings"
+name = "settings"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2711,55 +2711,55 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-sim7080"
+name = "sim7080"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-simulation"
+name = "simulation"
 version = "0.1.0"
 
 [[package]]
 name = "nxrs-simulator"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
+ "camera",
  "nxrs-camera-test-support",
- "nxrs-media-recording",
+ "media-recording",
 ]
 
 [[package]]
-name = "nxrs-smartwatch"
+name = "smartwatch"
 version = "0.1.0"
 dependencies = [
- "nxrs-battery",
- "nxrs-connectivity-service",
- "nxrs-device",
- "nxrs-display",
- "nxrs-flash",
- "nxrs-health-service",
- "nxrs-imu",
- "nxrs-messaging",
- "nxrs-os",
- "nxrs-recording-service",
- "nxrs-settings",
- "nxrs-text",
- "nxrs-tls",
- "nxrs-touch",
- "nxrs-ui-service",
+ "battery",
+ "connectivity",
+ "device",
+ "display",
+ "flash",
+ "health",
+ "imu",
+ "messaging",
+ "os",
+ "recording",
+ "settings",
+ "text",
+ "tls",
+ "touch",
+ "ui",
 ]
 
 [[package]]
 name = "nxrs-smartwatch-qualification"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-display",
- "nxrs-smartwatch",
- "nxrs-touch",
+ "device",
+ "display",
+ "smartwatch",
+ "touch",
 ]
 
 [[package]]
-name = "nxrs-spi"
+name = "spi"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
@@ -2767,7 +2767,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-ssh"
+name = "ssh"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2778,38 +2778,38 @@ dependencies = [
 name = "nxrs-std-audio"
 version = "0.1.0"
 dependencies = [
- "nxrs-audio",
- "nxrs-device",
- "nxrs-messaging",
+ "audio",
+ "device",
+ "messaging",
 ]
 
 [[package]]
 name = "nxrs-std-ble"
 version = "0.1.0"
 dependencies = [
- "nxrs-ble",
+ "ble",
 ]
 
 [[package]]
 name = "nxrs-std-button"
 version = "0.1.0"
 dependencies = [
- "nxrs-button",
- "nxrs-device",
- "nxrs-led",
- "nxrs-messaging",
+ "button",
+ "device",
+ "led",
+ "messaging",
 ]
 
 [[package]]
 name = "nxrs-std-camera"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
- "nxrs-device",
+ "camera",
+ "device",
 ]
 
 [[package]]
-name = "nxrs-std-demo"
+name = "std-demo"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
@@ -2819,9 +2819,9 @@ dependencies = [
 name = "nxrs-std-ppg"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-messaging",
- "nxrs-ppg",
+ "device",
+ "messaging",
+ "ppg",
 ]
 
 [[package]]
@@ -2830,15 +2830,15 @@ version = "0.1.0"
 dependencies = [
  "nxrs-std-ble",
  "nxrs-std-wifi",
- "nxrs-wifi",
+ "wifi",
 ]
 
 [[package]]
 name = "nxrs-std-resources"
 version = "0.1.0"
 dependencies = [
- "nxrs-messaging",
- "nxrs-watchdog",
+ "messaging",
+ "watchdog",
 ]
 
 [[package]]
@@ -2846,49 +2846,49 @@ name = "nxrs-std-ssh"
 version = "0.1.0"
 dependencies = [
  "nxrs-std-wifi",
- "nxrs-wifi",
+ "wifi",
 ]
 
 [[package]]
 name = "nxrs-std-stream"
 version = "0.1.0"
 dependencies = [
- "nxrs-boot",
+ "boot",
  "nxrs-build-support",
- "nxrs-camera",
- "nxrs-connectivity-service",
- "nxrs-console",
- "nxrs-detector",
- "nxrs-enrollment",
- "nxrs-home-cam",
- "nxrs-media-stream-service",
- "nxrs-os",
- "nxrs-person-detection-service",
- "nxrs-settings",
+ "camera",
+ "connectivity",
+ "console",
+ "detector",
+ "enrollment",
+ "home-cam",
+ "media-stream",
+ "os",
+ "person-detection",
+ "settings",
  "nxrs-std-wifi",
- "nxrs-tls",
- "nxrs-watchdog",
- "nxrs-wifi",
+ "tls",
+ "watchdog",
+ "wifi",
 ]
 
 [[package]]
 name = "nxrs-std-temperature"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-temperature",
+ "device",
+ "temperature",
 ]
 
 [[package]]
 name = "nxrs-std-tls-identity"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
- "nxrs-detector",
- "nxrs-home-cam",
- "nxrs-media-stream-service",
- "nxrs-person-detection-service",
- "nxrs-tls",
+ "camera",
+ "detector",
+ "home-cam",
+ "media-stream",
+ "person-detection",
+ "tls",
 ]
 
 [[package]]
@@ -2899,8 +2899,8 @@ version = "0.1.0"
 name = "nxrs-std-userled"
 version = "0.1.0"
 dependencies = [
- "nxrs-device",
- "nxrs-led",
+ "device",
+ "led",
 ]
 
 [[package]]
@@ -2908,7 +2908,7 @@ name = "nxrs-std-wifi"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
- "nxrs-wifi",
+ "wifi",
 ]
 
 [[package]]
@@ -2919,38 +2919,38 @@ dependencies = [
  "log",
  "nxrs-allocation-probe",
  "nxrs-build-support",
- "nxrs-log-router",
- "nxrs-os",
- "nxrs-telemetry-service",
- "nxrs-text",
+ "logging",
+ "os",
+ "telemetry",
+ "text",
 ]
 
 [[package]]
-name = "nxrs-telemetry-service"
+name = "telemetry"
 version = "0.1.0"
 dependencies = [
  "log",
- "nxrs-messaging",
- "nxrs-os",
- "nxrs-tls",
+ "messaging",
+ "os",
+ "tls",
 ]
 
 [[package]]
-name = "nxrs-temperature"
+name = "temperature"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-peripheral",
+ "peripheral",
 ]
 
 [[package]]
-name = "nxrs-text"
+name = "text"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-tls"
+name = "tls"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -2958,11 +2958,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-touch"
+name = "touch"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
 ]
 
@@ -2971,11 +2971,11 @@ name = "nxrs-tracker-cortex-m33"
 version = "0.1.0"
 dependencies = [
  "log",
- "nxrs-acquisition",
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-log-router",
- "nxrs-navigation-services",
+ "acquisition",
+ "gnss",
+ "imu",
+ "logging",
+ "navigation",
 ]
 
 [[package]]
@@ -2983,10 +2983,10 @@ name = "nxrs-tracker-log-qualification"
 version = "0.1.0"
 dependencies = [
  "log",
- "nxrs-device",
- "nxrs-imu",
- "nxrs-log-router",
- "nxrs-messaging",
+ "device",
+ "imu",
+ "logging",
+ "messaging",
 ]
 
 [[package]]
@@ -2994,64 +2994,64 @@ name = "nxrs-tracker-radio-replay"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
- "nxrs-connectivity-service",
- "nxrs-device",
- "nxrs-motion-tracker",
+ "connectivity",
+ "device",
+ "motion-tracker",
  "nxrs-std-wifi",
- "nxrs-wifi",
+ "wifi",
 ]
 
 [[package]]
 name = "nxrs-tracker-sim-qualification"
 version = "0.1.0"
 dependencies = [
- "nxrs-battery",
- "nxrs-cellular",
- "nxrs-device",
- "nxrs-display",
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-messaging",
- "nxrs-settings",
- "nxrs-touch",
+ "battery",
+ "cellular",
+ "device",
+ "display",
+ "gnss",
+ "imu",
+ "messaging",
+ "settings",
+ "touch",
 ]
 
 [[package]]
-name = "nxrs-ubx-driver"
+name = "ubx"
 version = "0.1.0"
 dependencies = [
  "kinavis-kernel",
  "kinavis-ubx",
- "nxrs-peripheral",
+ "peripheral",
 ]
 
 [[package]]
-name = "nxrs-ui-service"
+name = "ui"
 version = "0.1.0"
 dependencies = [
- "nxrs-display",
- "nxrs-touch",
+ "display",
+ "touch",
 ]
 
 [[package]]
-name = "nxrs-voice-wearable"
+name = "voice-wearable"
 version = "0.1.0"
 dependencies = [
- "nxrs-audio",
- "nxrs-battery",
- "nxrs-button",
- "nxrs-connectivity-service",
- "nxrs-device",
- "nxrs-flash",
- "nxrs-led",
- "nxrs-messaging",
- "nxrs-recording-service",
- "nxrs-settings",
- "nxrs-tls",
+ "audio",
+ "battery",
+ "button",
+ "connectivity",
+ "device",
+ "flash",
+ "led",
+ "messaging",
+ "recording",
+ "settings",
+ "tls",
 ]
 
 [[package]]
-name = "nxrs-watchdog"
+name = "watchdog"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -3062,29 +3062,29 @@ dependencies = [
 name = "nxrs-wearable-browser"
 version = "0.1.0"
 dependencies = [
- "nxrs-audio",
- "nxrs-button",
- "nxrs-connectivity-service",
- "nxrs-display",
- "nxrs-flash",
- "nxrs-health-service",
- "nxrs-imu",
- "nxrs-recording-service",
- "nxrs-smartwatch",
- "nxrs-touch",
- "nxrs-voice-wearable",
+ "audio",
+ "button",
+ "connectivity",
+ "display",
+ "flash",
+ "health",
+ "imu",
+ "recording",
+ "smartwatch",
+ "touch",
+ "voice-wearable",
  "serde_json",
 ]
 
 [[package]]
-name = "nxrs-wifi"
+name = "wifi"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
- "nxrs-linux-gio",
- "nxrs-messaging",
- "nxrs-radio-types",
+ "linux-gio",
+ "messaging",
+ "radio-types",
 ]
 
 [[package]]

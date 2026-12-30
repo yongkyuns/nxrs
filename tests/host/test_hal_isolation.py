@@ -17,7 +17,7 @@ class HalIsolationTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.directory = Path(self.tmp.name).resolve()
         self.target = 'fixture-target'
-        self.names = {'hal': 'nxrs-camera', 'common': 'nxrs-shared',
+        self.names = {'hal': 'camera', 'common': 'nxrs-shared',
                       'build': 'nxrs-build-support', 'registry': 'serde',
                       'driver': 'unexpected-driver', 'macro': 'derive',
                       'dev': 'test-only'}

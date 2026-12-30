@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use ::gnss as gnss_hal;
 use ::imu as imu_hal;
-use nxrs_simulation::{
+use simulation::{
     Event as SourceEvent, EventKey, GnssObservation, ImuObservation, Observation, Simulation,
     SimulationSpec, Source, DEFAULT_GNSS_PERIOD_US, DEFAULT_IMU_PERIOD_US,
 };
@@ -32,7 +32,7 @@ struct Producer {
 }
 
 impl Producer {
-    fn start(source: Source, endpoint: nxrs_simulation::EndpointLease) -> Self {
+    fn start(source: Source, endpoint: simulation::EndpointLease) -> Self {
         let (request, requests) = mpsc::sync_channel(1);
         let (reply, replies) = mpsc::sync_channel(1);
         let join = thread::Builder::new()

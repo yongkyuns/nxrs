@@ -375,8 +375,8 @@ and [how devicetree enables reuse](../../docs/peripheral-composition.md#static-d
 
 ### Named LED access
 
-Declare `nxrs-led` as a direct application dependency for the HAL traits, and
-enable the `led` feature on the application's `nxrs-device` dependency.
+Declare `led` as a direct application dependency for the HAL traits, and
+enable the `led` feature on the application's `device` dependency.
 For a NuttX profile, add an alias to the existing LED configuration:
 
 ```toml
@@ -413,7 +413,7 @@ fixed default accessors.
 
 ### Named audio access
 
-Enable `audio` on `nxrs-device` and depend directly on `nxrs-audio` for its
+Enable `audio` on `device` and depend directly on `audio` for its
 `Device`, `Capture` and `Stream` traits. `device::audio::primary_audio().open()`
 and `.stream()` share the same microphone as the default audio
 functions. Add `audio_<name> = "audio"` under `[aliases]` in a composition v1
@@ -423,15 +423,15 @@ startup and ownership retained after failed cleanup.
 
 ### Named display access
 
-Enable `display` on `nxrs-device` and depend on `nxrs-display` for capability traits. A NuttX profile selects its registered display endpoint and composition aliases. The [display HAL guide](../../hal/display/README.md) documents the complete profile, open and drawing contract.
+Enable `display` on `device` and depend on `display` for capability traits. A NuttX profile selects its registered display endpoint and composition aliases. The [display HAL guide](../../hal/display/README.md) documents the complete profile, open and drawing contract.
 
 ### Named touch access
 
-Enable `touch` on `nxrs-device` and depend on `nxrs-touch`. Configure the registered input endpoint and logical aliases in the profile. See the [touch HAL API](../../hal/touch/src/lib.rs) for acquisition, event handling and shutdown.
+Enable `touch` on `device` and depend on `touch`. Configure the registered input endpoint and logical aliases in the profile. See the [touch HAL API](../../hal/touch/src/lib.rs) for acquisition, event handling and shutdown.
 
 ### Named camera access
 
-Enable `camera` on `nxrs-device` and depend on `nxrs-camera`. Select a supported video endpoint and capture settings in the profile. The [camera HAL guide](../../hal/camera/README.md) covers named access, borrowed frames, configuration and cleanup.
+Enable `camera` on `device` and depend on `camera`. Select a supported video endpoint and capture settings in the profile. The [camera HAL guide](../../hal/camera/README.md) covers named access, borrowed frames, configuration and cleanup.
 
 ## Required and optional devices
 
@@ -458,14 +458,14 @@ check. Opening a physical device verifies that acquisition can start.
 For host code using profile-selected HALs, `NXRS_PLATFORM` selects the profile. For example, check the LED HAL with the Linux host integration:
 
 ```sh
-NXRS_PLATFORM=linux cargo check -p nxrs-led
+NXRS_PLATFORM=linux cargo check -p led
 ```
 
 On Windows, PowerShell uses an environment assignment before the command and removes it afterward:
 
 ```powershell
 $env:NXRS_PLATFORM = "windows"
-cargo check -p nxrs-led
+cargo check -p led
 Remove-Item Env:NXRS_PLATFORM
 ```
 

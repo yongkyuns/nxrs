@@ -45,8 +45,13 @@ pub const CAPABILITIES: &[&str] = &[
 pub const OS_CAPABILITIES: &[&str] = &["execution", "syslog", "time"];
 
 pub(crate) fn package_capabilities(package: &str) -> Result<Vec<&str>> {
-    let name = package.strip_prefix("nxrs-").ok_or("capability package name")?;
-    Ok(if name == "os" { OS_CAPABILITIES.to_vec() } else { vec![name] })
+    if package == "os" {
+        Ok(OS_CAPABILITIES.to_vec())
+    } else if CAPABILITIES.contains(&package) && !OS_CAPABILITIES.contains(&package) {
+        Ok(vec![package])
+    } else {
+        Err(format!("unknown capability package: {package}"))
+    }
 }
 
 /// Resolve a named provider without exposing its directory layout to profiles.
@@ -68,6 +73,15 @@ pub(crate) fn capability_directory(root: &Path, capability: &str) -> Result<Path
     } else {
         Ok(hal)
     }
+}
+
+/// Report the owning Cargo package from the declared capability manifest.
+pub fn capability_package(root: &Path, capability: &str) -> Result<String> {
+    let data = manifest(&capability_directory(root, capability)?.join("Cargo.toml"))?;
+    data["package"]["name"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| format!("missing package name for capability {capability}"))
 }
 
 pub const HOST_OS: &[&str] = &["linux", "macos", "windows"];
@@ -2507,7 +2521,7 @@ mod tests {
         fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
         fs::write(
             wifi.join("Cargo.toml"),
-            "[package]\nname='nxrs-wifi'\n[package.metadata.nxrs]\nplatforms=['nuttx']\n",
+            "[package]\nname='wifi'\n[package.metadata.nxrs]\nplatforms=['nuttx']\n",
         )
         .unwrap();
         fs::write(
@@ -2677,7 +2691,7 @@ mod tests {
                 "['nuttx']"
             };
             fs::write(hal.join("Cargo.toml"), format!(
-                "[package]\nname='nxrs-{capability}'\n[package.metadata.nxrs]\nplatforms={platforms}\n"
+                "[package]\nname='{capability}'\n[package.metadata.nxrs]\nplatforms={platforms}\n"
             )).unwrap();
             fs::write(
                 profiles.join("base.toml"),
@@ -2838,7 +2852,7 @@ resource = "gpio"
         fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
         fs::write(
             pulse.join("Cargo.toml"),
-            "[package]\nname='nxrs-pulse'\n[package.metadata.nxrs]\nplatforms=['nuttx','mock']\n",
+            "[package]\nname='pulse'\n[package.metadata.nxrs]\nplatforms=['nuttx','mock']\n",
         )
         .unwrap();
         let resources =
@@ -2931,7 +2945,7 @@ resource = "gpio"
         ).unwrap();
         fs::write(
             directory.join("Cargo.toml"),
-            "[package]\nname='nxrs-device'\nversion='0.1.0'\n\
+            "[package]\nname='device'\nversion='0.1.0'\n\
              [features]\nimu=[]\ngnss=[]\n[package.metadata.nxrs]\ndevice-capabilities=['imu','gnss']\n\
              [target.'cfg(target_os = \"nuttx\")'.dependencies]\nfixture={package='fixture-driver',path='../../driver',optional=true}\nother={package='other-driver',path='../../other',optional=true}\n",
         )

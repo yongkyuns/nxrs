@@ -7,6 +7,6 @@ edition.workspace = true
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-nxrs-camera = { path = "../../hal/camera" }
-nxrs-media-recording = { path = "../../service/media-recording" }
+camera.workspace = true
+media-recording.workspace = true
 nxrs-camera-test-support = { path = "../camera-support" }

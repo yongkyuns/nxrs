@@ -21,11 +21,11 @@ priority = 100
 stack-size = 20480
 
 [dependencies]
-connectivity = { package = "nxrs-connectivity-service", path = "../../service/connectivity", default-features = false, features = ["ble"] }
-tls = { package = "nxrs-tls", path = "../../shared/tls" }
-microduck = { package = "nxrs-microduck", path = "../../app/microduck", features = ["probe"] }
-console = { package = "nxrs-console", path = "../../hal/console" }
-nxrs-os = { path = "../../os", features = ["probe"] }
+connectivity = { package = "connectivity", path = "../../service/connectivity", default-features = false, features = ["ble"] }
+tls = { package = "tls", workspace = true }
+microduck = { package = "microduck", path = "../../app/microduck", features = ["probe"] }
+console = { package = "console", workspace = true }
+os = { workspace = true, features = ["probe"] }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../allocation-probe" }

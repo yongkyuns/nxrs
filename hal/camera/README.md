@@ -4,7 +4,7 @@ Use `camera::capture::Session` for caller-polled capture with fixed frame histor
 validated publication and explicit stop. Applications supply the buffers and
 drive the session from their existing loop.
 
-One `nxrs-camera` crate owns the camera contract, configured acquisition and
+One `camera` crate owns the camera contract, configured acquisition and
 optional explicit replay. Read `src/lib.rs` for the public surface; the private
 `src/platform/mod.rs` selects acquisition only, with no implementation bodies.
 
@@ -15,7 +15,7 @@ optional explicit replay. Read `src/lib.rs` for the public surface; the private
 | `camera::open()` | Acquires the same configured object as named access, with the same ownership check. |
 | `camera::replay::open(...)`, `camera::replay::ReplayCamera` | Enabled by the ordinary Cargo `replay` feature. Loads packed Gray8/RGB565/YUYV files through Rust `std`, independently of camera admission. Not a physical camera driver. |
 
-For named access, enable the `camera` feature on `nxrs-device` and import
+For named access, enable the `camera` feature on `device` and import
 `camera::Device`. All configured names refer to one object; aliases add no owner
 or capture buffer. A second open returns `Busy`. `stop()` stops capture but keeps
 the acquired handle reserved for another start; dropping it releases ownership
@@ -30,7 +30,7 @@ ordinary Cargo dependency:
 
 ```toml
 [dependencies]
-nxrs-camera = { path = "../../hal/camera", features = ["replay"] }
+camera = { path = "../../hal/camera", features = ["replay"] }
 ```
 
 This is a software-functionality choice, not an OS/provider feature. It requires
@@ -293,9 +293,9 @@ capacity, deadlines, restart and the explicitly exported constructors.
 Run without a hardware profile:
 
 ```sh
-cargo test --locked -p nxrs-camera --features replay
+cargo test --locked -p camera --features replay
 # The fixture file must contain two 2x2 Gray8 frames: [7; 4] followed by [9; 4].
-cargo run --locked -p nxrs-camera --features replay --example native_replay -- source.raw
+cargo run --locked -p camera --features replay --example native_replay -- source.raw
 ```
 
 See [physical qualification](../../tests/nuttx-std/camera/README.md) for build/run

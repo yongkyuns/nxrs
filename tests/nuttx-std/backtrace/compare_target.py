@@ -20,9 +20,9 @@ stack = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stack)
 BACKTRACE = "<<std::sys::backtrace::BacktraceLock>::print::DisplayBacktrace as core::fmt::Display>::fmt"
 PRODUCT = (
-    "nxrs_motion_tracker::runtime::track",
-    "nxrs_motion_tracker::runtime::run",
-    "nxrs_motion_tracker::communications::serve",
+    "motion_tracker::runtime::track",
+    "motion_tracker::runtime::run",
+    "motion_tracker::communications::serve",
 )
 ENTRY = re.compile(r"\bentry\s+a1,\s*(0x[0-9a-f]+|[0-9]+)\b")
 
@@ -48,7 +48,7 @@ def inspect(elf, image_path, sysroot):
             address, name = int(match[1], 16), match[2]
             wanted = (
                 any(name == item or name.startswith(item + "::<") for item in PRODUCT) or name == BACKTRACE
-                or name.startswith("nxrs_motion_tracker::health::")
+                or name.startswith("motion_tracker::health::")
                 or name.startswith("core::fmt::float::float_to_decimal_common_exact::<")
                 or name.startswith("core::fmt::float::float_to_decimal_common_exact_full::<")
                 or name == "core::fmt::float::float_to_decimal_bounded"

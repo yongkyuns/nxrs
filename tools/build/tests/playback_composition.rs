@@ -66,9 +66,9 @@ name = "playback-catalogue-test"
 version = "0.0.0"
 edition = "2021"
 [dependencies]
-nxrs-imu = {{ path = {:?}, features = ["playback"] }}
-nxrs-gnss = {{ path = {:?}, features = ["playback"] }}
-nxrs-acquisition = {{ path = {:?}, features = ["playback"] }}
+imu = {{ path = {:?}, features = ["playback"] }}
+gnss = {{ path = {:?}, features = ["playback"] }}
+acquisition = {{ path = {:?}, features = ["playback"] }}
 [workspace]
 [profile.dev]
 panic = "abort"

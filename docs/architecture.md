@@ -482,8 +482,8 @@ work](concurrency-event-communication.md#bulk-data-remains-a-separate-concern).
 
 ## HAL: one crate per capability
 
-Each `hal/<capability>` crate owns its public Rust contract and private selected providers, such
-as package `nxrs-imu` exposed as `imu`. Providers remain private; unbound acquisition reports
+Each `hal/<capability>` crate, such as `imu`, owns its public Rust contract and private
+selected providers. Unbound acquisition reports
 unavailable. Profiles select a binding and ordinary Cargo features select independent software
 functionality. See the [HAL architecture](hal-platform-architecture.md) for module selection,
 native adapters, build validation and resource ownership.

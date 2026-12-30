@@ -44,7 +44,7 @@ class CameraOrganizationTests(unittest.TestCase):
     def test_replay_is_one_optional_cargo_functionality_boundary(self):
         manifest = tomllib.loads((CAMERA / 'Cargo.toml').read_text())
         self.assertEqual(manifest['features'], {'replay': [], 'software-jpeg': ['dep:jpeg-encoder'],
-                                                'vector-jpeg': ['software-jpeg', 'dep:nxrs-os']})
+                                                'vector-jpeg': ['software-jpeg', 'dep:os']})
         for kind in ('example', 'test'):
             target = next(t for t in manifest[kind] if t['name'] == 'native_replay')
             self.assertEqual(target['required-features'], ['replay'])
@@ -54,7 +54,7 @@ class CameraOrganizationTests(unittest.TestCase):
 
     def test_shared_qualification_composition_does_not_enable_software_io(self):
         manifest = tomllib.loads((ROOT / 'tests/camera-support/Cargo.toml').read_text())
-        for name in ('nxrs-camera', 'nxrs-media-recording'):
+        for name in ('camera', 'media-recording'):
             self.assertFalse(manifest['dependencies'][name].get('features'))
         self.assertEqual(manifest.get('features'), {'udp': []})
 

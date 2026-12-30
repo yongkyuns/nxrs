@@ -10,9 +10,10 @@ source. If you’re deciding which interface to use, start with
 Use the site’s header search for guides and library names. To find a symbol
 such as `Led` or `Reconnector`, open a library below and search in Rustdoc.
 
-Use the Cargo package name in dependency declarations and the Rust library
-name in code. For example, the package is `nxrs-led` and the trait is
-`led::Led`.
+Declare the dependency using its Cargo package name. For example, the
+`led` crate exposes `led::Led` in Rust. Packages with hyphens use
+underscores in their Rust library names, such as `media-recording`
+(`media_recording`). The catalog shows both names when they differ.
 
 <!-- api-catalog -->
 

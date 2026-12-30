@@ -1,6 +1,6 @@
 # NXM5 compact maps
 
-`nxrs-map-service` owns bounded NXM5 raster tile decoding, geographic projection,
+`maps` owns bounded NXM5 raster tile decoding, geographic projection,
 visible tile selection, and a four-tile cache. Its Rust crate name is `maps`.
 The protocol uses 170-pixel indexed tiles at zoom levels 15–18; the view is a
 one-tile-wide, north-up square. Applications can use that contract with their

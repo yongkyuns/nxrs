@@ -366,7 +366,7 @@ mod tests {
         let cap = temp.0.join("renamed-package-1.2.3");
         let ffi = cap.join("src/platform").join(env::consts::OS).join("ffi");
         fs::create_dir_all(ffi.join("sub")).unwrap();
-        fs::write(cap.join("Cargo.toml"), "[package]\nname=\"nxrs-wifi\"\n").unwrap();
+        fs::write(cap.join("Cargo.toml"), "[package]\nname=\"wifi\"\n").unwrap();
         for name in ["first", "second"] {
             fs::write(
                 ffi.join(format!("{name}.c")),

@@ -21,7 +21,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "xtensa-esp32s3-nuttx"
 PLATFORM = "m5stack-cores3-gnss"
-APP = "nxrs-event-demo"
+APP = "event-demo"
 BIN = "event-demo"
 BASE = "platform/nuttx/esp32s3/cores3/profile.toml"
 BASE_DEVICES = "platform/nuttx/esp32s3/cores3/profiles/gnss-imu.overlay.toml"
@@ -114,20 +114,20 @@ def expected_case(case):
                  for cap in capabilities}
     drivers = {driver for _, _, driver, _ in imus} if "imu" in capabilities else set()
     features = drivers | ({"i2c"} if "imu" in capabilities else set()) | ({"ubx"} if "gnss" in capabilities else set())
-    required = {app["package"], "nxrs-device", "nxrs-acquisition"} | {"nxrs-" + cap for cap in capabilities}
-    required |= {"nxrs-" + driver for driver in drivers}
-    required |= {"nxrs-i2c", "nxrs-gpio"} if "imu" in capabilities else set()
+    required = {app["package"], "device", "acquisition"} | capabilities
+    required |= drivers
+    required |= {"i2c", "gpio"} if "imu" in capabilities else set()
     if "gnss" in capabilities:
-        required.add("nxrs-ubx-driver")
-    forbidden = {"nxrs-spi"} | {"nxrs-" + driver for driver in {"bmi270", "lsm6dso"} - drivers}
+        required.add("ubx")
+    forbidden = {"spi"} | ({"bmi270", "lsm6dso"} - drivers)
     if "bmi270" not in drivers:
         forbidden |= {"bmi2", "fixedvec"}
     if "gnss" not in capabilities:
-        forbidden |= {"nxrs-gnss", "nxrs-ubx-driver", "kinavis-ubx", "kinavis-kernel"}
+        forbidden |= {"gnss", "ubx", "kinavis-ubx", "kinavis-kernel"}
     if "imu" not in capabilities:
-        forbidden |= {"nxrs-imu", "nxrs-i2c", "nxrs-gpio"}
-    native = {"nxrs-acquisition"} | ({"nxrs-gpio", "nxrs-i2c"} if "imu" in capabilities else set())
-    native |= {"nxrs-gnss"} if "gnss" in capabilities else set()
+        forbidden |= {"imu", "i2c", "gpio"}
+    native = {"acquisition"} | ({"gpio", "i2c"} if "imu" in capabilities else set())
+    native |= {"gnss"} if "gnss" in capabilities else set()
     objects = [("imu", instance) for _, instance, _, _ in imus] if "imu" in capabilities else []
     if "gnss" in capabilities:
         objects.append(("gnss", "PRIMARY_DEVICE"))
@@ -314,7 +314,7 @@ def validate_selection(evidence, case, revision):
             and r["data"]["target"] == TARGET and r["data"]["build"]["size-optimized"] is True,
             "wrong board or optimization profile")
     require(s["providers"] == [
-        {"capability": c, "implementation": "nuttx", "package": "nxrs-" + c}
+        {"capability": c, "implementation": "nuttx", "package": c}
         for c in ("gnss", "imu")], "wrong declared capability providers")
     composition = s["resolved-composition"]
     graph = r["graph"]
@@ -366,7 +366,7 @@ def validate_selection(evidence, case, revision):
     require(set(composition["binding-inputs"]) == {"imu", "gnss"}, "wrong declared capability catalogues")
     for cap in ("imu", "gnss"):
         catalog = composition["binding-inputs"][cap]
-        require(catalog["package"] == "nxrs-device"
+        require(catalog["package"] == "device"
                 and catalog["manifest"]["path"] == str(e.workspace / "platform/device/Cargo.toml"),
                 "unexpected composition catalogue")
         for item in [catalog["manifest"], *catalog["bindings"], *catalog["dependencies"]]:
@@ -403,7 +403,7 @@ def validate_cargo(e, case):
     required, forbidden = expected["required"], expected["forbidden"]
     require(required <= normal.keys() and not forbidden.intersection(normal),
             "wrong selected/unselected driver or resource in normal Cargo graph")
-    features = {"nxrs-device/" + f for f in expected["features"]}
+    features = {"device/" + f for f in expected["features"]}
     for value in (e.selection, e.selection["dependency_resolution"]):
         require(set(value["driver_features"]) == features and value["model_features"] == [],
                 "wrong derived driver/resource features")
@@ -414,23 +414,35 @@ def validate_cargo(e, case):
     observed = {names[a["package_id"]] for a in target}
     require(required <= observed and not forbidden.intersection(observed),
             "selected driver/resource missing from target artifacts, or unselected target contamination")
+    def sdk_package(directory):
+        if not directory:
+            return False
+        directory = Path(directory)
+        return any(directory.is_relative_to(e.workspace / layer) for layer in (
+            "app", "service", "hal", "shared", "driver", "platform", "os", "tools", "tests"))
+
     by_name = {}
     for artifact in target:
         name = names[artifact["package_id"]]
-        if not name.startswith("nxrs-"):
+        if not sdk_package(Path(artifact["manifest_path"]).parent):
             continue
         require(name in normal and name not in by_name, f"unexpected/duplicate Nxrs target artifact: {name}")
         package = normal[name]
+        require(sdk_package(package["source"]), f"wrong source for target artifact: {name}")
         source = Path(package["source"])
-        require(source.is_relative_to(e.workspace) and artifact["manifest_path"] == str(source / "Cargo.toml"),
+        require(artifact["manifest_path"] == str(source / "Cargo.toml"),
                 f"wrong source for target artifact: {name}")
+        prefix = source.as_uri().replace("file:", "path+file:", 1) + "#"
         identity = artifact["package_id"]
-        require(identity == source.as_uri().replace("file:", "path+file:", 1)
-                + "#" + name + "@" + package["version"], f"wrong Cargo package identity: {name}")
+        complete = prefix + name + "@" + package["version"]
+        short = prefix + package["version"]
+        require(identity == complete or (source.name == name and identity == short),
+                f"wrong Cargo package identity: {name}")
         by_name[name] = artifact
-    require(set(by_name) == {name for name in normal if name.startswith("nxrs-")},
+    require(required <= by_name.keys()
+            and set(by_name) == {name for name, package in normal.items() if sdk_package(package["source"])},
             "normal Nxrs target graph and compiler artifacts differ")
-    composition = by_name["nxrs-device"]
+    composition = by_name["device"]
     require(set(composition["features"]) == expected["features"] | expected["capabilities"],
             "compiled composition has wrong driver/resource features")
     require(e.app["profile"]["test"] is False and e.app["profile"]["opt_level"] == "z"
@@ -575,10 +587,10 @@ def inspect_elf(path, tools, kind, case, run=command, machine="Tensilica Xtensa 
     nm = run([tools["nm"], "--defined-only", "--demangle", path])
     nm_names = {line.split(None, 2)[2] for line in nm.splitlines() if len(line.split(None, 2)) == 3}
     require(required <= nm_names, "nm/readelf disagree on retained native/application functions")
-    prefixes = {"nxrs_" + driver + "::" for driver in {"bmi270", "lsm6dso"} - expected["drivers"]}
+    prefixes = {driver + "::" for driver in {"bmi270", "lsm6dso"} - expected["drivers"]}
     excluded_helpers = {"spi_resource_transfer"}
     if "gnss" not in expected["capabilities"]:
-        prefixes |= {"gnss::", "nxrs_ubx_driver::"}
+        prefixes |= {"gnss::", "ubx::"}
         excluded_helpers |= {"gnss_serial_" + name for name in ("nonblocking_flag", "capture", "configure", "restore")}
     if "imu" not in expected["capabilities"]:
         prefixes.add("imu::")
@@ -586,8 +598,8 @@ def inspect_elf(path, tools, kind, case, run=command, machine="Tensilica Xtensa 
     unexpected = [s["name"] for s in live if any(prefix in s["name"] for prefix in prefixes)
                   or s["name"] in excluded_helpers]
     require(not unexpected, f"unexpected retained driver/SPI symbol: {unexpected[:3]}")
-    selected = expected["drivers"] | ({"ubx_driver"} if case in MATRIX_CASES and "gnss" in expected["capabilities"] else set())
-    observed = sorted({s["name"] for s in live if any("nxrs_" + driver + "::" in s["name"] for driver in selected)})
+    selected = expected["drivers"] | ({"ubx"} if case in MATRIX_CASES and "gnss" in expected["capabilities"] else set())
+    observed = sorted({s["name"] for s in live if any(driver + "::" in s["name"] for driver in selected)})
     return {"sha256": digest(path), "type": kind, "class": elf_class, "machine": machine,
             "static_objects": sorted(objects, key=lambda o: (o["capability"], o["instance"])),
             "static_object_count": len(objects), "static_object_bytes": sum(o["size"] for o in objects),
@@ -601,7 +613,7 @@ def check_case(out, root, case, revision, run=command):
     e = Evidence(out, root, case)
     provenance = validate_selection(e, case, revision)
     artifacts, scopes = validate_cargo(e, case)
-    native = validate_preparation(e, case, artifacts["nxrs-device"])
+    native = validate_preparation(e, case, artifacts["device"])
     tools, identities = inspection_tools(e, run)
     rust_hash = e.success.get(e.app["executable"])
     require(isinstance(rust_hash, str) and SHA.fullmatch(rust_hash), "missing Cargo executable success hash")

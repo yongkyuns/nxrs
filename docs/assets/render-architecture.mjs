@@ -321,7 +321,7 @@ function imuProfileOwnership(p) {
   ${edge('resolve', 'catalogue', 'M510 264 V290 H320 V312', true)}
   ${label(420, 283, 'Rust bindings')}
   ${edge('resolve', 'native-config', 'M680 264 V312', true)}
-  ${panel({ id: 'catalogue', x: 24, y: 314, w: 352, h: 104, title: 'Generated device bindings', lines: ['nxrs-device · device::imu()', 'static Instance<S, R>'] })}
+  ${panel({ id: 'catalogue', x: 24, y: 314, w: 352, h: 104, title: 'Generated device bindings', lines: ['device::imu()', 'static Instance<S, R>'] })}
   ${panel({ id: 'native-config', x: 424, y: 314, w: 352, h: 132, title: 'NuttX configuration', lines: ['Board defconfig + profile settings', 'olddefconfig → checked .config', 'Compile selected native drivers'] })}
   ${edge('catalogue', 'hal', 'M200 418 V478')}
   ${label(216, 452, 'open()', 'start')}
@@ -812,7 +812,7 @@ function serviceDependencies(p) {
     'The camera-support fixture uses the camera HAL capture session, a recording adapter and an injected packet output. Navigation services use IMU and GNSS contracts with build-selected providers.', 744, `
   ${group(p, 'test', 24, 24, 752, 392, 'Camera qualification fixture')}
   ${panel({ id: 'fixture', x: 188, y: 80, w: 424, h: 68, title: 'tests/camera-support' })}
-  ${panel({ id: 'camera', x: 44, y: 204, w: 218, title: 'nxrs-camera', lines: ['capture::Session'], accent: p.blue })}
+  ${panel({ id: 'camera', x: 44, y: 204, w: 218, title: 'camera', lines: ['capture::Session'], accent: p.blue })}
   ${panel({ id: 'recording-service', x: 290, y: 204, w: 218, title: 'Recording adapter', lines: ['Camera test support'] })}
   ${panel({ id: 'telemetry-service', x: 536, y: 204, w: 218, title: 'Packet summary', lines: ['Camera test support'] })}
   ${panel({ id: 'storage', x: 290, y: 332, w: 218, h: 60, title: 'Media recording', accent: p.blue })}
@@ -824,7 +824,7 @@ function serviceDependencies(p) {
   ${edge('telemetry-service', 'transport', 'M645 292 V330')}
   ${group(p, 'navigation', 24, 456, 752, 264, 'Navigation service dependencies')}
   ${panel({ id: 'navigation', x: 44, y: 516, w: 290, title: 'service/navigation', lines: ['Reusable behavior'] })}
-  ${panel({ id: 'sensors', x: 412, y: 516, w: 342, title: 'nxrs-imu / nxrs-gnss', lines: ['Provider-independent contracts'], accent: p.blue })}
+  ${panel({ id: 'sensors', x: 412, y: 516, w: 342, title: 'imu / gnss', lines: ['Provider-independent contracts'], accent: p.blue })}
   ${edge('navigation', 'sensors', 'M334 560 H410')}
   ${panel({ id: 'provider', x: 412, y: 646, w: 342, h: 54, title: 'Build-selected providers' })}
   ${edge('sensors', 'provider', 'M583 604 V644')}

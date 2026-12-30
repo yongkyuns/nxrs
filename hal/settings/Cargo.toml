@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-settings"
+name = "settings"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"

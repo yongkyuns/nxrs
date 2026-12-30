@@ -1,19 +1,19 @@
 [package]
-name = "nxrs-health-service"
+name = "health"
 version.workspace = true
 edition.workspace = true
 
 [lib]
-name = "health_service"
+name = "health"
 
 [features]
-sources = ["dep:nxrs-messaging", "dep:nxrs-ppg", "dep:nxrs-temperature"]
+sources = ["dep:messaging", "dep:ppg", "dep:temperature"]
 
 [dependencies]
-nxrs-imu = { path = "../../hal/imu" }
-nxrs-messaging = { path = "../../shared/messaging", default-features = false, features = ["latest"], optional = true }
-nxrs-ppg = { path = "../../hal/ppg", optional = true }
-nxrs-temperature = { path = "../../hal/temperature", optional = true }
+imu = { path = "../../hal/imu" }
+messaging = { path = "../../shared/messaging", default-features = false, features = ["latest"], optional = true }
+ppg = { path = "../../hal/ppg", optional = true }
+temperature = { path = "../../hal/temperature", optional = true }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }

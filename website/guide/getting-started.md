@@ -51,8 +51,8 @@ Keep the first failing command and its output. [Troubleshooting](testing.md#trou
 After the walkthrough, `std-demo` provides separate examples of collections, channels, synchronization, and deadlines:
 
 ```sh
-cargo run -p nxrs-std-demo -- --list
-cargo run -p nxrs-std-demo -- --case channels
+cargo run -p std-demo -- --list
+cargo run -p std-demo -- --case channels
 ```
 
 See [Standard-library APIs](standard-library.md) for more recipes.

@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-microduck"
+name = "microduck"
 version.workspace = true
 edition.workspace = true
 license = "MIT AND Apache-2.0"
@@ -19,7 +19,7 @@ stack-size = 16384
 probe = []
 
 [dependencies]
-nxrs-os = { path = "../../os", features = ["probe"] }
+os = { workspace = true, features = ["probe"] }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }

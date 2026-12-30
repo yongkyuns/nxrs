@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-media-stream-service"
+name = "media-stream"
 version.workspace = true
 edition.workspace = true
 
@@ -8,10 +8,10 @@ name = "media_stream"
 
 [features]
 default = ["server"]
-server = ["dep:nxrs-camera"]
+server = ["dep:camera"]
 
 [dependencies]
-nxrs-camera = { path = "../../hal/camera", optional = true }
+camera = { path = "../../hal/camera", optional = true }
 
 [[test]]
 name = "server"

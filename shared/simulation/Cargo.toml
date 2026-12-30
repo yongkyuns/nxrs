@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-simulation"
+name = "simulation"
 version.workspace = true
 edition.workspace = true
 

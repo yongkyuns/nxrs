@@ -69,6 +69,42 @@ path = "src/main.rs"
 }
 
 #[test]
+fn inherited_dependencies_obey_hal_boundaries_before_building() {
+    let root = fixture();
+    let manifest = root.0.join("app/probe/Cargo.toml");
+    let original = fs::read_to_string(&manifest).unwrap().replace("[workspace]\n", "");
+    for (directory, package) in [("hal/led", "led"), ("hal/led/native", "led-provider")] {
+        let path = root.0.join(directory);
+        fs::create_dir_all(path.join("src")).unwrap();
+        fs::write(path.join("Cargo.toml"), format!(
+            "[package]\nname={package:?}\nversion='0.1.0'\nedition='2021'\n[features]\nmock=[]\n"
+        )).unwrap();
+        fs::write(path.join("src/lib.rs"), "").unwrap();
+    }
+    let workspace = root.0.join("Cargo.toml");
+    let base = "[workspace]\nresolver='2'\nmembers=['app/probe','hal/led','hal/led/native']\n[workspace.dependencies]\n";
+    let invoke = || frontend(&root.0, &root.0, &[
+        "build", "--app", "probe", "--profile", "host", "--dry-run",
+    ]);
+    for (dependency, inherited, rejection) in [
+        ("light={package='led',path='hal/led'}", "light.workspace=true", None),
+        ("light={package='led',path='hal/led',features=['mock']}", "light.workspace=true", Some("selects a provider feature")),
+        ("light={package='led',path='hal/led'}", "light={workspace=true,features=['mock']}", Some("selects a provider feature")),
+        ("light={package='led-provider',path='hal/led/native'}", "light.workspace=true", Some("selects a concrete HAL implementation")),
+    ] {
+        fs::write(&workspace, format!("{base}{dependency}\n")).unwrap();
+        fs::write(&manifest, format!("{original}\n[dependencies]\n{inherited}\n")).unwrap();
+        let output = invoke();
+        if let Some(rejection) = rejection {
+            let error = failure(output);
+            assert!(error.contains(&format!("application dependency light {rejection}")), "{error}");
+        } else {
+            success(output);
+        }
+    }
+}
+
+#[test]
 fn editor_switch_preserves_project_settings_on_invalid_build() {
     let root = fixture();
     let editor = |args: &[&str]| {
@@ -264,7 +300,7 @@ fn editor_prompts_for_compatible_workspace_entries_even_with_cached_builds() {
     let root = fixture();
     fs::write(root.0.join("Cargo.toml"), "[workspace]\nresolver = '2'\nmembers = ['app/aaa-basic', 'app/aaa-incompatible', 'app/compatible', 'tests/qualification']\n").unwrap();
     fs::create_dir_all(root.0.join("hal/wifi")).unwrap();
-    fs::write(root.0.join("hal/wifi/Cargo.toml"), "[package]\nname = 'nxrs-wifi'\nversion = '0.1.0'\n[package.metadata.nxrs]\nplatforms = ['nuttx']\n").unwrap();
+    fs::write(root.0.join("hal/wifi/Cargo.toml"), "[package]\nname = 'wifi'\nversion = '0.1.0'\n[package.metadata.nxrs]\nplatforms = ['nuttx']\n").unwrap();
     for (path, package, requirements) in [
         ("app/aaa-basic", "basic", "[]"),
         ("app/aaa-incompatible", "incompatible", "['wifi', 'gnss']"),
@@ -400,9 +436,7 @@ fn write_imu_fixture(root: &Path) {
         .as_table_like()
         .unwrap();
     for (_, dependency) in dependencies.iter() {
-        if dependency.get("package").is_none()
-            || dependency.get("optional").and_then(toml_edit::Item::as_bool) != Some(true)
-        {
+        if dependency.get("optional").and_then(toml_edit::Item::as_bool) != Some(true) {
             continue;
         }
         let Some(path) = dependency.get("path").and_then(toml_edit::Item::as_str) else {
@@ -1786,7 +1820,7 @@ fn feature_lists_preserve_the_profile_owned_model_policy() {
         let error = failure(frontend(
             &root.0,
             &root.0,
-            &["build", flag, "first, nxrs-detector/pico-model"],
+            &["build", flag, "first, detector/pico-model"],
         ));
         assert!(
             error.contains("model dependencies follow the profile"),

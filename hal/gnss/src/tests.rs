@@ -1,5 +1,5 @@
 use super::*;
-use nxrs_ubx_driver::Driver;
+use ubx::Driver;
 use peripheral::gnss::Receiver as Protocol;
 use std::{
     io::{Read, Write},

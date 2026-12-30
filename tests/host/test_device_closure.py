@@ -107,7 +107,7 @@ class DeviceClosureFixture(unittest.TestCase):
             directory /= TARGET
         filename = directory / "release/deps" / (name.replace("-", "_") + ".rlib")
         return {"reason": "compiler-artifact", "package_id": source.as_uri().replace("file:", "path+file:", 1)
-                + "#" + name + "@0.1.0", "manifest_path": str(source / "Cargo.toml"),
+                + ("#0.1.0" if source.name == name else "#" + name + "@0.1.0"), "manifest_path": str(source / "Cargo.toml"),
                 "target": {"name": name.replace("-", "_"), "kind": [kind], "crate_types": [kind],
                            "src_path": str(source / "src/lib.rs")},
                 "profile": {"test": False, "opt_level": "z", "debuginfo": 0},
@@ -120,7 +120,7 @@ class DeviceClosureFixture(unittest.TestCase):
         bmi = case != "lsm6dso"
         caps = {"imu", "gnss"} if not matrix else {"gnss" if case == "gnss-only" else "imu"}
         consumer = "gnss" if case == "gnss-only" else "imu"
-        app_package = "nxrs-device-composition-" + consumer if matrix else "nxrs-event-demo"
+        app_package = "nxrs-device-composition-" + consumer if matrix else "event-demo"
         app_bin = "device-composition-" + consumer if matrix else "event-demo"
         app_path = "tests/nuttx-std/device-composition/" + consumer if matrix else "app/event-demo"
         drivers = {"bmi270" if bmi else "lsm6dso"}
@@ -162,30 +162,30 @@ class DeviceClosureFixture(unittest.TestCase):
                    "product_manifest": manifest, "data": data, "graph": graph, "semantic_digest": semantic,
                    "raw_fingerprint": sha(case.encode()), "dependencies": dependencies}
         write_json(out / "resolved-profile.json", receipt)
-        sources = {app_package: app_path, "nxrs-device": "platform/device", "nxrs-acquisition": "shared/acquisition"}
+        sources = {app_package: app_path, "device": "platform/device", "acquisition": "shared/acquisition"}
         if "imu" in caps:
-            sources.update({"nxrs-imu": "hal/imu", "nxrs-i2c": "driver/i2c", "nxrs-gpio": "driver/gpio"})
+            sources.update({"imu": "hal/imu", "i2c": "driver/i2c", "gpio": "driver/gpio"})
         if "gnss" in caps:
-            sources.update({"nxrs-gnss": "hal/gnss", "nxrs-ubx-driver": "driver/ubx"})
-        sources.update({"nxrs-" + driver: "driver/" + driver for driver in drivers})
+            sources.update({"gnss": "hal/gnss", "ubx": "driver/ubx"})
+        sources.update({driver: "driver/" + driver for driver in drivers})
         packages = {name: f"{name} v0.1.0 ({RECORDED / source})" for name, source in sources.items()}
         artifacts = [self.artifact(case, name, RECORDED / source) for name, source in sources.items()]
-        app = next(a for a in artifacts if app_package + "@" in a["package_id"])
+        app = next(a for a in artifacts if CHECK.package_name(a) == app_package)
         app["target"].update(name=app_bin, kind=["bin"], crate_types=["bin"])
         executable = str(old / "cargo" / TARGET / "release" / app_bin)
         app.update(executable=executable, filenames=[executable])
-        composition = next(a for a in artifacts if "nxrs-device@" in a["package_id"])
+        composition = next(a for a in artifacts if CHECK.package_name(a) == "device")
         composition["target"]["name"] = "device"
         features = drivers | ({"i2c"} if "imu" in caps else set()) | ({"ubx"} if "gnss" in caps else set())
         composition["features"] = sorted(features | caps)
         artifacts.append(self.artifact(case, "nxrs-build-support", RECORDED / "tools/build-support", "host"))
-        artifacts.append(self.artifact(case, "nxrs-device", RECORDED / "platform/device", "host", "custom-build"))
+        artifacts.append(self.artifact(case, "device", RECORDED / "platform/device", "host", "custom-build"))
         std_root = old / "toolchain/lib/rustlib/src/rust/library/std"
         std = self.artifact(case, "std", std_root)
         std["package_id"] = std_root.as_uri().replace("file:", "path+file:", 1) + "#0.0.0"
         std["target"].update(name="std", kind=["rlib"], crate_types=["rlib"])
         artifacts.append(std)
-        copied = old / "cargo" / TARGET / "release/build/nxrs-device-f1/out"
+        copied = old / "cargo" / TARGET / "release/build/device-f1/out"
         self.write_records(case, [*artifacts,
             {"reason": "build-script-executed", "package_id": composition["package_id"], "out_dir": str(copied)},
             {"reason": "build-finished", "success": True}])
@@ -224,19 +224,19 @@ class DeviceClosureFixture(unittest.TestCase):
         handoff_name = "configuration/" + sha(handoff.encode()) + ".json"
         self.put(case, handoff_name, handoff)
         native = []
-        native_packages = {"nxrs-acquisition"} | ({"nxrs-gpio", "nxrs-i2c"} if "imu" in caps else set())
-        native_packages |= {"nxrs-gnss"} if "gnss" in caps else set()
+        native_packages = {"acquisition"} | ({"gpio", "i2c"} if "imu" in caps else set())
+        native_packages |= {"gnss"} if "gnss" in caps else set()
         for name in sorted(native_packages):
             path = self.put(case, "native-resources/" + name + ".a", "archive " + name + case)
             native.append({"package": packages[name], "archive": str(old / path.relative_to(out)), "sha256": CHECK.digest(path)})
-        catalog = {"package": "nxrs-device", "manifest": self.source_hash("platform/device/Cargo.toml"),
+        catalog = {"package": "device", "manifest": self.source_hash("platform/device/Cargo.toml"),
                    "dependencies": [self.source_hash(f"driver/{driver}/Cargo.toml") for driver in ("bmi270", "lsm6dso", "ubx")]}
         binding_inputs = {cap: {**catalog, "bindings": [self.source_hash(f"driver/{driver}/bindings.toml") for driver in drivers]}
                           for cap, drivers in (("imu", ("bmi270", "lsm6dso")), ("gnss", ("ubx",)))}
-        features = ["nxrs-device/" + f for f in sorted(features)]
+        features = ["device/" + f for f in sorted(features)]
         selection = {"app_manifest": manifest, "app_package": app_package, "platform": "m5stack-cores3-gnss",
                      "target_os": "nuttx", "nuttx-build-mode": "flat", "configuration": str(old / handoff_name),
-                     "providers": [{"capability": c, "implementation": "nuttx", "package": "nxrs-" + c} for c in ("gnss", "imu")],
+                     "providers": [{"capability": c, "implementation": "nuttx", "package": c} for c in ("gnss", "imu")],
                      "profiles": [self.source_hash(n) for n in ("platform/nuttx/esp32s3/cores3/profile.toml", *CHECK.BOARD_SOURCES, CHECK.BASE_DEVICES,
                                                                *overlay, "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml")],
                      "driver_features": features, "model_features": [], "native-resources": native,
@@ -259,7 +259,7 @@ class DeviceClosureFixture(unittest.TestCase):
         self.put(case, "provenance.txt", "\n".join([*(k + "=" + v for k, v in provenance.items()), *compiler]) + "\n")
         rust = self.put(case, "rust-input.elf", b"\x7fELF Rust fixture " + case.encode())
         final = self.put(case, "nuttx/nuttx", b"\x7fELF final fixture " + case.encode())
-        self.put(case, "rust-partial.map", "discarded nxrs_lsm6dso input is not live symbol evidence")
+        self.put(case, "rust-partial.map", "discarded lsm6dso input is not live symbol evidence")
         self.put(case, "nuttx/nuttx.map", "fixture map; never a driver inclusion oracle")
         self.elf_output[str(rust)] = elf_text("REL", 144 if bmi else 168)
         self.elf_output[str(final)] = elf_text("EXEC", 144 if bmi else 168)
@@ -337,7 +337,7 @@ class DeviceClosureTests(DeviceClosureFixture):
         for case, result in report["cases"].items():
             self.assertEqual(result["final_elf"]["static_object_count"], 2)
             self.assertEqual(result["final_elf"]["named_driver_symbol_count"], 0)
-            self.assertIn("nxrs-" + case, result["cargo_packages"]["target"])
+            self.assertIn(case, result["cargo_packages"]["target"])
             self.assertIn("nxrs-build-support", result["cargo_packages"]["host"])
             self.assertTrue(any("/out/imu_config.rs" in p for p in result["evidence_sha256"]))
             self.assertIn("provenance.txt", result["evidence_sha256"])
@@ -385,24 +385,24 @@ class DeviceClosureTests(DeviceClosureFixture):
 
     def test_unselected_host_library_and_shared_host_target_identity_are_not_target_contamination(self):
         records = self.records("bmi270")
-        records[-1:-1] = [self.artifact("bmi270", "nxrs-lsm6dso", RECORDED / "driver/lsm6dso", "host"),
-                          self.artifact("bmi270", "nxrs-bmi270", RECORDED / "driver/bmi270", "host")]
+        records[-1:-1] = [self.artifact("bmi270", "lsm6dso", RECORDED / "driver/lsm6dso", "host"),
+                          self.artifact("bmi270", "bmi270", RECORDED / "driver/bmi270", "host")]
         self.write_records("bmi270", records)
         report = self.check()
-        self.assertIn("nxrs-lsm6dso", report["cases"]["bmi270"]["cargo_packages"]["host"])
-        self.assertNotIn("nxrs-lsm6dso", report["cases"]["bmi270"]["cargo_packages"]["target"])
+        self.assertIn("lsm6dso", report["cases"]["bmi270"]["cargo_packages"]["host"])
+        self.assertNotIn("lsm6dso", report["cases"]["bmi270"]["cargo_packages"]["target"])
 
     def test_host_only_selected_driver_cannot_satisfy_target_presence(self):
         records = self.records("bmi270")
-        selected = next(a for a in records if "nxrs-bmi270@" in a.get("package_id", ""))
-        selected["filenames"] = self.artifact("bmi270", "nxrs-bmi270", RECORDED / "driver/bmi270", "host")["filenames"]
+        selected = next(a for a in records if a.get("reason") == "compiler-artifact" and CHECK.package_name(a) == "bmi270")
+        selected["filenames"] = self.artifact("bmi270", "bmi270", RECORDED / "driver/bmi270", "host")["filenames"]
         self.write_records("bmi270", records)
         with self.assertRaisesRegex(ValueError, "missing from target artifacts"):
             self.check()
 
     def test_unselected_target_driver_is_rejected(self):
         records = self.records("bmi270")
-        records.insert(-1, self.artifact("bmi270", "nxrs-lsm6dso", RECORDED / "driver/lsm6dso"))
+        records.insert(-1, self.artifact("bmi270", "lsm6dso", RECORDED / "driver/lsm6dso"))
         self.write_records("bmi270", records)
         with self.assertRaisesRegex(ValueError, "target contamination"):
             self.check()
@@ -522,7 +522,7 @@ class DeviceClosureTests(DeviceClosureFixture):
         with self.assertRaisesRegex(ValueError, "stale configuration handoff"):
             self.check()
         handoff.write_bytes(before)
-        copied = out / "cargo" / TARGET / "release/build/nxrs-device-f1/out/imu_config.rs"
+        copied = out / "cargo" / TARGET / "release/build/device-f1/out/imu_config.rs"
         copied.write_text(copied.read_text().replace("::r#bmi270", "::r#lsm6dso"))
         with self.assertRaisesRegex(ValueError, "stale or mismatched"):
             self.check()
@@ -530,7 +530,7 @@ class DeviceClosureTests(DeviceClosureFixture):
     def test_cargo_link_output_cannot_belong_to_a_different_package(self):
         path = self.outputs["bmi270"] / "rust-link.json"
         link = read_json(path)
-        link["effective"][2] = link["effective"][2].replace("/build/nxrs-event-demo/", "/build/nxrs-imu/")
+        link["effective"][2] = link["effective"][2].replace("/build/event-demo/", "/build/imu/")
         write_json(path, link)
         with self.assertRaisesRegex(ValueError, "Rust link invocation belongs to another target output"):
             self.check()
@@ -558,7 +558,7 @@ class DeviceClosureTests(DeviceClosureFixture):
 
     def test_retained_forbidden_symbol_is_rejected_even_when_cargo_claims_exclusion(self):
         path = str(self.outputs["bmi270"] / "nuttx/nuttx")
-        self.elf_output[path] += " 7: 42000040 16 FUNC LOCAL DEFAULT 1 nxrs_lsm6dso::sample\n"
+        self.elf_output[path] += " 7: 42000040 16 FUNC LOCAL DEFAULT 1 lsm6dso::sample\n"
         with self.assertRaisesRegex(ValueError, "unexpected retained driver"):
             self.check()
 
@@ -569,7 +569,7 @@ class DeviceClosureTests(DeviceClosureFixture):
         with self.assertRaisesRegex(ValueError, "stale or mismatched"):
             self.check()
         archive.write_bytes(before)
-        self.put("bmi270", "native-resources/nxrs-i2c.a", "wrong native code")
+        self.put("bmi270", "native-resources/i2c.a", "wrong native code")
         with self.assertRaisesRegex(ValueError, "stale or mismatched"):
             self.check()
 
@@ -578,7 +578,7 @@ class DeviceClosureTests(DeviceClosureFixture):
         selection = read_json(path)
         selection["native-resources"] = [
             resource for resource in selection["native-resources"]
-            if not resource["package"].startswith("nxrs-gnss ")]
+            if not resource["package"].startswith("gnss ")]
         write_json(path, selection)
         self.refresh_hash("bmi270", "provider-selection.json")
         with self.assertRaisesRegex(ValueError, "wrong native resource closure"):
@@ -633,9 +633,9 @@ class DeviceMatrixTests(DeviceClosureFixture):
         report = self.check()
         self.assertEqual(set(report["cases"]), {"two-bmi270", "mixed-imu", "gnss-only"})
         for case, count, total, caps, native in (
-            ("two-bmi270", 2, 288, ["imu"], ["nxrs-acquisition", "nxrs-gpio", "nxrs-i2c"]),
-            ("mixed-imu", 2, 312, ["imu"], ["nxrs-acquisition", "nxrs-gpio", "nxrs-i2c"]),
-            ("gnss-only", 1, 48, ["gnss"], ["nxrs-acquisition", "nxrs-gnss"]),
+            ("two-bmi270", 2, 288, ["imu"], ["acquisition", "gpio", "i2c"]),
+            ("mixed-imu", 2, 312, ["imu"], ["acquisition", "gpio", "i2c"]),
+            ("gnss-only", 1, 48, ["gnss"], ["acquisition", "gnss"]),
         ):
             with self.subTest(case=case):
                 result = report["cases"][case]
@@ -647,24 +647,24 @@ class DeviceMatrixTests(DeviceClosureFixture):
                 self.assertEqual(result["final_elf"]["static_object_bytes"], total)
                 self.assertEqual(result["final_elf"]["named_driver_symbol_count"], 0)
                 for capability in {"imu", "gnss"} - set(caps):
-                    self.assertNotIn("nxrs-" + capability, result["cargo_packages"]["target"])
+                    self.assertNotIn(capability, result["cargo_packages"]["target"])
         same, mixed, gnss = (report["cases"][name] for name in ("two-bmi270", "mixed-imu", "gnss-only"))
-        self.assertNotIn("nxrs-lsm6dso", same["cargo_packages"]["target"])
-        self.assertIn("nxrs-lsm6dso", mixed["cargo_packages"]["target"])
-        self.assertEqual(gnss["driver_features"], ["nxrs-device/ubx"])
+        self.assertNotIn("lsm6dso", same["cargo_packages"]["target"])
+        self.assertIn("lsm6dso", mixed["cargo_packages"]["target"])
+        self.assertEqual(gnss["driver_features"], ["device/ubx"])
         self.assertEqual(mixed["semantic_digest"], gnss["semantic_digest"])
 
     def test_second_selected_driver_must_be_a_target_library(self):
         records = self.records("mixed-imu")
-        selected = next(r for r in records if "nxrs-lsm6dso@" in r.get("package_id", ""))
-        selected["filenames"] = self.artifact("mixed-imu", "nxrs-lsm6dso", RECORDED / "driver/lsm6dso", "host")["filenames"]
+        selected = next(r for r in records if r.get("reason") == "compiler-artifact" and CHECK.package_name(r) == "lsm6dso")
+        selected["filenames"] = self.artifact("mixed-imu", "lsm6dso", RECORDED / "driver/lsm6dso", "host")["filenames"]
         self.write_records("mixed-imu", records)
         with self.assertRaisesRegex(ValueError, "missing from target artifacts"):
             self.check()
 
     def test_declared_unconsumed_libraries_are_allowed_only_on_host(self):
-        for case, package, source in (("two-bmi270", "nxrs-gnss", "hal/gnss"),
-                                      ("gnss-only", "nxrs-bmi270", "driver/bmi270")):
+        for case, package, source in (("two-bmi270", "gnss", "hal/gnss"),
+                                      ("gnss-only", "bmi270", "driver/bmi270")):
             records = self.records(case)
             records.insert(-1, self.artifact(case, package, RECORDED / source, "host"))
             self.write_records(case, records)
@@ -676,8 +676,8 @@ class DeviceMatrixTests(DeviceClosureFixture):
             self.write_records(case, records[:-2] + records[-1:])
 
     def test_declared_unconsumed_packages_cannot_enter_the_normal_graph(self):
-        for case, package, source in (("two-bmi270", "nxrs-ubx-driver", "driver/ubx"),
-                                      ("gnss-only", "nxrs-i2c", "driver/i2c")):
+        for case, package, source in (("two-bmi270", "ubx", "driver/ubx"),
+                                      ("gnss-only", "i2c", "driver/i2c")):
             path = self.outputs[case] / "provider-selection.json"
             original = read_json(path)
             selection = read_json(path)
@@ -693,7 +693,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
         original = read_json(path)
         selection = read_json(path)
         for value in (selection, selection["dependency_resolution"]):
-            value["driver_features"].append("nxrs-device/i2c")
+            value["driver_features"].append("device/i2c")
         self.rewrite_selection(case, selection)
         with self.assertRaisesRegex(ValueError, "derived driver/resource features"):
             self.check()
@@ -728,7 +728,7 @@ class DeviceMatrixTests(DeviceClosureFixture):
                 "r#primary_alias() -> &'static impl super::Device { &super::PRIMARY_DEVICE }",
                 "r#primary_alias() -> &'static impl super::Device { &super::DEVICE_1 }")
             self.put(case, name, text)
-            self.put(case, "cargo/" + TARGET + "/release/build/nxrs-device-f1/out/imu_config.rs", text)
+            self.put(case, "cargo/" + TARGET + "/release/build/device-f1/out/imu_config.rs", text)
             prepared["output"]["sha256"] = sha(text.encode())
         self.rewrite_handoff(case, redirect)
         with self.assertRaisesRegex(ValueError, "canonical aliases"):

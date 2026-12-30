@@ -4,8 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-nxrs-camera = { path = "../../../hal/camera" }
-nxrs-device = { path = "../../../platform/device", features = ["camera"] }
+camera.workspace = true
+device = { workspace = true, features = ["camera"] }
 
 [package.metadata.nxrs]
 required-capabilities = ["camera"]

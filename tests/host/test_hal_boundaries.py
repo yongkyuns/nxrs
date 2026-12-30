@@ -146,18 +146,18 @@ class HalBoundariesTests(unittest.TestCase):
         ''')
         self.write('platform/device/Cargo.toml', '''
             [package]
-            name = "nxrs-device"
+            name = "device"
             build = "../../tools/build-support/cargo/composition.rs"
             [features]
             imu = []
             [package.metadata.nxrs]
             device-capabilities = ["imu"]
             [target.'cfg(target_os = "nuttx")'.dependencies]
-            sensor = { package = "nxrs-bmi270", path = "../../driver/bmi270", optional = true }
+            sensor = { package = "bmi270", path = "../../driver/bmi270", optional = true }
         ''')
         self.write('driver/bmi270/Cargo.toml', '''
             [package]
-            name = "nxrs-bmi270"
+            name = "bmi270"
             [package.metadata.nxrs]
             bindings = ["bindings.toml"]
             [package.metadata.nxrs.device]
@@ -219,7 +219,7 @@ class HalBoundariesTests(unittest.TestCase):
 
     def test_hal_cannot_reintroduce_concrete_sensor_wiring(self):
         self.write_declarative_imu()
-        self.write('hal/imu/src/lib.rs', 'use nxrs_bmi270::Bmi270;')
+        self.write('hal/imu/src/lib.rs', 'use bmi270::Bmi270;')
         self.assertTrue(any('concrete sensor wiring' in error
                             for error in CHECK.inspect_generated_imu_factory(self.root)))
         self.write('hal/imu/src/lib.rs', '')

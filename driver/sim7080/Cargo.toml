@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-sim7080"
+name = "sim7080"
 version.workspace = true
 edition.workspace = true
 

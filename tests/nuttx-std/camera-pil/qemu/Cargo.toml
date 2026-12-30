@@ -10,11 +10,11 @@ test = false
 bench = false
 
 [dependencies]
-nxrs-home-cam = { path = "../../../../app/home-cam" }
-nxrs-camera = { path = "../../../../hal/camera", features = ["software-jpeg"] }
-nxrs-detector = { path = "../../../../hal/detector" }
-nxrs-person-detection-service = { path = "../../../../service/person-detection", features = ["wire"] }
-nxrs-media-stream-service = { path = "../../../../service/media-stream" }
+home-cam = { path = "../../../../app/home-cam" }
+camera = { workspace = true, features = ["software-jpeg"] }
+detector.workspace = true
+person-detection = { workspace = true, features = ["wire"] }
+media-stream.workspace = true
 
 [package.metadata.nxrs]
 required-capabilities = ["camera"]

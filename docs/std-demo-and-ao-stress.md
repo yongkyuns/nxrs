@@ -1,17 +1,17 @@
 # Standard-library recipes and active-object stress qualification
 
-Run `std-demo` when you want a small example of a Rust standard-library API. Run `ao-stress` when you want to observe what happens as bounded worker inboxes fill or shut down under load. Both are independent firmware applications with an ordinary Rust `main()`. They run without a HAL provider, and the stress app uses the same bounded `nxrs-messaging` inbox as applications.
+Run `std-demo` when you want a small example of a Rust standard-library API. Run `ao-stress` when you want to observe what happens as bounded worker inboxes fill or shut down under load. Both are independent firmware applications with an ordinary Rust `main()`. They run without a HAL provider, and the stress app uses the same bounded `messaging` inbox as applications.
 
 ## Run on a host
 
 ```sh
-cargo run --locked -p nxrs-std-demo --bin std-demo
-cargo run --locked -p nxrs-std-demo --bin std-demo -- --list
-cargo run --locked -p nxrs-std-demo --bin std-demo -- --case channels
-cargo run --locked -p nxrs-ao-stress --bin ao-stress
-cargo run --locked --release -p nxrs-ao-stress --bin ao-stress -- \
+cargo run --locked -p std-demo --bin std-demo
+cargo run --locked -p std-demo --bin std-demo -- --list
+cargo run --locked -p std-demo --bin std-demo -- --case channels
+cargo run --locked -p ao-stress --bin ao-stress
+cargo run --locked --release -p ao-stress --bin ao-stress -- \
   --scenario burst --duration-ms 2000 --producers 4 --workers 4 --capacity 32
-cargo run --locked --release -p nxrs-ao-stress --bin ao-stress -- \
+cargo run --locked --release -p ao-stress --bin ao-stress -- \
   --scenario slow-consumer --capacity 1 --rounds 10
 ```
 
@@ -156,10 +156,10 @@ Pico/ESP32 performance, or reliability claim follows merely from passing.
 ## Qualification
 
 ```sh
-cargo test --locked -p nxrs-std-demo -p nxrs-ao-stress
-cargo build --locked -p nxrs-std-demo -p nxrs-ao-stress
+cargo test --locked -p std-demo -p ao-stress
+cargo build --locked -p std-demo -p ao-stress
 python3 -m unittest discover -s tests/host -p test_std_apps.py -v
-cargo clippy --locked -p nxrs-std-demo -p nxrs-ao-stress --all-targets -- -D warnings
+cargo clippy --locked -p std-demo -p ao-stress --all-targets -- -D warnings
 ```
 
 Tests cover collection limits/ownership, channel semantics, histograms, accounting

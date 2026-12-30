@@ -30,7 +30,7 @@ than spending that interval on the CPU. See the [manufacturer datasheet,
 Rev. 1](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX30208.pdf)
 for GPIO/address, FIFO and timing details (pages 8, 10, 15–17, 23–26).
 
-Run `cargo test -p nxrs-max30208`. Register-model tests cover signed
+Run `cargo test -p max30208`. Register-model tests cover signed
 conversion, initial state, no data yet, one outstanding conversion, FIFO loss,
 uncertain writes/reads, retirement and address transition recovery. Actual IRQ,
 thermal response, device timing and skin mounting remain qualification work.

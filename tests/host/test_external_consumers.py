@@ -147,12 +147,12 @@ class ExternalConsumerTests(unittest.TestCase):
         lock = (directory / "Cargo.lock").read_bytes()
         for capability, other in (("imu", "gnss"), ("gnss", "imu")):
             tree = command("tree", "--offline", "--locked", "-e", "normal",
-                           "-p", f"nxrs-{capability}").stdout
-            for excluded in (f"nxrs-{other}", "nxrs-navigation-services",
-                             "nxrs-telemetry-service", "sensor_fusion", "stack-algebra"):
+                           "-p", capability).stdout
+            for excluded in (other, "navigation",
+                             "telemetry", "sensor_fusion", "stack-algebra"):
                 self.assertNotIn(excluded, tree)
         generic = command("tree", "--offline", "--locked", "-e", "normal",
-                          "-p", "nxrs-telemetry-service", "--no-default-features").stdout
+                          "-p", "telemetry", "--no-default-features").stdout
         self.assertEqual(len(generic.strip().splitlines()), 1, generic)
         built = command("build", "--offline", "--locked", "--message-format=json")
         records = [json.loads(line) for line in built.stdout.splitlines() if line]
@@ -163,7 +163,7 @@ class ExternalConsumerTests(unittest.TestCase):
         self.assertIn("imu", compiled)
         self.assertIn("gnss", compiled)
         self.assertTrue(compiled.isdisjoint({"ble", "cellular", "wifi", "connectivity", "tls",
-                                            "execution", "linux_gio", "nxrs_motion_tracker", "sensor_fusion", "stack_algebra"}),
+                                            "execution", "linux_gio", "motion_tracker", "sensor_fusion", "stack_algebra"}),
                         f"unexpected runtime dependencies: {sorted(compiled)}")
         binary = next(item["executable"] for item in records
                       if item.get("reason") == "compiler-artifact"
@@ -195,7 +195,7 @@ class ExternalConsumerTests(unittest.TestCase):
                     '[workspace]\nresolver = "2"\n'
                     '[workspace.package]\nversion = "0.1.0"\nedition = "2021"\n'
                     '[dependencies]\n'
-                    f'capability = {{ package = "nxrs-{capability}", path = "deps/hal/{capability}" }}\n')
+                    f'capability = {{ package = "{capability}", path = "deps/hal/{capability}" }}\n')
                 (directory / "src/main.rs").write_text(
                     'fn main() { assert!(std::mem::size_of::<capability::DeviceError>() > 0); }\n')
                 copied = copy_dependency_closure(directory, [ROOT / "hal" / capability])
@@ -230,8 +230,8 @@ class ExternalConsumerTests(unittest.TestCase):
                                     if item.get("reason") == "compiler-artifact"}
                         self.assertIn(capability, compiled)
                         if capability == "imu":
-                            self.assertTrue(compiled.isdisjoint({"device", "nxrs_bmi270",
-                                                               "nxrs_lsm6dso", "i2c", "spi"}))
+                            self.assertTrue(compiled.isdisjoint({"device", "bmi270",
+                                                               "lsm6dso", "i2c", "spi"}))
                         for other in {"imu", "gnss", "camera"} - {capability}:
                             self.assertNotIn(other, compiled)
                         self.assertNotIn("nxrs_build", compiled)
@@ -316,7 +316,7 @@ class ExternalConsumerTests(unittest.TestCase):
                   and any(library.startswith("static=") and library.endswith("_native")
                           for library in item["linked_libs"])]
         self.assertEqual(len(owners), 1)
-        self.assertIn("nxrs-linux-gio", owners[0]["package_id"])
+        self.assertIn("linux-gio", owners[0]["package_id"])
         binary = self.executable(records)
         run = subprocess.run([str(binary), str(self.directory / "radios-linux")], env=env,
                              capture_output=True, text=True, timeout=15)
@@ -340,7 +340,7 @@ class ExternalConsumerTests(unittest.TestCase):
                        "PKG_CONFIG": "nxrs-no-pkg-config-in-contract-only-build"}
                 records = self.build(env, "--features", used)
                 owners = [row for row in records if row.get("reason") == "build-script-executed"
-                          and "nxrs-linux-gio" in row["package_id"]]
+                          and "linux-gio" in row["package_id"]]
                 self.assertEqual(len(owners), 1)
                 self.assertEqual(owners[0]["linked_libs"], [])
                 # The same consumed client bound to Linux must require its SDK;
@@ -349,7 +349,7 @@ class ExternalConsumerTests(unittest.TestCase):
                 result = self.command("build", "--offline", "--locked", "--features", used,
                                       environment=env, success=False)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("nxrs-linux-gio", result.stderr)
+                self.assertIn("linux-gio", result.stderr)
 
     def build(self, environment, *arguments):
         result = self.command("build", "--offline", "--locked", "--message-format=json", *arguments,

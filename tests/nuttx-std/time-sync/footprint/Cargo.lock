@@ -129,7 +129,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-os"
+name = "os"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -142,14 +142,14 @@ dependencies = [
 name = "nxrs-time-sync-contract"
 version = "0.1.0"
 dependencies = [
- "nxrs-os",
+ "os",
 ]
 
 [[package]]
 name = "nxrs-time-sync-footprint"
 version = "0.1.0"
 dependencies = [
- "nxrs-os",
+ "os",
  "nxrs-time-sync-contract",
 ]
 

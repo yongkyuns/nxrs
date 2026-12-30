@@ -122,15 +122,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
-name = "nxrs-acquisition"
+name = "acquisition"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
- "nxrs-messaging",
+ "messaging",
 ]
 
 [[package]]
-name = "nxrs-boot"
+name = "boot"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -154,13 +154,13 @@ dependencies = [
 name = "nxrs-pulse-controller"
 version = "0.1.0"
 dependencies = [
- "nxrs-boot",
- "nxrs-pulse",
- "nxrs-watchdog",
+ "boot",
+ "pulse",
+ "watchdog",
 ]
 
 [[package]]
-name = "nxrs-gpio"
+name = "gpio"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
@@ -168,22 +168,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-messaging"
+name = "messaging"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-pulse"
+name = "pulse"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-gpio",
- "nxrs-pwm",
+ "gpio",
+ "pwm",
 ]
 
 [[package]]
-name = "nxrs-pwm"
+name = "pwm"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
@@ -191,7 +191,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-watchdog"
+name = "watchdog"
 version = "0.1.0"
 dependencies = [
  "cfg-if",

@@ -15,7 +15,7 @@ dependencies = [
 name = "blinky"
 version = "0.1.0"
 dependencies = [
- "nxrs-led",
+ "led",
 ]
 
 [[package]]
@@ -136,7 +136,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-led"
+name = "led"
 version = "0.1.0"
 dependencies = [
  "cfg-if",

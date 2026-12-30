@@ -22,7 +22,7 @@ def main() -> None:
     if host == "macos":
         env["NXRS_PLATFORM"] = "macos-credentials"
         subprocess.run(
-            ["cargo", "test", "--locked", "-p", "nxrs-settings", "--lib"],
+            ["cargo", "test", "--locked", "-p", "settings", "--lib"],
             cwd=root, env=env, check=True, timeout=300,
         )
 

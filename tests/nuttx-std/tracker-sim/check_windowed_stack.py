@@ -46,7 +46,7 @@ def check_windowed_stack(disassembly):
                 continue
             if entry:
                 windowed = True
-                tracker = 'nxrs_motion_tracker::runtime::track'
+                tracker = 'motion_tracker::runtime::track'
                 found_tracker |= (rust_symbol == tracker or
                                   (rust_symbol.startswith(tracker + '::<') and
                                    rust_symbol.endswith('>')))

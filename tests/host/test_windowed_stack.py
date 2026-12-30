@@ -11,8 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'nuttx-std/tracker-
 import check_windowed_stack as guard
 
 
-TRACKER = '''42056c74 l     F .flash.text 00000005 nxrs_motion_tracker::runtime::track
-42056c74 <nxrs_motion_tracker::runtime::track>:
+TRACKER = '''42056c74 l     F .flash.text 00000005 motion_tracker::runtime::track
+42056c74 <motion_tracker::runtime::track>:
 42056c74: 186136 entry a1, 0xc30
 42056c77: f01d retw.n
 '''

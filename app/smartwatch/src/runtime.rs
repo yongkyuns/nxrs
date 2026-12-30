@@ -8,7 +8,7 @@ use crate::{
 use battery::Device as _;
 use connectivity::ble::{self, Listener, Pairing};
 use display::Device as _;
-use health_service::sources::{self, Faults, Retirement};
+use health::sources::{self, Faults, Retirement};
 use os::clock::Control as _;
 use std::sync::{
     Arc,

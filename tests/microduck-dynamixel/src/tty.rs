@@ -1,4 +1,4 @@
-use nxrs_dynamixel::{
+use dynamixel::{
     Error as FeedbackError, FeedbackRead, JointFeedback, FEEDBACK_ADDRESS, FEEDBACK_BYTES,
     MAX_DEVICES,
 };

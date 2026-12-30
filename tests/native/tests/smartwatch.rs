@@ -4,7 +4,7 @@ mod wearable;
 use display::{graphics::Raster, Error, Rect, Size};
 use ui::{Font, TextCanvas};
 use nxrs_allocation_probe::{begin_measurement, Tracking};
-use nxrs_smartwatch::{
+use smartwatch::{
     Action, Alarm, Failure, Notice, NoticeKey, OwnerEvent, Page, Snapshot, Watch, SCREEN,
     STRIP_HEIGHT,
 };
@@ -376,7 +376,7 @@ fn temperature_rounding_refreshes_only_its_text_region() {
 }
 
 fn recent_history_is_ordered_and_uses_independent_fields() {
-    use nxrs_smartwatch::{HistoryPoint, Recent};
+    use smartwatch::{HistoryPoint, Recent};
     const WHITE: u16 = 0xffff;
     const BACKGROUND: u16 = 0x0841;
     let mut watch = Watch::new(Panel::new(SCREEN)).unwrap();

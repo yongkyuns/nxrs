@@ -5,9 +5,9 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-nxrs-ppg = { path = "../../../hal/ppg" }
-nxrs-device = { path = "../../../platform/device", features = ["ppg"] }
-nxrs-messaging = { path = "../../../shared/messaging" }
+ppg.workspace = true
+device = { workspace = true, features = ["ppg"] }
+messaging.workspace = true
 
 [package.metadata.nxrs]
 required-capabilities = ["ppg"]

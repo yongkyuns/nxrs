@@ -7,7 +7,7 @@ edition.workspace = true
 name = "ble_client_fixture"
 
 [dependencies]
-nxrs-ble = { path = "../../../hal/ble" }
+ble.workspace = true
 
 [[bin]]
 name = "gatt-client"

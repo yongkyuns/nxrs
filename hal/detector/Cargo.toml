@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-detector"
+name = "detector"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/detector-build-support/cargo.rs"
@@ -38,7 +38,7 @@ platforms = ["linux", "macos", "windows", "nuttx"]
 required-features = ["pico-model"]
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
-nxrs-os = { path = "../../os" }
+os = { path = "../../os" }
 
 [build-dependencies]
 nxrs-detector-build-support = { path = "../../tools/detector-build-support" }

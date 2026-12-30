@@ -53,7 +53,7 @@ fn runs(root: &Path, output: &std::process::Output) -> usize {
         .iter()
         .find(|m| {
             m["reason"] == "build-script-executed"
-                && m["package_id"].as_str().unwrap().contains("nxrs-gnss")
+                && m["package_id"].as_str().unwrap().contains("gnss")
         })
         .unwrap();
     assert!(script["linked_libs"]
@@ -82,7 +82,7 @@ fn only_consumed_helpers_compile_and_cargo_revisits_changed_native_inputs() {
         "[workspace]\nmembers=[\"consumer\",\"selected\",\"unused\"]\nresolver=\"2\"\n",
     )
     .unwrap();
-    for (directory, package) in [("selected", "nxrs-gnss"), ("unused", "unused-helper")] {
+    for (directory, package) in [("selected", "gnss"), ("unused", "unused-helper")] {
         let path = root.join(directory);
         fs::create_dir_all(path.join("src/platform/nuttx/ffi")).unwrap();
         let metadata = if directory == "selected" {
@@ -98,7 +98,7 @@ fn main() {
     let out=PathBuf::from(env::var_os("OUT_DIR").unwrap());
     env::set_var("CARGO_CFG_TARGET_OS", "nuttx");
     env::set_var("TARGET", "xtensa-esp32s3-nuttx");
-    if env::var("CARGO_PKG_NAME").unwrap() == "nxrs-gnss" {
+    if env::var("CARGO_PKG_NAME").unwrap() == "gnss" {
         nxrs_build_support::configure_capability().unwrap();
     } else {
         nxrs_build_support::configure_resource().unwrap();
@@ -117,7 +117,7 @@ fn main() {
         .unwrap();
     }
     fs::create_dir_all(root.join("consumer/src")).unwrap();
-    fs::write(root.join("consumer/Cargo.toml"),"[package]\nname=\"consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[features]\ndefault=[\"helper\"]\nhelper=[\"selected-helper/helper\"]\n[dependencies]\nselected-helper={package=\"nxrs-gnss\",path=\"../selected\"}\nunused-helper={path=\"../unused\",optional=true}\n").unwrap();
+    fs::write(root.join("consumer/Cargo.toml"),"[package]\nname=\"consumer\"\nversion=\"0.0.0\"\nedition=\"2021\"\n[features]\ndefault=[\"helper\"]\nhelper=[\"selected-helper/helper\"]\n[dependencies]\nselected-helper={package=\"gnss\",path=\"../selected\"}\nunused-helper={path=\"../unused\",optional=true}\n").unwrap();
     fs::write(
         root.join("consumer/src/main.rs"),
         "fn main() { let value = selected_helper::value(); if let Some(expected) = std::env::args().nth(1) { assert_eq!(value, expected.parse::<i32>().unwrap()); } else { assert!(value > 0); } }\n",

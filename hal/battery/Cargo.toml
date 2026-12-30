@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-battery"
+name = "battery"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
@@ -13,7 +13,7 @@ platforms = ["nuttx"]
 
 [dependencies]
 cfg-if = "=1.0.5"
-nxrs-peripheral = { path = "../../driver/peripheral" }
+peripheral = { path = "../../driver/peripheral" }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

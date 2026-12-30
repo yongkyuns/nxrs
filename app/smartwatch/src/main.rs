@@ -1,7 +1,7 @@
 //! Run the portable watch using its profile-selected capabilities.
 #![forbid(unsafe_code)]
 
-use nxrs_smartwatch::{run, Failure};
+use smartwatch::{run, Failure};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {

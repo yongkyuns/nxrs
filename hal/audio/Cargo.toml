@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-audio"
+name = "audio"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
@@ -13,8 +13,8 @@ platforms = ["nuttx"]
 
 [dependencies]
 cfg-if = "=1.0.5"
-nxrs-acquisition = { path = "../../shared/acquisition" }
-nxrs-messaging = { path = "../../shared/messaging", default-features = false }
+acquisition = { path = "../../shared/acquisition" }
+messaging = { path = "../../shared/messaging", default-features = false }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

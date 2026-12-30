@@ -16,7 +16,7 @@ fn gio_validates_receipt_only_selection_before_requesting_native_tools() {
             "--offline",
             "--locked",
             "-p",
-            "nxrs-linux-gio",
+            "linux-gio",
             "--features",
             "wifi",
             "--message-format=json",
@@ -38,7 +38,7 @@ fn gio_validates_receipt_only_selection_before_requesting_native_tools() {
         .find(|record| {
             record["reason"] == "compiler-artifact"
                 && record["target"]["kind"][0] == "custom-build"
-                && record["package_id"].as_str().unwrap().contains("nxrs-linux-gio")
+                && record["package_id"].as_str().unwrap().contains("linux-gio")
         })
         .unwrap();
     let executable = script["filenames"][0].as_str().unwrap();

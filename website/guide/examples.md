@@ -52,8 +52,8 @@ The greeting prints `Hello from NXRS`. The worker finishes with `Processed total
 [app/std-demo](../../app/std-demo/) contains collections, ownership, channels, synchronization, and deadline examples:
 
 ```sh
-cargo run -p nxrs-std-demo -- --list
-cargo run -p nxrs-std-demo -- --case channels
+cargo run -p std-demo -- --list
+cargo run -p std-demo -- --case channels
 ```
 
 The selected channel recipe finishes with `STD_DEMO PASS cases=1`. With no `--case`, the program runs all nine recipes and reports `STD_DEMO PASS cases=9`. Each recipe checks its own result before printing success.
@@ -87,8 +87,8 @@ Use [Standard-library APIs](standard-library.md) to choose APIs for your own cod
 `ao-stress` uses producer threads, bounded worker inboxes, and a collector. Start with the default configuration on the host:
 
 ```sh
-cargo run -p nxrs-ao-stress -- --scenario steady
-cargo run -p nxrs-ao-stress -- --scenario burst --rounds 3
+cargo run -p ao-stress -- --scenario steady
+cargo run -p ao-stress -- --scenario burst --rounds 3
 ```
 
 The first run ends with `AO_STRESS PASS scenarios=1 rounds=1`; the second ends with `AO_STRESS PASS scenarios=1 rounds=3`. Before that, `AO_RESULT` records report accepted work, losses, latency, owner progress, and shutdown behavior. Exact counts and timings depend on the executing system.
@@ -100,8 +100,8 @@ The stress workload deliberately counts full-queue drops. A passing run verifies
 Run these commands from the NXRS checkout. The camera and storage tests enable software features. The UDP fixture exercises standard-library sockets over host loopback.
 
 ```sh
-cargo test -p nxrs-camera --features replay
-cargo test -p nxrs-media-recording --features recording
+cargo test -p camera --features replay
+cargo test -p media-recording --features recording
 cargo run -p nxrs-std-udp -- pass
 ```
 
@@ -203,7 +203,7 @@ controller runs on the host and in a standalone CoreS3 image; no robot or motor
 connection is required for the compute measurement.
 
 ```sh
-cargo run --release -p nxrs-microduck -- --steps 1500
+cargo run --release -p microduck -- --steps 1500
 cargo nxrs build microduck-cores3
 ```
 

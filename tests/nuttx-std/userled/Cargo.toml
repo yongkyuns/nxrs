@@ -4,8 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-nxrs-led = { path = "../../../hal/led" }
-nxrs-device = { path = "../../../platform/device", default-features = false, features = ["led"] }
+led.workspace = true
+device = { path = "../../../platform/device", default-features = false, features = ["led"] }
 
 [package.metadata.nxrs]
 required-capabilities = ["led"]

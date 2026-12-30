@@ -94,7 +94,7 @@ configuration cannot be appended to a truncated frame.
 Run the owning host tests from the repository root:
 
 ```sh
-NXRS_PLATFORM=mock cargo test --locked -p nxrs-ubx-driver --lib
+NXRS_PLATFORM=mock cargo test --locked -p ubx --lib
 ```
 
 The [artifact tests](src/tests/aiding/artifact.rs) exercise current time replacement,

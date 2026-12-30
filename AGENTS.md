@@ -161,7 +161,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   through normal Cargo path dependencies, including workspace inheritance.
   Product workspace metadata may select that catalogue without an SDK registry edit.
   Sensor HALs must not depend on concrete sensors or composition.
-  A renamed optional NuttX dependency registers a driver and supplies its
+  An optional NuttX dependency registers a driver and supplies its
   Cargo feature. Shared tooling generates the driver's typed construction from
   its binding and the selected resource. Catalogue-owned `resource-features`
   maps bus kinds to ordinary declared features; select only the resources of
@@ -244,7 +244,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   internal cfg names and files. Retain namespacing only where an external
   interface or global symbol collision makes it necessary.
 - App and service source, manifests and build scripts must contain no OS/board
-  cfg, native imports, device paths or platform inspection. Apps may use the portable `nxrs-device` capability modules to select named devices.
+  cfg, native imports, device paths or platform inspection. Apps may use the portable `device` capability modules to select named devices.
   Services receive normalized HAL references from callers. Other app/service platform dependencies remain forbidden. Only catalogue
   wiring and qualification may use `imu::construction`; apps/services cannot create
   a second instance for an endpoint. Catalogues contain no acquisition/runtime policy.
@@ -266,6 +266,9 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   path and handle unsupported hardware and initialization failures through
   portable capability results. Declare `required-capabilities` only when a
   product needs build-time rejection of profiles lacking a binding.
+  Use short Cargo package and Rust crate names for SDK components. Register
+  commonly consumed packages in the root workspace dependencies for ordinary
+  `cargo add`. Keep established externally visible identifiers stable.
   Keep Cargo features to a minimum. Reserve additive features for independent
   software functionality, formats, algorithms, driver implementations and
   diagnostics at the owning module boundary. Product-controlled implementation
@@ -295,7 +298,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   hardware admission. The synchronous `recording::record_file` operation takes an exclusively
   created empty `std::fs::File`.
   Shared file replay is explicit functionality, not a platform backend:
-  `nxrs-camera` exposes it through its additive `replay` Cargo feature, with no
+  `camera` exposes it through its additive `replay` Cargo feature, with no
   default and no hardware-profile requirement. Native qualification enables it
   directly; shared test support and core-only fixtures do not enable software I/O.
   Do not reintroduce OS whitelists or unavailable replay stubs. See

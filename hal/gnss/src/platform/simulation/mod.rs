@@ -4,7 +4,7 @@ pub use crate::fixtures::devices;
 pub use crate::playback::construction as playback;
 use crate::session;
 use crate::{DeviceError, Event, GnssFix, Session};
-use nxrs_simulation::{self as simulation, runtime, CancelHandle, Error, Observation, Source};
+use ::simulation::{self, runtime, CancelHandle, Error, Observation, Source};
 use std::io;
 
 include!(concat!(env!("OUT_DIR"), "/simulation_config.rs"));

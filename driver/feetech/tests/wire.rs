@@ -1,4 +1,4 @@
-use nxrs_feetech::{Error, Group, JointFeedback, PRESENT_POSITION};
+use feetech::{Error, Group, JointFeedback, PRESENT_POSITION};
 use std::io::{self, Read, Write};
 
 struct Wire<'a> {

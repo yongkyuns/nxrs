@@ -24,15 +24,15 @@ _SPEC.loader.exec_module(PLATFORM_CONFIG)
 # An independent expected inventory, not discovery using the frontend under test.
 # Keep exact equality so missing, duplicate and unexpected apps cannot pass.
 FIRMWARE_APPS = {
-    "home-cam": ("nxrs-home-cam", "home-cam", "home_cam"),
-    "motion-tracker": ("nxrs-motion-tracker", "motion-tracker", "motion_tracker"),
-    "microduck": ("nxrs-microduck", "microduck", "microduck"),
-    "smartwatch": ("nxrs-smartwatch", "smartwatch", "smartwatch"),
-    "voice-wearable": ("nxrs-voice-wearable", "voice-wearable", "voice_wearable"),
-    "event-demo": ("nxrs-event-demo", "event-demo", "event_demo"),
-    "dual-imu-demo": ("nxrs-dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
-    "std-demo": ("nxrs-std-demo", "std-demo", "std_demo"),
-    "ao-stress": ("nxrs-ao-stress", "ao-stress", "ao_stress"),
+    "home-cam": ("home-cam", "home-cam", "home_cam"),
+    "motion-tracker": ("motion-tracker", "motion-tracker", "motion_tracker"),
+    "microduck": ("microduck", "microduck", "microduck"),
+    "smartwatch": ("smartwatch", "smartwatch", "smartwatch"),
+    "voice-wearable": ("voice-wearable", "voice-wearable", "voice_wearable"),
+    "event-demo": ("event-demo", "event-demo", "event_demo"),
+    "dual-imu-demo": ("dual-imu-demo", "dual-imu-demo", "dual_imu_demo"),
+    "std-demo": ("std-demo", "std-demo", "std_demo"),
+    "ao-stress": ("ao-stress", "ao-stress", "ao_stress"),
 }
 def firmware_profiles():
     paths = [*PLATFORMS.glob("**/profile.toml"), *PLATFORMS.glob("**/profiles/*.toml"),

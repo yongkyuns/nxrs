@@ -11,14 +11,14 @@ publish = false
 qualification-only = true
 
 [dependencies]
-lock_order = { package = "nxrs-lock-order", path = "../../shared/lock-order" }
-messaging = { package = "nxrs-messaging", path = "../../shared/messaging", features = ["latest", "pooled", "probe"] }
-navigation = { package = "nxrs-navigation-services", path = "../../service/navigation", default-features = false }
+lock_order = { package = "lock-order", path = "../../shared/lock-order" }
+messaging = { package = "messaging", path = "../../shared/messaging", features = ["latest", "pooled", "probe"] }
+navigation = { package = "navigation", path = "../../service/navigation", default-features = false }
 allocation_probe = { package = "nxrs-allocation-probe", path = "../allocation-probe" }
-imu = { package = "nxrs-imu", path = "../../hal/imu" }
-gnss = { package = "nxrs-gnss", path = "../../hal/gnss" }
+imu = { package = "imu", path = "../../hal/imu" }
+gnss = { package = "gnss", path = "../../hal/gnss" }
 triple_buffer = { version = "=9.0.0", default-features = false }
-wifi = { package = "nxrs-wifi", path = "../../hal/wifi" }
+wifi = { package = "wifi", path = "../../hal/wifi" }
 wifi_scan_owner = { package = "nxrs-std-wifi", path = "../nuttx-std/wifi" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

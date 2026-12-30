@@ -16,10 +16,10 @@ stack-size = 16384
 libc = { version = "=0.2.191", default-features = false }
 nxrs-allocation-probe = { path = "../../allocation-probe" }
 log = "0.4"
-nxrs-log-router = { path = "../../../service/logging", features = ["telemetry"] }
-nxrs-os = { path = "../../../os", features = ["probe"] }
-nxrs-text = { path = "../../../shared/text" }
-nxrs-telemetry-service = { path = "../../../service/telemetry" }
+logging = { workspace = true, features = ["telemetry"] }
+os = { workspace = true, features = ["probe"] }
+text.workspace = true
+telemetry.workspace = true
 
 [build-dependencies]
 nxrs-build-support = { path = "../../../tools/build-support" }

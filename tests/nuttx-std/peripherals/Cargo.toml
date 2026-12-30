@@ -6,14 +6,14 @@ publish = false
 
 [dependencies]
 embedded-hal = "=1.0.0"
-nxrs-acquisition = { path = "../../../shared/acquisition" }
-nxrs-adc = { path = "../../../driver/adc" }
-nxrs-boot = { path = "../../../hal/boot" }
-nxrs-flash = { path = "../../../hal/flash" }
-nxrs-gpio = { path = "../../../driver/gpio" }
-nxrs-pwm = { path = "../../../driver/pwm" }
-nxrs-rtc = { path = "../../../hal/rtc" }
-nxrs-watchdog = { path = "../../../hal/watchdog" }
+acquisition.workspace = true
+adc.workspace = true
+boot.workspace = true
+flash.workspace = true
+gpio.workspace = true
+pwm.workspace = true
+rtc.workspace = true
+watchdog.workspace = true
 
 [package.metadata.nxrs]
 qualification-only = true

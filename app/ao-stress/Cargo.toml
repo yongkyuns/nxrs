@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-ao-stress"
+name = "ao-stress"
 version.workspace = true
 edition.workspace = true
 
@@ -14,7 +14,7 @@ stack-size = 65536
 probe = []
 
 [dependencies]
-nxrs-messaging = { path = "../../shared/messaging" }
+messaging.workspace = true
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }

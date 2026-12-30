@@ -28,7 +28,7 @@ edition="2021"
 person-model=[]
 default=["person-model"]
 [dependencies]
-nxrs-detector={{path={json.dumps(str(ROOT / 'hal/detector'))},features=["person-model"]}}
+detector={{path={json.dumps(str(ROOT / 'hal/detector'))},features=["person-model"]}}
 microflow="=0.1.3"
 nalgebra={{version="=0.32.6",default-features=false,features=["macros"]}}
 [patch.crates-io]

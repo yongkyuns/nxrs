@@ -5,15 +5,15 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-nxrs-cellular = { path = "../../../hal/cellular" }
-nxrs-device = { path = "../../../platform/device", features = ["battery", "display", "gnss", "imu", "touch"] }
-nxrs-battery = { path = "../../../hal/battery" }
-nxrs-display = { path = "../../../hal/display" }
-nxrs-gnss = { path = "../../../hal/gnss" }
-nxrs-imu = { path = "../../../hal/imu" }
-nxrs-settings = { path = "../../../hal/settings" }
-nxrs-messaging = { path = "../../../shared/messaging" }
-nxrs-touch = { path = "../../../hal/touch" }
+cellular.workspace = true
+device = { workspace = true, features = ["battery", "display", "gnss", "imu", "touch"] }
+battery.workspace = true
+display.workspace = true
+gnss.workspace = true
+imu.workspace = true
+settings.workspace = true
+messaging.workspace = true
+touch.workspace = true
 
 [package.metadata.nxrs]
 qualification-only = true

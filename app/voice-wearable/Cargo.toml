@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-voice-wearable"
+name = "voice-wearable"
 version.workspace = true
 edition.workspace = true
 
@@ -19,15 +19,15 @@ path = "src/main.rs"
 name = "voice_wearable"
 
 [dependencies]
-nxrs-audio = { path = "../../hal/audio" }
-nxrs-flash = { path = "../../hal/flash" }
-nxrs-recording-service = { path = "../../service/recording" }
-nxrs-battery = { path = "../../hal/battery" }
-nxrs-device = { path = "../../platform/device", features = ["audio", "button", "led", "battery"] }
-nxrs-settings = { path = "../../hal/settings" }
-nxrs-button = { path = "../../hal/button" }
-nxrs-led = { path = "../../hal/led" }
-nxrs-messaging = { path = "../../shared/messaging" }
-nxrs-connectivity-service = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
+audio.workspace = true
+flash.workspace = true
+recording.workspace = true
+battery.workspace = true
+device = { workspace = true, features = ["audio", "button", "led", "battery"] }
+settings.workspace = true
+button.workspace = true
+led.workspace = true
+messaging.workspace = true
+connectivity = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
 
-nxrs-tls = { path = "../../shared/tls", features = ["pairing"] }
+tls = { workspace = true, features = ["pairing"] }

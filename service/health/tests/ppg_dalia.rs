@@ -1,5 +1,5 @@
 //! Optional replay of an independently recorded, synchronized PPG-DaLiA subject.
-use health_service::{Health, PulseInput};
+use health::{Health, PulseInput};
 use std::{
     env,
     fs::File,

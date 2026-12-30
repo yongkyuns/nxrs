@@ -1,6 +1,6 @@
 [package]
 build = "../../../tools/build-support/cargo/gio.rs"
-name = "nxrs-linux-gio"
+name = "linux-gio"
 version.workspace = true
 edition.workspace = true
 publish = false

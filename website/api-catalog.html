@@ -2,11 +2,10 @@
 <section class="api-category" aria-labelledby="api-group-{{ group.id }}">
   <h2 id="api-group-{{ group.id }}">{{ group.title }}</h2>
   <table class="api-catalog">
-    <thead><tr><th scope="col">Rust library</th><th scope="col">Cargo package</th><th scope="col">Purpose</th></tr></thead>
+    <thead><tr><th scope="col">Rust library</th><th scope="col">Purpose</th></tr></thead>
     <tbody>{% for package in group.packages %}
       <tr id="api-{{ package.crate }}">
-        <th scope="row"><a href="{{ url('api/' + package.crate + '/index.html') }}"><code>{{ package.crate }}</code></a></th>
-        <td><code>{{ package.package }}</code></td>
+        <th scope="row"><a href="{{ url('api/' + package.crate + '/index.html') }}"><code>{{ package.crate }}</code></a>{% if package.package != package.crate %}<br><small>Cargo: <code>{{ package.package }}</code></small>{% endif %}</th>
         <td>{{ package.summary }}
           {% for feature in manifest.features if feature.startswith(package.package ~ '/') %}
           {% if loop.first %}<br><small>Additional features {% endif %}<code>{{ feature.split('/')[1] }}</code>{% if loop.last %}</small>{% else %}, {% endif %}

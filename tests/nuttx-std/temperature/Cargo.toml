@@ -5,8 +5,8 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-nxrs-temperature = { path = "../../../hal/temperature" }
-nxrs-device = { path = "../../../platform/device", features = ["temperature"] }
+temperature.workspace = true
+device = { workspace = true, features = ["temperature"] }
 
 [package.metadata.nxrs]
 required-capabilities = ["temperature"]

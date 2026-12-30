@@ -210,7 +210,7 @@ pub fn configure_capability() -> Result<String> {
     let directory =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("missing Cargo manifest directory")?);
     let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
-    if package == "nxrs-os" {
+    if package == "os" {
         println!("cargo:rustc-check-cfg=cfg(os_support, values(\"execution\", \"syslog\", \"time\"))");
         println!("cargo:rustc-check-cfg=cfg(os_clock_slew)");
         println!("cargo:rustc-check-cfg=cfg(os_clock_available)");
@@ -230,7 +230,7 @@ pub fn configure_capability() -> Result<String> {
         }
         if selected != "none" {
             binding = selected;
-            if package == "nxrs-os" {
+            if package == "os" {
                 println!("cargo:rustc-cfg=os_support=\"{capability}\"");
             }
         }
@@ -238,7 +238,7 @@ pub fn configure_capability() -> Result<String> {
     for line in directives {
         println!("{line}");
     }
-    if package == "nxrs-os" && (profile.binding("time") == "nuttx" || profile.binding("syslog") == "nuttx") {
+    if package == "os" && (profile.binding("time") == "nuttx" || profile.binding("syslog") == "nuttx") {
         let target = env::var("TARGET").map_err(|e| e.to_string())?;
         let context = PathBuf::from(env::var_os("NXRS_NUTTX_NATIVE_CONFIG").ok_or("missing NuttX native context")?);
         let native = native_nuttx::read_context(&context, &target)?;
@@ -253,7 +253,7 @@ pub fn configure_capability() -> Result<String> {
         write_simulation_config(&profile, &out)?;
     }
     if ["macos", "linux", "nuttx"].contains(&binding)
-        && (package != "nxrs-os" || profile.binding("execution") == "nuttx")
+        && (package != "os" || profile.binding("execution") == "nuttx")
     {
         let target = env::var("TARGET").map_err(|e| e.to_string())?;
         for line in native::build(&directory, &os, &target, &out)? {

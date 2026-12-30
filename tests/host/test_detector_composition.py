@@ -66,7 +66,7 @@ fn main() {
                            cwd=ROOT, check=True, capture_output=True, text=True, timeout=15)
         env = {**os.environ, 'NXRS_PLATFORM': platform, 'CARGO_MANIFEST_DIR': str(manifest),
                'NXRS_RESOLVED_PROFILE': str(receipt), 'NXRS_SDK_ROOT': str(ROOT),
-               'CARGO_PKG_NAME': 'nxrs-detector', 'CARGO_CFG_TARGET_OS': 'nuttx',
+               'CARGO_PKG_NAME': 'detector', 'CARGO_CFG_TARGET_OS': 'nuttx',
                'TARGET': TARGET, 'OUT_DIR': str(out)}
         for feature in ('PICO_MODEL', 'PERSON_MODEL', 'PROBE'):
             env.pop('CARGO_FEATURE_' + feature, None)
@@ -107,8 +107,8 @@ fn main() {
                     self.assertIn('esp32s3-camera-stream.toml', result.stdout)
 
     def test_dry_run_leaves_model_dependency_resolution_pending(self):
-        for suffix, expected in [('', ['nxrs-detector/pico-model']),
-                                 ('-vww', ['nxrs-detector/person-model']), ('-video', [])]:
+        for suffix, expected in [('', ['detector/pico-model']),
+                                 ('-vww', ['detector/person-model']), ('-video', [])]:
             for manifest, dependencies in [('tests/nuttx-std/stream/Cargo.toml', expected),
                                            ('app/std-demo/Cargo.toml', [])]:
                 with self.subTest(suffix=suffix, manifest=manifest):
@@ -121,7 +121,7 @@ fn main() {
                     self.assertIsNone(deployment['model_features'])
                     self.assertEqual(deployment['dependency_resolution']['status'], 'pending')
                     self.assertFalse((self.directory / 'firmware').exists())
-                    rejected = subprocess.run([*args, '--feature', 'nxrs-detector/pico-model'],
+                    rejected = subprocess.run([*args, '--feature', 'detector/pico-model'],
                                               cwd=ROOT, capture_output=True, text=True, timeout=120)
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertIn('remove manual model features', rejected.stderr)

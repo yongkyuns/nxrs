@@ -196,9 +196,9 @@ and [gateway restoration](../tests/detection/results/2026-10-21-pico/ownership-g
 
 ```sh
 python3 upstream/esp-dl/prepare.py
-NXRS_PLATFORM=linux cargo test --locked -p nxrs-detector -p nxrs-person-detection-service \
-  -p nxrs-home-cam --features nxrs-detector/pico-model,nxrs-detector/person-model
-NXRS_PLATFORM=linux cargo run --release --locked -p nxrs-detector --features pico-model \
+NXRS_PLATFORM=linux cargo test --locked -p detector -p person-detection \
+  -p home-cam --features detector/pico-model,detector/person-model
+NXRS_PLATFORM=linux cargo run --release --locked -p detector --features pico-model \
   --example evaluate-pico -- /private/tmp/prepared/manifest.tsv /private/tmp/boxes.tsv \
   > /private/tmp/scores.tsv
 python3 tests/detection/report.py --dataset /private/tmp/prepared/dataset.json \

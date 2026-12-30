@@ -37,7 +37,7 @@ The [nRF5340](../platform/nuttx/nrf53/nrf5340/profile.toml) and [nRF52840](../pl
 ## Shared declarative sensor preparation
 
 The [device catalogue](../platform/device/README.md) imports driver-owned binding declarations
-through renamed optional dependencies. The shared renderer validates resources and aliases and
+through optional dependencies with device metadata. The shared renderer validates resources and aliases and
 generates typed construction for the consumed devices. `configure_composition()` checks the
 immutable handoff and copies generated inputs into package `OUT_DIR`.
 

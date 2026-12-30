@@ -6,7 +6,7 @@ use peripheral::imu::select_rate;
 
 use crate::session;
 use crate::{AppliedConfig, Config, DeviceError, Event, ImuSample, Session};
-use nxrs_simulation::{self as simulation, runtime, CancelHandle, Error, Observation, Source};
+use ::simulation::{self, runtime, CancelHandle, Error, Observation, Source};
 use std::io;
 
 include!(concat!(env!("OUT_DIR"), "/simulation_config.rs"));

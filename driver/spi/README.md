@@ -1,6 +1,6 @@
 # NuttX SPI resource
 
-`nxrs-spi` implements `embedded_hal::spi::SpiDevice<u8>` over an owned NuttX
+`spi` implements `embedded_hal::spi::SpiDevice<u8>` over an owned NuttX
 SPI character descriptor. The Rust adapter validates and flattens each
 transaction into one exchange of at most 256 bytes, using two stack buffers
 (512 bytes total). Read, write, transfer and in-place transfer may be combined;

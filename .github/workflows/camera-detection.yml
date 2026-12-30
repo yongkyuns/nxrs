@@ -83,28 +83,28 @@ jobs:
         run: python3 tests/detection/check_product_composition.py
       - name: Contract and presence-only acquisition
         run: |
-          cargo test --locked -p nxrs-detector --test acquisition
-          env -u NXRS_PLATFORM cargo test --locked -p nxrs-detector --features pico-model --test acquisition
-          env -u NXRS_PLATFORM cargo test --locked -p nxrs-detector --features probe,pico-model --test acquisition
-          cargo test --locked -p nxrs-detector --features pico-model --test pico
-          cargo test --locked -p nxrs-detector --features person-model --test acquisition
+          cargo test --locked -p detector --test acquisition
+          env -u NXRS_PLATFORM cargo test --locked -p detector --features pico-model --test acquisition
+          env -u NXRS_PLATFORM cargo test --locked -p detector --features probe,pico-model --test acquisition
+          cargo test --locked -p detector --features pico-model --test pico
+          cargo test --locked -p detector --features person-model --test acquisition
       - name: Alternative benchmark artifact and image-input guards
         run: |
           python3 -m pip install --disable-pip-version-check numpy==2.5.4 Pillow==10.4.0
           python3 -m unittest discover -s tests/host -p test_detector_alternatives.py
       - name: Actual models, ownership, alerts and shutdown
         run: |
-          cargo test --locked -p nxrs-person-detection-service --no-default-features --features wire
-          cargo tree --locked -p nxrs-person-detection-service --no-default-features --features wire -e normal --prefix none > "$RUNNER_TEMP/wire-deps"
-          cargo tree --locked -p nxrs-media-stream-service --no-default-features -e normal --prefix none >> "$RUNNER_TEMP/wire-deps"
-          if grep -Eq '^nxrs-(detector|camera) ' "$RUNNER_TEMP/wire-deps"; then
+          cargo test --locked -p person-detection --no-default-features --features wire
+          cargo tree --locked -p person-detection --no-default-features --features wire -e normal --prefix none > "$RUNNER_TEMP/wire-deps"
+          cargo tree --locked -p media-stream --no-default-features -e normal --prefix none >> "$RUNNER_TEMP/wire-deps"
+          if grep -Eq '^(detector|camera) ' "$RUNNER_TEMP/wire-deps"; then
             cat "$RUNNER_TEMP/wire-deps"
             exit 1
           fi
-          cargo test --locked -p nxrs-firmware-update -p nxrs-detector -p nxrs-person-detection-service -p nxrs-media-stream-service -p nxrs-home-cam -p nxrs-audio -p nxrs-std-stream -p nxrs-console -p nxrs-os \
-            --features nxrs-detector/pico-model,nxrs-detector/person-model,nxrs-std-stream/probe
-          cargo clippy --locked -p nxrs-detector -p nxrs-person-detection-service -p nxrs-media-stream-service -p nxrs-home-cam -p nxrs-audio -p nxrs-std-stream -p nxrs-console -p nxrs-os \
-            --all-targets --features nxrs-detector/pico-model,nxrs-detector/person-model,nxrs-std-stream/probe -- -D warnings
+          cargo test --locked -p firmware-update -p detector -p person-detection -p media-stream -p home-cam -p audio -p nxrs-std-stream -p console -p os \
+            --features detector/pico-model,detector/person-model,nxrs-std-stream/probe
+          cargo clippy --locked -p detector -p person-detection -p media-stream -p home-cam -p audio -p nxrs-std-stream -p console -p os \
+            --all-targets --features detector/pico-model,detector/person-model,nxrs-std-stream/probe -- -D warnings
       - name: Native SDK ownership with AddressSanitizer
         run: python3 tests/detection/check_pico_asan.py
       - name: Prove the runtime correction is necessary

@@ -9,7 +9,7 @@ pub extern "C" fn rust_probe() -> i32 {
     let args = ["--interval-ms", "500", "--frames", "4299", "--map-zoom", "16"]
         .into_iter()
         .map(str::to_owned);
-    let result = nxrs_motion_tracker::run(args);
+    let result = motion_tracker::run(args);
     let success = result == std::process::ExitCode::SUCCESS;
     unsafe {
         host_trace(

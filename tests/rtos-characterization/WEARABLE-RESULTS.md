@@ -43,7 +43,7 @@ profiles until their native prerequisites are qualified. The named connected
 profiles below select the native BLE and TLS providers for link and transport
 qualification. The native tests use explicit fixture
 profiles with emulated devices. Voice launches the ordinary `voice_wearable`
-command; the watch fixture calls the same `nxrs_smartwatch::run()` on a test
+command; the watch fixture calls the same `smartwatch::run()` on a test
 owner thread. NuttX SIM exercises the OS/device path; the independent
 host TLS peer exercises the actual authentication and application protocol
 with a fragmented loopback transport in place of RF. Both are separate from

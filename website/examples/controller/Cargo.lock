@@ -132,11 +132,11 @@ dependencies = [
 name = "nxrs-controller-demo"
 version = "0.1.0"
 dependencies = [
- "nxrs-led",
+ "led",
 ]
 
 [[package]]
-name = "nxrs-led"
+name = "led"
 version = "0.1.0"
 dependencies = [
  "cfg-if",

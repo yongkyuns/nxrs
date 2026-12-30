@@ -11,7 +11,7 @@ The bounded observer counts results and requests stop without logging or
 forwarding them. Console output is outside
 dispatch and includes only a result count, not network names.
 
-Wi-Fi is one crate (`nxrs-wifi`, imported as `wifi`). Its contract is in
+Wi-Fi is one crate (`wifi`, imported as `wifi`). Its contract is in
 `hal/wifi/src/api.rs`; private std execution is in `hal/wifi/src/worker/mod.rs`.
 The NuttX implementation is private under
 `hal/wifi/src/platform/nuttx/`, and its target C helpers are under
@@ -32,7 +32,7 @@ Permanent failure does not become a successful cleanup.
 Run the host tests with:
 
 ```sh
-cargo +1.100.0 test --locked --offline -p nxrs-wifi
+cargo +1.100.0 test --locked --offline -p wifi
 cargo +1.100.0 test --locked --offline -p nxrs-std-wifi --lib
 ```
 

@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-max30208"
+name = "max30208"
 version.workspace = true
 edition.workspace = true
 
@@ -11,4 +11,4 @@ capability = "temperature"
 
 [dependencies]
 embedded-hal = "=1.0.0"
-nxrs-peripheral = { path = "../peripheral" }
+peripheral = { path = "../peripheral" }

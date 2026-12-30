@@ -19,4 +19,4 @@ priority = 100
 stack-size = 65536
 
 [dependencies]
-nxrs-led = { path = "../../../hal/led" }
+led = { path = "../../../hal/led" }

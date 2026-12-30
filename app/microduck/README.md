@@ -87,8 +87,8 @@ control update. See the [weight placement notes](../../tests/microduck-pil/READM
 From the NXRS repository root, using the pinned toolchain:
 
 ```sh
-cargo run --locked --release -p nxrs-microduck -- --steps 1500
-cargo run --locked --release -p nxrs-microduck -- --steps 1500 --unpaced
+cargo run --locked --release -p microduck -- --steps 1500
+cargo run --locked --release -p microduck -- --steps 1500 --unpaced
 ```
 
 The default is 1,500 updates at 50 Hz, taking about 30 seconds when deadlines are
@@ -324,8 +324,8 @@ adding movement control must measure the stack of its own task.
 ## Check and extend
 
 ```sh
-cargo test --locked -p nxrs-microduck
-cargo test --locked --release -p nxrs-microduck --features probe --test memory_qualification
+cargo test --locked -p microduck
+cargo test --locked --release -p microduck --features probe --test memory_qualification
 ```
 
 Golden data comes from ONNX Runtime for all three pinned models. The controller

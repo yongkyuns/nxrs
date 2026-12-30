@@ -573,7 +573,7 @@ gaps. The console log contains the tracker’s normal USB reports. The runner
 checks that both modeled FIFOs drained their recorded counts and that the UART
 peer sent all fixes.
 
-The archive begins with a version-1 `nxrs-motion-tracker` header and ends with
+The archive begins with a version-1 `motion-tracker` header and ends with
 an explicit completion record. Sample rows preserve original sequences and
 optional UTC. The native drivers assign new sequences and reception timestamps
 during playback. IMU values are quantized to the profile’s BMI270 range.

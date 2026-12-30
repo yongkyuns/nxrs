@@ -6,8 +6,8 @@ publish = false
 default-run = "nxrs-display-qualification"
 
 [dependencies]
-nxrs-device = { path = "../../../platform/device", features = ["display"] }
-nxrs-display = { path = "../../../hal/display" }
+device = { workspace = true, features = ["display"] }
+display.workspace = true
 
 [package.metadata.nxrs]
 qualification-only = true

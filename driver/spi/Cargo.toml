@@ -1,6 +1,6 @@
 [package]
 build = "../../tools/build-support/cargo/resource.rs"
-name = "nxrs-spi"
+name = "spi"
 version.workspace = true
 edition.workspace = true
 

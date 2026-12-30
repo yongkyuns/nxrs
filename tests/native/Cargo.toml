@@ -5,19 +5,19 @@ edition.workspace = true
 
 [dependencies]
 nxrs-camera-test-support = { path = "../camera-support", features = ["udp"] }
-nxrs-camera = { path = "../../hal/camera", features = ["replay"] }
-nxrs-media-recording = { path = "../../service/media-recording", features = ["recording"] }
+camera = { workspace = true, features = ["replay"] }
+media-recording = { workspace = true, features = ["recording"] }
 
 [dev-dependencies]
-nxrs-acquisition = { path = "../../shared/acquisition", features = ["playback"] }
-nxrs-imu = { path = "../../hal/imu", features = ["playback"] }
-nxrs-gnss = { path = "../../hal/gnss", features = ["playback"] }
-nxrs-messaging = { path = "../../shared/messaging" }
-nxrs-navigation-services = { path = "../../service/navigation" }
-nxrs-ui-service = { path = "../../service/ui" }
-nxrs-smartwatch = { path = "../../app/smartwatch" }
-nxrs-display = { path = "../../hal/display" }
-nxrs-touch = { path = "../../hal/touch" }
+acquisition = { workspace = true, features = ["playback"] }
+imu = { workspace = true, features = ["playback"] }
+gnss = { workspace = true, features = ["playback"] }
+messaging.workspace = true
+navigation.workspace = true
+ui.workspace = true
+smartwatch = { path = "../../app/smartwatch" }
+display.workspace = true
+touch.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 nxrs-allocation-probe = { path = "../allocation-probe" }

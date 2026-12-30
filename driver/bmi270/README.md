@@ -1,6 +1,6 @@
 # BMI270 driver
 
-`nxrs-bmi270` contains the synchronous BMI270 protocol over `embedded-hal`
+`bmi270` contains the synchronous BMI270 protocol over `embedded-hal`
 `I2c` or `SpiDevice` and a caller-supplied `DelayNs` instance. It uses Rust `std` and owns chip
 initialization, the exact configuration readback, bounded headerless FIFO
 decode, sensor-specific errors and stop operations. `Sample` contains physical

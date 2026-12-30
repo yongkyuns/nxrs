@@ -438,7 +438,10 @@ class Site:
             )
         if self.api_catalog:
             for package in self.api_catalog['packages']:
-                self.search.append(dict(title=package['crate'] + ' · ' + package['package'],
+                title = package['crate']
+                if package['crate'] != package['package']:
+                    title += ' · ' + package['package']
+                self.search.append(dict(title=title,
                                         url=self.url('api/' + package['crate'] + '/index.html'),
                                         section='Rust API', headings=package['crate'],
                                         text=package['summary'] + ' ' + package['package']))

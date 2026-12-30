@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-pwm"
+name = "pwm"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/resource.rs"

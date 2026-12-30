@@ -108,9 +108,8 @@ Use `std::fs` and `std::io` for ordinary file operations. NuttX VFS selects the 
 ### IMU
 
 Open a named IMU from the product composition. This example needs the
-`imu` feature of `nxrs-device` and a profile that supplies the primary
-IMU. Import `imu` and `messaging` from the `nxrs-imu` and `nxrs-messaging`
-packages. The caller provides a sink that admits typed events without waiting
+`imu` feature of `device` and a profile that supplies the primary
+IMU. Add the `imu` and `messaging` dependencies. The caller provides a sink that admits typed events without waiting
 for queue capacity.
 
 ```rust
@@ -202,24 +201,24 @@ A graphical interface, remote control protocol or companion client is applicatio
 
 ### Read the public API, not the provider layout
 
-These are current entry points, not a universal HAL template. The [Rust API reference](../api.md) provides the generated library pages and symbol search. Its catalog distinguishes the Cargo package name used with `-p` from the Rust library name: for example, package `nxrs-camera` declares library `camera`.
+These are current entry points, not a universal HAL template. The [Rust API reference](../api.md) provides the generated library pages and symbol search. Use the package name for Cargo commands, such as `camera`. Rust library names use underscores for hyphenated package names, such as `media_recording` for `media-recording`.
 
-| Package / Rust library | Public contract or operation | Availability and meaning |
+| Rust library | Public contract or operation | Availability and meaning |
 | --- | --- | --- |
-| `nxrs-messaging` / `messaging` | `bounded`, `Sender`, `Inbox::wait` | Default `channels` feature supplies a task-context wrapper around standard bounded channels |
+| `messaging` | `bounded`, `Sender`, `Inbox::wait` | Default `channels` feature supplies a task-context wrapper around standard bounded channels |
 | Rust `std::net` | `UdpSocket` and `TcpStream` | Ordinary socket I/O |
-| `nxrs-media-recording` / `media_recording` | `Storage` | Frame-record acceptance and flush contract; ordinary files can still use std directly |
-| `nxrs-media-recording` / `media_recording` | `recording::FileRecorder::create_new` | Explicit `recording` feature; queued directory recording with bounded buffers |
-| `nxrs-media-recording` / `media_recording` | `recording::record_file` | Synchronous append and rollback to an exclusively created file |
-| `nxrs-led` / `led` | `Led::supported`, `Led::set`, `open` | Synchronous typed controls; availability and indices depend on the selected provider |
-| `nxrs-console` / `console` | `open` returning a readable/writable resource | Configured commissioning console; native setup and ownership stay in its provider |
+| `media_recording` | `Storage` | Frame-record acceptance and flush contract; ordinary files can still use std directly |
+| `media_recording` | `recording::FileRecorder::create_new` | Explicit `recording` feature; queued directory recording with bounded buffers |
+| `media_recording` | `recording::record_file` | Synchronous append and rollback to an exclusively created file |
+| `led` | `Led::supported`, `Led::set`, `open` | Synchronous typed controls; availability and indices depend on the selected provider |
+| `console` | `open` returning a readable/writable resource | Configured commissioning console; native setup and ownership stay in its provider |
 
 Source and detailed contracts: [messaging](../../shared/messaging/src/lib.rs), [record storage](../../service/media-recording/README.md), [LED controls](../../hal/led/src/api.rs), and [console](../../hal/console/src/platform/mod.rs).
 
 Generate local Rust documentation for the messaging library from the NXRS checkout.
 
 ```sh
-cargo doc -p nxrs-messaging --no-deps
+cargo doc -p messaging --no-deps
 ```
 
 Cargo reports the output location. The [published API catalog](../api.md#coverage-and-features) lists the additional features used for each documented package. Follow the component’s build instructions when you need docs for a target-specific provider.

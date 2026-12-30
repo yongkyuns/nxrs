@@ -39,7 +39,7 @@ The workflow invokes the normal `cargo nxrs build` frontend. It retains the
 resolved profile, selected dependency graph, effective configuration, target
 ABI report, native and std patch ledgers, compiler identities, linked image
 sections, raw image and source hashes. Only the controller build resolves
-`nxrs-os`. Capture rejects stale source or a changed image. By default it
+`os`. Capture rejects stale source or a changed image. By default it
 starts three fresh QEMU kernels and requires a complete transcript and successful
 NSH status from each.
 

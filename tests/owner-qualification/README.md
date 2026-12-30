@@ -38,7 +38,7 @@ and joined threads; a hang is a failed capture, never an expected pass.
 
 | Case | Controlled witness | Exact successful work / cleanup |
 |---|---|---|
-| `std-blocked-delivery` | Current `nxrs-messaging` bounded std channel, capacity one; priority-180 receiver is observed waiting before each priority-120 producer release. Sixteen sequenced payloads include checked data. | 16 admitted / handled, 16 phase-matched native waits, 2 joins, sender disconnection observed. |
+| `std-blocked-delivery` | Current `messaging` bounded std channel, capacity one; priority-180 receiver is observed waiting before each priority-120 producer release. Sixteen sequenced payloads include checked data. | 16 admitted / handled, 16 phase-matched native waits, 2 joins, sender disconnection observed. |
 | `std-full-progress` | Priority-180 producer fills capacity one, observes `Full` with original payload, then blocks in a bounded sleep gate so the priority-120 receiver can drain. One explicit retry succeeds. | 3 attempts, 2 admitted / handled, 1 rejection, 2 joins. This qualifies this explicit yielding contract. |
 | `std-disconnect` | Priority-180 receiver is observed waiting on an empty inbox before the coordinator drops the last sender. | 1 native wait, `Disconnected` observed, 1 join. |
 | `owner-independent-inputs` | Actual `OwnerLoop::run` waits across its independent inputs. Separate source workers deliver an important link event, an ordinary scan result and an ordinary completion, each after a phase-matched blocked-owner observation. | 3 admitted / handled, 3 native waits, 3 joins; provider reclamation follows both source joins and the owner join. Old command/event endpoints report `Closed`. |

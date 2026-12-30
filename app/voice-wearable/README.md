@@ -136,7 +136,7 @@ read deadline instead of the active retry. Physical notification, capture
 and storage timing require target qualification.
 
 ```sh
-cargo test --locked -p nxrs-voice-wearable
+cargo test --locked -p voice-wearable
 ```
 
 Host scenarios drive the real product owner with scripted local actions,
@@ -175,7 +175,7 @@ verified SDK archive and Python executable paths to repeat it.
 NXRS_PLATFORM=macos-tls \
 NXRS_TLS_ARCHIVE=/path/to/mbedtls-4.3.0.tar.bz2 \
 NXRS_TEST_PYTHON=/path/to/python3.14 \
-cargo test --locked -p nxrs-voice-wearable \
+cargo test --locked -p voice-wearable \
   authenticated_peer_orders_finish_after_live_and_rejects_stale_replies -- --ignored
 ```
 

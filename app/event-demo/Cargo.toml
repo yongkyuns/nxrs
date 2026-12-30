@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-event-demo"
+name = "event-demo"
 version.workspace = true
 edition.workspace = true
 
@@ -13,11 +13,11 @@ priority = 100
 stack-size = 65536
 
 [dependencies]
-nxrs-device = { path = "../../platform/device", features = ["imu", "gnss"] }
-nxrs-navigation-services = { path = "../../service/navigation" }
-nxrs-imu = { path = "../../hal/imu" }
-nxrs-messaging = { path = "../../shared/messaging" }
-nxrs-gnss = { path = "../../hal/gnss" }
+device = { workspace = true, features = ["imu", "gnss"] }
+navigation.workspace = true
+imu.workspace = true
+messaging.workspace = true
+gnss.workspace = true
 
 [[bin]]
 name = "event-demo"

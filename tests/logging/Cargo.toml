@@ -9,4 +9,4 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 log = "0.4"
-nxrs-log-router = { path = "../../service/logging" }
+logging.workspace = true

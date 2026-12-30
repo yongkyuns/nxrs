@@ -247,8 +247,8 @@ Builds use at most two workers and patch isolated dependency copies, not the
 installed SDK or tracked checkouts.
 
 ```sh
-cargo test --locked -p nxrs-camera \
-  -p nxrs-home-cam -p nxrs-media-stream-service -p nxrs-wifi
+cargo test --locked -p camera \
+  -p home-cam -p media-stream -p wifi
 bash tests/nuttx-std/stream/build.sh --target esp32s3_camera_stream
 ```
 

@@ -25,7 +25,7 @@ From `app/blinky`, add the LED crate with Cargo.
 
 <!-- tutorial:blinky-add -->
 ```sh
-cargo add nxrs-led
+cargo add led
 ```
 
 Cargo finds the dependency in the NXRS workspace and updates `Cargo.toml` for you. The package also inherits the workspace edition and version.
@@ -38,10 +38,10 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
-nxrs-led.workspace = true
+led.workspace = true
 ```
 
-- The [workspace manifest](../../Cargo.toml) defines `nxrs-led = { path = "hal/led" }`. Cargo generates `workspace = true` to inherit that definition. The [LED crate](../../hal/led/Cargo.toml) exposes the Rust library name `led`.
+- The [workspace manifest](../../Cargo.toml) defines `led = { path = "hal/led" }`. Cargo generates `workspace = true` to inherit that local dependency. The application imports `led` directly in Rust.
 - NXRS discovers the HAL through the Cargo dependency graph. The selected profile supplies the device provider.
 - The package name also supplies the default firmware command, `blinky`. For the default entry settings, see [application entry metadata](../../docs/build-system.md#configuration-and-ownership).
 

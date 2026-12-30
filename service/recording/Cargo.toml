@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-recording-service"
+name = "recording"
 version.workspace = true
 edition.workspace = true
 
@@ -7,7 +7,7 @@ edition.workspace = true
 name = "recording"
 
 [dependencies]
-nxrs-flash = { path = "../../hal/flash" }
+flash = { path = "../../hal/flash" }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }

@@ -1,6 +1,6 @@
 [package]
 build = "../../tools/build-support/cargo/resource.rs"
-name = "nxrs-i2c"
+name = "i2c"
 version.workspace = true
 edition.workspace = true
 

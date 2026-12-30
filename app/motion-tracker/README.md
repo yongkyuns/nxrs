@@ -229,8 +229,8 @@ slot and zero allocator calls. Successful SDK setup and buffer reservation are
 covered by separate TLS checks.
 
 ```sh
-cargo test --locked -p nxrs-motion-tracker --test failure_paths
-cargo test --locked -p nxrs-navigation-services --features telemetry
+cargo test --locked -p motion-tracker --test failure_paths
+cargo test --locked -p navigation --features telemetry
 ```
 
 This covers the stated error paths, not an allocation-free or panic-safe app.
