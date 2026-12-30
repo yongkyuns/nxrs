@@ -13,11 +13,11 @@ priority = 100
 stack-size = 65536
 
 [dependencies]
-device = { workspace = true, features = ["imu", "gnss"] }
-navigation.workspace = true
-imu.workspace = true
-messaging.workspace = true
-gnss.workspace = true
+device = { path = "../../platform/device", features = ["imu", "gnss"] }
+navigation = { path = "../../service/navigation" }
+imu = { path = "../../hal/imu" }
+messaging = { path = "../../shared/messaging" }
+gnss = { path = "../../hal/gnss" }
 
 [[bin]]
 name = "event-demo"

@@ -21,33 +21,33 @@ path = "src/main.rs"
 probe = ["navigation/probe"]
 
 [dependencies]
-telemetry = { workspace = true, features = ["collector-tls", "persistent-logs"] }
-connectivity.workspace = true
+telemetry = { path = "../../service/telemetry", features = ["collector-tls", "persistent-logs"] }
+connectivity = { path = "../../service/connectivity" }
 log = "0.4"
-logging = { workspace = true, features = ["telemetry"] }
-device = { workspace = true, features = ["imu", "gnss", "battery", "display", "touch"] }
-battery.workspace = true
-display.workspace = true
-console.workspace = true
-touch.workspace = true
-gnss.workspace = true
-imu.workspace = true
-boot.workspace = true
-watchdog.workspace = true
-messaging = { workspace = true, features = ["channels"] }
-navigation = { workspace = true, features = ["ble"] }
-os.workspace = true
-settings.workspace = true
+logging = { path = "../../service/logging", features = ["telemetry"] }
+device = { path = "../../platform/device", features = ["imu", "gnss", "battery", "display", "touch"] }
+battery = { path = "../../hal/battery" }
+display = { path = "../../hal/display" }
+console = { path = "../../hal/console" }
+touch = { path = "../../hal/touch" }
+gnss = { path = "../../hal/gnss" }
+imu = { path = "../../hal/imu" }
+boot = { path = "../../hal/boot" }
+watchdog = { path = "../../hal/watchdog" }
+messaging = { path = "../../shared/messaging", features = ["channels"] }
+navigation = { path = "../../service/navigation", features = ["ble"] }
+os = { path = "../../os" }
+settings = { path = "../../hal/settings" }
 qrcodegen-no-heap = "=1.8.1"
-maps.workspace = true
-ui.workspace = true
-text.workspace = true
+maps = { path = "../../shared/map" }
+ui = { path = "../../service/ui" }
+text = { path = "../../shared/text" }
 
-tls = { workspace = true, features = ["pairing"] }
+tls = { path = "../../shared/tls", features = ["pairing"] }
 
 [dev-dependencies]
 qrcodegen = "1.8"
-navigation = { workspace = true, features = ["probe"] }
+navigation = { path = "../../service/navigation", features = ["probe"] }
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
 
 [[test]]

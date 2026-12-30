@@ -5,8 +5,8 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-device = { workspace = true, features = ["display"] }
-display.workspace = true
+device = { path = "../../../../platform/device", features = ["display"] }
+display = { path = "../../../../hal/display" }
 
 [features]
 framebuffer = []

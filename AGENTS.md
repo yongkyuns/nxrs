@@ -266,9 +266,9 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   path and handle unsupported hardware and initialization failures through
   portable capability results. Declare `required-capabilities` only when a
   product needs build-time rejection of profiles lacking a binding.
-  Use short Cargo package and Rust crate names for SDK components. Register
-  commonly consumed packages in the root workspace dependencies for ordinary
-  `cargo add`. Keep established externally visible identifiers stable.
+  Use short Cargo package and Rust crate names for SDK components. Declare
+  workspace members once and use ordinary `cargo add <package>` to generate
+  local path dependencies. Keep established externally visible identifiers stable.
   Keep Cargo features to a minimum. Reserve additive features for independent
   software functionality, formats, algorithms, driver implementations and
   diagnostics at the owning module boundary. Product-controlled implementation

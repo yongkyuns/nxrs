@@ -5,10 +5,10 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-connectivity.workspace = true
-device = { workspace = true, features = ["imu", "gnss", "battery", "display", "touch"] }
+connectivity = { path = "../../../service/connectivity" }
+device = { path = "../../../platform/device", features = ["imu", "gnss", "battery", "display", "touch"] }
 motion-tracker = { path = "../../../app/motion-tracker" }
-wifi.workspace = true
+wifi = { path = "../../../hal/wifi" }
 nxrs-std-wifi = { path = "../wifi" }
 crossbeam-channel = "=0.5.17"
 

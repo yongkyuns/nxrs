@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -72,17 +73,19 @@ def blinky_sources() -> tuple[str, str]:
     reference = ROOT / 'website/examples/blinky'
     checked = tomllib.loads((reference / 'Cargo.toml').read_text())
     published = tomllib.loads(manifest)
-    # Both manifests inherit the LED dependency from their workspace.
     sdk = tomllib.loads((ROOT / 'Cargo.toml').read_text())
-    dependency = sdk['workspace']['dependencies']['led']
+    if 'hal/led' not in sdk['workspace']['members']:
+        raise ValueError('LED must be a workspace member')
     reference_workspace = checked.pop('workspace')
-    reference_dependency = reference_workspace['dependencies']['led']
     if reference_workspace['package'] != sdk['workspace']['package']:
         raise ValueError('Blinky reference differs from the SDK package defaults')
-    if (ROOT / dependency['path']).resolve() != ROOT / 'hal/led':
-        raise ValueError('SDK workspace has the wrong LED dependency')
+    dependency = published['dependencies']['led']
+    reference_dependency = checked['dependencies']['led']
+    if (ROOT / 'app/blinky' / dependency['path']).resolve() != ROOT / 'hal/led':
+        raise ValueError('Blinky tutorial has the wrong LED dependency')
     if (reference / reference_dependency['path']).resolve() != ROOT / 'hal/led':
         raise ValueError('Blinky reference has the wrong LED dependency')
+    reference_dependency['path'] = dependency['path']
     if checked != published or source != (reference / 'src/main.rs').read_text():
         raise ValueError('Blinky tutorial differs from the checked-in application')
     return manifest, source
@@ -92,14 +95,16 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     if project.exists():
         raise FileExistsError(f'refusing to overwrite {project}')
     manifest, source = blinky_sources()
-    # Reproduce the SDK workspace defaults outside the checkout.
+    # Copy the actual LED member and its build support into a minimal workspace.
     workspace = project.parents[1]
     workspace.mkdir(parents=True)
     defaults = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['package']
+    for member in ('hal/led', 'tools/build-support'):
+        shutil.copytree(ROOT / member, workspace / member,
+                        ignore=shutil.ignore_patterns("target", ".git"))
     (workspace / 'Cargo.toml').write_text(
-        '[workspace]\nmembers = []\nresolver = "2"\n\n[workspace.package]\n'
-        f'edition = {json.dumps(defaults["edition"])}\nversion = {json.dumps(defaults["version"])}\n'
-        f'\n[workspace.dependencies]\nled = {{ path = {json.dumps(str(ROOT / "hal/led"))} }}\n')
+        '[workspace]\nmembers = ["hal/led", "tools/build-support"]\nresolver = "2"\n\n[workspace.package]\n'
+        f'edition = {json.dumps(defaults["edition"])}\nversion = {json.dumps(defaults["version"])}\n')
     run(shlex.split(block('blinky.md', 'blinky-create', 'sh')), workspace, env)
     run(command('blinky.md', 'blinky-add', project), project, env)
     generated = tomllib.loads((project / 'Cargo.toml').read_text())
@@ -113,7 +118,7 @@ def run_blinky_host(project: Path, env: dict[str, str]) -> str:
     if args[0] != 'NXRS_PLATFORM=mock':
         raise ValueError('Blinky host command must select the mock LED')
     expected = block('blinky.md', 'blinky-output', 'text').strip()
-    output = run(args[1:], project, dict(env, NXRS_PLATFORM='mock')).strip()
+    output = run(args[1:], project, dict(env, NXRS_PLATFORM='mock', NXRS_SDK_ROOT=str(ROOT))).strip()
     if output != expected:
         raise RuntimeError('Blinky: unexpected host output')
     return expected

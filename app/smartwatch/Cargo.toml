@@ -13,21 +13,21 @@ priority = 100
 stack-size = 12288
 
 [dependencies]
-device = { workspace = true, features = ["battery", "display", "touch", "imu", "ppg", "temperature"] }
-battery.workspace = true
-display.workspace = true
-touch.workspace = true
-imu.workspace = true
-health = { workspace = true, features = ["sources"] }
-messaging.workspace = true
-ui.workspace = true
-text.workspace = true
-os.workspace = true
+device = { path = "../../platform/device", features = ["battery", "display", "touch", "imu", "ppg", "temperature"] }
+battery = { path = "../../hal/battery" }
+display = { path = "../../hal/display" }
+touch = { path = "../../hal/touch" }
+imu = { path = "../../hal/imu" }
+health = { path = "../../service/health", features = ["sources"] }
+messaging = { path = "../../shared/messaging" }
+ui = { path = "../../service/ui" }
+text = { path = "../../shared/text" }
+os = { path = "../../os" }
 connectivity = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
-flash.workspace = true
-recording.workspace = true
-settings.workspace = true
-tls = { workspace = true, features = ["pairing"] }
+flash = { path = "../../hal/flash" }
+recording = { path = "../../service/recording" }
+settings = { path = "../../hal/settings" }
+tls = { path = "../../shared/tls", features = ["pairing"] }
 
 [[bin]]
 name = "smartwatch"

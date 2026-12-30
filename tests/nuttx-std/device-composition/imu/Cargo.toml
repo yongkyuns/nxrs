@@ -15,8 +15,8 @@ priority = 100
 stack-size = 8192
 
 [dependencies]
-device = { workspace = true, features = ["imu"] }
-imu.workspace = true
+device = { path = "../../../../platform/device", features = ["imu"] }
+imu = { path = "../../../../hal/imu" }
 
 [[bin]]
 name = "device-composition-imu"

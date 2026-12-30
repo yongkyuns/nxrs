@@ -22,10 +22,10 @@ stack-size = 20480
 
 [dependencies]
 connectivity = { package = "connectivity", path = "../../service/connectivity", default-features = false, features = ["ble"] }
-tls = { package = "tls", workspace = true }
+tls = { package = "tls", path = "../../shared/tls" }
 microduck = { package = "microduck", path = "../../app/microduck", features = ["probe"] }
-console = { package = "console", workspace = true }
-os = { workspace = true, features = ["probe"] }
+console = { package = "console", path = "../../hal/console" }
+os = { path = "../../os", features = ["probe"] }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../allocation-probe" }

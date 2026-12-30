@@ -5,8 +5,8 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-flash.workspace = true
-recording.workspace = true
+flash = { path = "../../../hal/flash" }
+recording = { path = "../../../service/recording" }
 
 [package.metadata.nxrs]
 qualification-only = true

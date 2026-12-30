@@ -5,12 +5,12 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-tls.workspace = true
-camera.workspace = true
-media-stream.workspace = true
+tls = { path = "../../../shared/tls" }
+camera = { path = "../../../hal/camera" }
+media-stream = { path = "../../../service/media-stream" }
 home-cam = { path = "../../../app/home-cam" }
-person-detection.workspace = true
-detector.workspace = true
+person-detection = { path = "../../../service/person-detection" }
+detector = { path = "../../../hal/detector" }
 
 [package.metadata.nxrs]
 required-capabilities = ["tls"]

@@ -165,54 +165,6 @@ device-catalogue = "platform/device"
 edition = "2021"
 version = "0.1.0"
 
-[workspace.dependencies]
-acquisition = { path = "shared/acquisition" }
-adc = { path = "driver/adc" }
-audio = { path = "hal/audio" }
-battery = { path = "hal/battery" }
-ble = { path = "hal/ble" }
-boot = { path = "hal/boot" }
-button = { path = "hal/button" }
-camera = { path = "hal/camera" }
-cellular = { path = "hal/cellular" }
-connectivity = { path = "service/connectivity" }
-console = { path = "hal/console" }
-detector = { path = "hal/detector" }
-device = { path = "platform/device" }
-display = { path = "hal/display" }
-dynamixel = { path = "driver/dynamixel" }
-enrollment = { path = "shared/enrollment" }
-feetech = { path = "driver/feetech" }
-firmware-update = { path = "shared/firmware-update" }
-flash = { path = "hal/flash" }
-gnss = { path = "hal/gnss" }
-gpio = { path = "driver/gpio" }
-health = { path = "service/health" }
-imu = { path = "hal/imu" }
-led = { path = "hal/led" }
-logging = { path = "service/logging" }
-maps = { path = "shared/map" }
-media-recording = { path = "service/media-recording" }
-media-stream = { path = "service/media-stream" }
-messaging = { path = "shared/messaging" }
-navigation = { path = "service/navigation" }
-os = { path = "os" }
-person-detection = { path = "service/person-detection" }
-ppg = { path = "hal/ppg" }
-pwm = { path = "driver/pwm" }
-recording = { path = "service/recording" }
-rtc = { path = "hal/rtc" }
-settings = { path = "hal/settings" }
-ssh = { path = "shared/ssh" }
-telemetry = { path = "service/telemetry" }
-temperature = { path = "hal/temperature" }
-text = { path = "shared/text" }
-tls = { path = "shared/tls" }
-touch = { path = "hal/touch" }
-ui = { path = "service/ui" }
-watchdog = { path = "hal/watchdog" }
-wifi = { path = "hal/wifi" }
-
 [patch.crates-io]
 # TensorFlow-compatible SAME padding and equivalent Rust convolution reductions;
 # provenance and regression witnesses are recorded under upstream/microflow. The macro compiler

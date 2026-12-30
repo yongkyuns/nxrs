@@ -7,20 +7,20 @@ edition.workspace = true
 probe = ["detector/probe", "tls/probe"]
 
 [dependencies]
-connectivity.workspace = true
-console.workspace = true
-os.workspace = true
-enrollment.workspace = true
-settings.workspace = true
-boot.workspace = true
-watchdog.workspace = true
-detector.workspace = true
-camera.workspace = true
-wifi.workspace = true
+connectivity = { path = "../../../service/connectivity" }
+console = { path = "../../../hal/console" }
+os = { path = "../../../os" }
+enrollment = { path = "../../../shared/enrollment" }
+settings = { path = "../../../hal/settings" }
+boot = { path = "../../../hal/boot" }
+watchdog = { path = "../../../hal/watchdog" }
+detector = { path = "../../../hal/detector" }
+camera = { path = "../../../hal/camera" }
+wifi = { path = "../../../hal/wifi" }
 home-cam = { path = "../../../app/home-cam" }
-media-stream.workspace = true
-person-detection.workspace = true
-tls.workspace = true
+media-stream = { path = "../../../service/media-stream" }
+person-detection = { path = "../../../service/person-detection" }
+tls = { path = "../../../shared/tls" }
 nxrs-std-wifi = { path = "../wifi" }
 
 [package.metadata.nxrs]

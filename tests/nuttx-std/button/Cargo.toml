@@ -13,10 +13,10 @@ command = "button_capture"
 stack-size = 8192
 
 [dependencies]
-button.workspace = true
-device = { workspace = true, features = ["button", "led"] }
-led.workspace = true
-messaging.workspace = true
+button = { path = "../../../hal/button" }
+device = { path = "../../../platform/device", features = ["button", "led"] }
+led = { path = "../../../hal/led" }
+messaging = { path = "../../../shared/messaging" }
 
 [[bin]]
 name = "button-capture"

@@ -11,23 +11,23 @@ path = "src/main.rs"
 name = "home_cam"
 
 [dependencies]
-connectivity.workspace = true
-console.workspace = true
-os.workspace = true
-ssh.workspace = true
-detector.workspace = true
-enrollment.workspace = true
-settings.workspace = true
-camera.workspace = true
-device = { workspace = true, features = ["audio", "camera"] }
-audio.workspace = true
-media-stream.workspace = true
-firmware-update.workspace = true
-person-detection = { workspace = true, features = ["wire"] }
-tls.workspace = true
-boot.workspace = true
-watchdog.workspace = true
-wifi.workspace = true
+connectivity = { path = "../../service/connectivity" }
+console = { path = "../../hal/console" }
+os = { path = "../../os" }
+ssh = { path = "../../shared/ssh" }
+detector = { path = "../../hal/detector" }
+enrollment = { path = "../../shared/enrollment" }
+settings = { path = "../../hal/settings" }
+camera = { path = "../../hal/camera" }
+device = { path = "../../platform/device", features = ["audio", "camera"] }
+audio = { path = "../../hal/audio" }
+media-stream = { path = "../../service/media-stream" }
+firmware-update = { path = "../../shared/firmware-update" }
+person-detection = { path = "../../service/person-detection", features = ["wire"] }
+tls = { path = "../../shared/tls" }
+boot = { path = "../../hal/boot" }
+watchdog = { path = "../../hal/watchdog" }
+wifi = { path = "../../hal/wifi" }
 
 [package.metadata.nxrs]
 required-capabilities = ["camera", "wifi", "tls", "settings", "console", "execution"]

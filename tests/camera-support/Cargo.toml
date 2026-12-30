@@ -11,5 +11,5 @@ name = "camera_test_support"
 udp = []
 
 [dependencies]
-camera.workspace = true
-media-recording.workspace = true
+camera = { path = "../../hal/camera" }
+media-recording = { path = "../../service/media-recording" }

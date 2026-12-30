@@ -8,7 +8,7 @@ publish = false
 probe = []
 
 [target.'cfg(unix)'.dev-dependencies]
-acquisition.workspace = true
+acquisition = { path = "../../shared/acquisition" }
 
 [[test]]
 name = "acquisition_lifecycle"

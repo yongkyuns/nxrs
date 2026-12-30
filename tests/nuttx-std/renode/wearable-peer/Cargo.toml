@@ -15,11 +15,11 @@ voice = ["dep:voice-wearable", "device/audio", "device/button", "device/led", "d
 watch = ["dep:smartwatch", "device/display", "device/touch", "device/imu", "device/ppg", "device/temperature", "device/battery"]
 
 [dependencies]
-device.workspace = true
+device = { path = "../../../../platform/device" }
 voice-wearable = { path = "../../../../app/voice-wearable", optional = true }
 smartwatch = { path = "../../../../app/smartwatch", optional = true }
-settings.workspace = true
-tls = { workspace = true, features = ["pairing"] }
+settings = { path = "../../../../hal/settings" }
+tls = { path = "../../../../shared/tls", features = ["pairing"] }
 
 [[bin]]
 name = "voice_wearable"
