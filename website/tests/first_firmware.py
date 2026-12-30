@@ -18,7 +18,8 @@ import sys
 import tempfile
 import time
 
-from check_examples import ROOT, command, create_project, environment, install_frontend, phases, run
+from check_examples import (BLINKY_BUILD_DIR, ROOT, command, create_blinky_project,
+                            create_project, environment, install_frontend, phases, run, run_blinky_host)
 
 sys.path.insert(0, str(ROOT / 'tests'))
 from rtos_harness.nuttx import verify_identity
@@ -43,8 +44,8 @@ def validate_response(text: str, sent: str, expected: str) -> None:
     # Accept only that exact echo; keep application output and raw logs intact.
     if lines and lines[0] in (sent, '\x1b[K' + sent):
         lines.pop(0)
-    if lines != [expected]:
-        raise ValueError(f'{sent!r}: expected one {expected!r} output line, got {lines!r}')
+    if lines != expected.splitlines():
+        raise ValueError(f'{sent!r}: expected {expected.splitlines()!r}, got {lines!r}')
 
 
 def stop_process(process: subprocess.Popen) -> None:
@@ -119,7 +120,7 @@ class Console:
             self.log.write_bytes(self.raw)
 
 
-def boot(qemu: Path, image: Path, expected: str, log: Path) -> dict:
+def boot(qemu: Path, image: Path, expected: str, log: Path, *, app_command: str = 'hello') -> dict:
     before = digest(image)
     # Same machine/flash/no-network/snapshot options as the interactive guide.
     # A separate stdio console replaces -nographic's interactive monitor mux.
@@ -132,7 +133,7 @@ def boot(qemu: Path, image: Path, expected: str, log: Path) -> dict:
         console.until('nsh>', 60)
         verify_identity(console.shell)
         for _ in range(2):
-            validate_response(console.shell('hello'), 'hello', expected)
+            validate_response(console.shell(app_command), app_command, expected)
             validate_response(console.shell('echo $?'), 'echo $?', '0')
         if re.search(rb'panic|assertion failed|guru meditation', console.raw, re.I):
             raise RuntimeError('guest reported a fatal error')
@@ -142,7 +143,7 @@ def boot(qemu: Path, image: Path, expected: str, log: Path) -> dict:
         console.close()
     if digest(image) != before:
         raise RuntimeError('QEMU changed the build image despite snapshot mode')
-    return {'command': args, 'image_sha256': before, 'invocations': 2,
+    return {'command': args, 'image_sha256': before, 'invocations': 2, 'application': app_command,
             'expected_output': expected, 'exit_status': 0, 'uname': 'NuttX',
             'console_log': str(log.relative_to(ROOT)), 'result': 'passed'}
 
@@ -212,13 +213,30 @@ def main() -> None:
                 report['phases'].append(row)
                 previous_image = image_hash
                 print(f'TUTORIAL_PHASE PASS phase={name} image_sha256={image_hash}', flush=True)
+            blinky = Path(directory) / 'blinky'
+            create_blinky_project(blinky, env)
+            expected = run_blinky_host(blinky, env)
+            output_dir = blinky / BLINKY_BUILD_DIR
+            image = output_dir / 'nuttx/nuttx.merged.bin'
+            blinky_report = REPORT / 'blinky'
+            blinky_report.mkdir(exist_ok=True)
+            args = command('blinky.md', 'blinky-build', blinky)
+            build(args, env, blinky_report / 'build.log', expected_image=image, cwd=blinky)
+            for pattern in ('*.json', '*.config'):
+                for record in output_dir.glob(pattern):
+                    shutil.copy2(record, blinky_report / record.name)
+            row = boot(qemu, image, expected, blinky_report / 'console.log', app_command='blinky')
+            row.update(build_command=args, source_sha256=digest(blinky / 'src/main.rs'),
+                       manifest_sha256=digest(blinky / 'Cargo.toml'), host_output=expected)
+            report['blinky'] = row
+            print('TUTORIAL_PHASE PASS phase=blinky', flush=True)
         report['result'] = 'passed'
     except BaseException as error:
         report['error'] = f'{type(error).__name__}: {error}'
         raise
     finally:
         result_path.write_text(json.dumps(report, indent=2) + '\n')
-    print('FIRST_FIRMWARE PASS phases=3 target_invocations=6', flush=True)
+    print('FIRST_FIRMWARE PASS phases=3 blinky=passed target_invocations=8', flush=True)
 
 
 if __name__ == '__main__':

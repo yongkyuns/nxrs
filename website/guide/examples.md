@@ -7,6 +7,7 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | I want to… | Example | Runs without a board? |
 | --- | --- | --- |
 | Build and run a Rust application | [Basic firmware](#basic-firmware) | Yes, as host Rust and in the firmware tutorial |
+| Create an application that blinks an LED | [Blinky](blinky.md) | Yes, with the LED mock on the host and in QEMU |
 | Send messages to a worker and stop it cleanly | [Basic firmware worker](#basic-firmware) | Yes, using the same tutorial workspace |
 | Switch an output and confirm each command | [Controller application](#controller-application) | Yes, with the explicit LED mock on the host and in QEMU |
 | Control PWM and observe output notifications | [Pulse controller](pulse-controller.md) | Yes, with mock pulses. WROOM and Pico 2 W use GPIO readback |

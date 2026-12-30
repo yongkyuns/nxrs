@@ -13,6 +13,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = ROOT / 'website/guide'
+BLINKY_BUILD_DIR = Path('target/build/blinky-esp32s3_qemu_led_mock')
 
 
 def block(page: str, tag: str, language: str) -> str:
@@ -25,7 +26,7 @@ def block(page: str, tag: str, language: str) -> str:
 
 
 def command(page: str, tag: str, project: Path) -> list[str]:
-    return [part.replace('../hello', str(project.resolve()))
+    return [part.replace(f'../{project.name}', str(project.resolve()))
             for part in shlex.split(block(page, tag, 'sh'))]
 
 
@@ -64,6 +65,46 @@ def create_project(project: Path, env: dict[str, str]) -> None:
     (project / 'src/main.rs').write_text(block('first-application.md', 'source', 'rust'))
 
 
+def blinky_sources() -> tuple[str, str]:
+    manifest = block('blinky.md', 'blinky-manifest', 'toml')
+    source = block('blinky.md', 'blinky-source', 'rust')
+    reference = ROOT / 'website/examples/blinky'
+    checked = tomllib.loads((reference / 'Cargo.toml').read_text())
+    published = tomllib.loads(manifest)
+    # The repository example is a standalone workspace with a different
+    # relative SDK path. Both manifests select the same application inputs.
+    if checked.pop('workspace') != {}:
+        raise ValueError('Blinky reference must be a standalone workspace')
+    dependency = checked['dependencies']['nxrs-led']
+    if (reference / dependency['path']).resolve() != ROOT / 'hal/led':
+        raise ValueError('Blinky reference has the wrong LED dependency')
+    dependency['path'] = '../nxrs/hal/led'
+    if checked != published or source != (reference / 'src/main.rs').read_text():
+        raise ValueError('Blinky tutorial differs from the checked-in application')
+    return manifest, source
+
+
+def create_blinky_project(project: Path, env: dict[str, str]) -> None:
+    if project.exists():
+        raise FileExistsError(f'refusing to overwrite {project}')
+    manifest, source = blinky_sources()
+    run(command('blinky.md', 'blinky-create', project), ROOT, env)
+    manifest = manifest.replace('"../nxrs/hal/led"', json.dumps(str(ROOT / 'hal/led')))
+    (project / 'Cargo.toml').write_text(manifest)
+    (project / 'src/main.rs').write_text(source)
+
+
+def run_blinky_host(project: Path, env: dict[str, str]) -> str:
+    args = command('blinky.md', 'blinky-host', project)
+    if args[0] != 'NXRS_PLATFORM=mock':
+        raise ValueError('Blinky host command must select the mock LED')
+    expected = block('blinky.md', 'blinky-output', 'text').strip()
+    output = run(args[1:], project, dict(env, NXRS_PLATFORM='mock')).strip()
+    if output != expected:
+        raise RuntimeError('Blinky: unexpected host output')
+    return expected
+
+
 def phases() -> list[tuple[str, str, str]]:
     return [
         ('hello', block('first-application.md', 'source', 'rust'), 'Hello from NXRS'),
@@ -99,6 +140,21 @@ def main() -> None:
         if Path(plan['output']) != project.resolve() / 'target/build/hello-esp32s3_qemu_mock':
             raise RuntimeError('NuttX planner did not select the application-local build directory')
         report['checks'].append('external application accepted by NuttX build planner with default entry settings')
+        blinky = Path(directory) / 'blinky'
+        create_blinky_project(blinky, env)
+        run_blinky_host(blinky, env)
+        for tag, profile in [('blinky-build', 'esp32s3-qemu-led-mock'),
+                             ('blinky-board', 'nrf5340-dk-buttons')]:
+            args = command('blinky.md', tag, blinky)
+            if tag == 'blinky-build':
+                args.append('--dry-run')
+            plan = json.loads(run(args, blinky, env))
+            selected = plan['bin'], plan['command'], plan['deployment']['platform']
+            if selected != ('blinky', 'blinky', profile):
+                raise RuntimeError(f'Blinky: unexpected build selection for {profile}')
+            if tag == 'blinky-build' and Path(plan['output']) != blinky.resolve() / BLINKY_BUILD_DIR:
+                raise RuntimeError('Blinky: build output differs from the illustrated QEMU path')
+        report['checks'].append('cargo-new Blinky source, host mock, QEMU and board profile selection')
 
     env = environment()
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',

@@ -58,7 +58,7 @@ cargo nxrs targets --all
 cargo nxrs build --target esp32s3_qemu_mock
 ```
 
-The [firmware tutorial](website/guide/firmware.md) shows how to boot and run the image. The [configuration guide](website/guide/profiles.md) explains how profiles select devices, software features and native settings.
+The [firmware tutorial](website/guide/firmware.md) shows how to boot and run the image. [Build a Blinky application](website/guide/blinky.md) introduces the first hardware capability. The [configuration guide](website/guide/profiles.md) explains how profiles select devices, software features and native settings.
 
 ## Architecture
 

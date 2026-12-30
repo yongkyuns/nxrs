@@ -72,6 +72,10 @@ NXRS derives the NuttX command from the binary name (`hello` in this example). T
 
 The [build reference](../../docs/build-system.md#external-applications-and-package-boundaries) covers external workspaces and SDK-root selection in more detail.
 
+## Add a device
+
+[Build a Blinky application](blinky.md) is the next step for working with a hardware capability. Create a new Cargo package, acquire a profile-selected LED and run its blink sequence on the host and in QEMU.
+
 ## Add a worker
 
 If your next task is concurrency, put the worker from [Services and concurrency](services.md#run-the-worker-in-your-application) into the same `src/main.rs` and run it on your computer. When your NuttX tools are ready, build the worker with the same manifest and profile.
