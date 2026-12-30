@@ -55,6 +55,8 @@ class SourceWorkflowTests(unittest.TestCase):
             tomllib.loads(manifest)['package']['metadata']['nxrs']['required-capabilities'], ['led'])
         self.assertIn('thread::sleep(half_period)', source)
         project = Path(tempfile.gettempdir()).resolve() / 'blinky'
+        self.assertEqual(block('blinky.md', 'blinky-create', 'sh').strip(), 'cargo new app/blinky')
+        self.assertEqual(tomllib.loads(manifest)['dependencies']['nxrs-led']['path'], '../../hal/led')
         self.assertEqual(command('blinky.md', 'blinky-create', project), ['cargo', 'new', str(project)])
         self.assertEqual(command('blinky.md', 'blinky-host', project), ['NXRS_PLATFORM=mock', 'cargo', 'run'])
         self.assertEqual(command('blinky.md', 'blinky-build', project),
@@ -63,7 +65,8 @@ class SourceWorkflowTests(unittest.TestCase):
                          ['cargo', 'nxrs', 'build', '--target', 'nrf5340_dk_buttons', '--dry-run'])
         self.assertEqual(block('blinky.md', 'blinky-output', 'text').splitlines(), ['LED on', 'LED off'] * 3)
         launch = block('blinky.md', 'blinky-qemu', 'sh')
-        self.assertIn('target/build/blinky-esp32s3_qemu_led_mock/nuttx/nuttx.merged.bin', launch)
+        self.assertIn('source ../../target/qemu-tools/environment.sh', launch)
+        self.assertIn('../../target/build/blinky-esp32s3_qemu_led_mock/nuttx/nuttx.merged.bin', launch)
         subprocess.run(['bash', '-n'], input=launch, text=True, check=True)
 
     def test_target_command_builds_external_source_without_dry_run(self):
