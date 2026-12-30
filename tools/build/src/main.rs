@@ -791,7 +791,8 @@ fn run() -> Result<ExitCode> {
         .and_then(|path| path.canonicalize())
         .map_err(|e| e.to_string())?;
     let root = match &requested_root {
-        Some(path) => sdk_root(path)?,
+        // Explicit callers may supply a minimal SDK layout for qualification.
+        Some(path) => path.canonicalize().map_err(|e| e.to_string())?,
         None => workspace_root(&cwd)?,
     };
     // Preserve SDK-root-relative paths for existing scripts and explicit SDK selection.
