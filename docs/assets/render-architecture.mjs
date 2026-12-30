@@ -54,6 +54,107 @@ function definitions(p, subtitleSize = 19) {
   </defs>`;
 }
 
+// A cover illustration: layered firmware above a generic embedded board.
+function cover(p) {
+  const plane = y => `matrix(.866 .5 -.866 .5 380 ${y})`;
+  const pins = Array.from({ length: 12 }, (_, i) => {
+    const x = -182 + i * 32;
+    return `<rect x="${x}" y="-146" width="12" height="19" rx="3"/>
+    <rect x="${x}" y="127" width="12" height="19" rx="3"/>`;
+  }).join('\n    ');
+  const chipPins = Array.from({ length: 6 }, (_, i) => {
+    const y = -50 + i * 18;
+    return `<rect x="-82" y="${y}" width="14" height="7" rx="2"/>
+    <rect x="68" y="${y}" width="14" height="7" rx="2"/>`;
+  }).join('\n    ');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="760" height="620" viewBox="0 0 760 620" role="img" aria-labelledby="title description">
+  <title id="title">Embedded firmware cover illustration</title>
+  <desc id="description">Two stylized software layers float above a microcontroller circuit board. The illustration uses NXRS's blue and orange accents.</desc>
+  <defs>
+    <style>
+      :root { ${paletteRules} }
+      @media (prefers-color-scheme: dark) { :root { ${darkPaletteRules} } }
+    </style>
+    <radialGradient id="ambient">
+      <stop stop-color="${p.blue}" stop-opacity=".19"/>
+      <stop offset="1" stop-color="${p.blue}" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="surface" x2="1" y2="1">
+      <stop stop-color="${p.surface}"/>
+      <stop offset="1" stop-color="${p.group}"/>
+    </linearGradient>
+  </defs>
+
+  <ellipse cx="380" cy="344" rx="378" ry="276" fill="url(#ambient)"/>
+  <ellipse cx="380" cy="562" rx="240" ry="32" fill="${p.shadow}" opacity=".10"/>
+
+  <!-- Embedded board, drawn as an isometric substrate with a visible edge. -->
+  <path d="M62 342 L429 554 L698 399 V414 L429 569 L62 357 Z" fill="${p.groupBorder}" stroke="${p.line}" stroke-width="2" stroke-linejoin="round"/>
+  <g transform="${plane(370)}">
+    <rect x="-212" y="-155" width="424" height="310" rx="22" fill="url(#surface)" stroke="${p.line}" stroke-width="2"/>
+    <rect x="-200" y="-143" width="400" height="286" rx="17" fill="none" stroke="${p.groupBorder}" stroke-width="1.5"/>
+    <g fill="${p.orange}" opacity=".86">
+    ${pins}
+    </g>
+    <g fill="none" stroke="${p.blue}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-82 -48 H-112 V-90 H-176 M-82 -30 H-136 V-64 H-188 M-82 2 H-156 V28 H-190 M-82 40 H-116 V92 H-170"/>
+      <path d="M82 -48 H112 V-98 H172 M82 -12 H134 V-52 H184 M82 24 H152 V56 H186 M82 42 H112 V94 H172"/>
+      <path d="M-38 -58 V-94 H-54 V-127 M0 -58 V-127 M38 -58 V-94 H54 V-127 M-38 58 V100 H-54 V127 M0 58 V127 M38 58 V100 H54 V127"/>
+    </g>
+    <g fill="${p.groupBorder}" stroke="${p.line}" stroke-width="1.5">
+      <rect x="-187" y="-31" width="31" height="24" rx="5"/>
+      <rect x="156" y="-31" width="31" height="24" rx="5"/>
+      <rect x="-188" y="61" width="34" height="23" rx="5"/>
+      <rect x="151" y="-84" width="37" height="22" rx="5"/>
+    </g>
+    <g fill="${p.line}">
+    ${chipPins}
+    </g>
+    <rect x="-69" y="-58" width="138" height="116" rx="10" fill="${p.groupBorder}" stroke="${p.line}" stroke-width="2"/>
+    <rect x="-49" y="-38" width="98" height="76" rx="7" fill="${p.blue}" opacity=".32"/>
+    <circle cx="-52" cy="-41" r="4" fill="${p.orange}"/>
+    <g fill="${p.surface}" stroke="${p.line}" stroke-width="2">
+      <circle cx="-188" cy="-108" r="7"/>
+      <circle cx="188" cy="108" r="7"/>
+      <circle cx="-188" cy="108" r="7"/>
+      <circle cx="188" cy="-108" r="7"/>
+    </g>
+  </g>
+
+  <!-- The floating layers establish depth; their symbols are illustrative. -->
+  <g fill="none" stroke="${p.blue}" stroke-width="1.8" stroke-dasharray="5 9" opacity=".68">
+    <path d="M226 116 V347 M534 134 V394 M396 214 V459 M358 36 V238"/>
+  </g>
+
+  <g transform="${plane(264)}">
+    <rect x="-110" y="-85" width="220" height="170" rx="17" fill="${p.groupBorder}" stroke="${p.line}" stroke-width="2"/>
+  </g>
+  <g transform="${plane(249)}">
+    <rect x="-110" y="-85" width="220" height="170" rx="17" fill="url(#surface)" stroke="${p.blue}" stroke-width="2.5"/>
+    <rect x="-110" y="-85" width="220" height="170" rx="17" fill="${p.blue}" opacity=".11"/>
+    <rect x="-85" y="-60" width="170" height="120" rx="11" fill="none" stroke="${p.blue}" stroke-width="1.4" opacity=".40"/>
+    <g fill="none" stroke="${p.blue}" stroke-width="7" stroke-linecap="round">
+      <path d="M-52 -34 H52 M-52 0 H52 M-52 34 H52"/>
+    </g>
+    <g fill="${p.orange}">
+      <circle cx="-20" cy="-34" r="9"/><circle cx="24" cy="0" r="9"/><circle cx="-8" cy="34" r="9"/>
+    </g>
+  </g>
+
+  <g transform="${plane(140)}">
+    <rect x="-98" y="-80" width="196" height="160" rx="16" fill="${p.groupBorder}" stroke="${p.line}" stroke-width="2"/>
+  </g>
+  <g transform="${plane(125)}">
+    <rect x="-98" y="-80" width="196" height="160" rx="16" fill="url(#surface)" stroke="${p.orange}" stroke-width="2.5"/>
+    <rect x="-98" y="-80" width="196" height="160" rx="16" fill="${p.orange}" opacity=".09"/>
+    <rect x="-76" y="-58" width="152" height="116" rx="10" fill="none" stroke="${p.orange}" stroke-width="1.4" opacity=".38"/>
+    <path d="M-27 -26 L-54 0 L-27 26 M27 -26 L54 0 L27 26 M11 -36 L-11 36" fill="none" stroke="${p.orange}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
+`;
+}
+
 function diagram(p) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="810" viewBox="0 0 1200 810" role="img" aria-labelledby="title description">
   <title id="title">NXRS architecture</title>
@@ -1128,6 +1229,7 @@ if (process.argv.slice(2).some(arg => arg !== '--check')) throw new Error('Usage
 const stale = [];
 let outputCount = 0;
 for (const [name, render] of [
+  ['nxrs-cover', cover],
   ['nxrs-architecture', diagram],
   ['nxrs-event-communication', eventCommunication],
   ...guideDiagrams,
