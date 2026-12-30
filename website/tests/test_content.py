@@ -27,7 +27,7 @@ class ContentTests(unittest.TestCase):
         self.assertTrue(all(section['title'] and section['pages'] for section in self.config['sections']))
         self.assertEqual(Counter(grouped), Counter(guides))
         self.assertEqual(self.config['sections'][0]['pages'],
-                         ['start-here', 'getting-started', 'first-application', 'firmware'])
+                         ['start-here', 'getting-started', 'first-application', 'firmware', 'blinky'])
         self.assertEqual(self.config['sections'][1]['pages'],
                          ['overview', 'design-tradeoffs', 'hardware', 'services'])
         self.assertEqual(grouped, guides)

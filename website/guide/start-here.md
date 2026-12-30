@@ -7,8 +7,9 @@ Use the first three guides to take a Rust program from your computer to a NuttX 
 1. [Getting started](getting-started.md) installs the host tools and checks the Rust toolchain.
 2. [Your first application](first-application.md) creates a Cargo package and runs its greeting on your computer.
 3. [Building for NuttX](firmware.md) builds the same source and runs it at the NuttX shell prompt in QEMU.
+4. [Build a Blinky application](blinky.md) creates an LED application, selects the hardware capability and runs it on the host and in QEMU.
 
-The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubuntu 24.04 on x86-64. You can complete all three guides without a board.
+The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubuntu 24.04 on x86-64. You can complete these guides without a board.
 
 ## Choose your next task
 

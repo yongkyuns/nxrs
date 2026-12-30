@@ -8,6 +8,7 @@
     ["getting-started", "Getting started", "Install Rust and the native build tools, then prepare the NXRS checkout."],
     ["first-application", "Your first application", "Create an independent Cargo application"],
     ["firmware", "Building for NuttX", "Prepare a target and build firmware"],
+    ["blinky", "Build a Blinky application", "Create a Cargo application, acquire an LED and build the same source for a target"],
     ["overview", "Architecture overview", "Runtime and build boundaries, Rust APIs and component ownership"],
     ["design-tradeoffs", "Execution models and tradeoffs", "Compare NXRS, native RTOS development and cooperative Rust execution with measured constraints"],
     ["hardware", "Drivers and HALs", "Resources, devices and capability interfaces"],
@@ -29,7 +30,7 @@
     ["status", "Current status", "Implementation, validation and ongoing work"]
   ],
   "sections": [
-    {"title": "Getting started", "pages": ["start-here", "getting-started", "first-application", "firmware"]},
+    {"title": "Getting started", "pages": ["start-here", "getting-started", "first-application", "firmware", "blinky"]},
     {"title": "Architecture", "pages": ["overview", "design-tradeoffs", "hardware", "services"]},
     {"title": "Develop firmware", "pages": ["standard-library", "controller", "pulse-controller", "logging-telemetry"]},
     {"title": "Configure and build", "pages": ["profiles", "sensor-bus"]},

@@ -11,7 +11,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from check_examples import ROOT, block, command, create_project, phases
+from check_examples import ROOT, blinky_sources, block, command, create_project, phases
 
 # The target console runner uses Unix PTYs; source checks remain portable.
 if os.name == 'posix':
@@ -49,6 +49,23 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertEqual(len({source for _, source, _ in cases}), 3)
         self.assertEqual(len({expected for _, _, expected in cases}), 3)
 
+    def test_blinky_tutorial_source_and_commands(self):
+        manifest, source = blinky_sources()
+        self.assertEqual(
+            tomllib.loads(manifest)['package']['metadata']['nxrs']['required-capabilities'], ['led'])
+        self.assertIn('thread::sleep(half_period)', source)
+        project = Path(tempfile.gettempdir()).resolve() / 'blinky'
+        self.assertEqual(command('blinky.md', 'blinky-create', project), ['cargo', 'new', str(project)])
+        self.assertEqual(command('blinky.md', 'blinky-host', project), ['NXRS_PLATFORM=mock', 'cargo', 'run'])
+        self.assertEqual(command('blinky.md', 'blinky-build', project),
+                         ['cargo', 'nxrs', 'build', '--target', 'esp32s3_qemu_led_mock'])
+        self.assertEqual(command('blinky.md', 'blinky-board', project),
+                         ['cargo', 'nxrs', 'build', '--target', 'nrf5340_dk_buttons', '--dry-run'])
+        self.assertEqual(block('blinky.md', 'blinky-output', 'text').splitlines(), ['LED on', 'LED off'] * 3)
+        launch = block('blinky.md', 'blinky-qemu', 'sh')
+        self.assertIn('target/build/blinky-esp32s3_qemu_led_mock/nuttx/nuttx.merged.bin', launch)
+        subprocess.run(['bash', '-n'], input=launch, text=True, check=True)
+
     def test_target_command_builds_external_source_without_dry_run(self):
         project = Path(tempfile.gettempdir()).resolve() / 'hello'
         args = command('firmware.md', 'build', project)
@@ -75,6 +92,9 @@ class ConsoleTests(unittest.TestCase):
         validate_response(' hello\r\nHello from NXRS\r\nnsh>', 'hello', 'Hello from NXRS')
         validate_response(' echo $?\r\n0\r\nnsh>', 'echo $?', '0')
         validate_response('Hello from NXRS\nnsh>', 'hello', 'Hello from NXRS')
+        validate_response('blinky\nLED on\nLED off\nnsh>', 'blinky', 'LED on\nLED off')
+        with self.assertRaises(ValueError):
+            validate_response('blinky\nLED off\nLED on\nnsh>', 'blinky', 'LED on\nLED off')
 
     def test_echo_partial_duplicate_wrong_revision_and_nonzero_fail(self):
         for text in ('hello\nnsh>', 'hello\nHello from NXRS',

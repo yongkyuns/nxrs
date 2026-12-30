@@ -11,6 +11,7 @@ The website is static HTML, CSS, and JavaScript generated from the guide and rep
 - `layout.html`: shared homepage and documentation layouts.
 - `static/`: local styles, search, theme, and navigation behavior.
 - `examples/basic-firmware/`: a dependency-free Cargo workspace used by the introductory guides.
+- `examples/blinky/`: the source-matched first LED application.
 - `examples/controller/`: a runnable controller that switches an output and reports completed commands.
 - `examples/pulse-controller/`: a controller that configures PWM and receives GPIO observations through a bounded inbox.
 - `examples/matter-led/`: the same controller and simulated LED, exposed as a Matter light to Home Assistant.
@@ -64,7 +65,7 @@ With the toolchain from `rust-toolchain.toml` installed:
 python website/tests/check_examples.py
 ```
 
-This installs the Cargo subcommand into a temporary bin directory, runs the guide's `cargo new` command outside the checkout, writes the published source, and executes the greeting, edited greeting, and worker revisions. It also checks the external application's firmware plan, runs the source worker's unit tests, and executes the documented `std-demo` commands on the real checkout. Results are written to `target/website-examples.json`. This test covers host execution and build planning; target builds remain in the firmware test workflows.
+This installs the Cargo subcommand temporarily and creates the greeting and [Blinky](guide/blinky.md) packages outside the checkout from their published tutorials. It checks host execution, target build selection, the worker’s unit tests, and the documented `std-demo` commands. Results are written to `target/website-examples.json`. This test covers host execution and build planning; target builds remain in the firmware test workflows.
 
 Run the controller guide's source checks, Rust behavior tests, and host CLI cases with:
 
@@ -72,7 +73,7 @@ Run the controller guide's source checks, Rust behavior tests, and host CLI case
 python website/tests/controller_example.py
 ```
 
-After the [firmware guide](guide/firmware.md) tool setup, add `--target` to build the same package and execute its command and shutdown paths on NuttX/QEMU. The First firmware tutorial workflow runs both application tutorials and retains build records and console transcripts. Controller results are written to `target/controller-tutorial/`. Its target profile explicitly uses the LED mock; this checks the Rust/NuttX execution path without claiming physical LED behavior.
+After the [firmware guide](guide/firmware.md) tool setup, add `--target` to build the same package and execute its command and shutdown paths on NuttX/QEMU. The First firmware tutorial workflow runs the introductory applications, Blinky, controller and pulse tutorials and retains build records and console transcripts. Controller results are written to `target/controller-tutorial/`. Its target profile explicitly uses the LED mock; this checks the Rust/NuttX execution path without claiming physical LED behavior.
 
 For browser tests:
 

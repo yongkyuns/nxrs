@@ -1,0 +1,12 @@
+[package]
+name = "blinky"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[package.metadata.nxrs]
+required-capabilities = ["led"]
+
+[dependencies]
+nxrs-led = { path = "../../../hal/led" }
