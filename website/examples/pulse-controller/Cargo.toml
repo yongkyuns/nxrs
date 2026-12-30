@@ -19,6 +19,6 @@ priority = 100
 stack-size = 65536
 
 [dependencies]
-nxrs-pulse = { path = "../../../hal/pulse" }
-nxrs-watchdog = { path = "../../../hal/watchdog" }
-nxrs-boot = { path = "../../../hal/boot" }
+pulse = { path = "../../../hal/pulse" }
+watchdog = { path = "../../../hal/watchdog" }
+boot = { path = "../../../hal/boot" }

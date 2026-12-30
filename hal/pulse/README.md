@@ -87,8 +87,8 @@ coalescing or hardware failure. Unbound profiles return `Unsupported`.
 ## Verification
 
 ~~~sh
-cargo test --locked -p nxrs-pulse -p nxrs-pwm
-NXRS_PLATFORM=mock cargo test --locked -p nxrs-pulse
+cargo test --locked -p pulse -p pwm
+NXRS_PLATFORM=mock cargo test --locked -p pulse
 ~~~
 
 Controlled source fixtures exercise rejected events, retained source failures,

@@ -5,9 +5,9 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-nxrs-audio = { path = "../../../hal/audio" }
-nxrs-device = { path = "../../../platform/device", features = ["audio"] }
-nxrs-messaging = { path = "../../../shared/messaging", default-features = false }
+audio.workspace = true
+device = { workspace = true, features = ["audio"] }
+messaging = { path = "../../../shared/messaging", default-features = false }
 
 [package.metadata.nxrs]
 required-capabilities = ["audio"]

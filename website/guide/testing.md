@@ -27,8 +27,8 @@ cargo test
 For a smaller check, run the standard-library demo and its tests.
 
 ```sh
-cargo test -p nxrs-std-demo
-cargo run -p nxrs-std-demo
+cargo test -p std-demo
+cargo run -p std-demo
 ```
 
 The small application template is tested independently:
@@ -42,8 +42,8 @@ The [firmware test coverage matrix](../../docs/test-coverage.md) maps each drive
 The camera and storage cases enable optional software features. The UDP case exercises ordinary Rust sockets over host loopback.
 
 ```sh
-cargo test -p nxrs-camera --features replay
-cargo test -p nxrs-media-recording --features recording
+cargo test -p camera --features replay
+cargo test -p media-recording --features recording
 cargo run -p nxrs-std-udp -- pass
 ```
 

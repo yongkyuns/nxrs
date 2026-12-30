@@ -264,7 +264,7 @@ fn prepare(sdk: &Path, product: &Path, profile: &Profile) -> (PathBuf, PathBuf, 
     assert!(!selected
         .packages
         .iter()
-        .any(|name| name.starts_with("nxrs-bmi270 v") || name.starts_with("nxrs-ubx-driver v")));
+        .any(|name| name.starts_with("bmi270 v") || name.starts_with("ubx v")));
     let receipt = product.join("physical-profile.json");
     resolved::write(&receipt, sdk, profile, "xtensa-esp32s3-nuttx", "nuttx").unwrap();
     let handoff = preparation::prepare_consumers(

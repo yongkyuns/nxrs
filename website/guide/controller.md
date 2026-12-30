@@ -95,7 +95,7 @@ priority = 100
 stack-size = 65536
 
 [dependencies]
-nxrs-led = { path = "../../../hal/led" }
+led = { path = "../../../hal/led" }
 ```
 
 `required-capabilities = ["led"]` makes the target builder reject an unbound LED configuration. The dependency adds software; the selected profile supplies its provider. `controller` is both the binary and the command registered in NSH. The entry stack and priority are explicit tutorial settings, not recommended values for every product.

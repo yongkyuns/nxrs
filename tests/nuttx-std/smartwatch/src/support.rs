@@ -1,5 +1,5 @@
 //! Native watch fixture helpers used with the same production runtime.
-use nxrs_smartwatch::Failure;
+use smartwatch::Failure;
 use std::{
     fs::{File, OpenOptions},
     os::fd::AsRawFd,
@@ -93,7 +93,7 @@ impl WatchFixture {
         let owner = thread::Builder::new()
             .stack_size(12288)
             .spawn(move || {
-                completed.send(nxrs_smartwatch::run()).unwrap();
+                completed.send(smartwatch::run()).unwrap();
             })
             .unwrap();
         check_page(70, home_content());

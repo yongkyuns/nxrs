@@ -5,10 +5,10 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-nxrs-connectivity-service = { path = "../../../service/connectivity" }
-nxrs-device = { path = "../../../platform/device", features = ["imu", "gnss", "battery", "display", "touch"] }
-nxrs-motion-tracker = { path = "../../../app/motion-tracker" }
-nxrs-wifi = { path = "../../../hal/wifi" }
+connectivity.workspace = true
+device = { workspace = true, features = ["imu", "gnss", "battery", "display", "touch"] }
+motion-tracker = { path = "../../../app/motion-tracker" }
+wifi.workspace = true
 nxrs-std-wifi = { path = "../wifi" }
 crossbeam-channel = "=0.5.17"
 
@@ -22,4 +22,4 @@ command = "tracker_radio_replay"
 stack-size = 24576
 
 [features]
-probe = ["nxrs-motion-tracker/probe"]
+probe = ["motion-tracker/probe"]

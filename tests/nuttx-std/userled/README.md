@@ -1,6 +1,6 @@
 # USERLED on ESP32-S3 QEMU
 
-This isolated qualification executes the unified `nxrs-led` crate's private
+This isolated qualification executes the unified `led` crate's private
 NuttX implementation (`hal/led/src/platform/nuttx/mod.rs`), its C helper under
 `hal/led/src/platform/nuttx/ffi/`, the actual NuttX `open/ioctl/close` path, and upstream
 `drivers/leds/userled_upper.c` under the pinned Xtensa ESP32-S3 emulator.
@@ -14,7 +14,7 @@ It acquires that device through each accessor, `led::open()` and the native
 another acquisition until the current handle drops.
 
 The builder selects `NXRS_PLATFORM=esp32s3-userled`. The fixture enables only
-the `nxrs-device` package's optional `led` feature; the profile selects the NuttX provider.
+the `device` package's optional `led` feature; the profile selects the NuttX provider.
 No host FFI stubs or mock Rust provider are linked. `[led].device` binds the
 test path, and `[aliases].led_status` names the same LED set. The package build
 script emits the path as `NXRS_USERLED_PATH`.
@@ -47,7 +47,7 @@ Outputs use `target/nuttx-esp32s3-std`; do not run the legacy std-probe builder
 concurrently in that directory.
 
 The GitHub workflow retains the final ELF, unpadded and merged images, config, toolchain records,
-compiler-artifact evidence for the unified `nxrs-led` crate root target `led`,
+compiler-artifact evidence for the unified `led` crate root target `led`,
 and the NuttX build-script cfg `platform="nuttx"` in
 `userled-hal-selection.json`, including the `device` library's sole `led`
 feature, plus native ABI results, updated

@@ -23,7 +23,7 @@ class TrackerSettingsTests(unittest.TestCase):
         self.assertIsNotNone(cargo, "Cargo is required for the real dependencies")
         self.assertIsNotNone(rustc, "a host Rust compiler is required")
         build = subprocess.run([
-            cargo, "build", "--locked", "--lib", "-p", "nxrs-motion-tracker",
+            cargo, "build", "--locked", "--lib", "-p", "motion-tracker",
             "-p", "nxrs-allocation-probe", "--message-format=json",
         ], cwd=ROOT, capture_output=True, text=True, timeout=180)
         self.assertEqual(build.returncode, 0, build.stdout + build.stderr)

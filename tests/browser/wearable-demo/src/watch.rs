@@ -5,8 +5,8 @@ use crate::{
     sensors::{self, Scenario},
 };
 use connectivity::ble::transfer::HistoryStatus;
-use health_service::{Health, PulseInput};
-use nxrs_smartwatch::{
+use health::{Health, PulseInput};
+use smartwatch::{
     read_summary, Action, Alerts, HistoryState, Snapshot, Summary, Watch, PAYLOAD_FORMAT,
     PAYLOAD_VERSION, SCREEN,
 };

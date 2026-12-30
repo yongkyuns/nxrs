@@ -56,7 +56,7 @@ Example with the qualified USERLED implementation:
 
 | Boundary | USERLED implementation |
 | --- | --- |
-| Public Rust API | `led::open()` and `led::Led` in package `nxrs-led` |
+| Public Rust API | `led::open()` and `led::Led` in package `led` |
 | Private provider | `hal/led/src/platform/nuttx/mod.rs` |
 | Resource acquisition | `OpenOptions` opens `/dev/userleds` |
 | Typed operation | `set(index, on)` requests the private NuttX USERLED control |

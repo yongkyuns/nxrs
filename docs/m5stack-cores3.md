@@ -113,7 +113,7 @@ initialization sequence. Select the display profile on an ILI9342C unit.
 The profile dedicates SPI2 to the LCD because GPIO35 serves as both LCD D/C
 and microSD MISO. Touch input is separate from display output.
 
-Apps enable the `display` feature on `nxrs-device` and depend on `nxrs-display`
+Apps enable the `display` feature on `device` and depend on `display`
 for the `Device` and `Display` traits. `device::display::primary_display().open()`
 acquires the same panel as `display::open()`. `Display::draw()` takes a borrowed
 row-major RGB565 rectangle and completes synchronously using a 640-byte scanline

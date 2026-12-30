@@ -267,8 +267,8 @@ use crate::DeviceError;
 use acquisition::probe::{Observed, Trace};
 use peripheral::imu::Imu as ImuDevice;
 
-type Bmi270Sensor = nxrs_bmi270::Bmi270<resources::Bus, resources::Delay>;
-type Lsm6dsoSensor = nxrs_lsm6dso::Lsm6dso<resources::Bus>;
+type Bmi270Sensor = bmi270::Bmi270<resources::Bus, resources::Delay>;
+type Lsm6dsoSensor = lsm6dso::Lsm6dso<resources::Bus>;
 type I2cBinding<'a> = ((resource::Config<'a>, u8), Option<&'a str>);
 
 fn acquire_bmi270(
@@ -1060,7 +1060,7 @@ fn spi_factories_share_device_state_and_cleanup() {
             }
         }
         if select == 0 {
-            type Sensor = nxrs_bmi270::Bmi270Spi<resources::Spi, resources::Delay>;
+            type Sensor = bmi270::Bmi270Spi<resources::Spi, resources::Delay>;
             verify(
                 device::Device::open(
                     Sensor::DEFAULT,
@@ -1076,7 +1076,7 @@ fn spi_factories_share_device_state_and_cleanup() {
             );
             assert_eq!(FAKE.lock().unwrap().regs[0x7d], 0);
         } else {
-            type Sensor = nxrs_lsm6dso::Lsm6dsoSpi<resources::Spi>;
+            type Sensor = lsm6dso::Lsm6dsoSpi<resources::Spi>;
             verify(
                 device::Device::open(
                     Sensor::DEFAULT,
@@ -1095,7 +1095,7 @@ fn spi_factories_share_device_state_and_cleanup() {
     }
     reset();
     FAKE.lock().unwrap().bad_init = true;
-    type Sensor = nxrs_bmi270::Bmi270Spi<resources::Spi, resources::Delay>;
+    type Sensor = bmi270::Bmi270Spi<resources::Spi, resources::Delay>;
     let binding = spi_resource::Config {
         path: file.path(),
         chip_select: 0,

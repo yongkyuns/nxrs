@@ -1,6 +1,6 @@
 # HAL and platform architecture
 
-A reusable application should be able to request a capability without knowing which OS function or chip supplies it. A HAL owns that capability’s Rust contract, including the resource lifetime. Each capability lives in one crate. Applications use library names such as `wifi`, `ble`, `imu`, and `camera`. Their Cargo package names use the `nxrs-` prefix.
+A reusable application should be able to request a capability without knowing which OS function or chip supplies it. A HAL owns that capability’s Rust contract, including the resource lifetime. Each capability lives in one crate. Applications use library names such as `wifi`, `ble`, `imu`, and `camera`. Cargo uses the same short package names for in-tree capability crates.
 
 Start with [Drivers and HALs](../website/guide/hardware.md) if you are choosing an interface for an application. This reference defines the ownership and implementation rules for contributors.
 
@@ -175,7 +175,7 @@ Inventory checks support review; they cannot prove that C code is mechanical.
 Applications own their ordinary `main()` and workflows. App and service source,
 manifests and build scripts contain no OS/board cfgs, native imports, device
 paths or platform inspection. Apps may select named devices through portable
-capability modules in `nxrs-device`; services receive HAL references.
+capability modules in `device`; services receive HAL references.
 All other app/service dependencies on platform code remain forbidden. Catalogue
 construction depends on HAL runtime and concrete drivers, never the reverse.
 HAL construction modules are reserved for catalogue wiring and qualification.
@@ -369,8 +369,8 @@ python3 -m unittest discover -s tests/host -p test_deployment.py
 python3 -m unittest discover -s tests/host -p test_hal_boundaries.py
 python3 -m unittest discover -s tests/host -p test_camera_organization.py
 python3 tools/check-hal-isolation.py --out target/hal-isolation-new
-cargo test --locked -p nxrs-camera --features replay
-cargo test --locked -p nxrs-wifi -p nxrs-ble --lib --tests
+cargo test --locked -p camera --features replay
+cargo test --locked -p wifi -p ble --lib --tests
 ~~~
 
 The isolation check records clean Cargo artifacts and actual emitted provider

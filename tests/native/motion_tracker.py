@@ -11,7 +11,7 @@ import tempfile
 def main():
     result = subprocess.run(
         [
-            "cargo", "run", "--locked", "-p", "nxrs-motion-tracker",
+            "cargo", "run", "--locked", "-p", "motion-tracker",
             "--", "--interval-ms", "100",
             "--frames", "8", "--stream-usb",
         ],

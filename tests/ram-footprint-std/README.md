@@ -1,7 +1,7 @@
 # Ordinary Rust RAM scaling controls
 
 This fixture measures ordinary `std::thread::Builder`, the actual
-`nxrs-messaging` bounded inbox, and the pinned Crossbeam multi-queue candidate.
+`messaging` bounded inbox, and the pinned Crossbeam multi-queue candidate.
 It complements the historical native-API C/Rust service comparison. It does
 not substitute POSIX mqueues or a private pthread wrapper for the Rust paths.
 There is no async executor.

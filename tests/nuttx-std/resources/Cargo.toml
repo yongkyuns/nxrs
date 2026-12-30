@@ -8,8 +8,8 @@ publish = false
 # destructive qualification image, never as a production app dependency.
 
 [dependencies]
-nxrs-messaging = { path = "../../../shared/messaging" }
-nxrs-watchdog = { path = "../../../hal/watchdog" }
+messaging.workspace = true
+watchdog.workspace = true
 
 # Borrowed portable app sources mention their own optional probe; this fixture does not enable it.
 [lints.rust]

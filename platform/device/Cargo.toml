@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-device"
+name = "device"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/composition.rs"
@@ -13,53 +13,53 @@ resource-features = { i2c = "i2c", spi = "spi", "gnss/gpio-interrupt" = "gnss-pp
 diagnostic-features = ["probe"]
 
 [features]
-imu = ["dep:nxrs-imu", "dep:nxrs-acquisition", "dep:nxrs-peripheral", "dep:nxrs-messaging", "dep:nxrs-delay"]
-i2c = ["dep:nxrs-i2c"]
-spi = ["dep:nxrs-spi"]
-gnss = ["dep:nxrs-gnss"]
-gnss-pps = ["nxrs-gnss?/pps"]
-battery = ["dep:nxrs-battery"]
-ppg = ["dep:nxrs-ppg"]
-temperature = ["dep:nxrs-temperature"]
-led = ["dep:nxrs-led"]
-display = ["dep:nxrs-display"]
-touch = ["dep:nxrs-touch"]
-button = ["dep:nxrs-button"]
-audio = ["dep:nxrs-audio"]
-camera = ["dep:nxrs-camera"]
+imu = ["dep:imu", "dep:acquisition", "dep:peripheral", "dep:messaging", "dep:delay"]
+i2c = ["dep:i2c"]
+spi = ["dep:spi"]
+gnss = ["dep:gnss"]
+gnss-pps = ["gnss?/pps"]
+battery = ["dep:battery"]
+ppg = ["dep:ppg"]
+temperature = ["dep:temperature"]
+led = ["dep:led"]
+display = ["dep:display"]
+touch = ["dep:touch"]
+button = ["dep:button"]
+audio = ["dep:audio"]
+camera = ["dep:camera"]
 # Diagnostics follow selected capabilities; weak edges never acquire another HAL.
-probe = ["nxrs-imu?/probe", "nxrs-gnss?/probe"]
+probe = ["imu?/probe", "gnss?/probe"]
 # Selected by a validated playback overlay, independently of the OS binding.
-playback = ["dep:nxrs-acquisition", "nxrs-acquisition/playback", "nxrs-imu?/playback", "nxrs-gnss?/playback"]
+playback = ["dep:acquisition", "acquisition/playback", "imu?/playback", "gnss?/playback"]
 
 [dependencies]
 cfg-if = "=1.0.5"
-nxrs-audio = { path = "../../hal/audio", optional = true }
-nxrs-acquisition = { path = "../../shared/acquisition", optional = true }
-nxrs-battery = { path = "../../hal/battery", optional = true }
-nxrs-ppg = { path = "../../hal/ppg", optional = true }
-nxrs-temperature = { path = "../../hal/temperature", optional = true }
-nxrs-camera = { path = "../../hal/camera", optional = true }
-nxrs-display = { path = "../../hal/display", optional = true }
-nxrs-gnss = { path = "../../hal/gnss", optional = true }
-nxrs-imu = { path = "../../hal/imu", optional = true }
-nxrs-led = { path = "../../hal/led", optional = true }
-nxrs-messaging = { path = "../../shared/messaging", optional = true, default-features = false }
-nxrs-touch = { path = "../../hal/touch", optional = true }
-nxrs-button = { path = "../../hal/button", optional = true }
+audio = { path = "../../hal/audio", optional = true }
+acquisition = { path = "../../shared/acquisition", optional = true }
+battery = { path = "../../hal/battery", optional = true }
+ppg = { path = "../../hal/ppg", optional = true }
+temperature = { path = "../../hal/temperature", optional = true }
+camera = { path = "../../hal/camera", optional = true }
+display = { path = "../../hal/display", optional = true }
+gnss = { path = "../../hal/gnss", optional = true }
+imu = { path = "../../hal/imu", optional = true }
+led = { path = "../../hal/led", optional = true }
+messaging = { path = "../../shared/messaging", optional = true, default-features = false }
+touch = { path = "../../hal/touch", optional = true }
+button = { path = "../../hal/button", optional = true }
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
-nxrs-delay = { path = "../../shared/delay", optional = true }
-axp2101 = { package = "nxrs-axp2101", path = "../../driver/axp2101", optional = true }
-max86141 = { package = "nxrs-max86141", path = "../../driver/max86141", optional = true }
-max30208 = { package = "nxrs-max30208", path = "../../driver/max30208", optional = true }
-bmi270 = { package = "nxrs-bmi270", path = "../../driver/bmi270", optional = true }
-nxrs-i2c = { path = "../../driver/i2c", optional = true }
-npm1300 = { package = "nxrs-npm1300", path = "../../driver/npm1300", optional = true }
-lsm6dso = { package = "nxrs-lsm6dso", path = "../../driver/lsm6dso", optional = true }
-nxrs-peripheral = { path = "../../driver/peripheral", optional = true }
-nxrs-spi = { path = "../../driver/spi", optional = true }
-ubx = { package = "nxrs-ubx-driver", path = "../../driver/ubx", optional = true }
+delay = { path = "../../shared/delay", optional = true }
+axp2101 = { path = "../../driver/axp2101", optional = true }
+max86141 = { path = "../../driver/max86141", optional = true }
+max30208 = { path = "../../driver/max30208", optional = true }
+bmi270 = { path = "../../driver/bmi270", optional = true }
+i2c = { path = "../../driver/i2c", optional = true }
+npm1300 = { path = "../../driver/npm1300", optional = true }
+lsm6dso = { path = "../../driver/lsm6dso", optional = true }
+peripheral = { path = "../../driver/peripheral", optional = true }
+spi = { path = "../../driver/spi", optional = true }
+ubx = { path = "../../driver/ubx", optional = true }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

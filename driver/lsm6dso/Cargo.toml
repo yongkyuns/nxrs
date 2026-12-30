@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-lsm6dso"
+name = "lsm6dso"
 version.workspace = true
 edition.workspace = true
 
@@ -7,7 +7,7 @@ edition.workspace = true
 bindings = ["bindings.toml"]
 
 [dependencies]
-nxrs-peripheral = { path = "../peripheral" }
+peripheral = { path = "../peripheral" }
 embedded-hal = "=1.0.0"
 
 [package.metadata.nxrs.device]

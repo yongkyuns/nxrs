@@ -109,7 +109,7 @@ def oracle(name):
 
 
 def self_test():
-    names = {"hal": "nxrs-camera", "radio-types": "nxrs-radio-types", "bad": "retired-provider",
+    names = {"hal": "camera", "radio-types": "radio-types", "bad": "retired-provider",
              "registry-driver": "driver", "registry-build-dependency": "build-support"}
     directory = Path(tempfile.gettempdir()).resolve() / "hal-isolation-fixture"
     target = "fixture-target"
@@ -125,7 +125,7 @@ def self_test():
     host = {"registry-build-dependency"}
     actual = check(fixture(["hal"], host), names, expected, host, directory, target)
     assert actual["host"] == host, "host dependency was omitted from the evidence"
-    check_selection(fixture(["hal"]), names, "nxrs-camera", "none")
+    check_selection(fixture(["hal"]), names, "camera", "none")
     for value in (fixture(["radio-types"]), fixture(["hal", "radio-types"]), fixture(["hal", "bad"]),
                   fixture(["hal", "registry-driver"]), fixture(["hal", "registry-build-dependency"]),
                   fixture(["hal", "unknown"]), fixture(["hal"], ["registry-driver"]),
@@ -137,7 +137,7 @@ def self_test():
         else:
             raise AssertionError("accepted incomplete/contaminated build evidence")
     try:
-        check_selection(fixture(["hal"], provider=HOST_PLATFORM), names, "nxrs-camera", "none")
+        check_selection(fixture(["hal"], provider=HOST_PLATFORM), names, "camera", "none")
     except AssertionError:
         pass
     else:
@@ -169,16 +169,16 @@ def run(out, capabilities=CAPABILITIES):
     source.write_bytes(bytes([7] * 4 + [9] * 4))
     report = []
     for capability in capabilities:
-        package = f"nxrs-{capability}"
+        package = capability
         expected = {package}
         if capability in {"wifi", "ble", "imu", "gnss"}:
-            expected.add("nxrs-messaging")
+            expected.add("messaging")
             if capability in {"wifi", "ble"}:
-                expected.add("nxrs-radio-types")
+                expected.add("radio-types")
         if capability == "media-recording":
-            expected.add("nxrs-camera")
+            expected.add("camera")
         if capability == "imu":
-            expected.add("nxrs-peripheral")
+            expected.add("peripheral")
         base_expected = expected
         # IMU and its drivers require std; preserve unbound isolation on the host.
         contract = (("contract-host", None, "none", None, None) if capability == "imu"
@@ -196,10 +196,10 @@ def run(out, capabilities=CAPABILITIES):
             expected = set(base_expected)
             # GNSS retains a core-only contract; IMU's contract also uses std.
             if capability in {"imu", "gnss"} and target != "thumbv6m-none-eabi":
-                expected.add("nxrs-acquisition")
-                expected.add("nxrs-peripheral")
+                expected.add("acquisition")
+                expected.add("peripheral")
             if capability in {"imu", "gnss"} and target is None:
-                expected.add("nxrs-simulation")
+                expected.add("simulation")
             expected = {workspace[name] for name in expected}
             expected.add(conditional)
             if capability in {"imu", "gnss"} and target != "thumbv6m-none-eabi":
@@ -225,7 +225,7 @@ def run(out, capabilities=CAPABILITIES):
                 (out / (label + ".stderr")).write_text(result.stderr)
                 assert result.returncode == 0, result.stderr
                 compiled = check(result.stdout, names, expected, host, directory, target)
-                check_selection(result.stdout, names, "nxrs-camera" if capability == "media-recording" else package, provider)
+                check_selection(result.stdout, names, "camera" if capability == "media-recording" else package, provider)
                 records = [json.loads(line) for line in result.stdout.splitlines()]
                 assert not any(r.get("fresh", False) for r in records if r.get("reason") == "compiler-artifact"), "cached evidence"
                 if example:
@@ -243,7 +243,7 @@ def run(out, capabilities=CAPABILITIES):
                                              for scope, ids in compiled.items()}})
     for profile, target in [(HOST_PLATFORM, "wasm32-unknown-unknown"), ("esp32s3-wifi", None)]:
         with tempfile.TemporaryDirectory(prefix="reject-", dir=out) as directory:
-            command = ["cargo", "check", "--locked", "-p", "nxrs-led", "--lib"]
+            command = ["cargo", "check", "--locked", "-p", "led", "--lib"]
             if target:
                 command += ["--target", target]
             result = subprocess.run(command, cwd=ROOT,
@@ -258,14 +258,14 @@ def run(out, capabilities=CAPABILITIES):
             env.pop("NXRS_PLATFORM", None)
             if profile:
                 env["NXRS_PLATFORM"] = profile
-            result = subprocess.run(["cargo", "check", "--locked", "-p", "nxrs-camera", "--lib",
+            result = subprocess.run(["cargo", "check", "--locked", "-p", "camera", "--lib",
                                      "--message-format=json-render-diagnostics"],
                                     cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
             assert result.returncode == 0, result.stderr
-            check_selection(result.stdout, names, "nxrs-camera", provider)
+            check_selection(result.stdout, names, "camera", provider)
         for selector in ('hal_mock', 'hal_provider="mock"', 'platform="mock"'):
             env["CARGO_ENCODED_RUSTFLAGS"] = "--cfg\x1f" + selector
-            result = subprocess.run(["cargo", "check", "--locked", "-p", "nxrs-camera", "--lib"],
+            result = subprocess.run(["cargo", "check", "--locked", "-p", "camera", "--lib"],
                                     cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
             assert result.returncode != 0 and "NXRS_PLATFORM" in result.stderr, \
                 f"manual cfg bypass accepted: {selector}"

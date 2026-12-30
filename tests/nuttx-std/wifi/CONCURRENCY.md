@@ -139,7 +139,7 @@ From the repository root, the [owner tests](src/tests.rs) and HAL worker control
 exercise the contract with synthetic sources:
 
 ```sh
-cargo +1.90.0 test --locked -p nxrs-wifi
+cargo +1.90.0 test --locked -p wifi
 cargo +1.90.0 test --locked -p nxrs-std-wifi --lib
 ```
 

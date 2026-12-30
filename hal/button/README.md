@@ -15,7 +15,7 @@ The exclusive lease lasts through cancellation and callback/descriptor teardown.
 
 ## Qualification
 
-Run `cargo test -p nxrs-button --lib` for state decoding, ownership, loss and
+Run `cargo test -p button --lib` for state decoding, ownership, loss and
 cancellation controls. Build the DK fixture using:
 
 ```sh

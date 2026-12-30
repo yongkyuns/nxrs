@@ -6,10 +6,10 @@ publish = false
 
 [dependencies]
 log = "0.4"
-nxrs-imu = { path = "../../../../hal/imu", features = ["probe"] }
-nxrs-device = { path = "../../../../platform/device", features = ["imu"] }
-nxrs-messaging = { path = "../../../../shared/messaging" }
-nxrs-log-router = { path = "../../../../service/logging" }
+imu = { workspace = true, features = ["probe"] }
+device = { workspace = true, features = ["imu"] }
+messaging.workspace = true
+logging.workspace = true
 
 [package.metadata.nxrs]
 qualification-only = true

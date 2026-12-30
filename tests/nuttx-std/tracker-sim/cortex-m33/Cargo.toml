@@ -12,11 +12,11 @@ bench = false
 
 [dependencies]
 log = "0.4"
-nxrs-log-router = { path = "../../../../service/logging" }
-nxrs-acquisition = { path = "../../../../shared/acquisition", features = ["playback"] }
-nxrs-imu = { path = "../../../../hal/imu", features = ["playback"] }
-nxrs-gnss = { path = "../../../../hal/gnss", features = ["playback"] }
-nxrs-navigation-services = { path = "../../../../service/navigation", features = ["probe"] }
+logging.workspace = true
+acquisition = { workspace = true, features = ["playback"] }
+imu = { workspace = true, features = ["playback"] }
+gnss = { workspace = true, features = ["playback"] }
+navigation = { workspace = true, features = ["probe"] }
 
 [package.metadata.nxrs]
 qualification-only = true

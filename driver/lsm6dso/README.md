@@ -1,6 +1,6 @@
 # LSM6DSO driver
 
-`nxrs-lsm6dso` is an original, synchronous Rust `std` register/FIFO driver over
+`lsm6dso` is an original, synchronous Rust `std` register/FIFO driver over
 `embedded-hal` 1.0 `I2c` or `SpiDevice` and caller-supplied `DelayNs`. The protocol choices are
 based on ST datasheet DS12140 Rev 3 (2024), and FIFO behavior also on ST
 application note AN5192 Rev 6. ST's documents are copyright STMicroelectronics;

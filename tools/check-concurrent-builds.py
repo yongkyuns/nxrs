@@ -23,8 +23,8 @@ TARGET = "xtensa-esp32s3-nuttx"
 PROFILE = "m5stack-cores3-gnss"
 OVERLAY = "tests/host/fixtures/lsm6dso-overlay.toml"
 BSP = "platform/nuttx/esp32s3/cores3/resources/esp32s3-m5-cores3.toml"
-NATIVE = {"nxrs-acquisition": "shared/acquisition", "nxrs-gnss": "hal/gnss",
-          "nxrs-gpio": "driver/gpio", "nxrs-i2c": "driver/i2c"}
+NATIVE = {"acquisition": "shared/acquisition", "gnss": "hal/gnss",
+          "gpio": "driver/gpio", "i2c": "driver/i2c"}
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 
@@ -194,7 +194,7 @@ def _prepared(case: str, ctx: Context) -> tuple[dict[str, str], dict]:
     require(str(ctx.original_source / "platform/nuttx/esp32s3/cores3/profile.toml") in seen
             and all(path in seen for path in overlays), "missing profile/overlay source")
     require(selected["app_manifest"] == str(ctx.original_source / "app/event-demo/Cargo.toml")
-            and selected["app_package"] == "nxrs-event-demo"
+            and selected["app_package"] == "event-demo"
             and selected["platform"] == PROFILE and selected["target_os"] == "nuttx"
             and selected["nuttx-build-mode"] == "flat", "wrong selected deployment")
     composition = selected["resolved-composition"]
@@ -212,8 +212,8 @@ def _prepared(case: str, ctx: Context) -> tuple[dict[str, str], dict]:
                                       for path in sources], "wrong selected profile hashes")
     require(selected["dependency_resolution"]["status"] == "resolved", "unresolved Cargo graph")
     production = {value.split()[0] for value in selected["dependency_resolution"]["packages"]}
-    wanted, excluded = ("nxrs-bmi270", "nxrs-lsm6dso") if case == "bmi270" else ("nxrs-lsm6dso", "nxrs-bmi270")
-    require({"nxrs-event-demo", "nxrs-device", "nxrs-imu", "nxrs-gnss", "nxrs-ubx-driver", wanted}
+    wanted, excluded = ("bmi270", "lsm6dso") if case == "bmi270" else ("lsm6dso", "bmi270")
+    require({"event-demo", "device", "imu", "gnss", "ubx", wanted}
             <= production and excluded not in production, "wrong production driver selection")
     handoff = ctx.output(selected["configuration"], "configuration")
     ctx.evidence(handoff, hashes)
@@ -395,7 +395,7 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
             "native config header changed")
     check_native_configuration(case, ctx.out)
     provenance = (ctx.out / "provenance.txt").read_text().splitlines()
-    for expected in (f"nxrs={revision}", "nxrs_dirty=no", "app_package=nxrs-event-demo",
+    for expected in (f"nxrs={revision}", "nxrs_dirty=no", "app_package=event-demo",
                      "app_bin=event-demo", f"platform={PROFILE}", f"target={TARGET}",
                      "nuttx_build_mode=flat", "board=esp32s3-m5-cores3:nsh"):
         require(provenance.count(expected) == 1, f"wrong/missing provenance: {expected}")
@@ -405,8 +405,8 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
     require(not any(row.get("reason") == "build-finished" and row.get("success") is not True
                     for row in messages), "failed target Cargo completion")
     target_packages = set()
-    selected_libraries = {"nxrs-" + case: "driver/" + case, "nxrs-device": "platform/device",
-                          "nxrs-imu": "hal/imu", "nxrs-gnss": "hal/gnss", "nxrs-ubx-driver": "driver/ubx"}
+    selected_libraries = {case: "driver/" + case, "device": "platform/device",
+                          "imu": "hal/imu", "gnss": "hal/gnss", "ubx": "driver/ubx"}
     retained_libraries = set()
     consumed = {}
     consumed_native = set()
@@ -438,14 +438,14 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
                     retained_libraries.add(package)
             if row.get("executable") is not None:
                 ctx.output(row["executable"], "cargo")
-                if package_name(row) == "nxrs-event-demo":
+                if package_name(row) == "event-demo":
                     root_artifacts.append(row)
         elif row.get("reason") == "build-script-executed":
             directory = ctx.output(row["out_dir"], "cargo")
             for path in row.get("linked_paths", []):
                 ctx.output(path.split("=", 1)[-1])
             name = package_name(row)
-            if name == "nxrs-device":
+            if name == "device":
                 require(absolute(row["out_dir"], "composition OUT_DIR").is_relative_to(
                     ctx.original_out / "cargo" / TARGET), "configuration consumed by host build")
                 for capability in ("imu", "gnss"):
@@ -453,7 +453,7 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
                     ctx.evidence(path, hashes)
                     require(capability not in consumed and path.read_text() == GENERATED[case][capability],
                             "wrong/duplicate consumed configuration")
-                    receipt = directory / f"nxrs-device-{capability}.configuration.json"
+                    receipt = directory / f"device-{capability}.configuration.json"
                     ctx.evidence(receipt, hashes)
                     require(json_file(receipt) == {"version": 1, "file": path.name},
                             "incorrect Cargo configuration receipt")
@@ -472,8 +472,8 @@ def _finished(case: str, ctx: Context, revision: str) -> tuple[dict[str, str], d
             and root_artifacts[0]["target"]["kind"] == ["bin"]
             and root_artifacts[0]["target"]["src_path"] == str(ctx.original_source / "app/event-demo/src/main.rs"),
             "missing fresh source-bound event-demo target artifact")
-    wanted, excluded = ("nxrs-bmi270", "nxrs-lsm6dso") if case == "bmi270" else ("nxrs-lsm6dso", "nxrs-bmi270")
-    require({wanted, "nxrs-device", "nxrs-event-demo", "nxrs-imu", "nxrs-gnss", "nxrs-ubx-driver"}
+    wanted, excluded = ("bmi270", "lsm6dso") if case == "bmi270" else ("lsm6dso", "bmi270")
+    require({wanted, "device", "event-demo", "imu", "gnss", "ubx"}
             <= target_packages and excluded not in target_packages, "wrong actual target driver artifacts")
     std = json_file(ctx.out / "std-source.json")
     expected_std = str(ctx.original_out / "toolchain/lib/rustlib/src/rust/library/std/src/lib.rs")

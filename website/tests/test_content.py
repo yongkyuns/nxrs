@@ -79,7 +79,9 @@ class ContentTests(unittest.TestCase):
                 # These two worked paths use concrete devices to show the hardware boundary.
                 text = re.sub(r'(?ms)^### (?:UART|IMU)\n.*?(?=^#{1,3} |\Z)', '', text)
             self.assertNotRegex(text, r'(?i)\b(?:fusion|gnss|imu|robotics)\b', name)
-            self.assertNotIn('nxrs-event-demo', text, name)
+            # The profile guide may select a demo application as a build target;
+            # the default guide should keep Cargo examples independent of that package.
+            self.assertNotRegex(text, r'(?:-p|--package)\s+event-demo\b', name)
         for name in ('README.md', 'website/layout.html'):
             text = (ROOT / name).read_text()
             self.assertNotRegex(text, r'(?i)\b(?:fusion|gnss|imu|robotics)\b', name)
@@ -111,7 +113,7 @@ class ContentTests(unittest.TestCase):
         source = (ROOT / 'app/std-demo/src/main.rs').read_text()
         cases = set(re.findall(r'\("([a-z]+)", (?:collections|concurrency)::', source))
         self.assertIn('channels', cases)
-        command = r'(?:cargo [^\n`]* -p nxrs-std-demo|std_demo)\b[^\n`]* --case ([a-z]+)'
+        command = r'(?:cargo [^\n`]* -p std-demo|std_demo)\b[^\n`]* --case ([a-z]+)'
         for guide in (ROOT / 'website/guide').glob('*.md'):
             for case in re.findall(command, guide.read_text()):
                 self.assertIn(case, cases | {'all'}, (guide.name, case))

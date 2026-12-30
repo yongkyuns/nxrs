@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-gnss"
+name = "gnss"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
@@ -13,29 +13,29 @@ diagnostic-features = ["probe"]
 platforms = ["mock", "nuttx", "simulation"]
 
 [features]
-probe = ["nxrs-acquisition/probe"]
-playback = ["nxrs-acquisition/playback"]
-pps = ["dep:nxrs-gpio"]
+probe = ["acquisition/probe"]
+playback = ["acquisition/playback"]
+pps = ["dep:gpio"]
 
 [dependencies]
 cfg-if = "=1.0.5"
-nxrs-messaging = { path = "../../shared/messaging", default-features = false }
+messaging = { path = "../../shared/messaging", default-features = false }
 
 [target.'cfg(not(target_os = "none"))'.dependencies]
-nxrs-messaging = { path = "../../shared/messaging", default-features = false, features = ["channels", "latest"] }
-nxrs-acquisition = { path = "../../shared/acquisition" }
-nxrs-peripheral = { path = "../../driver/peripheral" }
+messaging = { path = "../../shared/messaging", default-features = false, features = ["channels", "latest"] }
+acquisition = { path = "../../shared/acquisition" }
+peripheral = { path = "../../driver/peripheral" }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
-nxrs-simulation = { path = "../../shared/simulation" }
+simulation = { path = "../../shared/simulation" }
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
-nxrs-gpio = { path = "../../driver/gpio", optional = true }
+gpio = { path = "../../driver/gpio", optional = true }
 
 [dev-dependencies]
-nxrs-peripheral = { path = "../../driver/peripheral" }
+peripheral = { path = "../../driver/peripheral" }
 # Host tests exercise the physical receiver's bounded UBX protocol.
-nxrs-ubx-driver = { path = "../../driver/ubx" }
+ubx = { path = "../../driver/ubx" }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

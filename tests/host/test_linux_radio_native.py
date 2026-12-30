@@ -78,7 +78,7 @@ class LinuxRadioNativeTests(unittest.TestCase):
                 return binary
 
             scan = build(["build", "-p", "nxrs-std-wifi", "--bin", "nxrs-std-wifi"], "nxrs-std-wifi")
-            station = build(["test", "--no-run", "-p", "nxrs-wifi", "--test", "linux_native"], "linux_native")
+            station = build(["test", "--no-run", "-p", "wifi", "--test", "linux_native"], "linux_native")
             self.exercise(scan, station)
             ble = build(["build", "-p", "nxrs-std-ble", "--bin", "nxrs-std-ble"], "nxrs-std-ble")
             gatt = build(["build", "-p", "nxrs-std-ble", "--bin", "gatt-client"], "gatt-client")

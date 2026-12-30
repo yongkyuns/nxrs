@@ -62,7 +62,7 @@ Chip filters, FIFO tags and other specialized controls remain chip-specific.
 
 The HAL supplies acquisition execution and lifetime policy. Its `imu::Session`
 and `gnss::Session` contracts describe active use, distinct from the synchronous
-device operations in the chip drivers. Reuse `nxrs-acquisition` and typed Rust
+device operations in the chip drivers. Reuse `acquisition` and typed Rust
 functions or closures for execution. That helper shares worker code, not a
 scheduler. Execution resources are an explicit implementation choice; other
 driver protocols may need their own runtime. Introduce a private shared protocol
@@ -277,7 +277,7 @@ owns physical pin assignment and device registration.
 
 Drivers declare version 2 binding files in `package.metadata.nxrs.bindings`
 and their capability in `package.metadata.nxrs.device`. The composition crate
-registers each driver as a renamed optional NuttX path dependency. The
+registers each driver as an optional NuttX path dependency. The
 loader records the declared manifests and binding files and rejects ambiguous
 matches. Product builds enable the dependency alias's Cargo feature for
 consumed devices. See the [driver registration example](../platform/device/README.md).
@@ -557,21 +557,21 @@ every helper mentioned by a profile.
 
 ### Implementation availability and static selection
 
-Declare drivers as renamed optional Cargo dependencies:
+Declare drivers as optional Cargo dependencies:
 
 ~~~toml
 [target.'cfg(target_os = "nuttx")'.dependencies]
-bmi270 = { package = "nxrs-bmi270", path = "../driver/bmi270", optional = true }
-lsm6dso = { package = "nxrs-lsm6dso", path = "../driver/lsm6dso", optional = true }
+bmi270 = { path = "../driver/bmi270", optional = true }
+lsm6dso = { path = "../driver/lsm6dso", optional = true }
 ~~~
 
 These dependencies can coexist. Each exports its own concrete type implementing
-the common device contract. The generator uses the dependency alias and binding
+the common device contract. The generator uses the dependency name and binding
 implementation name directly; no catalogue-local chip module or model table is
 needed. Gate resource adapter code at coherent module boundaries. The existing
 OS/provider-level `selected` module remains a separate concern.
 
-The optional dependency alias supplies the chip feature; catalogue-owned
+The optional dependency name supplies the chip feature; catalogue-owned
 `resource-features` supplies mapped resource features. Cargo resolves those
 declared edges before construction is generated. Do not add a redundant binding `source` field,
 a generated file-selection module or generated boolean aliases for the same

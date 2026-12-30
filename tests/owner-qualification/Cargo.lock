@@ -137,7 +137,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
-name = "nxrs-acquisition"
+name = "acquisition"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
@@ -161,19 +161,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-gnss"
+name = "gnss"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-messaging",
- "nxrs-peripheral",
- "nxrs-simulation",
+ "messaging",
+ "peripheral",
+ "simulation",
 ]
 
 [[package]]
-name = "nxrs-gpio"
+name = "gpio"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
@@ -181,43 +181,43 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-imu"
+name = "imu"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-gpio",
- "nxrs-messaging",
- "nxrs-peripheral",
- "nxrs-simulation",
+ "gpio",
+ "messaging",
+ "peripheral",
+ "simulation",
 ]
 
 [[package]]
-name = "nxrs-linux-gio"
+name = "linux-gio"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
 ]
 
 [[package]]
-name = "nxrs-lock-order"
+name = "lock-order"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-messaging"
+name = "messaging"
 version = "0.1.0"
 dependencies = [
  "triple_buffer",
 ]
 
 [[package]]
-name = "nxrs-navigation-services"
+name = "navigation"
 version = "0.1.0"
 dependencies = [
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-messaging",
+ "gnss",
+ "imu",
+ "messaging",
 ]
 
 [[package]]
@@ -225,28 +225,28 @@ name = "nxrs-owner-qualification"
 version = "0.1.0"
 dependencies = [
  "nxrs-allocation-probe",
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-lock-order",
- "nxrs-messaging",
- "nxrs-navigation-services",
+ "gnss",
+ "imu",
+ "lock-order",
+ "messaging",
+ "navigation",
  "nxrs-std-wifi",
- "nxrs-wifi",
+ "wifi",
  "serde",
  "serde_json",
  "triple_buffer",
 ]
 
 [[package]]
-name = "nxrs-peripheral"
+name = "peripheral"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-radio-types"
+name = "radio-types"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-simulation"
+name = "simulation"
 version = "0.1.0"
 
 [[package]]
@@ -254,18 +254,18 @@ name = "nxrs-std-wifi"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
- "nxrs-wifi",
+ "wifi",
 ]
 
 [[package]]
-name = "nxrs-wifi"
+name = "wifi"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
  "nxrs-build-support",
- "nxrs-linux-gio",
- "nxrs-messaging",
- "nxrs-radio-types",
+ "linux-gio",
+ "messaging",
+ "radio-types",
 ]
 
 [[package]]

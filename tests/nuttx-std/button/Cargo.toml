@@ -13,10 +13,10 @@ command = "button_capture"
 stack-size = 8192
 
 [dependencies]
-nxrs-button = { path = "../../../hal/button" }
-nxrs-device = { path = "../../../platform/device", features = ["button", "led"] }
-nxrs-led = { path = "../../../hal/led" }
-nxrs-messaging = { path = "../../../shared/messaging" }
+button.workspace = true
+device = { workspace = true, features = ["button", "led"] }
+led.workspace = true
+messaging.workspace = true
 
 [[bin]]
 name = "button-capture"

@@ -172,7 +172,7 @@ validity, retention completion and board sleep behavior remain separate gates.
 From the repository root, run the host tests with fake controls:
 
 ```sh
-cargo test --locked -p nxrs-os
+cargo test --locked -p os
 cargo test --locked --manifest-path tests/nuttx-std/time-sync/Cargo.toml --features controller --lib
 ```
 

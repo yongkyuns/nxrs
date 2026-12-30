@@ -1,10 +1,10 @@
 [package]
-name = "nxrs-ubx-driver"
+name = "ubx"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-nxrs-peripheral = { path = "../peripheral" }
+peripheral = { path = "../peripheral" }
 # Keep both crates at the same revision until KINAVIS releases the typed decoders.
 # NXRS provides std and requires its platform math implementation.
 kinavis-kernel = { git = "https://github.com/yongkyuns/kinavis.git", rev = "effaa8a67dc8e81de9b13347b993f96dd3530af6", default-features = false, features = ["std"] }

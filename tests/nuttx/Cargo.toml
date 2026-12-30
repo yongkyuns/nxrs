@@ -6,7 +6,7 @@ edition.workspace = true
 [features]
 # Only the ordinary-std executable selects sockets; ARCH_SIM keeps its local
 # core-only compatibility output and compiles the HAL contracts alone.
-udp = ["nxrs-camera-test-support/udp", "nxrs-media-recording/recording"]
+udp = ["nxrs-camera-test-support/udp", "media-recording/recording"]
 
 [lib]
 crate-type = ["staticlib"]
@@ -19,7 +19,7 @@ path = "src/main.rs"
 required-features = ["udp"]
 
 [dependencies]
-nxrs-camera = { path = "../../hal/camera" }
-nxrs-media-recording = { path = "../../service/media-recording" }
+camera.workspace = true
+media-recording.workspace = true
 nxrs-camera-test-support = { path = "../camera-support" }
 nxrs-nuttx-support = { path = "support" }

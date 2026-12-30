@@ -6,8 +6,8 @@ The application and services use those interfaces without needing board names,
 device paths, or native driver calls.
 
 ```sh
-NXRS_PLATFORM=mock cargo run --locked -p nxrs-event-demo
-NXRS_PLATFORM=host-imu cargo run --locked -p nxrs-dual-imu-demo
+NXRS_PLATFORM=mock cargo run --locked -p event-demo
+NXRS_PLATFORM=host-imu cargo run --locked -p dual-imu-demo
 ```
 
 ## Ownership and delivery

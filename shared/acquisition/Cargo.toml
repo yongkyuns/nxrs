@@ -1,6 +1,6 @@
 [package]
 build = "../../tools/build-support/cargo/resource.rs"
-name = "nxrs-acquisition"
+name = "acquisition"
 version.workspace = true
 edition.workspace = true
 publish = false

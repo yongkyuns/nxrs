@@ -808,7 +808,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             main_nav.get_by_role('link', name='Getting started', exact=True).click()
             expect(page).to_have_url(url + 'guide/getting-started/')
             expect(page.locator('h1')).to_contain_text('Getting started')
-            expect(page.locator('.prose')).to_contain_text('nxrs-std-demo')
+            expect(page.locator('.prose')).to_contain_text('std-demo')
             assert page.locator('.copy-code').count() > 0
             page.screenshot(path=str(output / 'guide-desktop.png'), full_page=True)
             page.locator('.page-navigation a[rel="next"]').click()
@@ -892,10 +892,10 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('.api-catalog tbody tr')).to_have_count(len(libraries))
             expect(page.locator('#api-navigation td').last).to_contain_text('ble')
             expect(page.locator('#api-telemetry td').last).to_contain_text('collector-tls')
-            expect(page.locator('#api-led')).to_contain_text('nxrs-led')
+            expect(page.locator('#api-led th')).to_have_text('led')
             page.screenshot(path=str(output / 'api-catalog-desktop.png'), full_page=True)
             page.keyboard.press('/')
-            page.locator('#search-input').fill('nxrs-led')
+            page.locator('#search-input').fill('led')
             page.locator(f'#search-results a[href="{prefix}api/led/index.html"]').click()
             expect(page).to_have_url(url + 'api/led/index.html')
             expect(page.locator('h1')).to_contain_text('led')
@@ -927,7 +927,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             report['checks'].append('documented capture, replay, recording and protocol modules are readable')
 
             page.goto(url + 'api/peripheral/imu/trait.Imu.html', wait_until='networkidle')
-            for crate in ('nxrs_bmi270', 'nxrs_lsm6dso'):
+            for crate in ('bmi270', 'lsm6dso'):
                 expect(page.locator(f'#implementors-list a[href$="{crate}/struct.Device.html"]').first).to_be_visible()
             report['checks'].append('cross-crate chip implementations load into the peripheral contract')
 

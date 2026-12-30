@@ -142,7 +142,7 @@ latency, write endurance and current cannot be measured by the host NOR model.
 ## Verification
 
 ```sh
-cargo test --locked -p nxrs-recording-service
+cargo test --locked -p recording
 ```
 
 The file-backed 4 KiB/256 B NOR model verifies independently generated header,

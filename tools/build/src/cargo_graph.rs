@@ -31,28 +31,49 @@ impl Selection {
 
     pub fn path_packages(&self) -> impl Iterator<Item = (&str, &Path, &BTreeSet<String>)> {
         self.features.iter().filter_map(|(identity, features)| {
-            let (_, source) = identity.split_once(" (")?;
-            let directory = Path::new(source.strip_suffix(')')?);
-            directory
-                .is_absolute()
-                .then_some((identity.as_str(), directory, features))
+            Some((identity.as_str(), local_source(identity)?, features))
         })
     }
+}
+
+fn local_source(identity: &str) -> Option<&Path> {
+    let (_, source) = identity.split_once(" (")?;
+    let directory = Path::new(source.strip_suffix(')')?);
+    directory.is_absolute().then_some(directory)
 }
 
 #[derive(Debug)]
 struct Package {
     name: String,
+    source: Option<PathBuf>,
     features: BTreeSet<String>,
     depth: usize,
 }
 impl Package {
     fn consumes(&self, catalogue: &nxrs_build_support::bindings::Package) -> bool {
-        self.name == catalogue.name
-            && catalogue
-                .consumer_feature
-                .as_ref()
-                .is_none_or(|feature| self.features.contains(feature))
+        if self.name != catalogue.name
+            || catalogue.consumer_feature.as_ref()
+                .is_some_and(|feature| !self.features.contains(feature))
+        {
+            return false;
+        }
+        let Some(source) = &self.source else { return false; };
+        let path = source.join("Cargo.toml");
+        if path.canonicalize().is_ok_and(|path| path == catalogue.manifest.path) {
+            return true;
+        }
+        // Detached SDK copies can omit dev dependencies. Require the catalogue
+        // declaration to match; preparation subsequently validates the complete
+        // driver and binding declarations against the resolved profile.
+        let Ok(actual) = crate::profile::manifest(&path) else { return false; };
+        let Ok(expected) = crate::profile::manifest(&catalogue.manifest.path) else { return false; };
+        let metadata = &actual["package"]["metadata"]["nxrs"];
+        metadata.is_object()
+            && metadata == &expected["package"]["metadata"]["nxrs"]
+            && catalogue.consumer_feature.as_ref().is_none_or(|feature| {
+                metadata["device-capabilities"].as_array()
+                    .is_some_and(|capabilities| capabilities.iter().any(|cap| cap == feature.as_str()))
+            })
     }
 }
 
@@ -360,6 +381,22 @@ fn resolve_diagnostics(
     }
 }
 
+// Generic package names are also possible in unrelated Cargo registries or
+// local libraries. Only a local capability manifest participates in profile
+// feature selection, including detached copies of the SDK capability.
+fn capability_packages<'a>(graph: &'a Graph, capability: &str) -> Result<Vec<(&'a String, &'a Package)>> {
+    let mut packages = Vec::new();
+    for (identity, package) in graph.iter().filter(|(_, package)| package.name == capability) {
+        if let Some(source) = &package.source {
+            let manifest = crate::profile::manifest(&source.join("Cargo.toml"))?;
+            if manifest.pointer("/package/metadata/nxrs/kind").and_then(Value::as_str) == Some("capability") {
+                packages.push((identity, package));
+            }
+        }
+    }
+    Ok(packages)
+}
+
 // Raw-only cameras select their independent JPEG conversion at the HAL boundary.
 fn resolve_camera_encoding(
     build: &mut Command,
@@ -369,9 +406,7 @@ fn resolve_camera_encoding(
     let encoding = profile.data["camera"]["jpeg-encoding"].as_str();
     let vector = encoding == Some("software-vector");
     let software = vector || encoding == Some("software");
-    let mut cameras = graph
-        .iter()
-        .filter(|(_, package)| package.name == "nxrs-camera");
+    let mut cameras = capability_packages(graph, "camera")?.into_iter();
     let Some((identity, package)) = cameras.next() else {
         return Ok(vec![]);
     };
@@ -406,15 +441,12 @@ fn resolve_model(build: &mut Command, profile: &Profile, graph: &mut Graph) -> R
     let Some(detector) = profile.detector()? else {
         return Ok(vec![]);
     };
-    let selected: Vec<_> = graph
-        .iter()
-        .filter(|(_, package)| package.name == "nxrs-detector")
-        .collect();
+    let selected = capability_packages(graph, "detector")?;
     if selected.is_empty() {
         return Ok(vec![]);
     }
     if selected.len() != 1 {
-        return Err("the selected app graph contains multiple nxrs-detector packages".into());
+        return Err("the selected app graph contains multiple detector packages".into());
     }
     let (identity, package) = selected[0];
     let wanted = if detector.model == "pico" {
@@ -454,7 +486,7 @@ fn resolve_model(build: &mut Command, profile: &Profile, graph: &mut Graph) -> R
         }
     }
     Err(format!(
-        "profile {} selects {wanted} for {identity}, but Cargo cannot enable that model through this app's dependencies; declare nxrs-detector as an enabled direct application dependency (renaming and workspace inheritance are supported), without selecting a model in the manifest",
+        "profile {} selects {wanted} for {identity}, but Cargo cannot enable that model through this app's dependencies; declare detector as an enabled direct application dependency (renaming and workspace inheritance are supported), without selecting a model in the manifest",
         profile.name()
     ))
 }
@@ -621,7 +653,10 @@ impl Query {
             .as_array()
             .ok_or("missing Cargo dependencies")?
             .iter()
-            .filter(|d| d["name"] == package.name && d["kind"].is_null())
+            .filter(|d| {
+                d["name"] == package.name && d["kind"].is_null()
+                    && d["path"].as_str().map(Path::new) == package.source.as_deref()
+            })
             .map(|d| {
                 let alias = d["rename"]
                     .as_str()
@@ -676,6 +711,7 @@ fn parse_tree(text: &str) -> Result<Graph> {
             .ok_or("invalid Cargo package description")?;
         let package = graph.entry(identity.to_owned()).or_insert_with(|| Package {
             name: name.into(),
+            source: local_source(identity).map(Path::to_path_buf),
             features: BTreeSet::new(),
             depth,
         });

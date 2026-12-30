@@ -545,7 +545,7 @@ mod physical {
             .chain(std::env::args().skip(3))
             .collect();
             let launch = move || {
-                nxrs_motion_tracker::run_with_pairing_observer(arguments.into_iter(), pairing_key)
+                motion_tracker::run_with_pairing_observer(arguments.into_iter(), pairing_key)
             };
             if restart {
                 std::thread::Builder::new()

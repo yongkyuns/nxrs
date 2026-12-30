@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-bmi270"
+name = "bmi270"
 version.workspace = true
 edition.workspace = true
 
@@ -7,7 +7,7 @@ edition.workspace = true
 bindings = ["bindings.toml"]
 
 [dependencies]
-nxrs-peripheral = { path = "../peripheral" }
+peripheral = { path = "../peripheral" }
 bmi2 = "=0.1.2"
 embedded-hal = "=1.0.0"
 

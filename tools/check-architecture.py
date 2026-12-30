@@ -53,40 +53,40 @@ PORTABLE_EXTERNAL: set[str] = {'cfg-if'}
 # Native PICO compute is private to the selected HAL implementation. Model/SDK
 # provenance and qualification live in hal/detector/README.md; services do not
 # receive a general third-party dependency exception.
-PORTABLE_EXTERNAL_BY_PACKAGE = {
+PORTABLE_EXTERNAL_BY_PATH = {
     # The delay adapter implements the existing portable embedded-hal trait.
-    'nxrs-delay': {'embedded-hal'},
+    'shared/delay': {'embedded-hal'},
     # Optional fixed-reader latest values: no_std + alloc, preallocated SPSC
     # buffer ownership. Target atomic progress is qualified separately.
-    'nxrs-messaging': {'triple_buffer'},
+    'shared/messaging': {'triple_buffer'},
     # Playback emits one startup record through the existing portable logger;
     # it does not add a sink or log measurements from the sampling loop.
-    'nxrs-imu': {'log'},
+    'hal/imu': {'log'},
     # BLE's optional probe reports aggregate transport counters in task context.
-    'nxrs-ble': {'log'},
-    'nxrs-detector': {'microflow', 'nalgebra', 'zune-jpeg'},
-    'nxrs-camera': {'jpeg-encoder'},
+    'hal/ble': {'log'},
+    'hal/detector': {'microflow', 'nalgebra', 'zune-jpeg'},
+    'hal/camera': {'jpeg-encoder'},
     # Fixed-capacity camera/gateway wire protocol, with bounded JSON buffers.
     # serde is safe Rust; serde_json uses the already-required Rust std I/O.
     # The actual NuttX publisher is qualified with the camera product image.
-    'nxrs-person-detection-service': {'serde', 'serde_json'},
+    'service/person-detection': {'serde', 'serde_json'},
     # QR encoding uses caller-owned buffers in no_std Rust.
-    'nxrs-motion-tracker': {'log', 'qrcodegen-no-heap'},
+    'app/motion-tracker': {'log', 'qrcodegen-no-heap'},
     # Ryu formats JSON numbers into a small stack buffer using no_std Rust.
     # Micropb encodes schema-generated messages into caller-owned slices.
     # The ArrayVec fields have fixed schema capacities, with no allocator.
-    'nxrs-telemetry-service': {'log'},
-    'nxrs-map-service': {'log'},
+    'service/telemetry': {'log'},
+    'shared/map': {'log'},
     # Fixed-buffer PPP framing and negotiation with no host/native runtime.
-    'nxrs-cellular': {'ppproto'},
+    'hal/cellular': {'ppproto'},
     # The pinned sensor_fusion and stack-algebra graph is shared Rust numerical
     # code: fixed storage, no device/OS calls, std used only for target math.
     # Numerical stack, timing and linked cost remain separately target-qualified.
     # Latest storage and acquisition ownership stay in NXRS.
-    'nxrs-navigation-services': {'log', 'sensor_fusion', 'stack-algebra', 'ryu', 'micropb', 'arrayvec'},
-    'nxrs-log-router': {'log', 'micropb', 'arrayvec'},
+    'service/navigation': {'log', 'sensor_fusion', 'stack-algebra', 'ryu', 'micropb', 'arrayvec'},
+    'service/logging': {'log', 'micropb', 'arrayvec'},
     # Native filesystem capacity queries live with OS support.
-    'nxrs-os': {'libc', 'windows-sys'},
+    'os': {'libc', 'windows-sys'},
 }
 
 
@@ -187,11 +187,11 @@ def inspect(metadata: dict, root: Path) -> list[str]:
                 # Permit only the already-qualified owner and exact vendor path.
                 vendor = root / 'vendor' / dep['name']
                 if (dep['name'] not in ('microflow', 'ppproto', 'zune-jpeg', 'jpeg-encoder')
-                        or dep['name'] not in PORTABLE_EXTERNAL_BY_PACKAGE.get(package['name'], set())
+                        or dep['name'] not in PORTABLE_EXTERNAL_BY_PATH.get(paths[identity].as_posix(), set())
                         or Path(dep_path).resolve() != vendor):
                     errors.append(f'{context}: local dependency is outside classified workspace packages')
             elif (role in PORTABLE and dep['name'] not in PORTABLE_EXTERNAL
-                  and dep['name'] not in PORTABLE_EXTERNAL_BY_PACKAGE.get(package['name'], set())):
+                  and dep['name'] not in PORTABLE_EXTERNAL_BY_PATH.get(paths[identity].as_posix(), set())):
                 errors.append(f'{context}: external dependency has not been qualified as portable')
     for identity in metadata.get('workspace_default_members', []):
         if identity not in paths:
@@ -458,13 +458,13 @@ def declared_binding_catalogs(package: Path, stack=(), capability=None) -> list[
         for alias, dependency in dependencies:
             if not isinstance(dependency, dict) or not dependency.get('optional'):
                 continue
-            if 'package' not in dependency or 'path' not in dependency:
+            if 'path' not in dependency:
                 continue
             source = (package / dependency['path']).resolve()
             driver = tomllib.loads((source / 'Cargo.toml').read_text())['package']
             if driver.get('metadata', {}).get('nxrs', {}).get('device', {}).get('capability') != capability:
                 continue
-            if driver['name'] != dependency['package']:
+            if driver['name'] != dependency.get('package', alias):
                 raise ValueError(f'binding dependency {alias} package name mismatch')
             result.extend(declared_binding_catalogs(source, (*stack, package)))
         if not result:
@@ -614,7 +614,9 @@ def inspect_generated_imu_factory(root: Path) -> list[str]:
                 errors.append(f'{relative(nuttx)}: GNSS must retain canonical state through guarded retirement')
             manifest_data = tomllib.loads((hal / 'Cargo.toml').read_text())
             for table in [manifest_data, *manifest_data.get('target', {}).values()]:
-                if 'nxrs-ubx-driver' in table.get('dependencies', {}):
+                if any(isinstance(dep, dict) and dep.get('path')
+                       and (hal / dep['path']).resolve() == (root / 'driver/ubx').resolve()
+                       for dep in table.get('dependencies', {}).values()):
                     errors.append('hal/gnss: concrete receiver construction belongs in the device catalogue')
 
     return errors

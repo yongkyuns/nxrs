@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-media-recording"
+name = "media-recording"
 version.workspace = true
 edition.workspace = true
 
@@ -19,4 +19,4 @@ name = "std_recording"
 required-features = ["recording"]
 
 [dependencies]
-nxrs-camera = { path = "../../hal/camera" }
+camera = { path = "../../hal/camera" }

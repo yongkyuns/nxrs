@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-ble"
+name = "ble"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
@@ -14,8 +14,8 @@ name = "ble"
 [dependencies]
 log = { version = "0.4", optional = true }
 cfg-if = "=1.0.5"
-nxrs-radio-types = { path = "../../shared/radio-types" }
-nxrs-messaging = { path = "../../shared/messaging", default-features = false }
+radio-types = { path = "../../shared/radio-types" }
+messaging = { path = "../../shared/messaging", default-features = false }
 
 [package.metadata.nxrs]
 kind = "capability"
@@ -25,7 +25,7 @@ platforms = ["nuttx", "linux", "macos"]
 frameworks = ["CoreBluetooth", "Foundation"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nxrs-linux-gio = { path = "../../driver/linux/gio", features = ["ble"] }
+linux-gio = { path = "../../driver/linux/gio", features = ["ble"] }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

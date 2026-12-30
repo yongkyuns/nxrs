@@ -368,7 +368,7 @@ def candidate_fixture(directory, profile='wroom-pulse'):
         'app_manifest': manifest, 'app_package': 'nxrs-pulse-controller', 'platform': profile,
         'target_os': 'nuttx', 'nuttx-build-mode': 'flat',
         'dependency_resolution': {'status': 'resolved'},
-        'providers': [{'capability': name, 'implementation': 'nuttx', 'package': f'nxrs-{name}'}
+        'providers': [{'capability': name, 'implementation': 'nuttx', 'package': name}
                       for name in ('pulse', 'boot', 'watchdog')],
         'resolved-composition': {'graph': {'mode': 'hardware', 'version': 1},
                                  'semantic-digest': 'c' * 64, 'input-fingerprint': 'd' * 64},

@@ -1,5 +1,5 @@
 //! Generated inputs have independent step and optical pulse timing references.
-use health_service::{Health, PulseInput, Unavailable};
+use health::{Health, PulseInput, Unavailable};
 use nxrs_allocation_probe::{begin_measurement, Tracking};
 use std::{alloc::System, hint::black_box};
 

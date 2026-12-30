@@ -75,7 +75,7 @@ IP transport uses one `std::net` implementation across qualified platforms.
 Wi-Fi association and BLE discovery/GATT require OS radio-control APIs that
 `std` does not provide. Keep those protocols provider-local while sharing Rust
 controllers/workers and ordinary resource handling. Linux Wi-Fi and BLE share
-the `nxrs-linux-gio` package in `driver/linux/gio/`, which owns one native ABI
+the `linux-gio` package in `driver/linux/gio/`, which owns one native ABI
 archive; NetworkManager/BlueZ schemas, radio ownership and capability errors stay
 in their respective providers. Shared implementation packages are ordinary
 Cargo dependencies; HALs do not source-include sibling packages.

@@ -3117,7 +3117,7 @@ dependencies = [
  "if-addrs",
  "libc",
  "nix 0.31.4",
- "nxrs-person-detection-service",
+ "person-detection",
  "rcgen",
  "retina",
  "ring",
@@ -3133,7 +3133,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-person-detection-service"
+name = "person-detection"
 version = "0.1.0"
 dependencies = [
  "serde",

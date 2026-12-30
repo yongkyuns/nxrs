@@ -47,18 +47,18 @@ jobs:
         run: python tools/check-hal-isolation.py --capability camera --out target/camera-isolation
       - name: Independent provider contract tests
         run: |
-          NXRS_PLATFORM=mock cargo test --locked -p nxrs-camera
-          NXRS_PLATFORM=linux cargo test --locked -p nxrs-camera
+          NXRS_PLATFORM=mock cargo test --locked -p camera
+          NXRS_PLATFORM=linux cargo test --locked -p camera
       - name: Replay without hardware admission and alongside configured backends
         run: |
-          env -u NXRS_PLATFORM cargo test --locked -p nxrs-camera --features replay
-          NXRS_PLATFORM=mock cargo test --locked -p nxrs-camera --features replay
-          NXRS_PLATFORM=linux cargo test --locked -p nxrs-camera --features replay
+          env -u NXRS_PLATFORM cargo test --locked -p camera --features replay
+          NXRS_PLATFORM=mock cargo test --locked -p camera --features replay
+          NXRS_PLATFORM=linux cargo test --locked -p camera --features replay
       - name: Lint portable and native camera selections
         run: |
-          NXRS_PLATFORM=mock cargo clippy --locked -p nxrs-camera --all-targets -- -D warnings
-          NXRS_PLATFORM=linux cargo clippy --locked -p nxrs-camera --all-targets --features replay -- -D warnings
-          env -u NXRS_PLATFORM cargo clippy --locked -p nxrs-camera --all-targets --features replay -- -D warnings
+          NXRS_PLATFORM=mock cargo clippy --locked -p camera --all-targets -- -D warnings
+          NXRS_PLATFORM=linux cargo clippy --locked -p camera --all-targets --features replay -- -D warnings
+          env -u NXRS_PLATFORM cargo clippy --locked -p camera --all-targets --features replay -- -D warnings
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

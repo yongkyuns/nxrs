@@ -81,10 +81,10 @@ jobs:
         run: |
           cargo fmt --manifest-path tests/mpsc-comparison/rust/Cargo.toml --check
           cargo fmt --manifest-path tests/owner-qualification/Cargo.toml --check
-          cargo test --locked -p nxrs-lock-order
-          cargo test --locked -p nxrs-messaging --features latest,pooled,probe
-          cargo test --locked -p nxrs-messaging --no-default-features --features pooled
-          cargo test --locked -p nxrs-motion-tracker
+          cargo test --locked -p lock-order
+          cargo test --locked -p messaging --features latest,pooled,probe
+          cargo test --locked -p messaging --no-default-features --features pooled
+          cargo test --locked -p motion-tracker
           python3 -m unittest discover -s tests/mpsc-comparison -p 'test_*.py' -v
           python3 -m unittest discover -s tests/owner-qualification -p 'test_*.py' -v
           python3 -m unittest discover -s tests/host -p test_armv8m_systick.py -v

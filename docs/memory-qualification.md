@@ -8,8 +8,8 @@ These are isolated host observations. They exclude native allocations, OS stacks
 
 ```sh
 cargo test --locked -p nxrs-allocation-probe
-cargo test --locked -p nxrs-std-demo --features probe --test memory_qualification
-cargo test --locked -p nxrs-ao-stress --features probe --test memory_qualification
+cargo test --locked -p std-demo --features probe --test memory_qualification
+cargo test --locked -p ao-stress --features probe --test memory_qualification
 cargo test --locked -p nxrs-allocation-probe --features probe --test acquisition_lifecycle
 # Repeat the three measurement commands with --release for optimized builds.
 ```
@@ -30,7 +30,7 @@ Application `forbid(unsafe_code)` and all architecture boundary rules remain int
 The unsafe allocator implementation and its direct-pointer accounting tests are
 confined to the test-support crate. The acquisition witness is an integration
 test in that same support crate, requires its `probe` feature, and uses
-`nxrs-acquisition` only as a Unix dev-dependency. It exercises the normal
+`acquisition` only as a Unix dev-dependency. It exercises the normal
 worker implementation without enabling acquisition's optional tracing feature.
 No HAL manifest or production source needs allocation instrumentation. There are
 no new third-party dependencies.

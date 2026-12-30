@@ -3,7 +3,7 @@
 `device::gnss::primary_gnss().open(sink)` returns a `gnss::Session`: stop, join, completion and drop accounting for
 active acquisition. Receiver protocol operations remain in the UBX driver.
 
-`nxrs-gnss` owns acquisition, resource lifetime and the hardware-independent
+`gnss` owns acquisition, resource lifetime and the hardware-independent
 fix API. `driver/peripheral::gnss::Receiver` defines bounded synchronous
 configuration, restoration and measurement operations. `driver/ubx` implements
 it. Services receive WGS84 coordinates, speed in m/s, and optional course in
@@ -138,7 +138,7 @@ Uncertain restoration quarantines the receiver until reboot. UART1 needs UBX
 input and output enabled.
 
 A HAL-owned worker reads bounded UART chunks after descriptor readiness. IMU and
-GNSS share the NuttX poll/pipe binding in `nxrs-acquisition`. The GNSS provider
+GNSS share the NuttX poll/pipe binding in `acquisition`. The GNSS provider
 owns UART termios, receiver lifecycle and restoration.
 
 On the dual-IMU CoreS3, the earlier 38,400-baud configuration transmitted a

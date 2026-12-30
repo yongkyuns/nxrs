@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-imu"
+name = "imu"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
@@ -13,28 +13,28 @@ diagnostic-features = ["probe"]
 platforms = ["mock", "nuttx", "simulation"]
 
 [features]
-probe = ["nxrs-acquisition/probe", "dep:log"]
-playback = ["nxrs-acquisition/playback", "dep:log"]
+probe = ["acquisition/probe", "dep:log"]
+playback = ["acquisition/playback", "dep:log"]
 
 [dependencies]
 log = { version = "0.4", optional = true }
 cfg-if = "=1.0.5"
-nxrs-peripheral = { path = "../../driver/peripheral" }
-nxrs-messaging = { path = "../../shared/messaging", default-features = false, features = ["channels", "latest"] }
-nxrs-acquisition = { path = "../../shared/acquisition" }
+peripheral = { path = "../../driver/peripheral" }
+messaging = { path = "../../shared/messaging", default-features = false, features = ["channels", "latest"] }
+acquisition = { path = "../../shared/acquisition" }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
-nxrs-simulation = { path = "../../shared/simulation" }
+simulation = { path = "../../shared/simulation" }
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
-nxrs-gpio = { path = "../../driver/gpio" }
+gpio = { path = "../../driver/gpio" }
 
 [dev-dependencies]
-nxrs-i2c = { path = "../../driver/i2c" }
-nxrs-spi = { path = "../../driver/spi" }
-nxrs-gpio = { path = "../../driver/gpio" }
-nxrs-bmi270 = { path = "../../driver/bmi270" }
-nxrs-lsm6dso = { path = "../../driver/lsm6dso" }
+i2c = { path = "../../driver/i2c" }
+spi = { path = "../../driver/spi" }
+gpio = { path = "../../driver/gpio" }
+bmi270 = { path = "../../driver/bmi270" }
+lsm6dso = { path = "../../driver/lsm6dso" }
 embedded-hal = "=1.0.0"
 
 [build-dependencies]

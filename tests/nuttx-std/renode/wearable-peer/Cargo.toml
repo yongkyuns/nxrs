@@ -10,16 +10,16 @@ required-capabilities = ["ble", "tls", "settings", "flash"]
 diagnostic-features = ["probe"]
 
 [features]
-probe = ["nxrs-tls/probe"]
-voice = ["dep:nxrs-voice-wearable", "nxrs-device/audio", "nxrs-device/button", "nxrs-device/led", "nxrs-device/battery"]
-watch = ["dep:nxrs-smartwatch", "nxrs-device/display", "nxrs-device/touch", "nxrs-device/imu", "nxrs-device/ppg", "nxrs-device/temperature", "nxrs-device/battery"]
+probe = ["tls/probe"]
+voice = ["dep:voice-wearable", "device/audio", "device/button", "device/led", "device/battery"]
+watch = ["dep:smartwatch", "device/display", "device/touch", "device/imu", "device/ppg", "device/temperature", "device/battery"]
 
 [dependencies]
-nxrs-device = { path = "../../../../platform/device" }
-nxrs-voice-wearable = { path = "../../../../app/voice-wearable", optional = true }
-nxrs-smartwatch = { path = "../../../../app/smartwatch", optional = true }
-nxrs-settings = { path = "../../../../hal/settings" }
-nxrs-tls = { path = "../../../../shared/tls", features = ["pairing"] }
+device.workspace = true
+voice-wearable = { path = "../../../../app/voice-wearable", optional = true }
+smartwatch = { path = "../../../../app/smartwatch", optional = true }
+settings.workspace = true
+tls = { workspace = true, features = ["pairing"] }
 
 [[bin]]
 name = "voice_wearable"

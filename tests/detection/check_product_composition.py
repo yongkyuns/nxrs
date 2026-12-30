@@ -22,8 +22,8 @@ def main() -> None:
     profile = ROOT / 'tests/profiles' / ('qualification-detector-' + uuid.uuid4().hex + '.toml')
     output = tempfile.TemporaryDirectory(prefix="nxrs-detector-composition-")
     try:
-        for suffix, expected in [('', ['nxrs-detector/pico-model']),
-                                 ('-vww', ['nxrs-detector/person-model']), ('-video', [])]:
+        for suffix, expected in [('', ['detector/pico-model']),
+                                 ('-vww', ['detector/person-model']), ('-video', [])]:
             config = detector_config(resolve('esp32s3-camera-stream' + suffix))
             text = f'extends="{host}"\n'
             if config:
@@ -51,7 +51,7 @@ def main() -> None:
                 features = evidence['model_features']
                 assert features == expected, (features, expected)
                 selected = [*features, *(['nxrs-std-stream/probe'] if probe else [])]
-                command = ['cargo', 'test', '--locked', '-p', 'nxrs-detector', '-p', 'nxrs-std-stream']
+                command = ['cargo', 'test', '--locked', '-p', 'detector', '-p', 'nxrs-std-stream']
                 if selected:
                     command += ['--features', ','.join(selected)]
                 print(f'Qualify {config or "video-only"}, probe={probe}', flush=True)

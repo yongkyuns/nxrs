@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-boot"
+name = "boot"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
@@ -18,4 +18,4 @@ nxrs-build-support = { path = "../../tools/build-support" }
 cfg-if = "=1.0.5"
 
 [dev-dependencies]
-nxrs-firmware-update = { path = "../../shared/firmware-update" }
+firmware-update = { path = "../../shared/firmware-update" }

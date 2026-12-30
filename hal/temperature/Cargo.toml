@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-temperature"
+name = "temperature"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
@@ -13,8 +13,8 @@ platforms = ["nuttx"]
 
 [dependencies]
 cfg-if = "=1.0.5"
-nxrs-peripheral = { path = "../../driver/peripheral" }
-nxrs-acquisition = { path = "../../shared/acquisition" }
+peripheral = { path = "../../driver/peripheral" }
+acquisition = { path = "../../shared/acquisition" }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

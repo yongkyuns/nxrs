@@ -1,6 +1,6 @@
 # Device catalogue
 
-The `nxrs-device` package provides `device::imu`, `device::gnss`,
+The `device` package provides `device::imu`, `device::gnss`,
 `device::battery`, `device::led`, `device::display`, `device::touch`, `device::audio` and `device::camera`.
 Applications select named devices and pass their HAL references to services. Enable the Cargo features
 for the capabilities the application consumes. The build resolves compatible
@@ -20,14 +20,14 @@ access. See the [ownership contract](../../docs/peripheral-composition.md#static
 and [NuttX path comparison](../../docs/nuttx-device-access.md#paths-and-device-ownership).
 
 The SDK catalogue package lives in `platform/device/`. Applications declare
-`nxrs-device` as a Cargo dependency and use its `device::` modules.
+`device` as a Cargo dependency and use its `device::` modules.
 
 ```rust,ignore
 let session = imu::stream::start(device::imu(), sink)?;
 ```
 
-For named LED access, enable the `nxrs-device` crate's `led` feature and declare
-`nxrs-led` as a direct application dependency for the HAL traits:
+For named LED access, enable the `device` crate's `led` feature and declare
+`led` as a direct application dependency for the HAL traits:
 
 ```rust,ignore
 use led::{Device, Led};
@@ -40,13 +40,13 @@ LED access refers to the HAL's existing object, so named access and `led::open()
 share one owner. The [profile guide](../../website/guide/profiles.md#named-led-access)
 shows how to add an alias for the one configured LED set.
 
-Named display access uses the `display` feature and a direct `nxrs-display`
+Named display access uses the `display` feature and a direct `display`
 dependency for its `Device` and `Display` traits.
 `device::display::primary_display().open()` acquires the same display as
 `display::open()`. The [display profile example](../../website/guide/profiles.md#named-display-access)
 shows its required endpoint setting and aliases for the one configured panel.
 
-Named touch access uses the `touch` feature and a direct `nxrs-touch` dependency
+Named touch access uses the `touch` feature and a direct `touch` dependency
 for its `Device` and `Session` traits.
 `device::touch::primary_touch().open(sink)` shares acquisition with
 `touch::open(sink)`. Other opens stay `Busy` until the worker has retired its
@@ -54,14 +54,14 @@ sink and descriptor. Dropping the session requests cancellation; `join()` waits
 for cleanup. See the [touch profile example](../../website/guide/profiles.md#named-touch-access)
 for its required endpoint and aliases.
 
-Named microphone access uses the `audio` feature and a direct `nxrs-audio`
+Named microphone access uses the `audio` feature and a direct `audio`
 dependency for its `Device`, `Capture` and `Stream` traits.
 `device::audio::primary_audio().open()` and `.stream()` share admission
 with the default audio functions. Streaming acquires inside its worker and
 reports startup errors through the stream. The [audio guide](../../hal/audio/README.md)
 describes aliases, slot selection and retained ownership after failed cleanup.
 
-Named camera access uses the `camera` feature and a direct `nxrs-camera`
+Named camera access uses the `camera` feature and a direct `camera`
 dependency for its `Device` and `Camera` traits.
 `device::camera::primary_camera().open()` and `camera::open()` share ownership.
 Stopping capture retains the handle's reservation for another start. Dropping
@@ -74,14 +74,13 @@ shows its endpoint and aliases.
 
 To add a sensor on a supported bus, export its driver type and declare the
 compatible and bus in the driver's `bindings.toml`. Set its capability in
-`package.metadata.nxrs.device`. Register the driver once as a renamed optional
-path dependency in the composition crate's NuttX dependency table. Cargo uses that alias as
-the driver's feature. Then select the sensor and its resources in the board
+`package.metadata.nxrs.device`. Register the driver once as an optional
+path dependency in the composition crate's NuttX dependency table. Cargo uses the dependency name as the driver's feature. Then select the sensor and its resources in the board
 profile.
 
 ```toml
 [target.'cfg(target_os = "nuttx")'.dependencies]
-sensor = { package = "nxrs-sensor", path = "../../driver/sensor", optional = true }
+sensor = { path = "../../driver/sensor", optional = true }
 ```
 
 The exported type takes the bus adapter as its first type parameter. IMU drivers
@@ -111,8 +110,8 @@ device-capabilities = ["imu", "gnss", "battery", "led", "display", "touch", "aud
 resource-features = { i2c = "i2c", spi = "spi" }
 
 [features]
-i2c = ["dep:nxrs-i2c"]
-spi = ["dep:nxrs-spi"]
+i2c = ["dep:i2c"]
+spi = ["dep:spi"]
 ```
 
 The values must name ordinary features declared by that catalogue. A product
@@ -146,8 +145,8 @@ device-capabilities = ["imu"]
 resource-features = { i2c = "sensor-bus" }
 
 [features]
-imu = ["dep:nxrs-imu"]
-sensor-bus = ["dep:nxrs-i2c"]
+imu = ["dep:imu"]
+sensor-bus = ["dep:i2c"]
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
 sensor = { workspace = true, optional = true }

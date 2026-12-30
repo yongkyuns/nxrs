@@ -15,8 +15,8 @@ priority = 100
 stack-size = 8192
 
 [dependencies]
-nxrs-device = { path = "../../../../platform/device", features = ["imu"] }
-nxrs-imu = { path = "../../../../hal/imu" }
+device = { workspace = true, features = ["imu"] }
+imu.workspace = true
 
 [[bin]]
 name = "device-composition-imu"

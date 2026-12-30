@@ -1,7 +1,7 @@
 # BLE hardware qualification
 
 This fixture uses `ble::Controller` and the NuttX scanner. BLE is one crate
-(`nxrs-ble`, imported as `ble`): its contract is in `hal/ble/src/api.rs`, its
+(`ble`, imported as `ble`): its contract is in `hal/ble/src/api.rs`, its
 private std worker is in `hal/ble/src/runtime/worker.rs`, the NuttX adapter is under
 `hal/ble/src/platform/nuttx/`, and its
 target C helper is in `hal/ble/src/platform/nuttx/ffi/`. The platform builder adds that
@@ -287,7 +287,7 @@ Host tests exercise lifecycle, cancellation, bounded delivery, stale IDs,
 timeouts and UUID decoding. They do not test an actual radio:
 
 ```sh
-cargo +1.100.0 test --locked --offline -p nxrs-ble
+cargo +1.100.0 test --locked --offline -p ble
 python3 tests/host/test_gatt_native.py
 ```
 

@@ -8,7 +8,7 @@ publish = false
 probe = []
 
 [target.'cfg(unix)'.dev-dependencies]
-nxrs-acquisition = { path = "../../shared/acquisition" }
+acquisition.workspace = true
 
 [[test]]
 name = "acquisition_lifecycle"

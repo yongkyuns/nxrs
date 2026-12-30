@@ -114,7 +114,7 @@ kbd{border:1px solid var(--line);border-radius:5px;padding:0 .3rem;font-size:.72
 .reference-category summary{cursor:pointer}
 @media(max-width:600px){.reference-list>a{grid-template-columns:1fr;gap:.15rem}}
 .prose .api-catalog th[scope=row]{background:transparent;font-weight:500}
-.prose .api-catalog th[scope=row] code,.prose .api-catalog td:nth-child(2) code{white-space:nowrap}
+.prose .api-catalog th[scope=row] code{white-space:nowrap}
 .prose .api-catalog td:last-child{min-width:180px}
 .api-revision{color:var(--muted);font-size:.8rem}
 .page-footer{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;margin-top:2.6rem;padding-top:1rem;border-top:1px solid var(--line);font-size:.83rem}

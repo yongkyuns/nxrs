@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-dual-imu-demo"
+name = "dual-imu-demo"
 version.workspace = true
 edition.workspace = true
 
@@ -13,10 +13,10 @@ priority = 100
 stack-size = 65536
 
 [dependencies]
-nxrs-device = { path = "../../platform/device", features = ["imu"] }
-nxrs-navigation-services = { path = "../../service/navigation" }
-nxrs-imu = { path = "../../hal/imu" }
-nxrs-messaging = { path = "../../shared/messaging" }
+device = { workspace = true, features = ["imu"] }
+navigation.workspace = true
+imu.workspace = true
+messaging.workspace = true
 
 [[bin]]
 name = "dual-imu-demo"

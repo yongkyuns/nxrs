@@ -74,9 +74,9 @@ def blinky_sources() -> tuple[str, str]:
     published = tomllib.loads(manifest)
     # Both manifests inherit the LED dependency from their workspace.
     sdk = tomllib.loads((ROOT / 'Cargo.toml').read_text())
-    dependency = sdk['workspace']['dependencies']['nxrs-led']
+    dependency = sdk['workspace']['dependencies']['led']
     reference_workspace = checked.pop('workspace')
-    reference_dependency = reference_workspace['dependencies']['nxrs-led']
+    reference_dependency = reference_workspace['dependencies']['led']
     if reference_workspace['package'] != sdk['workspace']['package']:
         raise ValueError('Blinky reference differs from the SDK package defaults')
     if (ROOT / dependency['path']).resolve() != ROOT / 'hal/led':
@@ -99,7 +99,7 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     (workspace / 'Cargo.toml').write_text(
         '[workspace]\nmembers = []\nresolver = "2"\n\n[workspace.package]\n'
         f'edition = {json.dumps(defaults["edition"])}\nversion = {json.dumps(defaults["version"])}\n'
-        f'\n[workspace.dependencies]\nnxrs-led = {{ path = {json.dumps(str(ROOT / "hal/led"))} }}\n')
+        f'\n[workspace.dependencies]\nled = {{ path = {json.dumps(str(ROOT / "hal/led"))} }}\n')
     run(shlex.split(block('blinky.md', 'blinky-create', 'sh')), workspace, env)
     run(command('blinky.md', 'blinky-add', project), project, env)
     generated = tomllib.loads((project / 'Cargo.toml').read_text())
@@ -186,10 +186,10 @@ def main() -> None:
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',
          str(ROOT / 'website/examples/basic-firmware/Cargo.toml'), '--all-targets'], ROOT, env)
     report['checks'].append('source-matched worker lifecycle tests')
-    output = run(['cargo', 'run', '--locked', '-p', 'nxrs-std-demo', '--', '--list'], ROOT, env)
+    output = run(['cargo', 'run', '--locked', '-p', 'std-demo', '--', '--list'], ROOT, env)
     if 'channels' not in output.splitlines() or 'deadlines' not in output.splitlines():
         raise RuntimeError('missing documented standard-library recipes')
-    output = run(['cargo', 'run', '--locked', '-p', 'nxrs-std-demo', '--', '--case', 'channels'], ROOT, env)
+    output = run(['cargo', 'run', '--locked', '-p', 'std-demo', '--', '--case', 'channels'], ROOT, env)
     if 'STD_DEMO PASS cases=1' not in output:
         raise RuntimeError('standard-library channel example did not complete')
     report['checks'].append('documented std-demo list and channel commands')

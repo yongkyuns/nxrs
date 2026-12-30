@@ -369,7 +369,7 @@ automatic inbox closure to start shutdown. [Join semantics][join]
 
 Keep state with its execution owner when possible. When an operation must hold
 several shared task-context mutexes, `shared/lock-order` provides an optional,
-dependency-free `nxrs-lock-order` crate, imported as `lock_order`. It wraps the
+dependency-free `lock-order` crate, imported as `lock_order`. It wraps the
 ordinary std mutex; it does not add a thread, queue, executor or async API.
 Existing locks are not automatically migrated or covered by its checks.
 
@@ -431,7 +431,7 @@ work. Priority inheritance comes from the target's normal std backend and
 [NuttX configuration policy](build-system.md). It limits one scheduling source
 of inversion; it does not replace lock ordering or prove a deadline.
 
-Run `cargo test --locked -p nxrs-lock-order` for real downstream `cargo check`
+Run `cargo test --locked -p lock-order` for real downstream `cargo check`
 controls covering reversed/equal ranks, reacquisition, parent-context reuse,
 escaping borrows, thread transfer, forged ranks/contexts and native access.
 The same command checks valid nested/helper calls, independent ordinary

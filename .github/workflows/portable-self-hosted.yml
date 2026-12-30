@@ -88,7 +88,7 @@ jobs:
 
       - name: Qualify explicit recording and UDP software
         run: |
-          cargo +1.100.0 test --locked -p nxrs-media-recording --features recording
+          cargo +1.100.0 test --locked -p media-recording --features recording
           cargo +1.100.0 run --locked -p nxrs-std-udp -- pass
 
       - name: Qualify isolated storage ownership and bytes
@@ -105,6 +105,6 @@ jobs:
         run: |
           export NXRS_PLATFORM=linux
           cargo +1.100.0 clippy --locked \
-            -p nxrs-camera -p nxrs-media-recording \
+            -p camera -p media-recording \
             -p nxrs-camera-test-support -p nxrs-native-integration \
             --lib -- -D warnings

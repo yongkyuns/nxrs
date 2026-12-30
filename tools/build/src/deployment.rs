@@ -57,7 +57,32 @@ pub fn validate(root: &Path, path: &Path, profile: &Profile, os: &str) -> Result
     let hal = root.join("hal").canonicalize().map_err(|e| e.to_string())?;
     let acquisition = hal.with_file_name("shared").join("acquisition");
     if let Some(deps) = app["dependencies"].as_object() {
-        for (alias, dep) in deps {
+        // Cargo normalizes workspace paths and combines workspace and member
+        // features. Explicit dependencies retain the SDK-free manifest check.
+        let metadata = deps.values().any(|dep| dep["workspace"] == true)
+            .then(|| nxrs_build_support::bindings::cargo_metadata(&path))
+            .transpose()?;
+        let inherited = if let Some(metadata) = &metadata {
+            let app = metadata["packages"].as_array()
+                .ok_or("missing Cargo packages")?
+                .iter()
+                .find(|package| package["manifest_path"].as_str()
+                    .and_then(|manifest| Path::new(manifest).canonicalize().ok())
+                    .is_some_and(|manifest| manifest == path))
+                .ok_or("missing Cargo application manifest")?;
+            Some(app["dependencies"].as_array().ok_or("missing Cargo dependencies")?)
+        } else {
+            None
+        };
+        for (alias, declaration) in deps {
+            let dep = if declaration["workspace"] == true {
+                inherited.and_then(|dependencies| dependencies.iter().find(|dep| {
+                    dep["kind"].is_null() && dep["target"].is_null()
+                        && dep["rename"].as_str().or(dep["name"].as_str()) == Some(alias.as_str())
+                })).ok_or_else(|| format!("missing inherited Cargo dependency {alias}"))?
+            } else {
+                declaration
+            };
             let Some(p) = dep["path"].as_str() else {
                 continue;
             };
@@ -155,8 +180,11 @@ pub fn validate(root: &Path, path: &Path, profile: &Profile, os: &str) -> Result
         .unwrap()
         .iter()
         .filter(|(_, v)| v.as_str() != Some("none"))
-        .map(|(c, p)| json!({"capability":c,"implementation":p,"package":format!("nxrs-{c}")}))
-        .collect();
+        .map(|(c, p)| {
+            let package = crate::profile::capability_package(root, c)?;
+            Ok(json!({"capability":c,"implementation":p,"package":package}))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let sources = profile.source_hashes()?;
     let detector = profile.detector()?.map(|v| {
         let mut d = json!({"model":v.model,"sample-ms":v.sample_ms});

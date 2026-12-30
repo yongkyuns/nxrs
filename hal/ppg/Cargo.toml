@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-ppg"
+name = "ppg"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"
@@ -13,12 +13,12 @@ platforms = ["nuttx"]
 
 [dependencies]
 cfg-if = "=1.0.5"
-nxrs-peripheral = { path = "../../driver/peripheral" }
-nxrs-messaging = { path = "../../shared/messaging", default-features = false }
-nxrs-acquisition = { path = "../../shared/acquisition" }
+peripheral = { path = "../../driver/peripheral" }
+messaging = { path = "../../shared/messaging", default-features = false }
+acquisition = { path = "../../shared/acquisition" }
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
-nxrs-gpio = { path = "../../driver/gpio" }
+gpio = { path = "../../driver/gpio" }
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

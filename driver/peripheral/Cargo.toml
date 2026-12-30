@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-peripheral"
+name = "peripheral"
 version.workspace = true
 edition.workspace = true
 

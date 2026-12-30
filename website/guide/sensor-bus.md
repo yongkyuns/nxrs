@@ -50,8 +50,8 @@ fixture's bounded event callback.
 device::imu().open(CONFIG, sink)
 ```
 
-The application uses the `Device` trait from `nxrs-imu` and the default accessor
-from `nxrs-device`. A single IMU is selected automatically. For multiple IMUs,
+The application uses the `Device` trait from `imu` and the default accessor
+from `device`. A single IMU is selected automatically. For multiple IMUs,
 `[aliases] imu` chooses the default. The compiler knows the concrete type behind
 that accessor.
 The profile supplies the I²C address or SPI mode and chip select.
@@ -216,8 +216,8 @@ provide compile-time polymorphism at the application boundary. A different profi
 produces a different firmware image.
 
 Compare `driver_features` in each `provider-selection.json` as well. The I²C
-build enables `nxrs-device/bmi270` and `nxrs-device/i2c`. The SPI build enables
-`nxrs-device/bmi270` and `nxrs-device/spi`. The same binding therefore determines
+build enables `device/bmi270` and `device/i2c`. The SPI build enables
+`device/bmi270` and `device/spi`. The same binding therefore determines
 both the generated Rust type and the native dependency selection.
 
 ## Run the same sensor workload on both buses
@@ -302,7 +302,7 @@ Lsm6dsoSpi /dev/spi2 periodic
 
 The I²C replacement produces `Lsm6dso<resources::Bus>` in place of
 `Bmi270<resources::Bus, resources::Delay>`. The SPI replacement produces
-`Lsm6dsoSpi<resources::Spi>`. The build selects the `nxrs-device/lsm6dso`
+`Lsm6dsoSpi<resources::Spi>`. The build selects the `device/lsm6dso`
 driver feature and the chosen bus feature. The same `device::imu()` accessor
 exposes both chips through the IMU HAL.
 

@@ -470,7 +470,7 @@ def validate_device_build(build_dir: Path, installed_image_sha256: str | None = 
         bindings = [entry for entry in provider.get('providers', [])
                     if entry.get('capability') == capability]
         if data.get('hal', {}).get(capability) != 'nuttx' or bindings != [{
-                'capability': capability, 'implementation': 'nuttx', 'package': f'nxrs-{capability}'}]:
+                'capability': capability, 'implementation': 'nuttx', 'package': capability}]:
             raise ValueError(f'candidate must select the native {capability} provider')
 
     config_hash = files['resolved.config']['sha256']

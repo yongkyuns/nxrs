@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-ui-service"
+name = "ui"
 version.workspace = true
 edition.workspace = true
 
@@ -7,5 +7,5 @@ edition.workspace = true
 name = "ui"
 
 [dependencies]
-nxrs-display = { path = "../../hal/display" }
-nxrs-touch = { path = "../../hal/touch" }
+display = { path = "../../hal/display" }
+touch = { path = "../../hal/touch" }

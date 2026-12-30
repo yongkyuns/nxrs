@@ -24,7 +24,7 @@ in each capability's `src/platform/mock/mod.rs`. Board pin assignments, registra
 and configuration belong in `platform`, while OS-device adaptation belongs in
 `hal/<capability>/src/platform/<os>`.
 
-`linux/gio/` is the `nxrs-linux-gio` Cargo package. Linux Wi-Fi and BLE providers
+`linux/gio/` is the `linux-gio` Cargo package. Linux Wi-Fi and BLE providers
 share it through ordinary dependencies. The package owns opaque GIO resources,
 call/reply mechanics and one native ABI archive. Each HAL owns its radio-specific
 D-Bus schemas, control sequencing and errors. Rust std supplies memory, strings,

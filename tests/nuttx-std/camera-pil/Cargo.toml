@@ -4,11 +4,11 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-nxrs-home-cam = { path = "../../../app/home-cam" }
+home-cam = { path = "../../../app/home-cam" }
 # Direct dependencies let the profile resolver select the application's adapters.
-nxrs-connectivity-service = { path = "../../../service/connectivity" }
-nxrs-detector = { path = "../../../hal/detector" }
-nxrs-camera = { path = "../../../hal/camera", features = ["software-jpeg"] }
+connectivity.workspace = true
+detector.workspace = true
+camera = { workspace = true, features = ["software-jpeg"] }
 
 [package.metadata.nxrs]
 required-capabilities = ["camera", "wifi", "tls", "settings", "console", "execution"]

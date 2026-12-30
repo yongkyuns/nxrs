@@ -70,11 +70,11 @@ fallible close or rollback contracts with this simpler LED lifetime.
 ## Tests and evidence limits
 
 ```sh
-NXRS_PLATFORM=mock cargo test --locked -p nxrs-led
-cargo test -p nxrs-led --lib -- --test-threads=1
+NXRS_PLATFORM=mock cargo test --locked -p led
+cargo test -p led --lib -- --test-threads=1
 python3 tests/host/test-userled-ffi.py
 CC=clang python3 tests/host/test-userled-ffi.py
-NXRS_PLATFORM=mock cargo check -p nxrs-led --target thumbv6m-none-eabi
+NXRS_PLATFORM=mock cargo check -p led --target thumbv6m-none-eabi
 python3 tools/check-architecture.py
 ```
 

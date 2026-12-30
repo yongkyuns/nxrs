@@ -10,7 +10,7 @@ edition = "2021"
 version = "0.1.0"
 
 [workspace.dependencies]
-nxrs-led = { path = "../../../hal/led" }
+led = { path = "../../../hal/led" }
 
 [dependencies]
-nxrs-led.workspace = true
+led.workspace = true

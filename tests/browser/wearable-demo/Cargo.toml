@@ -8,15 +8,15 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-nxrs-smartwatch = { path = "../../../app/smartwatch" }
-nxrs-voice-wearable = { path = "../../../app/voice-wearable" }
-nxrs-audio = { path = "../../../hal/audio" }
-nxrs-button = { path = "../../../hal/button" }
-nxrs-display = { path = "../../../hal/display" }
-nxrs-flash = { path = "../../../hal/flash" }
-nxrs-imu = { path = "../../../hal/imu" }
-nxrs-touch = { path = "../../../hal/touch" }
-nxrs-health-service = { path = "../../../service/health" }
-nxrs-recording-service = { path = "../../../service/recording" }
-nxrs-connectivity-service = { path = "../../../service/connectivity", default-features = false, features = ["ble-transfer"] }
+smartwatch = { path = "../../../app/smartwatch" }
+voice-wearable = { path = "../../../app/voice-wearable" }
+audio.workspace = true
+button.workspace = true
+display.workspace = true
+flash.workspace = true
+imu.workspace = true
+touch.workspace = true
+health.workspace = true
+recording.workspace = true
+connectivity = { path = "../../../service/connectivity", default-features = false, features = ["ble-transfer"] }
 serde_json = "1"

@@ -56,7 +56,7 @@
     <rect x="24" y="314" width="352" height="104" rx="15" class="card" filter="url(#shadow)"/>
 
     <text x="200" y="346" text-anchor="middle" class="label" font-size="22">Generated device bindings</text>
-    <text x="200" y="373" text-anchor="middle" class="subtitle">nxrs-device · device::imu()</text>
+    <text x="200" y="373" text-anchor="middle" class="subtitle">device::imu()</text>
     <text x="200" y="398" text-anchor="middle" class="subtitle">static Instance&lt;S, R&gt;</text>
   </g>
   <g id="node-native-config" data-panel="true">

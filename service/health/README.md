@@ -1,7 +1,7 @@
 # Wearable health processing
 
 How can a watch use the same acceleration and optical measurements for its
-display and recorded history? `health_service::Health` processes timestamped
+display and recorded history? `health::Health` processes timestamped
 samples from the caller, reports unavailable estimates explicitly and retains
 the latest observations. It is an experimental wellness processor with no
 physical sensor or clinical validation.
@@ -38,7 +38,7 @@ sources use the shared monotonic microsecond clock. Deliver acceleration up to
 each optical sample's capture time so motion information is causal.
 
 ```rust
-use health_service::{Activity, Health, Observation, PulseInput, Snapshot};
+use health::{Activity, Health, Observation, PulseInput, Snapshot};
 
 fn acceleration(health: &mut Health, sample: imu::ImuSample) -> Observation<Activity> {
     health.imu(sample)
@@ -104,7 +104,7 @@ implementation bounds, pending target cycle and stack measurement.
 ## Repeatable host qualification
 
 ```sh
-cargo test --locked -p nxrs-health-service --features sources
+cargo test --locked -p health --features sources
 ```
 
 The generated replay checks 19 labeled candidate steps at 25 and 50 Hz,
@@ -130,7 +130,7 @@ outer archive and use the inner `data.zip` or an extracted subject `.pkl`:
 
 ```sh
 python service/health/tests/ppg_dalia.py data.zip --subject S10 --out /tmp/S10.csv
-NXRS_PPG_REPLAY=/tmp/S10.csv cargo test --locked -p nxrs-health-service --test ppg_dalia -- --ignored --nocapture
+NXRS_PPG_REPLAY=/tmp/S10.csv cargo test --locked -p health --test ppg_dalia -- --ignored --nocapture
 ```
 
 Mac replay of S10 (subject SHA-256 `bed48c8e38bdaed8fbd5e3f662b49d240119a98dfe4619e4902931a0335f4e4f`)

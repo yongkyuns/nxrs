@@ -27,10 +27,10 @@ class DeploymentTests(unittest.TestCase):
             directory = self.root / "hal" / capability
             directory.mkdir(parents=True)
             (directory / "Cargo.toml").write_text(
-                f'[package]\nname="nxrs-{capability}"\n[package.metadata.nxrs]\n'
+                f'[package]\nname="{capability}"\n[package.metadata.nxrs]\n'
                 'platforms=["mock","linux","macos","windows","nuttx"]\n')
         (self.root / 'os').mkdir()
-        (self.root / 'os/Cargo.toml').write_text('[package]\nname="nxrs-os"\n[package.metadata.nxrs]\nplatforms=["nuttx"]\n')
+        (self.root / 'os/Cargo.toml').write_text('[package]\nname="os"\n[package.metadata.nxrs]\nplatforms=["nuttx"]\n')
         self.directory = self.root / "tests/profiles"
         self.directory.mkdir(parents=True)
         self.profile('mock', 'execution="any"\n[hal]\nimu="mock"\ngnss="mock"\n')
@@ -115,7 +115,7 @@ class DeploymentTests(unittest.TestCase):
 
     def test_invalid_duplicate_and_retired_bindings_are_rejected(self):
         for content in ('[hal]\nunknown="mock"\n', '[hal]\nimu="other"\n',
-                        '[hal]\nimu="mock"\nimu="std"\n', 'hal-features=["nxrs-imu/mock"]\n'):
+                        '[hal]\nimu="mock"\nimu="std"\n', 'hal-features=["imu/mock"]\n'):
             self.profile('bad', content)
             with self.assertRaises(ValueError):
                 PLATFORM.resolve('bad', self.root)
@@ -152,6 +152,9 @@ class DeploymentTests(unittest.TestCase):
         manifest = self.root / "os/Cargo.toml"
         self.profile('logging', '[hal]\nsyslog="nuttx"\n')
         profile = PLATFORM.resolve('logging', self.root)
+        selection = CHECK.validate(self.app, 'logging', 'nuttx', root=self.root)
+        self.assertEqual(selection['providers'], [
+            {'capability': 'syslog', 'implementation': 'nuttx', 'package': 'os'}])
         for capability in ('syslog', 'time', 'execution'):
             lines = PLATFORM.cargo_output(profile, capability, 'nuttx', self.root)
             self.assertIn(f'cargo:rerun-if-changed={manifest}', lines)

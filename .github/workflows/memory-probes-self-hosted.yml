@@ -75,7 +75,7 @@ jobs:
             extra=()
             if test "$profile" = release; then extra+=(--release); fi
             for app in std-demo ao-stress; do
-              timeout 90 cargo +1.100.0 test --locked "${extra[@]}" -p "nxrs-$app" --features probe --test memory_qualification 2>&1 | tee "target/memory-probes/$app-$profile.log"
+              timeout 90 cargo +1.100.0 test --locked "${extra[@]}" -p "$app" --features probe --test memory_qualification 2>&1 | tee "target/memory-probes/$app-$profile.log"
               python3 tests/host/test_memory_probes.py --app "$app" --log "target/memory-probes/$app-$profile.log"
             done
             timeout 90 cargo +1.100.0 test --locked "${extra[@]}" -p nxrs-allocation-probe --features probe --test acquisition_lifecycle 2>&1 | tee "target/memory-probes/acquisition-$profile.log"
@@ -86,27 +86,27 @@ jobs:
         run: |
           set -euo pipefail
           cargo +1.100.0 test --locked
-          cargo +1.100.0 build --locked -p nxrs-std-demo -p nxrs-ao-stress
+          cargo +1.100.0 build --locked -p std-demo -p ao-stress
           python3 tools/check-architecture.py
           python3 - <<'PY'
           import subprocess
           for app in ('std-demo', 'ao-stress', 'acquisition'):
               for features in ([], ['--features', 'probe']):
                   output = subprocess.check_output(['cargo', '+1.100.0', 'tree', '--locked', '-p',
-                      'nxrs-' + app, '-e', 'normal,build', *features], text=True)
+                      app, '-e', 'normal,build', *features], text=True)
                   assert 'nxrs-allocation-probe' not in output, output
           PY
           python3 -m unittest discover -s tests/host -p test_std_apps.py -v
-          cargo +1.100.0 clippy --locked -p nxrs-allocation-probe -p nxrs-std-demo -p nxrs-ao-stress --features probe --all-targets -- -D warnings
+          cargo +1.100.0 clippy --locked -p nxrs-allocation-probe -p std-demo -p ao-stress --features probe --all-targets -- -D warnings
       - name: Check formatting
-        run: cargo +1.100.0 fmt --check -p nxrs-allocation-probe -p nxrs-std-demo -p nxrs-ao-stress
+        run: cargo +1.100.0 fmt --check -p nxrs-allocation-probe -p std-demo -p ao-stress
       - name: Retain measurements and formatting diagnostics
         if: always()
         shell: bash
         run: |
           set -eu
           mkdir -p target/memory-probes
-          cargo +1.100.0 fmt -p nxrs-allocation-probe -p nxrs-std-demo -p nxrs-ao-stress
+          cargo +1.100.0 fmt -p nxrs-allocation-probe -p std-demo -p ao-stress
           git diff --binary > target/memory-probes/format.patch
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

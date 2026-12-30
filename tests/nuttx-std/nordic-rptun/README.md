@@ -171,13 +171,13 @@ On arm64 macOS, use the existing NuttX SIM dependencies (`kconfiglib==14.1.0`,
 
 ```sh
 cargo nxrs nuttx-build --manifest-path app/std-demo/Cargo.toml \
-  --app-package nxrs-std-demo --bin std-demo --command std_demo \
+  --app-package std-demo --bin std-demo --command std_demo \
   --priority 100 --stack-size 65536 --target nuttx_sim_rpmsghci \
   --target-c-source tests/nuttx-std/nordic-rptun/sim_hci.c \
   --kconfig-enable SIM_RPMSG_MASTER --kconfig-enable DRIVERS_VIRTIO_RNG \
   --kconfig-enable DRIVERS_VIRTIO_RPMSG --out target/rpmsghci/client
 cargo nxrs nuttx-build --manifest-path app/std-demo/Cargo.toml \
-  --app-package nxrs-std-demo --bin std-demo --command std_demo \
+  --app-package std-demo --bin std-demo --command std_demo \
   --priority 100 --stack-size 65536 --target nuttx_sim_rpmsghci \
   --target-c-source tests/nuttx-std/nordic-rptun/sim_hci.c \
   --kconfig-disable SIM_RPMSG_MASTER --kconfig-enable DRIVERS_VHOST_RNG \

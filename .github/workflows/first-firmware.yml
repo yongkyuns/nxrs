@@ -71,8 +71,8 @@ jobs:
           python3 -m unittest discover -s tests/rtos_harness -p test_serial_console.py -v
       - name: Pulse lifecycle and PWM duty regressions
         run: |
-          cargo test --locked -p nxrs-pwm
-          NXRS_PLATFORM=mock cargo test --locked -p nxrs-pulse
+          cargo test --locked -p pwm
+          NXRS_PLATFORM=mock cargo test --locked -p pulse
       - name: Build, boot, edit, rebuild and extend the source application
         run: python3 website/tests/first_firmware.py
       - name: Build and execute the controller tutorial

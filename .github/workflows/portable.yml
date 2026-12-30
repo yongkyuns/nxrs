@@ -51,19 +51,19 @@ jobs:
       - name: Enforce actual workspace dependency boundaries
         run: python tools/check-architecture.py
       - name: Momentary button acquisition contract
-        run: cargo test --locked -p nxrs-button --lib
+        run: cargo test --locked -p button --lib
       - name: Qualify reusable IMU drivers and device contract
-        run: cargo test --locked -p nxrs-peripheral -p nxrs-bmi270 -p nxrs-lsm6dso -p nxrs-gpio -p nxrs-spi -p nxrs-acquisition -p nxrs-touch -p nxrs-display
+        run: cargo test --locked -p peripheral -p bmi270 -p lsm6dso -p gpio -p spi -p acquisition -p touch -p display
       - name: Wearable physiological processing and chip register contracts
-        run: cargo test --locked -p nxrs-health-service -p nxrs-max30208 -p nxrs-max86141 -p nxrs-ppg -p nxrs-temperature --features nxrs-health-service/sources
+        run: cargo test --locked -p health -p max30208 -p max86141 -p ppg -p temperature --features health/sources
       - name: Battery and PMIC driver contracts
-        run: cargo test --locked -p nxrs-axp2101 -p nxrs-npm1300
+        run: cargo test --locked -p axp2101 -p npm1300
       - name: Peripheral protocol and bus regressions
-        run: cargo test --locked -p nxrs-ubx-driver -p nxrs-i2c -p nxrs-sim7080 -p nxrs-ili9342c
+        run: cargo test --locked -p ubx -p i2c -p sim7080 -p ili9342c
       - name: Consolidated probes and typed experiment cases
         run: |
-          cargo test --locked -p nxrs-boot --lib
-          cargo test --locked -p nxrs-detector --features probe
+          cargo test --locked -p boot --lib
+          cargo test --locked -p detector --features probe
           python -m unittest discover -s tests/service-footprint -p 'test_*.py'
           python -m unittest discover -s tests/event-services-comparison -p 'test_*.py'
           python -m unittest discover -s tests/embassy-comparison -p 'test_*.py'
@@ -159,27 +159,27 @@ jobs:
       - name: Portable applications, mocks and actual native adapters
         run: |
           cargo test --locked
-          cargo test --locked -p nxrs-telemetry-service --features queued-logs,persistent-logs --lib
-          cargo test --locked -p nxrs-connectivity-service --all-features
-          cargo test --locked -p nxrs-log-router --lib wire::tests
-          cargo test --locked -p nxrs-cellular -p nxrs-ssh --lib
+          cargo test --locked -p telemetry --features queued-logs,persistent-logs --lib
+          cargo test --locked -p connectivity --all-features
+          cargo test --locked -p logging --lib wire::tests
+          cargo test --locked -p cellular -p ssh --lib
       - name: Tracker settings failure allocation and policy controls
         run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
       - name: Build frontend and support
         run: cargo test --locked -p nxrs-build-support -p nxrs-detector-build-support -p nxrs-build
       - name: Named microphone access and ownership
         run: |
-          cargo test --locked -p nxrs-audio --lib
-          cargo test --locked -p nxrs-device --no-default-features --features audio --test audio
+          cargo test --locked -p audio --lib
+          cargo test --locked -p device --no-default-features --features audio --test audio
       - name: Matter gateway protocol and lifecycle
         run: cargo test --locked --manifest-path gateway/Cargo.toml -p nxrs-gateway-matter --lib
       - name: Real shared file and UDP APIs without hardware admission
         run: |
-          cargo test --locked -p nxrs-media-recording --features recording --test std_recording
-          cargo test --locked -p nxrs-recording-service
+          cargo test --locked -p media-recording --features recording --test std_recording
+          cargo test --locked -p recording
           cargo run --locked -p nxrs-std-udp -- pass
       - name: Voice wearable product owner and BLE framing
-        run: cargo test --locked -p nxrs-voice-wearable
+        run: cargo test --locked -p voice-wearable
       - name: Native HAL integration under unset, mock and host profiles
         run: python tests/native/qualify.py
       - name: Scan fixture single-wait owner tests
@@ -194,8 +194,8 @@ jobs:
       - name: Injected NuttX radio source tests (no radio access)
         if: runner.os != 'Windows'
         run: |
-          cargo test --locked -p nxrs-wifi --lib
-          cargo test --locked -p nxrs-ble --features peripheral --lib --tests
+          cargo test --locked -p wifi --lib
+          cargo test --locked -p ble --features peripheral --lib --tests
           python tests/host/test_ble_native.py
           python tests/host/test_gatt_native.py
           python tests/host/test_wifi_qualification.py
@@ -210,10 +210,10 @@ jobs:
         env:
           NXRS_PLATFORM: macos
         run: |
-          cargo test --locked -p nxrs-wifi --lib
-          cargo clippy --locked -p nxrs-wifi --lib --tests -- -D warnings
-          cargo test --locked -p nxrs-ble --lib --tests
-          cargo clippy --locked -p nxrs-ble --lib --tests -- -D warnings
+          cargo test --locked -p wifi --lib
+          cargo clippy --locked -p wifi --lib --tests -- -D warnings
+          cargo test --locked -p ble --lib --tests
+          cargo clippy --locked -p ble --lib --tests -- -D warnings
           cargo clippy --locked -p nxrs-std-ble --bin gatt-client -- -D warnings
           python tests/host/test_macos_radio_native.py
       - name: Linux radio IPC bridges (private services; no radio access)
@@ -221,8 +221,8 @@ jobs:
         env:
           NXRS_PLATFORM: ${{ matrix.platform }}
         run: |
-          cargo test --locked -p nxrs-wifi -p nxrs-ble --lib --tests
-          cargo clippy --locked -p nxrs-wifi -p nxrs-ble --lib --tests -- -D warnings
+          cargo test --locked -p wifi -p ble --lib --tests
+          cargo clippy --locked -p wifi -p ble --lib --tests -- -D warnings
           cargo clippy --locked -p nxrs-std-ble --bin gatt-client -- -D warnings
           python tests/host/test_linux_radio_native.py
       - name: Detached consumers use declared Cargo dependencies
@@ -232,27 +232,27 @@ jobs:
           NXRS_PLATFORM: mock
         run: |
           cargo test --locked -p nxrs-simulator
-          cargo test --locked -p nxrs-imu -p nxrs-gnss --lib
-          cargo test --locked -p nxrs-log-router --features telemetry --lib
-          cargo test --locked -p nxrs-navigation-services --features ble --lib --test active --test estimator_allocations --test collector --test public_contract --test syslog_allocation
+          cargo test --locked -p imu -p gnss --lib
+          cargo test --locked -p logging --features telemetry --lib
+          cargo test --locked -p navigation --features ble --lib --test active --test estimator_allocations --test collector --test public_contract --test syslog_allocation
           cargo test --locked -p nxrs-native-integration --test device_playback
-          cargo test --locked -p nxrs-acquisition --features playback --lib
+          cargo test --locked -p acquisition --features playback --lib
           python -m unittest discover -s tools/tests -p test_prepare_sensor_playback.py -v
           python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_fusion_playback.py -v
           python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_stack_headroom.py -v
-          cargo test --locked -p nxrs-event-demo -p nxrs-dual-imu-demo -p nxrs-smartwatch
+          cargo test --locked -p event-demo -p dual-imu-demo -p smartwatch
           cargo run --locked -p nxrs-simulator --bin nxrs-simulator
       - name: Navigation with the release worker stack budget
         if: runner.os == 'Linux'
         env:
           NXRS_PLATFORM: mock
         run: |
-          cargo test --locked --release -p nxrs-navigation-services --lib --test active --test estimator_allocations
+          cargo test --locked --release -p navigation --lib --test active --test estimator_allocations
           cargo test --locked --release -p nxrs-native-integration --test device_playback
       - name: Lint capability APIs, services and test composition
         env:
           NXRS_PLATFORM: ${{ matrix.platform }}
-        run: cargo clippy --locked -p nxrs-camera -p nxrs-media-recording -p nxrs-camera-test-support -p nxrs-native-integration --lib -- -D warnings
+        run: cargo clippy --locked -p camera -p media-recording -p nxrs-camera-test-support -p nxrs-native-integration --lib -- -D warnings
 
   no-std:
     name: No-std Cortex-M0 compile
@@ -269,7 +269,7 @@ jobs:
       - name: Compile shared qualification and services without selecting a backend
         run: cargo check --locked -p nxrs-camera-test-support --lib --target thumbv6m-none-eabi
       - name: Compile allocation-free radio contracts and controllers
-        run: cargo check --locked -p nxrs-wifi -p nxrs-ble --no-default-features --lib --target thumbv6m-none-eabi
+        run: cargo check --locked -p wifi -p ble --no-default-features --lib --target thumbv6m-none-eabi
       - name: Verify sensor contract and mock dependency isolation
         run: python3 tools/check-hal-isolation.py --capability imu --capability gnss --out target/sensor-isolation
 
@@ -291,7 +291,7 @@ jobs:
       - name: Compile the same scenario registry to WebAssembly
         run: NXRS_PLATFORM=mock cargo build --locked --release --lib -p nxrs-simulator --target wasm32-unknown-unknown
       - name: Check portable navigation for WebAssembly
-        run: NXRS_PLATFORM=mock cargo check --locked --lib -p nxrs-navigation-services --target wasm32-unknown-unknown --features portable-math
+        run: NXRS_PLATFORM=mock cargo check --locked --lib -p navigation --target wasm32-unknown-unknown --features portable-math
       - name: Install pinned browser test harness
         run: |
           npm install --no-save --package-lock=false playwright@1.56.1

@@ -1108,7 +1108,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-camera"
+name = "camera"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
@@ -1121,11 +1121,11 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "libc",
- "nxrs-camera",
- "nxrs-enrollment",
- "nxrs-firmware-update",
- "nxrs-media-stream-service",
- "nxrs-person-detection-service",
+ "camera",
+ "enrollment",
+ "firmware-update",
+ "media-stream",
+ "person-detection",
  "rcgen",
  "rustls",
  "serde",
@@ -1140,11 +1140,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-enrollment"
+name = "enrollment"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-firmware-update"
+name = "firmware-update"
 version = "0.1.0"
 
 [[package]]
@@ -1159,7 +1159,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
- "nxrs-person-detection-service",
+ "person-detection",
  "serde",
  "serde_json",
  "sha2",
@@ -1182,7 +1182,7 @@ dependencies = [
  "if-addrs",
  "libc",
  "nix",
- "nxrs-person-detection-service",
+ "person-detection",
  "rcgen",
  "retina",
  "ring",
@@ -1201,14 +1201,14 @@ dependencies = [
 name = "nxrs-gateway-telemetry"
 version = "0.1.0"
 dependencies = [
- "nxrs-telemetry-service",
+ "telemetry",
 ]
 
 [[package]]
-name = "nxrs-media-stream-service"
+name = "media-stream"
 version = "0.1.0"
 dependencies = [
- "nxrs-camera",
+ "camera",
 ]
 
 [[package]]
@@ -1217,12 +1217,12 @@ version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "nxrs-camera-ingest",
- "nxrs-media-stream-service",
+ "media-stream",
  "tokio",
 ]
 
 [[package]]
-name = "nxrs-person-detection-service"
+name = "person-detection"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -1234,12 +1234,12 @@ name = "nxrs-rtsp-publisher"
 version = "0.1.0"
 dependencies = [
  "ffmpeg-sys-next",
- "nxrs-person-detection-service",
+ "person-detection",
  "zeroize",
 ]
 
 [[package]]
-name = "nxrs-telemetry-service"
+name = "telemetry"
 version = "0.1.0"
 
 [[package]]

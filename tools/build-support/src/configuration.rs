@@ -179,7 +179,7 @@ fn append_accessors(
     if capability == "imu"
         && catalogs
             .package(capability)
-            .is_some_and(|catalogue| catalogue.name == "nxrs-device")
+            .is_some_and(|catalogue| catalogue.name == "device")
         && !accessors.contains_key("secondary")
     {
         source.push_str("pub use super::unavailable_secondary as secondary;\n");

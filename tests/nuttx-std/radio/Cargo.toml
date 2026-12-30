@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-nxrs-wifi = { path = "../../../hal/wifi" }
+wifi.workspace = true
 nxrs-std-wifi = { path = "../wifi" }
 nxrs-std-ble = { path = "../ble" }
 

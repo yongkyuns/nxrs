@@ -1,6 +1,6 @@
 # Synchronous presentation
 
-`nxrs-ui-service` (`ui`) supplies reusable rendering and input mechanics above
+`ui` (`ui`) supplies reusable rendering and input mechanics above
 the display and touch HALs. Applications own their screens, page selection,
 colors, labels, gestures' meaning and scheduling deadlines.
 

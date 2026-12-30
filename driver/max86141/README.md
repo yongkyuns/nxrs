@@ -31,7 +31,7 @@ chip-select and scheduling overhead. At 50 samples/s this takes roughly 0.3%
 of available wire time for the reference batching. Physical wake, CPU cycles and optical timing remain to be measured. The caller can use
 smaller bounded buffers to match its SPI controller's maximum transfer size.
 
-Run `cargo test -p nxrs-max86141`. Register-model tests verify the SPI command
+Run `cargo test -p max86141`. Register-model tests verify the SPI command
 bytes, reset/readback, partial burst progress, sample words and counters, stop,
 wrong chip, overrun and optical/bus faults. The setting and wire references are
 in the [MAX86140/MAX86141 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX86140-MAX86141.pdf)

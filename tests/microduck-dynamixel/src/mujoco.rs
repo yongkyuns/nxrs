@@ -5,7 +5,7 @@ use microduck::{
     control_tick, Command, Controller, JointState, JointTargets, RobotIo, Sensors, TickError,
     CONTROL_HZ, JOINT_COUNT,
 };
-use nxrs_dynamixel::{
+use dynamixel::{
     write_xl330_positions, FeedbackRead, JointFeedback, FEEDBACK_ADDRESS, FEEDBACK_BYTES,
 };
 use std::{
@@ -100,8 +100,8 @@ impl RobotIo for Robot {
 
 pub(super) enum Error {
     Io(io::Error),
-    Dynamixel(nxrs_dynamixel::Error),
-    Feetech(nxrs_feetech::Error),
+    Dynamixel(dynamixel::Error),
+    Feetech(feetech::Error),
 }
 
 impl fmt::Debug for Error {
@@ -117,8 +117,8 @@ impl fmt::Debug for Error {
 enum Bus {
     Dynamixel(FeedbackRead<'static>),
     Feetech {
-        feedback: nxrs_feetech::Group<'static>,
-        goals: nxrs_feetech::Group<'static>,
+        feedback: feetech::Group<'static>,
+        goals: feetech::Group<'static>,
     },
 }
 
@@ -130,7 +130,7 @@ impl Bus {
             Self::Dynamixel(_) => FeedbackRead::new(DYNAMIXEL_PEER_REGISTER, &[IMU_ID])
                 .and_then(|request| request.read(serial, &mut identity))
                 .map_err(Error::Dynamixel)?,
-            Self::Feetech { .. } => nxrs_feetech::Group::new(&[IMU_ID])
+            Self::Feetech { .. } => feetech::Group::new(&[IMU_ID])
                 .and_then(|group| group.read(serial, FEETECH_PEER_REGISTER, &mut identity))
                 .map_err(Error::Feetech)?,
         }
@@ -163,10 +163,10 @@ impl Bus {
             }
             Self::Feetech { feedback, .. } => {
                 feedback
-                    .read(serial, nxrs_feetech::PRESENT_POSITION, blocks)
+                    .read(serial, feetech::PRESENT_POSITION, blocks)
                     .map_err(Error::Feetech)?;
                 for (i, block) in blocks[1..].iter().enumerate() {
-                    let joint = nxrs_feetech::JointFeedback::from_registers([
+                    let joint = feetech::JointFeedback::from_registers([
                         block[0], block[1], block[2], block[3],
                     ])
                     .map_err(Error::Feetech)?;
@@ -206,7 +206,7 @@ pub(super) fn run(
     }
     let bus = if feetech {
         let group = |ids| {
-            nxrs_feetech::Group::new(ids).map_err(|error| TickError::Read(Error::Feetech(error)))
+            feetech::Group::new(ids).map_err(|error| TickError::Read(Error::Feetech(error)))
         };
         Bus::Feetech {
             feedback: group(&DEVICE_IDS)?,

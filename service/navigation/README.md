@@ -2,7 +2,7 @@
 
 How can an application acquire navigation observations, estimate its motion and
 export measurements without duplicating acquisition or network workers?
-`nxrs-navigation-services` (Rust crate `navigation`) provides independent
+`navigation` (Rust crate `navigation`) provides independent
 navigation observations, sensor fusion and optional navigation telemetry.
 
 - `navigation::observations` composes the existing IMU and GNSS publishers and
@@ -437,7 +437,7 @@ sample, without creating an execution owner.
 Callers can encode snapshots, drain capture or drive `collector::Reports`
 directly. `ClockAnchor::new` rejects an unrepresentable mapping;
 `utc_ms` rejects observations earlier than the anchor or arithmetic overflow.
-Map wire types and viewport/cache state are owned by `nxrs-map-service`.
+Map wire types and viewport/cache state are owned by `maps`.
 
 The public integration tests use an actual one-IMU observation reader and check
 the stable export/JSON contract, partial writes, flush backpressure, failed

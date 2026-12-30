@@ -5,8 +5,8 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-nxrs-device = { path = "../../../../platform/device", features = ["display"] }
-nxrs-display = { path = "../../../../hal/display" }
+device = { workspace = true, features = ["display"] }
+display.workspace = true
 
 [features]
 framebuffer = []

@@ -22,7 +22,7 @@ name = "nxrs-allocation-probe"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-messaging"
+name = "messaging"
 version = "0.1.0"
 
 [[package]]
@@ -31,5 +31,5 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "nxrs-allocation-probe",
- "nxrs-messaging",
+ "messaging",
 ]

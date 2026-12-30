@@ -5,7 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-nxrs-acquisition = { path = "../../../../shared/acquisition" }
+acquisition.workspace = true
 
 [package.metadata.nxrs]
 qualification-only = true

@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-motion-tracker"
+name = "motion-tracker"
 version.workspace = true
 edition.workspace = true
 
@@ -18,36 +18,36 @@ name = "motion-tracker"
 path = "src/main.rs"
 
 [features]
-probe = ["nxrs-navigation-services/probe"]
+probe = ["navigation/probe"]
 
 [dependencies]
-nxrs-telemetry-service = { path = "../../service/telemetry", features = ["collector-tls", "persistent-logs"] }
-nxrs-connectivity-service = { path = "../../service/connectivity" }
+telemetry = { workspace = true, features = ["collector-tls", "persistent-logs"] }
+connectivity.workspace = true
 log = "0.4"
-nxrs-log-router = { path = "../../service/logging", features = ["telemetry"] }
-nxrs-device = { path = "../../platform/device", features = ["imu", "gnss", "battery", "display", "touch"] }
-nxrs-battery = { path = "../../hal/battery" }
-nxrs-display = { path = "../../hal/display" }
-nxrs-console = { path = "../../hal/console" }
-nxrs-touch = { path = "../../hal/touch" }
-nxrs-gnss = { path = "../../hal/gnss" }
-nxrs-imu = { path = "../../hal/imu" }
-nxrs-boot = { path = "../../hal/boot" }
-nxrs-watchdog = { path = "../../hal/watchdog" }
-nxrs-messaging = { path = "../../shared/messaging", features = ["channels"] }
-nxrs-navigation-services = { path = "../../service/navigation", features = ["ble"] }
-nxrs-os = { path = "../../os" }
-nxrs-settings = { path = "../../hal/settings" }
+logging = { workspace = true, features = ["telemetry"] }
+device = { workspace = true, features = ["imu", "gnss", "battery", "display", "touch"] }
+battery.workspace = true
+display.workspace = true
+console.workspace = true
+touch.workspace = true
+gnss.workspace = true
+imu.workspace = true
+boot.workspace = true
+watchdog.workspace = true
+messaging = { workspace = true, features = ["channels"] }
+navigation = { workspace = true, features = ["ble"] }
+os.workspace = true
+settings.workspace = true
 qrcodegen-no-heap = "=1.8.1"
-nxrs-map-service = { path = "../../shared/map" }
-nxrs-ui-service = { path = "../../service/ui" }
-nxrs-text = { path = "../../shared/text" }
+maps.workspace = true
+ui.workspace = true
+text.workspace = true
 
-nxrs-tls = { path = "../../shared/tls", features = ["pairing"] }
+tls = { workspace = true, features = ["pairing"] }
 
 [dev-dependencies]
 qrcodegen = "1.8"
-nxrs-navigation-services = { path = "../../service/navigation", features = ["probe"] }
+navigation = { workspace = true, features = ["probe"] }
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
 
 [[test]]

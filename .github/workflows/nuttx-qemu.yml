@@ -69,7 +69,7 @@ jobs:
           assert any(Path(item['path']) == dataset and item['sha256'] == digest
                      for item in receipt['dependencies']), 'recording absent from build input receipt'
           providers = json.loads((build / 'provider-selection.json').read_text())
-          assert 'nxrs-device/playback' in providers['dependency_resolution']['driver_features'], 'playback catalogue not selected'
+          assert 'device/playback' in providers['dependency_resolution']['driver_features'], 'playback catalogue not selected'
           image = (build / 'nuttx/nuttx.bin').read_bytes()
           assert image.count(recording) == 1, 'firmware must contain exactly one complete recording'
           print(f'PASS: one complete recording in firmware, {len(recording)} bytes, SHA-256 {digest}')

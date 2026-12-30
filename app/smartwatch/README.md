@@ -248,7 +248,7 @@ profile and a Python 3.13+ executable with PSK support:
 
 ```sh
 NXRS_PLATFORM=macos-tls NXRS_TEST_PYTHON=/path/to/python3.14 \
-  cargo test --locked -p nxrs-smartwatch \
+  cargo test --locked -p smartwatch \
   actual_tls_peer_controls_and_resumes_committed_health_history -- --ignored
 ```
 

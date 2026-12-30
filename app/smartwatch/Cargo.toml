@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-smartwatch"
+name = "smartwatch"
 version.workspace = true
 edition.workspace = true
 
@@ -13,21 +13,21 @@ priority = 100
 stack-size = 12288
 
 [dependencies]
-nxrs-device = { path = "../../platform/device", features = ["battery", "display", "touch", "imu", "ppg", "temperature"] }
-nxrs-battery = { path = "../../hal/battery" }
-nxrs-display = { path = "../../hal/display" }
-nxrs-touch = { path = "../../hal/touch" }
-nxrs-imu = { path = "../../hal/imu" }
-nxrs-health-service = { path = "../../service/health", features = ["sources"] }
-nxrs-messaging = { path = "../../shared/messaging" }
-nxrs-ui-service = { path = "../../service/ui" }
-nxrs-text = { path = "../../shared/text" }
-nxrs-os = { path = "../../os" }
-nxrs-connectivity-service = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
-nxrs-flash = { path = "../../hal/flash" }
-nxrs-recording-service = { path = "../../service/recording" }
-nxrs-settings = { path = "../../hal/settings" }
-nxrs-tls = { path = "../../shared/tls", features = ["pairing"] }
+device = { workspace = true, features = ["battery", "display", "touch", "imu", "ppg", "temperature"] }
+battery.workspace = true
+display.workspace = true
+touch.workspace = true
+imu.workspace = true
+health = { workspace = true, features = ["sources"] }
+messaging.workspace = true
+ui.workspace = true
+text.workspace = true
+os.workspace = true
+connectivity = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
+flash.workspace = true
+recording.workspace = true
+settings.workspace = true
+tls = { workspace = true, features = ["pairing"] }
 
 [[bin]]
 name = "smartwatch"

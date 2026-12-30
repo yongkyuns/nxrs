@@ -1,4 +1,4 @@
-use nxrs_dynamixel::{
+use dynamixel::{
     write_xl330_positions, Error as FeedbackError, FeedbackRead, JointFeedback, FEEDBACK_ADDRESS,
     FEEDBACK_BYTES,
 };

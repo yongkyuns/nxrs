@@ -93,8 +93,8 @@ Read loss, latency, and throughput together. Dropped work has no completion-late
 The existing stress application gives a quick way to observe these tradeoffs before setting up target measurements:
 
 ```sh
-cargo run -p nxrs-ao-stress -- --scenario steady
-cargo run -p nxrs-ao-stress -- --scenario slow-consumer
+cargo run -p ao-stress -- --scenario steady
+cargo run -p ao-stress -- --scenario slow-consumer
 ```
 
 Compare the `AO_CONFIG`, per-owner records, and `AO_RESULT` output. The slow-consumer scenario introduces a deliberate blocking-I/O surrogate, so inspect both ingress and egress losses. These runs describe your host and this synthetic workload.

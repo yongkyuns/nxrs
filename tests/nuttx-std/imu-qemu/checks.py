@@ -28,7 +28,7 @@ def verify_selection(output, sensor_name, bus):
         bus, path, implementation)
     assert sensor["compatible"] == compatible
     assert sensor["wake"]["kind"] == wake
-    assert set(selection["driver_features"]) == {f"nxrs-device/{sensor_name}", f"nxrs-device/{bus}"}
+    assert set(selection["driver_features"]) == {f"device/{sensor_name}", f"device/{bus}"}
 
 
 def verify(text, status, sensor_name, bus):

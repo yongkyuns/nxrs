@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-std-demo"
+name = "std-demo"
 version.workspace = true
 edition.workspace = true
 

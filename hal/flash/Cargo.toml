@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-flash"
+name = "flash"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"

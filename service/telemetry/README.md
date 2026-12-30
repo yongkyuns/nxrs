@@ -1,7 +1,7 @@
 # Telemetry service
 
 How can an application send its own measurements over a nonblocking stream
-without creating another task or an unbounded queue? `nxrs-telemetry-service`
+without creating another task or an unbounded queue? `telemetry`
 provides bounded typed publication and report scheduling. Its default build
 has no dependencies. It uses the caller's existing owner and `std::io::Write`.
 

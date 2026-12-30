@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-console"
+name = "console"
 version.workspace = true
 edition.workspace = true
 build = "../../tools/build-support/cargo/capability.rs"

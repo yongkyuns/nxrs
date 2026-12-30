@@ -110,10 +110,10 @@ or failed detector must never be interpreted as proof that a scene is clear.
 ## Reproduce the checks
 
 ```sh
-cargo test --locked -p nxrs-detector -p nxrs-person-detection-service -p nxrs-home-cam \
-  --features nxrs-detector/person-model
-cargo clippy --locked -p nxrs-detector -p nxrs-person-detection-service -p nxrs-home-cam \
-  --all-targets --features nxrs-detector/person-model -- -D warnings
+cargo test --locked -p detector -p person-detection -p home-cam \
+  --features detector/person-model
+cargo clippy --locked -p detector -p person-detection -p home-cam \
+  --all-targets --features detector/person-model -- -D warnings
 python3 tools/check-architecture.py
 python3 -m unittest discover -s tests/host -p test_architecture.py
 python3 -m unittest discover -s tests/host -p test_detection_qualification.py
@@ -136,7 +136,7 @@ Download evaluation images into a new private directory outside the checkout:
 ```sh
 python3 tests/detection/prepare.py --out /private/tmp/vww-evaluation --count 800 \
   --exclude-dataset tests/detection/results/2026-10-21/exploratory-exclusions.json
-cargo run --release --locked -p nxrs-detector --features person-model \
+cargo run --release --locked -p detector --features person-model \
   --example evaluate-vww -- /private/tmp/vww-evaluation/manifest.tsv \
   /private/tmp/vww-reference-pixels > /private/tmp/vww-scores.tsv
 python3 tests/detection/report.py \

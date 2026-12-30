@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-connectivity-service"
+name = "connectivity"
 version.workspace = true
 edition.workspace = true
 
@@ -13,15 +13,15 @@ cellular = { feature = "cellular", consumer-feature = "ip" }
 [features]
 default = ["ip"]
 ip = []
-ble = ["dep:nxrs-ble", "dep:nxrs-tls", "nxrs-tls/pairing"]
-ble-transfer = ["ble", "dep:nxrs-recording-service"]
-probe = ["nxrs-ble?/probe"]
-wifi = ["ip", "dep:nxrs-wifi"]
-cellular = ["ip", "dep:nxrs-cellular"]
+ble = ["dep:ble", "dep:tls", "tls/pairing"]
+ble-transfer = ["ble", "dep:recording"]
+probe = ["ble?/probe"]
+wifi = ["ip", "dep:wifi"]
+cellular = ["ip", "dep:cellular"]
 
 [dependencies]
-nxrs-ble = { path = "../../hal/ble", features = ["peripheral"], optional = true }
-nxrs-tls = { path = "../../shared/tls", optional = true }
-nxrs-wifi = { path = "../../hal/wifi", features = ["managed"], optional = true }
-nxrs-cellular = { path = "../../hal/cellular", optional = true }
-nxrs-recording-service = { path = "../recording", optional = true }
+ble = { path = "../../hal/ble", features = ["peripheral"], optional = true }
+tls = { path = "../../shared/tls", optional = true }
+wifi = { path = "../../hal/wifi", features = ["managed"], optional = true }
+cellular = { path = "../../hal/cellular", optional = true }
+recording = { path = "../recording", optional = true }

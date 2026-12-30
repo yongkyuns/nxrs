@@ -40,7 +40,7 @@ assert json.loads((out / 'std-source.json').read_text())['selected_source_matche
 messages = [json.loads(line) for line in (out / 'cargo-messages.jsonl').read_text().splitlines()]
 metadata = json.loads(subprocess.check_output(
     ['cargo', 'metadata', '--locked', '--format-version=1', '--no-deps'], text=True))
-led_packages = [package for package in metadata['packages'] if package['name'] == 'nxrs-led']
+led_packages = [package for package in metadata['packages'] if package['name'] == 'led']
 assert len(led_packages) == 1, 'unified LED HAL package missing or duplicated'
 led_id = led_packages[0]['id']
 led_roots = [m for m in messages if m.get('reason') == 'compiler-artifact'
@@ -54,13 +54,13 @@ assert cfgs == ['platform="nuttx"'], f'wrong LED platform selection: {cfgs}'
 assert dict(selection[0]['env'])['NXRS_USERLED_PATH'] == '/dev/nxrs-userled'
 assert 'static=led_native' in selection[0]['linked_libs'], 'LED package did not own its native archive'
 composition_id, = [package['id'] for package in metadata['packages']
-                   if package['name'] == 'nxrs-device']
+                   if package['name'] == 'device']
 composition_roots = [m for m in messages if m.get('reason') == 'compiler-artifact'
                      and m['package_id'] == composition_id and m['target']['name'] == 'device']
 assert len(composition_roots) == 1, 'composition library missing or duplicated'
 assert composition_roots[0]['features'] == ['led'], 'LED fixture enabled unrelated composition features'
 (out / 'userled-hal-selection.json').write_text(json.dumps({
-    'package': 'nxrs-led', 'target': 'led', 'artifact': led_roots[0],
+    'package': 'led', 'target': 'led', 'artifact': led_roots[0],
     'platform': 'esp32s3-userled', 'device': '/dev/nxrs-userled', 'cfgs': cfgs,
     'composition_artifact': composition_roots[0],
     'native_libraries': selection[0]['linked_libs'],

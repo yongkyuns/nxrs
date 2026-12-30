@@ -1,13 +1,13 @@
 # Microphone capture
 
-`nxrs-audio` provides exclusive capture as 320-sample blocks of mono PCM16 at
+`audio` provides exclusive capture as 320-sample blocks of mono PCM16 at
 16 kHz. `Capture` reads a complete block into caller storage. `Stream` runs the
 existing capture worker and retains the latest complete block for a slower
 consumer. Sample offsets identify skipped blocks.
 
 ## Select the configured microphone
 
-Enable the `audio` feature on `nxrs-device` and keep a direct `nxrs-audio`
+Enable the `audio` feature on `device` and keep a direct `audio`
 dependency for the HAL traits. `device::audio::audio()` and `primary_audio()`
 return the same permanent `audio::Device`, whose ID is `audio`. Getting that
 reference does not open a descriptor or start a worker.
@@ -171,7 +171,7 @@ uses one latest-block slot.
 The [matched Home Cam build](../../docs/dropbear-ssh.md#lifecycle) covers the
 linked resource cost with both audio and SSH selected.
 
-`cargo test -p nxrs-audio --lib` checks shared sessions and workers. On Unix hosts
+`cargo test -p audio --lib` checks shared sessions and workers. On Unix hosts
 it also runs the production NuttX Rust owner with test native controls, covering
 partial startup, competing capture and stream requests, stalled submission and
 STOP, Busy retirement through the deadline, detached worker completion,

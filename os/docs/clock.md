@@ -1,6 +1,6 @@
 # System wall-clock control
 
-`nxrs-os` supplies the wall-clock controls that Rust `std` does not expose.
+`os` supplies the wall-clock controls that Rust `std` does not expose.
 Use the `os::clock` module. Continue to read wall time with
 `std::time::SystemTime`, measure elapsed time with `std::time::Instant`, and
 wait through ordinary std facilities.

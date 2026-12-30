@@ -103,11 +103,9 @@ impl Package {
                 .flat_map(|(_, table)| table["dependencies"].as_object().into_iter().flatten())
                 .collect::<Vec<_>>();
             for &(alias, declaration) in &candidates {
-                // Renamed optional dependencies opt into driver discovery. Cargo
-                // supplies the effective alias/name/path for workspace inheritance.
-                if declaration["optional"] != true
-                    || (declaration.get("package").is_none() && declaration["workspace"] != true)
-                {
+                // Optional local dependencies with device metadata register drivers.
+                // Cargo supplies the effective alias/name/path for workspace inheritance.
+                if declaration["optional"] != true {
                     continue;
                 }
                 let resolved = dependency(&root, &data, alias)?;
@@ -130,12 +128,17 @@ impl Package {
                 let metadata: DeviceMetadata = serde_json::from_value(device.clone())
                     .map_err(|error| format!("driver {alias}: {error}"))?;
                 let crate_name = alias.replace('-', "_");
+                if alias == &expected_name
+                    && driver.pointer("/lib/name").and_then(Value::as_str)
+                        .is_some_and(|name| name != crate_name)
+                {
+                    return Err(format!("driver {alias} has a different library name; use an explicit dependency alias"));
+                }
                 if !identifier(&crate_name)
                     || matches!(
                         crate_name.as_str(),
                         "crate" | "self" | "Self" | "super" | "_" | "default"
                     )
-                    || alias == &expected_name
                     || data["features"].get(alias).is_some()
                     || data["features"].as_object().is_some_and(|features| {
                         let explicit = format!("dep:{alias}");
@@ -411,7 +414,7 @@ fn source_error(alias: &str) -> String {
 
 /// Read Cargo's normalized declarations without resolving/fetching dependencies.
 /// This is also safe during receipt revalidation in a Cargo build adapter.
-fn cargo_metadata(manifest: &Path) -> Result<Value> {
+pub fn cargo_metadata(manifest: &Path) -> Result<Value> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .current_dir(manifest.parent().ok_or("Cargo manifest has no parent")?)
         .args([
@@ -430,15 +433,15 @@ fn cargo_metadata(manifest: &Path) -> Result<Value> {
                 .ok_or("Cargo manifest has no filename")?,
         )
         .output()
-        .map_err(|error| format!("Cargo catalogue discovery failed: {error}"))?;
+        .map_err(|error| format!("Cargo metadata query failed: {error}"))?;
     if !output.status.success() {
         return Err(format!(
-            "Cargo catalogue discovery failed: {}",
+            "Cargo metadata query failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
     serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("invalid Cargo catalogue metadata: {error}"))
+        .map_err(|error| format!("invalid Cargo metadata: {error}"))
 }
 
 pub(crate) fn device_capabilities(manifest: &Value) -> Result<Option<Vec<&str>>> {
@@ -1064,6 +1067,25 @@ mod tests {
         )
         .unwrap();
         assert!(Package::load_capability(&temp.0, "imu").is_err());
+
+        // A local driver with the ordinary Cargo package name needs no alias
+        // or redundant package field to expose its implicit feature.
+        fs::write(&manifest, original.replace("package='nxrs-chip',", "")).unwrap();
+        let driver_manifest = driver.join("Cargo.toml");
+        let original_driver = fs::read_to_string(&driver_manifest).unwrap();
+        fs::write(&driver_manifest, original_driver.replace("name='nxrs-chip'", "name='chip'")).unwrap();
+        let package = Package::load_capability(&temp.0, "imu").unwrap();
+        assert_eq!(package.drivers["vendor,sensor"].dependency, "chip");
+
+        let direct = original.replace("package='nxrs-chip',", "").replace("chip={workspace=true,optional=true}", "chip={path='driver',optional=true}");
+        fs::write(&manifest, direct).unwrap();
+        let package = Package::load_capability(&temp.0, "imu").unwrap();
+        assert_eq!(package.drivers["vendor,sensor"].dependency, "chip");
+
+        let ordinary = fs::read_to_string(&driver_manifest).unwrap();
+        fs::write(&driver_manifest, format!("{ordinary}\n[lib]\nname='other_lib'\n")).unwrap();
+        assert!(Package::load_capability(&temp.0, "imu")
+            .unwrap_err().contains("different library name"));
     }
 
     #[test]

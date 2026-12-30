@@ -33,7 +33,7 @@ The application supplies its recording and command policy. Device ownership, can
 From the NXRS root after [host setup](getting-started.md), run the actual portable product scenarios:
 
 ```sh
-cargo test -p nxrs-voice-wearable
+cargo test -p voice-wearable
 ```
 
 The [NuttX SIM example](../../app/voice-wearable/README.md) runs the ordinary firmware command with a file-backed microphone, native button and LED and raw flash models. Its independent runner verifies encoded audio bytes and final sample counts. Build the Nordic reference application with:

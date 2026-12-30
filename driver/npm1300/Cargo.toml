@@ -1,5 +1,5 @@
 [package]
-name = "nxrs-npm1300"
+name = "npm1300"
 version.workspace = true
 edition.workspace = true
 
@@ -11,4 +11,4 @@ capability = "battery"
 
 [dependencies]
 embedded-hal = "=1.0.0"
-nxrs-peripheral = { path = "../peripheral" }
+peripheral = { path = "../peripheral" }

@@ -66,7 +66,7 @@ class SyslogOutputTests(unittest.TestCase):
         cls.run_command(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                          "-c", str(source), "-o", str(fakes)])
         lines = cls.run_command(["cargo", "build", "--locked", "--lib", "-p",
-                                 "nxrs-log-router", "--message-format=json"], cwd=ROOT)
+                                 "logging", "--message-format=json"], cwd=ROOT)
         artifacts = [json.loads(line) for line in lines.splitlines()]
         log = next(Path(name) for artifact in artifacts
                    if artifact.get("reason") == "compiler-artifact"

@@ -421,9 +421,9 @@ class ArchitectureTests(unittest.TestCase):
         self.assertTrue(self.violations())
 
     def test_reviewed_vendor_dependency_requires_its_owner_and_path(self):
-        cellular = self.package('nxrs-cellular', 'hal/cellular')
+        cellular = self.package('cellular', 'hal/cellular')
         self.metadata['packages'].append(cellular)
-        self.metadata['workspace_members'].append('nxrs-cellular')
+        self.metadata['workspace_members'].append('cellular')
         dependency = {'name': 'ppproto', 'path': str(self.root / 'vendor/ppproto'), 'kind': None}
         cellular['dependencies'].append(dependency)
         self.assertEqual(CHECK.inspect(self.metadata, self.root), [])

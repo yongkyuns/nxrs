@@ -19,7 +19,7 @@ and uses no OS whitelist. A consumer declares the software it needs normally:
 
 ```toml
 [dependencies]
-nxrs-media-recording = { path = "../../service/media-recording", features = ["recording"] }
+media-recording = { path = "../../service/media-recording", features = ["recording"] }
 ```
 
 Native qualification enables this feature alongside camera replay and UDP.
@@ -53,8 +53,8 @@ No production storage C bridge is needed.
 ## Verification
 
 ```sh
-cargo test --locked -p nxrs-media-recording --features recording
-cargo run --locked -p nxrs-media-recording --features recording --example native_record -- /tmp/new-recording
+cargo test --locked -p media-recording --features recording
+cargo run --locked -p media-recording --features recording --example native_record -- /tmp/new-recording
 ```
 
 The software tests run independently of profiles.

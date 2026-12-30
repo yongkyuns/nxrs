@@ -27,7 +27,7 @@ fn downstream_compile_contracts() {
         fixture.0.join("Cargo.toml"),
         format!(
             "[workspace]\n[package]\nname='lock-order-consumer'\nversion='0.0.0'\nedition='2021'\n\
-         [dependencies]\nlock_order={{package='nxrs-lock-order',path=\"{path}\"}}\n"
+         [dependencies]\nlock_order={{package='lock-order',path=\"{path}\"}}\n"
         ),
     )
     .unwrap();

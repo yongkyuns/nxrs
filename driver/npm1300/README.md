@@ -21,7 +21,7 @@ Register references: [TWI addressing](https://docs.nordicsemi.com/r/bundle/ps_np
 [charger status](https://docs.nordicsemi.com/r/bundle/ps_npm1300/page/chapters/core_components/ctrl_reg/doc/charger-registers.html-register.bchgchargestatus),
 and [charging cycle](https://docs.nordicsemi.com/r/bundle/ps_npm1300/page/chapters/charger.html-charging_cycle).
 
-`cargo test -p nxrs-npm1300` verifies the register addresses, power removal,
+`cargo test -p npm1300` verifies the register addresses, power removal,
 voltage and charging indications, error propagation, and subsequent recovery
 against a deterministic bus. The binding admits the fixed address and
 100/400 kHz through ordinary composition; no reference DK profile claims a

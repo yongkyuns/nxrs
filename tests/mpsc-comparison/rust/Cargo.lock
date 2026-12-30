@@ -256,7 +256,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-acquisition"
+name = "acquisition"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
@@ -267,15 +267,15 @@ name = "nxrs-allocation-probe"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-ble"
+name = "ble"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
  "log",
  "nxrs-build-support",
- "nxrs-linux-gio",
- "nxrs-messaging",
- "nxrs-radio-types",
+ "linux-gio",
+ "messaging",
+ "radio-types",
 ]
 
 [[package]]
@@ -292,26 +292,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-connectivity-service"
+name = "connectivity"
 version = "0.1.0"
 dependencies = [
- "nxrs-ble",
+ "ble",
 ]
 
 [[package]]
-name = "nxrs-gnss"
+name = "gnss"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-messaging",
- "nxrs-peripheral",
- "nxrs-simulation",
+ "messaging",
+ "peripheral",
+ "simulation",
 ]
 
 [[package]]
-name = "nxrs-gpio"
+name = "gpio"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
@@ -319,34 +319,34 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-imu"
+name = "imu"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
- "nxrs-acquisition",
+ "acquisition",
  "nxrs-build-support",
- "nxrs-gpio",
- "nxrs-messaging",
- "nxrs-peripheral",
- "nxrs-simulation",
+ "gpio",
+ "messaging",
+ "peripheral",
+ "simulation",
 ]
 
 [[package]]
-name = "nxrs-linux-gio"
+name = "linux-gio"
 version = "0.1.0"
 dependencies = [
  "nxrs-build-support",
 ]
 
 [[package]]
-name = "nxrs-map-service"
+name = "maps"
 version = "0.1.0"
 dependencies = [
  "log",
 ]
 
 [[package]]
-name = "nxrs-messaging"
+name = "messaging"
 version = "0.1.0"
 dependencies = [
  "triple_buffer",
@@ -358,32 +358,32 @@ version = "0.1.0"
 dependencies = [
  "heapless",
  "nxrs-allocation-probe",
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-messaging",
- "nxrs-navigation-services",
+ "gnss",
+ "imu",
+ "messaging",
+ "navigation",
 ]
 
 [[package]]
-name = "nxrs-navigation-services"
+name = "navigation"
 version = "0.1.0"
 dependencies = [
  "arrayvec",
  "log",
  "micropb",
- "nxrs-connectivity-service",
- "nxrs-gnss",
- "nxrs-imu",
- "nxrs-map-service",
- "nxrs-messaging",
+ "connectivity",
+ "gnss",
+ "imu",
+ "maps",
+ "messaging",
  "nxrs-protobuf-codegen",
- "nxrs-telemetry-service",
- "nxrs-text",
+ "telemetry",
+ "text",
  "ryu",
 ]
 
 [[package]]
-name = "nxrs-peripheral"
+name = "peripheral"
 version = "0.1.0"
 
 [[package]]
@@ -395,19 +395,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "nxrs-radio-types"
+name = "radio-types"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-simulation"
+name = "simulation"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-telemetry-service"
+name = "telemetry"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-text"
+name = "text"
 version = "0.1.0"
 
 [[package]]

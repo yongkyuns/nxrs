@@ -29,19 +29,19 @@ name = "nxrs-gnss-ttff"
 version = "0.1.0"
 dependencies = [
  "kinavis-ubx",
- "nxrs-peripheral",
- "nxrs-ubx-driver",
+ "peripheral",
+ "ubx",
 ]
 
 [[package]]
-name = "nxrs-peripheral"
+name = "peripheral"
 version = "0.1.0"
 
 [[package]]
-name = "nxrs-ubx-driver"
+name = "ubx"
 version = "0.1.0"
 dependencies = [
  "kinavis-kernel",
  "kinavis-ubx",
- "nxrs-peripheral",
+ "peripheral",
 ]
