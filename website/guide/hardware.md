@@ -10,6 +10,17 @@ The NuttX BSP configures pins and controllers, initializes devices, and register
 
 There are two common arrangements. NuttX can own the chip driver and expose a device interface, or it can expose a raw bus that a Rust chip driver uses. Choose one owner for the chip protocol. A profile declaration alone cannot create a controller or driver the BSP has not initialized.
 
+### Place the driver at the appropriate boundary
+
+| Arrangement | Native side | Rust side |
+| --- | --- | --- |
+| NuttX chip driver | Owns chip communication, interrupt handling and native device registration | HAL owns the descriptor and uses the supported read, readiness and control operations |
+| Rust chip driver on a native bus | Owns controller registration, transfer execution and electrical configuration | Resource adapter owns the bus descriptor; chip driver implements the protocol; HAL owns acquisition and delivery |
+
+For a device that transfers samples continuously, consider what happens from the interrupt or timer to a completed read. A kernel driver may already buffer samples and expose readiness through the virtual filesystem. A Rust driver can use a native I²C or SPI transaction interface and its own acquisition policy. The preferred placement depends on hardware timing, interrupt constraints, and the amount of useful driver support already available in NuttX.
+
+A native ioctl carries a device-specific command across the OS boundary. Translate its argument layout in a private native adapter, then expose the operation as a typed Rust method. Reuse the owned descriptor and block on readiness where the interface permits it. Measure the actual transfer and wake cost before introducing a separate thread or a second buffering layer.
+
 ## Use std for standard operations
 
 Files, byte streams, sockets, time, and synchronization can use `std` directly. A serial stream can use an owned file handle and `Read`/`Write`; IP communication can use `std::net`.

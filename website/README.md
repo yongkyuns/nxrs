@@ -64,7 +64,7 @@ With the toolchain from `rust-toolchain.toml` installed:
 python website/tests/check_examples.py
 ```
 
-This runs the guide's `cargo new` command outside the checkout, writes its published manifest and source, and executes the greeting, edited greeting, and worker revisions. It also checks the external application's firmware plan, runs the source worker's unit tests, and executes the documented `std-demo` commands on the real checkout. Results are written to `target/website-examples.json`. This test covers host execution and build planning; target builds remain in the firmware test workflows.
+This installs the Cargo subcommand into a temporary bin directory, runs the guide's `cargo new` command outside the checkout, writes the published source, and executes the greeting, edited greeting, and worker revisions. It also checks the external application's firmware plan, runs the source worker's unit tests, and executes the documented `std-demo` commands on the real checkout. Results are written to `target/website-examples.json`. This test covers host execution and build planning; target builds remain in the firmware test workflows.
 
 Run the controller guide's source checks, Rust behavior tests, and host CLI cases with:
 

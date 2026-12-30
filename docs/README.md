@@ -2,7 +2,9 @@
 
 Start with [the user guide](../website/guide/start-here.md) for the learning path,
 [configuration and building](../website/guide/profiles.md) for everyday development,
-or the [Rust API catalog](../website/api.md) for types and methods. The references
+or the [Rust API catalog](../website/api.md) for types and methods.
+[Execution models and tradeoffs](../website/guide/design-tradeoffs.md) explains how
+NXRS relates to NuttX, Zephyr, FreeRTOS and Embassy. The references
 below describe the current contracts and the evidence needed to change them.
 
 <span id="framework-and-development"></span>

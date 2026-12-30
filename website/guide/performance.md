@@ -48,6 +48,16 @@ Suppose the queue starts empty and the consumer pauses for 50 ms. A regular reco
 
 A record arriving at the start of the pause spends 50 ms waiting before the consumer can handle it. With a 20 ms deadline, measure what prevents the consumer from draining and reduce that delay. When pauses recur, check how fast the consumer clears the backlog while new records keep arriving.
 
+## Estimate CPU and bus cost before profiling
+
+Begin with the physical work required by the application. For a periodic source, multiply the event rate by the expected CPU cycles for one event. Add independent interrupt, worker and downstream processing costs. Divide by the number of CPU cycles available in the same interval.
+
+For example, suppose two sensor streams run at 100 Hz and a measured acquisition path needs 12,000 CPU cycles per sample, including its wake and processing cost. At 240 MHz, those acquisition paths require about 2.4 million cycles per second, or 1% of one core. That is 0.5% of the combined nominal CPU capacity on a two-core system at the same clock rate. Actual balancing and deadline feasibility depend on the scheduling and resource constraints.
+
+A bus also has a minimum time that depends on its signaling rate. Fourteen bytes plus acknowledgement bits take at least 315 µs on a 400 kbit/s I²C bus, before the address, register, start and stop phases. A blocking transfer can occupy the bus for that interval while its task sleeps. Attribute bus occupancy, elapsed transaction time, and CPU time separately.
+
+Measure the same call path in isolation and with its concurrent consumers. If idle polling, repeated allocation or lock contention contributes significantly to the measured cycles, find the owning operation and improve it. Retest the useful work, fault recovery and overload behavior at the same clock and sample rate.
+
 ## Measure memory use
 
 Record deployed code and read-only data, mutable static data, queue and payload storage, allocated thread stacks, heap high-water marks and retained buffers. Include alignment, allocator behavior and memory placement where they affect the result.

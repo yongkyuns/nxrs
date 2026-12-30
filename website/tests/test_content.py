@@ -27,7 +27,10 @@ class ContentTests(unittest.TestCase):
         self.assertTrue(all(section['title'] and section['pages'] for section in self.config['sections']))
         self.assertEqual(Counter(grouped), Counter(guides))
         self.assertEqual(self.config['sections'][0]['pages'],
-                         ['start-here', 'getting-started', 'first-application', 'firmware', 'overview'])
+                         ['start-here', 'getting-started', 'first-application', 'firmware'])
+        self.assertEqual(self.config['sections'][1]['pages'],
+                         ['overview', 'design-tradeoffs', 'hardware', 'services'])
+        self.assertEqual(grouped, guides)
 
     def test_all_guide_sources_have_navigation(self):
         sources = {path.stem for path in (ROOT / 'website/guide').glob('*.md')}

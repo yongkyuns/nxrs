@@ -1,6 +1,6 @@
 {
   "name": "NXRS",
-  "description": "A general-purpose Rust firmware framework built on NuttX.",
+  "description": "A Rust firmware development environment built on NuttX.",
   "url": "https://yongkyuns.github.io/nxrs/",
   "repository": "https://github.com/yongkyuns/nxrs",
   "guides": [
@@ -8,10 +8,11 @@
     ["getting-started", "Getting started", "Install Rust and the native build tools, then prepare the NXRS checkout."],
     ["first-application", "Your first application", "Create an independent Cargo application"],
     ["firmware", "Building for NuttX", "Prepare a target and build firmware"],
-    ["overview", "Architecture overview", "NuttX, Rust and component responsibilities"],
-    ["standard-library", "Rust APIs and I/O", "Threads, memory, files, sockets and device I/O"],
+    ["overview", "Architecture overview", "Runtime and build boundaries, NuttX, Rust and component ownership"],
+    ["design-tradeoffs", "Execution models and tradeoffs", "Compare NXRS, native RTOS development and cooperative Rust execution with measured constraints"],
     ["hardware", "Drivers and HALs", "Resources, devices and capability interfaces"],
-    ["services", "Services and concurrency", "Typed commands, event loops and shutdown"],
+    ["services", "Services and concurrency", "Typed commands, event-driven ownership and scheduling"],
+    ["standard-library", "Rust APIs and I/O", "Threads, memory, files, sockets and device I/O"],
     ["controller", "Build a controller", "Switch a simulated LED and confirm the result of each command"],
     ["pulse-controller", "Observe a PWM output", "Configure PWM, receive GPIO notifications, and qualify the same app on two boards"],
     ["logging-telemetry", "Logging and telemetry", "Publish typed records and system logs through bounded, configurable delivery"],
@@ -28,8 +29,9 @@
     ["status", "Current status", "Implementation, validation and ongoing work"]
   ],
   "sections": [
-    {"title": "Getting started", "pages": ["start-here", "getting-started", "first-application", "firmware", "overview"]},
-    {"title": "Develop firmware", "pages": ["standard-library", "hardware", "services", "controller", "pulse-controller", "logging-telemetry"]},
+    {"title": "Getting started", "pages": ["start-here", "getting-started", "first-application", "firmware"]},
+    {"title": "Architecture", "pages": ["overview", "design-tradeoffs", "hardware", "services"]},
+    {"title": "Develop firmware", "pages": ["standard-library", "controller", "pulse-controller", "logging-telemetry"]},
     {"title": "Configure and build", "pages": ["profiles", "sensor-bus"]},
     {"title": "Test and debug", "pages": ["testing", "emulation", "performance"]},
     {"title": "Examples and status", "pages": ["examples", "motion-tracker", "home-cam", "smartwatch", "voice-wearable", "status"]}
@@ -71,7 +73,7 @@
     "std-channel-performance.md": "performance",
     "rust-std-footprint.md": "performance",
     "rust-std-overhead.md": "performance",
-    "rtos-comparison.md": "performance",
+    "rtos-comparison.md": "design-tradeoffs",
     "test-coverage.md": "testing",
     "rtos-characterization.md": "performance",
     "emulation.md": "emulation",
