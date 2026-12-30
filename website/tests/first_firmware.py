@@ -213,7 +213,7 @@ def main() -> None:
                 report['phases'].append(row)
                 previous_image = image_hash
                 print(f'TUTORIAL_PHASE PASS phase={name} image_sha256={image_hash}', flush=True)
-            blinky = Path(directory) / 'blinky'
+            blinky = Path(directory) / 'blinky-workspace/app/blinky'
             create_blinky_project(blinky, env)
             expected = run_blinky_host(blinky, env)
             output_dir = blinky / BLINKY_BUILD_DIR

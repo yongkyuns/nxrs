@@ -75,7 +75,10 @@ def blinky_sources() -> tuple[str, str]:
     # Both manifests inherit the LED dependency from their workspace.
     sdk = tomllib.loads((ROOT / 'Cargo.toml').read_text())
     dependency = sdk['workspace']['dependencies']['nxrs-led']
-    reference_dependency = checked.pop('workspace')['dependencies']['nxrs-led']
+    reference_workspace = checked.pop('workspace')
+    reference_dependency = reference_workspace['dependencies']['nxrs-led']
+    if reference_workspace['package'] != sdk['workspace']['package']:
+        raise ValueError('Blinky reference differs from the SDK package defaults')
     if (ROOT / dependency['path']).resolve() != ROOT / 'hal/led':
         raise ValueError('SDK workspace has the wrong LED dependency')
     if (reference / reference_dependency['path']).resolve() != ROOT / 'hal/led':
@@ -89,10 +92,19 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     if project.exists():
         raise FileExistsError(f'refusing to overwrite {project}')
     manifest, source = blinky_sources()
-    # Use a temporary detached package to preserve the SDK workspace during tests.
-    run(command('blinky.md', 'blinky-create', project), ROOT, env)
-    manifest += f'\n[workspace]\n\n[workspace.dependencies]\nnxrs-led = {{ path = {json.dumps(str(ROOT / "hal/led"))} }}\n'
-    (project / 'Cargo.toml').write_text(manifest)
+    # Reproduce the SDK workspace defaults outside the checkout.
+    workspace = project.parents[1]
+    workspace.mkdir(parents=True)
+    defaults = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['package']
+    (workspace / 'Cargo.toml').write_text(
+        '[workspace]\nmembers = []\nresolver = "2"\n\n[workspace.package]\n'
+        f'edition = {json.dumps(defaults["edition"])}\nversion = {json.dumps(defaults["version"])}\n'
+        f'\n[workspace.dependencies]\nnxrs-led = {{ path = {json.dumps(str(ROOT / "hal/led"))} }}\n')
+    run(shlex.split(block('blinky.md', 'blinky-create', 'sh')), workspace, env)
+    run(command('blinky.md', 'blinky-add', project), project, env)
+    generated = tomllib.loads((project / 'Cargo.toml').read_text())
+    if generated != tomllib.loads(manifest):
+        raise ValueError('cargo add did not generate the documented Blinky manifest')
     (project / 'src/main.rs').write_text(source)
 
 
@@ -142,7 +154,7 @@ def main() -> None:
         if Path(plan['output']) != project.resolve() / 'target/build/hello-esp32s3_qemu_mock':
             raise RuntimeError('NuttX planner did not select the application-local build directory')
         report['checks'].append('external application accepted by NuttX build planner with default entry settings')
-        blinky = Path(directory) / 'blinky'
+        blinky = Path(directory) / 'blinky-workspace/app/blinky'
         create_blinky_project(blinky, env)
         run_blinky_host(blinky, env)
         # No selected provider: compilation succeeds, and the typed HAL error
