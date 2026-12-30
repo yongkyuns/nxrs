@@ -18,14 +18,14 @@ Rust must already be installed through rustup, as described in [Getting started]
 
 <!-- tutorial:prepare -->
 ```sh
-git submodule update --init
+git submodule update --init --depth 1
 python3 -m venv target/tutorial-venv
 source target/tutorial-venv/bin/activate
-python3 -m pip install kconfiglib==14.1.0 esptool==4.8.1
+python3 -m pip install -c tools/build/nuttx/python-constraints.txt kconfiglib esptool
 bash tools/install-qemu-tools.sh
 ```
 
-The installer downloads checksum-verified **development tools**: the Xtensa compiler, Rust toolchain/source bundle, and QEMU. Your application and NuttX firmware are compiled from source in the next step. The tools stay under `target/qemu-tools`; they do not replace your global Rust installation.
+The [Python constraints](../../tools/build/nuttx/python-constraints.txt) select the tested package versions. The installer downloads checksum-verified **development tools**: the Xtensa compiler, Rust toolchain/source bundle, and QEMU. Your application and NuttX firmware are compiled from source in the next step. The tools stay under `target/qemu-tools`; they do not replace your global Rust installation.
 
 The build frontend discovers this local tool bundle. Do not source its `environment.sh` in your main development shell: it also selects an Xtensa-capable compiler. The QEMU command below uses a subshell so those settings cannot leak into later host builds.
 

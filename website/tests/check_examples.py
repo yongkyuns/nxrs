@@ -68,6 +68,10 @@ def phases() -> list[tuple[str, str, str]]:
 def main() -> None:
     env = environment()
     report = {'toolchain': env['RUSTUP_TOOLCHAIN'], 'checks': []}
+    quick_start = shlex.split(block('getting-started.md', 'quick-start', 'sh').splitlines()[-1])
+    if run(quick_start, ROOT, env).strip() != 'Hello from NXRS':
+        raise RuntimeError('quick start: unexpected application output')
+    report['checks'].append('documented quick-start greeting')
     with tempfile.TemporaryDirectory(prefix='nxrs-guide-') as directory:
         project = Path(directory) / 'my-firmware'
         create_project(project, env)

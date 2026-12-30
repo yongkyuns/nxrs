@@ -62,7 +62,7 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal
           bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs libncurses-dev zlib1g-dev python3-venv build-essential
           python3 -m venv target/gdb-venv
-          target/gdb-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1
+          target/gdb-venv/bin/pip install -c tools/build/nuttx/python-constraints.txt kconfiglib esptool
           target/gdb-venv/bin/pip install --target "$GITHUB_WORKSPACE/target/gdb-python" pyelftools==0.31
           echo "$GITHUB_WORKSPACE/target/gdb-venv/bin" >> "$GITHUB_PATH"
           echo "PYTHONPATH=$GITHUB_WORKSPACE/target/gdb-python" >> "$GITHUB_ENV"

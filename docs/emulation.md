@@ -134,7 +134,7 @@ compatibility path after the ESP32 behavior was factored into shared Rust code.
 
 ```sh
 sudo apt-get install bison flex gperf kconfig-frontends genromfs libncurses-dev zlib1g-dev
-python3 -m pip install kconfiglib==14.1.0
+python3 -m pip install -c tools/build/nuttx/python-constraints.txt kconfiglib
 rustup toolchain install 1.100.0 --profile minimal --component rust-src
 rustup target add --toolchain 1.100.0 x86_64-unknown-none
 git submodule update --init
@@ -283,7 +283,7 @@ brew install make gnu-sed gperf cmake ninja pkg-config xz python pixman libgcryp
 git submodule update --init
 python3 -m venv target/qemu-venv
 source target/qemu-venv/bin/activate
-python3 -m pip install kconfiglib==14.1.0 esptool==4.8.1
+python3 -m pip install -c tools/build/nuttx/python-constraints.txt kconfiglib esptool
 bash tools/install-qemu-tools.sh
 ```
 

@@ -32,7 +32,7 @@ jobs:
       - name: Install NuttX simulator build dependencies
         run: |
           bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs libncurses-dev zlib1g-dev
-          python3 -m pip install --break-system-packages kconfiglib==14.1.0
+          python3 -m pip install -c tools/build/nuttx/python-constraints.txt --break-system-packages kconfiglib
       - name: Build isolated NuttX simulator and verify target syscall linkage
         shell: bash
         run: |
@@ -104,7 +104,7 @@ jobs:
           sed 's/@CONFIG_@/CONFIG_/g' "$kconfig_bin/kconfig-tweak.in" > "$kconfig_bin/kconfig-tweak"
           chmod +x "$kconfig_bin/kconfig-tweak"
           echo "$kconfig_bin" >> "$GITHUB_PATH"
-          python -m pip install kconfiglib==14.1.0 lief==0.17.6
+          python -m pip install -c tools/build/nuttx/python-constraints.txt kconfiglib lief==0.17.6
           rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
       - name: Check the native build tools and fetch TLS
         run: |

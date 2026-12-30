@@ -139,7 +139,7 @@ jobs:
           rustup toolchain install nightly-2026-11-26 --profile minimal --component rust-src
           bash .github/scripts/install-ubuntu-packages.sh gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi bison flex gperf kconfig-frontends genromfs xxd libncurses-dev build-essential ninja-build pkg-config libglib2.0-dev libpixman-1-dev libfdt-dev zlib1g-dev
           python3 -m venv target/owner-venv
-          target/owner-venv/bin/pip install kconfiglib==14.1.0 pyelftools==0.32 distlib==0.3.8
+          target/owner-venv/bin/pip install -c tools/build/nuttx/python-constraints.txt kconfiglib pyelftools==0.32 distlib==0.3.8
           echo "$GITHUB_WORKSPACE/target/owner-venv/bin" >> "$GITHUB_PATH"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -210,7 +210,7 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal
           bash .github/scripts/install-ubuntu-packages.sh bison flex gperf kconfig-frontends genromfs xxd cmake ninja-build device-tree-compiler libncurses-dev zlib1g-dev
           python3 -m venv target/mpsc-venv
-          target/mpsc-venv/bin/pip install kconfiglib==14.1.0 esptool==4.8.1 pyelftools==0.32
+          target/mpsc-venv/bin/pip install -c tools/build/nuttx/python-constraints.txt kconfiglib esptool pyelftools==0.32
           echo "$GITHUB_WORKSPACE/target/mpsc-venv/bin" >> "$GITHUB_PATH"
       - name: Fetch exact official Zephyr source and board module revisions
         run: |
@@ -242,9 +242,9 @@ jobs:
               if actual != revision:
                   raise SystemExit('wrong checkout: ' + name)
           PY
-          target/mpsc-venv/bin/pip install \
+          target/mpsc-venv/bin/pip install -c tools/build/nuttx/python-constraints.txt \
             -r target/mpsc-zephyr-sources/zephyr/scripts/requirements-base.txt \
-            pyelftools==0.32 kconfiglib==14.1.0 esptool==4.8.1
+            pyelftools==0.32 kconfiglib esptool
           target/mpsc-venv/bin/pip freeze > target/mpsc-python-resolved.txt
       - name: Install the distinct pinned Zephyr ESP image tool
         if: matrix.board == 'esp32s3'
@@ -258,7 +258,8 @@ jobs:
         if: matrix.board == 'esp32s3'
         with:
           path: target/qemu-tools/*.tar.xz
-          key: qemu-linux-x64-9.2.2-20261109-gcc16.2-20261109-rust1.100.0.0-v1
+          key: qemu-linux-x64-${{ hashFiles('tools/install-qemu-tools.sh') }}
+          restore-keys: qemu-linux-x64-
       - name: Install pinned Xtensa tools
         if: matrix.board == 'esp32s3'
         run: |
