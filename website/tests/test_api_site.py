@@ -50,7 +50,11 @@ class ApiSiteTests(unittest.TestCase):
                     ('src/demo/lib.rs.html', '../../index.html', '../../../guide/start-here/'),
                 ]:
                     content = (self.out / 'api' / name).read_text()
-                    self.assertIn(f'href="{home}">NXRS API reference</a>', content)
+                    mark = guide.removesuffix('guide/start-here/') + 'assets/docs/assets/nxrs-mark.svg'
+                    self.assertIn(f'href="{home}"><img src="{mark}" alt="" width="20" height="20">NXRS API reference</a>', content)
+                    self.assertIn(f'<link rel="icon" type="image/svg+xml" href="{mark}">', content)
+                    self.assertNotIn('href="rustdoc.svg"', content)
+                    self.assertNotIn('href="rustdoc.png"', content)
                     self.assertIn(f'href="{guide}">User guide</a>', content)
                 search = json.loads((self.out / 'search.json').read_text())
                 libraries = [item for item in search if item['section'] == 'Rust API']

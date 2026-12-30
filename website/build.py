@@ -66,8 +66,10 @@ def api_navigation(content: str, relative: str) -> str:
     depth = len(Path(relative).parts) - 1
     api_home = '../' * depth + 'index.html'
     site_home = '../' * (depth + 1)
+    mark = f'{site_home}assets/docs/assets/nxrs-mark.svg'
     navigation = (f'<nav class="nxrs-api-nav" aria-label="NXRS documentation">'
-                  f'<a href="{api_home}">NXRS API reference</a>'
+                  f'<a href="{api_home}"><img src="{mark}" alt="" width="20" height="20">'
+                  'NXRS API reference</a>'
                   f'<a href="{site_home}guide/start-here/">User guide</a></nav>')
     content, count = re.subn(r'(<(?:main|section)\b[^>]*\bid="main-content"[^>]*>)',
                              lambda match: match[0] + navigation, content, count=1)
@@ -81,7 +83,9 @@ def api_navigation(content: str, relative: str) -> str:
     stylesheet = f'<link rel="stylesheet" href="{site_home}assets/rust-api.css">'
     if '</head>' not in content:
         raise ValueError(f'rustdoc page has no head: {relative}')
-    return content.replace('</head>', stylesheet + '</head>', 1)
+    content = re.sub(r'<link rel="(?:alternate )?icon"[^>]*>', '', content)
+    favicon = f'<link rel="icon" type="image/svg+xml" href="{mark}">'
+    return content.replace('</head>', stylesheet + favicon + '</head>', 1)
 
 
 def api_implementor_hooks(content: str, relative: str, files: dict) -> tuple[str, list[dict]]:
@@ -189,7 +193,7 @@ class Site:
                     raise ValueError(f'linked media: {path}')
                 source = path.relative_to(self.root).as_posix()
                 self.media[source] = 'assets/' + source
-        for name in ('nxrs-logo.png', 'nxrs-architecture.svg'):
+        for name in ('nxrs-logo.svg', 'nxrs-mark.svg', 'nxrs-architecture.svg'):
             if f'docs/assets/{name}' not in self.media:
                 raise ValueError(f'missing approved artwork: {name}')
 
@@ -383,7 +387,8 @@ class Site:
         remaining_references = [page for name, page in reference_by_name.items() if name not in grouped_names]
         shared = dict(config=self.config, url=self.url, guides=guides,
                       reference_groups=reference_groups, remaining_references=remaining_references,
-                      revision=self.revision, logo=self.url(self.media['docs/assets/nxrs-logo.png']),
+                      revision=self.revision, logo=self.url(self.media['docs/assets/nxrs-logo.svg']),
+                      mark=self.url(self.media['docs/assets/nxrs-mark.svg']),
                       has_api=bool(self.api_manifest))
         template = self.env.get_template('layout.html')
 

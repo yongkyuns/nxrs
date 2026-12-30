@@ -1,11 +1,20 @@
-# Architecture artwork
+# Project artwork
 
 The website and engineering references share one set of editable SVG diagrams.
 They use the approved overview's rounded containers, muted blue/orange accents,
 light and dark palettes, and short labels. Each figure explains one relationship;
 its caption states the relevant scope.
 
-## Regenerate or verify
+## Project logo
+
+The [Rotor mark](nxrs-mark.svg) and [NXRS wordmark](nxrs-logo.svg) use six identical triangular modules. Regenerate or verify both light/dark-aware SVGs from the same source.
+
+```sh
+node docs/assets/render-brand.mjs
+node docs/assets/render-brand.mjs --check
+```
+
+## Regenerate or verify diagrams
 
 From the repository root, with Node.js installed:
 

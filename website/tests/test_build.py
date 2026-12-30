@@ -25,7 +25,7 @@ class WebsiteBuildTests(unittest.TestCase):
         (self.root / 'website/guide/start.md').write_text('# Start\n\n[Reference](../../docs/a.md#same)\n\n`std::thread` and shutdown.')
         (self.root / 'docs/a.md').write_text('# Reference\n\n## Same\n\nText.\n\n## Same\n\nMore text.\n\n|a|b|\n|-|-|\n|1|2|\n')
         (self.root / 'app/demo/main.rs').write_text('fn main() {}')
-        for name in ['nxrs-logo.png', 'nxrs-architecture.svg']:
+        for name in ['nxrs-logo.svg', 'nxrs-mark.svg', 'nxrs-architecture.svg']:
             (self.root / 'docs/assets' / name).write_bytes(b'fixture media; not a rendered image')
         self.out = Path(self.temp.name) / 'output'
 
@@ -78,7 +78,7 @@ class WebsiteBuildTests(unittest.TestCase):
 
     def test_media_paths_keep_base_prefix(self):
         site = build.Site(self.root, '/preview/'); site.discover()
-        self.assertEqual(site.resolve('assets/nxrs-logo.png', 'docs/a.md', True), '/preview/assets/docs/assets/nxrs-logo.png')
+        self.assertEqual(site.resolve('assets/nxrs-logo.svg', 'docs/a.md', True), '/preview/assets/docs/assets/nxrs-logo.svg')
 
     def test_root_base_and_search_index(self):
         build.Site(self.root, '/').build(self.out)
@@ -140,15 +140,15 @@ class WebsiteBuildTests(unittest.TestCase):
         with self.assertRaises(ValueError): build.Site(self.root).resolve('../../../secret', 'docs/a.md')
 
     def test_missing_approved_artwork_fails(self):
-        (self.root / 'docs/assets/nxrs-logo.png').unlink()
+        (self.root / 'docs/assets/nxrs-logo.svg').unlink()
         with self.assertRaises(ValueError): build.Site(self.root).build(self.out)
 
     def test_html_links_and_srcset(self):
-        (self.root / 'docs/a.md').write_text('# A\n\n<picture><source srcset="assets/nxrs-logo.png"><img src="assets/nxrs-logo.png" alt="Logo"></picture>')
+        (self.root / 'docs/a.md').write_text('# A\n\n<picture><source srcset="assets/nxrs-logo.svg"><img src="assets/nxrs-logo.svg" alt="Logo"></picture>')
         build.Site(self.root).build(self.out)
         text = (self.out / 'reference/a/index.html').read_text()
-        self.assertIn('srcset="/nxrs/assets/docs/assets/nxrs-logo.png"', text)
-        self.assertIn('src="/nxrs/assets/docs/assets/nxrs-logo.png"', text)
+        self.assertIn('srcset="/nxrs/assets/docs/assets/nxrs-logo.svg"', text)
+        self.assertIn('src="/nxrs/assets/docs/assets/nxrs-logo.svg"', text)
 
 
 if __name__ == '__main__': unittest.main()

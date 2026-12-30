@@ -708,6 +708,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             assert 'fusion' not in page.locator('main').inner_text().lower()
             assert page.locator('iframe').count() == 0
             assert page.locator('.brand img').evaluate('(img) => img.complete && img.naturalWidth > 0')
+            expect(page.locator('.brand img')).to_have_attribute('src', prefix + 'assets/docs/assets/nxrs-logo.svg')
+            expect(page.locator('link[rel="icon"]')).to_have_attribute('href', prefix + 'assets/docs/assets/nxrs-mark.svg')
             page.screenshot(path=str(output / 'home-light.png'), full_page=True)
             report['checks'].append('general-purpose homepage, introductory status and approved artwork')
 

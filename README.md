@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="docs/assets/nxrs-logo.png" alt="NXRS" width="360">
+  <img src="docs/assets/nxrs-logo.svg" alt="NXRS" width="320">
 </h1>
 
 <p align="center">
