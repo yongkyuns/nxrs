@@ -1,6 +1,6 @@
 # Your first application
 
-Before you add a board or a device driver, get the smallest piece of your firmware working in ordinary Cargo. Create an independent Cargo package, run a greeting on your computer, and build the same program for NuttX.
+Before you add a board or a device driver, get the smallest piece of your firmware working in ordinary Cargo. Create an independent Cargo package, run a greeting on your computer, and build the same program for an embedded target.
 
 Complete the [host setup](getting-started.md), including the Cargo subcommand installation. Start in the NXRS checkout to create your application, then work directly in its own directory.
 

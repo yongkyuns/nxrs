@@ -158,7 +158,7 @@ function cover(p) {
 function diagram(p) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="650" viewBox="0 0 800 650" role="img" aria-labelledby="title description">
   <title id="title">NXRS architecture</title>
-  <desc id="description">Profiles select devices, resources and configuration at build time. Possible runtime calls connect Rust applications, services, capability HALs and chip drivers through their interfaces. Standard Rust APIs reach NuttX through libc. Peripheral adapters use native device controls. NuttX owns the scheduler, POSIX-oriented interfaces, virtual filesystem and board support on the MCU.</desc>
+  <desc id="description">Profiles select devices, resources and configuration at build time. Possible runtime calls connect Rust applications, services, capability HALs and chip drivers through their interfaces. Standard Rust APIs use the target operating system. Peripheral adapters use native device controls. The operating system and board support provide scheduling, I/O and device resources on the target hardware.</desc>
 ${definitions(p, 18)}
 
   <rect width="800" height="650" rx="18" fill="${p.canvas}"/>
@@ -187,11 +187,11 @@ ${definitions(p, 18)}
   ${card({ id: 'W', x: 456, y: 312, w: 300, h: 84, title: 'Peripheral adapters', subtitle: 'Native device controls', accent: p.orange, size: 22 })}
 
   ${edge('R', 'N', 'M194 396 V456')}
-  <text x="208" y="429" class="edge-label">C/POSIX via libc</text>
+  <text x="208" y="429" class="edge-label">Native OS APIs</text>
   ${edge('W', 'N', 'M606 396 V456')}
-  ${card({ id: 'N', x: 116, y: 458, w: 568, h: 86, title: 'NuttX', subtitle: 'Scheduler · POSIX APIs · VFS · BSP', size: 25 })}
+  ${card({ id: 'N', x: 116, y: 458, w: 568, h: 86, title: 'Target operating system', subtitle: 'Scheduler · I/O · device resources', size: 25 })}
   ${edge('N', 'M', 'M400 544 V582')}
-  ${card({ id: 'M', x: 248, y: 584, w: 304, h: 48, title: 'Embedded MCU', size: 20 })}
+  ${card({ id: 'M', x: 248, y: 584, w: 304, h: 48, title: 'Target hardware', size: 20 })}
 </svg>
 `;
 }

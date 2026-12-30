@@ -1,4 +1,5 @@
 """Check introductory project labeling and preserve existing reader links."""
+import json
 from pathlib import Path
 import re
 import unittest
@@ -22,6 +23,18 @@ class WordingTests(unittest.TestCase):
         for element in ('header', 'footer'):
             for content in re.findall(rf'<{element}\b[^>]*>(.*?)</{element}>', layout, re.S):
                 self.assertNotRegex(content, r'(?i)\bexperiment(?:al)?\b')
+
+    def test_project_identity_is_independent_of_target_os(self):
+        readme = (ROOT / 'README.md').read_text().split('## Getting started', 1)[0]
+        layout = (ROOT / 'website/layout.html').read_text()
+        headline = re.search(r'<h1 id="project-title">(.*?)</h1>', layout, re.S).group(1)
+        lead = re.search(r'<p class="lead">(.*?)</p>', layout, re.S).group(1)
+        footer = re.search(r'<footer\b[^>]*>(.*?)</footer>', layout, re.S).group(1)
+        description = json.loads((ROOT / 'website/site.json').read_text())['description']
+        for identity in (readme, headline, lead, footer, description):
+            self.assertNotRegex(identity, r'(?i)\bnuttx\b')
+        for identity in (readme, lead, footer, description):
+            self.assertIn('independent', identity.lower())
 
     def test_existing_camera_fragment_remains_available(self):
         examples = (ROOT / 'website/guide/examples.md').read_text()

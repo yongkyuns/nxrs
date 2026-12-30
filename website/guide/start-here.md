@@ -13,7 +13,7 @@ The host steps work on Linux, macOS, and Windows. The QEMU walkthrough uses Ubun
 ## Choose your next task
 
 <div class="path-grid">
-  <a href="overview.md"><strong>Understand the architecture</strong><p>Understand NuttX, Rust std, device ownership and reusable services.</p></a>
+  <a href="overview.md"><strong>Understand the architecture</strong><p>Understand Rust std, runtime boundaries, device ownership and reusable services.</p></a>
   <a href="status.md"><strong>Choose a target</strong><p>Check supported platform families and which capabilities have been exercised.</p></a>
   <a href="services.md#designing-an-application"><strong>Design an application</strong><p>Set component boundaries, communication contracts and shutdown behavior.</p></a>
   <a href="profiles.md#configure-nuttx"><strong>Configure firmware</strong><p>Inspect native settings and select a profile for your product.</p></a>

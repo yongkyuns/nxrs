@@ -695,7 +695,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             page = context.new_page()
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(url, wait_until='networkidle')
-            expect(page.locator('h1')).to_have_text('Rust firmware on NuttX')
+            expect(page.locator('h1')).to_have_text('Embedded firmware in Rust')
             expect(page.locator('.lead')).to_contain_text('experimental')
             assert page.locator('body').inner_text().lower().count('experimental') == 1
             expect(page.locator('.project-message').get_by_role('link', name='Get started')).to_have_attribute('href', prefix + 'guide/getting-started/')

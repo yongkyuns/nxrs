@@ -1,6 +1,6 @@
 # Documentation structure and writing
 
-The public introduction describes NXRS as a general-purpose Rust firmware development environment built on NuttX. NuttX remains the RTOS. Explain the implementation directly; keep the project-status label in the opening description rather than repeating it throughout the guide.
+Introduce NXRS as an independent, general-purpose development environment for portable Rust firmware. Use project-neutral language in the homepage, titles, shared footer, metadata and overview diagrams. Name the selected operating system where readers need to understand a target, implementation, prerequisite or measured result. Current embedded boards use Apache NuttX as their RTOS. Keep the project-status label in the opening description.
 
 ## Main learning path
 

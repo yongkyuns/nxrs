@@ -404,7 +404,7 @@ class Site:
                               content=content, toc=toc or [], source_url=self.github(source) if source else '',
                               related_guide=related_guide), encoding='utf-8')
 
-        emit('', 'Rust firmware on NuttX', 'home')
+        emit('', 'Embedded firmware in Rust', 'home')
         emit('reference/', 'Engineering reference', 'reference-index')
         for page in self.pages.values():
             content, toc = self.render(page)

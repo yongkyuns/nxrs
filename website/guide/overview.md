@@ -1,11 +1,11 @@
 # Architecture overview
 
-NXRS applications are ordinary Rust programs running above NuttX. A controller may write a file through Rust `std::fs`, switch an output through a portable capability, and run its independent workers on the NuttX scheduler. The boundaries determine which code can move to a different board and which resources need target-specific setup.
+NXRS applications are ordinary Rust programs using the resources of their selected operating system. A controller may write a file through Rust `std::fs`, switch an output through a portable capability, and start independent workers through `std::thread`. The boundaries determine which code can move to a different board and which resources need target-specific setup.
 
 This chapter explains the application, operating-system and hardware contracts, and follows representative operations from Rust to the device. Profiles select concrete bindings at build time. Runtime behavior and resource ownership remain explicit in Rust.
 
 <figure class="architecture-art">
-  <a href="../../docs/assets/nxrs-architecture.svg" aria-label="View architecture diagram at full size"><img src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral access both use the NuttX foundation." width="800" height="650" loading="lazy"></a>
+  <a href="../../docs/assets/nxrs-architecture.svg" aria-label="View architecture diagram at full size"><img src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral adapters use the target operating system." width="800" height="650" loading="lazy"></a>
   <figcaption>Profiles select device bindings and native configuration. Solid arrows show possible runtime calls through standard Rust APIs and device interfaces.</figcaption>
 </figure>
 
@@ -17,7 +17,7 @@ This chapter explains the application, operating-system and hardware contracts, 
 
 ## Why NXRS?
 
-NXRS keeps reusable behavior in Rust and uses NuttX for scheduling, native interfaces and hardware support. Profiles choose supported hardware while the application owns startup, policy and shutdown.
+NXRS keeps reusable behavior in Rust and delegates scheduling, native interfaces and hardware support to the selected platform. Profiles choose supported hardware while the application owns startup, policy and shutdown.
 
 <span id="why-nxrs-design-choices-and-their-costs"></span>
 
@@ -30,7 +30,7 @@ NXRS keeps reusable behavior in Rust and uses NuttX for scheduling, native inter
 | Explicit workers and bounded messages | Trace ownership, progress and overload; budget stacks and queue storage |
 | Private native bindings | Localize ABI changes; test callback lifetime and native cleanup |
 
-NXRS requires enough memory for the selected NuttX configuration and workload. [Execution models and tradeoffs](design-tradeoffs.md) compares the approach with native RTOS development and cooperative Rust tasks, including measured timing and memory costs. [Current status](status.md) identifies tested environments.
+NXRS requires enough memory for the selected target configuration and workload. [Execution models and tradeoffs](design-tradeoffs.md) compares the approach with native RTOS development and cooperative Rust tasks, including measured timing and memory costs. [Current status](status.md) identifies tested environments.
 
 <span id="why-nxrs-what-portability-promises"></span>
 
@@ -39,6 +39,8 @@ NXRS requires enough memory for the selected NuttX configuration and workload. [
 An application depends on a typed capability contract. A selected profile supplies a supported implementation, and an absent optional device reports unavailable. Mock and simulation profiles are explicit. See [Required and optional devices](profiles.md#required-and-optional-devices).
 
 ## NuttX and Rust std
+
+Current embedded board targets use [Apache NuttX](https://nuttx.apache.org/) as their real-time operating system. NXRS is maintained independently of the Apache NuttX project. Host targets use their native operating systems.
 
 NuttX provides the C library, POSIX interfaces, scheduler, and board support.
 Rust `std` compiled for NuttX exposes familiar Rust APIs above that foundation.
@@ -64,7 +66,7 @@ The kernel remains responsible for scheduling OS threads, blocking on native rea
 | Device driver | Implement a device's protocol | Register access, packet parsing and physical-unit conversion |
 | Resource adapter | Expose an OS resource or peripheral bus to Rust | An I²C transaction through a registered controller |
 | Platform profile | Select hardware bindings and build configuration | Board, devices, buses, aliases and supported pin choices |
-| NuttX BSP | Initialize and register native hardware resources | Controller startup and the device node it exposes |
+| Board support package (BSP) | Initialize and register native hardware resources | Controller startup and the device node it exposes |
 
 The arrows show possible runtime calls. Applications and services use portable capability interfaces. A sensor HAL calls the device contract supplied by the catalogue and owns acquisition and the native resource lifetime. A reusable chip protocol consumes bus traits. Cargo selects the concrete implementation through the profile and catalogue.
 
@@ -77,13 +79,13 @@ A synchronous output can be a small object. Streaming acquisition may need a ses
 ## Follow common operations through the system
 
 Use ordinary Rust APIs when the operation is a socket send, a file read or
-write, or a thread start. Rust `std` and NuttX take care of the native calls
-and operating-system resources. Use a HAL when the operation has a
+write, or a thread start. Rust `std` uses the selected operating system for
+native calls and resources. Use a HAL when the operation has a
 device-specific contract, like sampling motion or switching a board LED.
 
 The paths below show what happens behind each interface. The application
-chooses what to do with data and errors. The selected profile and NuttX
-supply the hardware and OS resources it can use. The native calls are subject to
+chooses what to do with data and errors. The following worked paths use the current embedded runtime to show how
+the selected profile and operating system supply the hardware and resources. The native calls are subject to
 the selected target’s readiness, scheduling and resource limits.
 
 <figure class="architecture-art architecture-art--detail">
