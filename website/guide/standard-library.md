@@ -25,14 +25,14 @@ Use `thread::Builder` when you need a name or explicit stack allocation. Keep th
 [Services and concurrency](services.md) contains a complete, small example. The existing `std-demo` recipes also cover full and disconnected queues, ownership transfer, condition-variable waits, and deadline-based timeouts:
 
 ```sh
-cargo run --locked -p nxrs-std-demo -- --case channels
-cargo run --locked -p nxrs-std-demo -- --case synchronization
-cargo run --locked -p nxrs-std-demo -- --case deadlines
+cargo run -p nxrs-std-demo -- --case channels
+cargo run -p nxrs-std-demo -- --case synchronization
+cargo run -p nxrs-std-demo -- --case deadlines
 ```
 
 Each invocation reports `STD_DEMO case=<name> status=pass` and ends with `STD_DEMO PASS cases=1`. The [recipe source](../../app/std-demo/src/concurrency.rs) shows the assertions and cleanup behind the result.
 
-The entry-task stack configured in firmware metadata and a worker's `thread::Builder::stack_size` are separate allocations. Keep both in the memory budget. A thread name helps diagnostics; `std::thread` itself does not provide a portable priority-setting API. Target scheduling support belongs below reusable behavior, and its effect needs target measurements.
+The entry-task stack and a worker's `thread::Builder::stack_size` are separate allocations. Keep both in the memory budget. A thread name helps diagnostics; `std::thread` itself does not provide a portable priority-setting API. Target scheduling support belongs below reusable behavior, and its effect needs target measurements.
 
 ### Deadlines and waiting
 
@@ -45,9 +45,9 @@ Use condition variables with a predicate checked under the same mutex. Decide ho
 Use fixed arrays for fixed-size data and preallocate collections when you know the bound. Include retained buffers and payload allocations in the memory budget.
 
 ```sh
-cargo run --locked -p nxrs-std-demo -- --case fixed
-cargo run --locked -p nxrs-std-demo -- --case vec
-cargo run --locked -p nxrs-std-demo -- --case maps
+cargo run -p nxrs-std-demo -- --case fixed
+cargo run -p nxrs-std-demo -- --case vec
+cargo run -p nxrs-std-demo -- --case maps
 ```
 
 [Performance and memory](performance.md) describes image size, thread stacks, heap use, and communication measurements.
@@ -57,8 +57,8 @@ cargo run --locked -p nxrs-std-demo -- --case maps
 Use an owned value when work crosses a thread boundary. For a large payload, decide whether to move an existing allocation or use a bounded, reusable buffer pool. Small copied messages often need no additional abstraction. The `ownership` and `queues` recipes provide further exercises:
 
 ```sh
-cargo run --locked -p nxrs-std-demo -- --case ownership
-cargo run --locked -p nxrs-std-demo -- --case queues
+cargo run -p nxrs-std-demo -- --case ownership
+cargo run -p nxrs-std-demo -- --case queues
 ```
 
 ## Files and networking
@@ -120,7 +120,7 @@ The loopback fixture uses `std::net::UdpSocket` directly. It checks datagram
 contents, timeout and nonblocking behavior, and release of the bound port.
 
 ```sh
-cargo run --locked -p nxrs-std-udp -- pass
+cargo run -p nxrs-std-udp -- pass
 ```
 
 The command succeeds when it prints `NXRS_UDP_REPORT` and exits with status 0. The report records the loopback checks. Run the [target qualification](../../tests/nuttx-std/udp/README.md) to exercise sockets inside NuttX.
@@ -246,7 +246,7 @@ Choose the contract intentionally. Do not treat queue admission as a committed f
 #### Try the storage tests
 
 ```sh
-cargo test --locked -p nxrs-media-recording --features recording
+cargo test -p nxrs-media-recording --features recording
 ```
 
 These host tests check actual committed records, queue limits, flush barriers, writer failures and explicit joining. They exercise the software path without requiring a hardware profile. Physical flash behavior and power-loss recovery need separate device tests.

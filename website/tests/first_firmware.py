@@ -181,7 +181,7 @@ def main() -> None:
     previous_image = None
     try:
         with tempfile.TemporaryDirectory(prefix='nxrs-first-firmware-') as directory:
-            project = Path(directory) / 'my-firmware'
+            project = Path(directory) / 'hello'
             create_project(project, env)
             report['application_manifest'] = str(project / 'Cargo.toml')
             report['manifest_sha256'] = digest(project / 'Cargo.toml')

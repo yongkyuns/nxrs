@@ -14,7 +14,7 @@ The [controller package](../examples/controller/) is a standalone Cargo workspac
 
 <!-- tutorial:controller-host -->
 ```sh
-NXRS_PLATFORM=mock cargo run --locked --manifest-path website/examples/controller/Cargo.toml --bin controller
+NXRS_PLATFORM=mock cargo run --manifest-path website/examples/controller/Cargo.toml
 ```
 
 After Cargo's build messages, the program prints:
@@ -37,7 +37,7 @@ Startup validates LED index `0` and requests it off before starting the worker. 
 Supply positional arguments after Cargo's `--`:
 
 ```sh
-NXRS_PLATFORM=mock cargo run --locked --manifest-path website/examples/controller/Cargo.toml --bin controller -- on status off stop
+NXRS_PLATFORM=mock cargo run --manifest-path website/examples/controller/Cargo.toml -- on status off stop
 ```
 
 This produces the same five application lines. `stop` must be the final argument; reaching the end of the arguments also stops the application. The program runs a finite sequence and returns to your shell.
@@ -52,7 +52,7 @@ This produces the same five application lines. `stop` must be the final argument
 Try an invalid command after a valid one:
 
 ```sh
-NXRS_PLATFORM=mock cargo run --locked --manifest-path website/examples/controller/Cargo.toml --bin controller -- on invalid
+NXRS_PLATFORM=mock cargo run --manifest-path website/examples/controller/Cargo.toml -- on invalid
 ```
 
 This intentionally exits with status `1`. The application prints `ready: off`, `on: on` and `stopped: off`, and reports the unknown command on standard error. Input is checked as the sequence executes: the earlier `on` command has already completed. Cleanup still runs after that input error.
@@ -365,7 +365,7 @@ Run the example's host tests with the same explicit binding:
 
 <!-- tutorial:controller-test -->
 ```sh
-NXRS_PLATFORM=mock cargo test --locked --manifest-path website/examples/controller/Cargo.toml
+NXRS_PLATFORM=mock cargo test --manifest-path website/examples/controller/Cargo.toml
 ```
 
 The [behavior tests](../examples/controller/tests/behaviour.rs) inject controlled implementations of the existing `Led` trait. They can pause an output operation or return an error at a chosen point without depending on timing guesses or a physical device.

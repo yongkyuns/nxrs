@@ -212,7 +212,7 @@ Source and detailed contracts: [messaging](../../shared/messaging/src/lib.rs), [
 Generate local Rust documentation for the messaging library from the NXRS checkout.
 
 ```sh
-cargo doc --locked -p nxrs-messaging --no-deps
+cargo doc -p nxrs-messaging --no-deps
 ```
 
 Cargo reports the output location. The [published API catalog](../api.md#coverage-and-features) lists the additional features used for each documented package. Follow the component’s build instructions when you need docs for a target-specific provider.

@@ -386,7 +386,7 @@ For a quicker compile-time check, the existing
 compiles the four generated configurations on macOS or Linux without emulation.
 
 ```sh
-cargo test --locked -p nxrs-build --test imu_profile_freshness
+cargo test -p nxrs-build --test imu_profile_freshness
 ```
 
 For actual board changes, follow the

@@ -21,8 +21,8 @@ PROFILE = ROOT / 'tests/profiles/esp32s3-qemu-led-mock.toml'
 IMAGE = ROOT / 'target/build/controller-esp32s3_qemu_led_mock/nuttx/nuttx.merged.bin'
 REPORT = ROOT / 'target/controller-tutorial'
 MANIFEST = 'website/examples/controller/Cargo.toml'
-HOST = ['cargo', 'run', '--locked', '--manifest-path', MANIFEST, '--bin', 'controller']
-TEST = ['cargo', 'test', '--locked', '--manifest-path', MANIFEST]
+HOST = ['cargo', 'run', '--manifest-path', MANIFEST]
+TEST = ['cargo', 'test', '--manifest-path', MANIFEST]
 BUILD = ['cargo', 'nxrs', 'build', '--manifest-path', MANIFEST,
          '--target', 'esp32s3_qemu_led_mock']
 DEFAULT_OUTPUT = ['ready: off', 'on: on', 'status: on', 'off: off', 'stopped: off']
@@ -119,8 +119,11 @@ def check_host_response(result: subprocess.CompletedProcess[str], expected: list
 
 def host_checks(env: dict[str, str]) -> list[dict]:
     mock_env = dict(env, NXRS_PLATFORM='mock')
-    invoke(guide_command('controller-test', TEST, mock=True), mock_env).check_returncode()
+    test_args = guide_command('controller-test', TEST, mock=True)
+    test_args.insert(2, '--locked')
+    invoke(test_args, mock_env).check_returncode()
     args = guide_command('controller-host', HOST, mock=True)
+    args.insert(2, '--locked')
     cases = [
         ('default', [], DEFAULT_OUTPUT, 0, None),
         ('explicit-stop', ['on', 'status', 'stop'], STOP_OUTPUT, 0, None),

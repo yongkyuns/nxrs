@@ -21,11 +21,9 @@ if os.name == 'posix':
 class SourceWorkflowTests(unittest.TestCase):
     def test_create_command_is_cargo_new_not_binary_copy(self):
         with tempfile.TemporaryDirectory() as directory:
-            project = Path(directory).resolve() / 'my-firmware'
+            project = Path(directory).resolve() / 'hello'
             args = command('first-application.md', 'create', project)
-            self.assertEqual(args[:2], ['cargo', 'new'])
-            self.assertIn('--bin', args)
-            self.assertEqual(Path(args[-1]), project)
+            self.assertEqual(args, ['cargo', 'new', str(project)])
             with patch('check_examples.run') as invoke:
                 project.mkdir()
                 with self.assertRaises(FileExistsError):
@@ -33,13 +31,14 @@ class SourceWorkflowTests(unittest.TestCase):
                 invoke.assert_not_called()
 
     def test_manifest_and_hello_are_the_published_source(self):
-        manifest = tomllib.loads(block('first-application.md', 'manifest', 'toml'))
         reference = ROOT / 'website/examples/basic-firmware'
-        self.assertEqual(manifest, tomllib.loads((reference / 'Cargo.toml').read_text()))
+        manifest = tomllib.loads((reference / 'Cargo.toml').read_text())
+        self.assertEqual(manifest['package']['name'], 'hello')
+        self.assertNotIn('metadata', manifest['package'])
+        self.assertNotIn('bin', manifest)
         self.assertEqual(block('first-application.md', 'source', 'rust').strip(),
                          (reference / 'src/main.rs').read_text().strip())
         self.assertFalse(manifest.get('dependencies'))
-        self.assertEqual(manifest['package']['metadata']['nxrs']['firmware']['command'], 'hello')
 
     def test_full_worker_matches_tested_source(self):
         reference = (ROOT / 'website/examples/basic-firmware/examples/worker.rs').read_text()
@@ -51,12 +50,13 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertEqual(len({expected for _, _, expected in cases}), 3)
 
     def test_target_command_builds_external_source_without_dry_run(self):
-        project = Path(tempfile.gettempdir()).resolve() / 'my-firmware'
+        project = Path(tempfile.gettempdir()).resolve() / 'hello'
         args = command('firmware.md', 'build', project)
         self.assertEqual(args, ['cargo', 'nxrs', 'build', '--manifest-path',
                                str(project / 'Cargo.toml'), '--target', 'esp32s3_qemu_mock'])
         self.assertNotIn('--dry-run', args)
-        self.assertIn('cargo generate-lockfile', block('first-application.md', 'lock', 'sh'))
+        self.assertEqual(command('first-application.md', 'host', project),
+                         ['cargo', 'run', '--manifest-path', str(project / 'Cargo.toml')])
 
     def test_setup_and_launch_are_explicit(self):
         packages = block('firmware.md', 'packages', 'sh').splitlines()

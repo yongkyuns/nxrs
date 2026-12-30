@@ -31,11 +31,11 @@ Complete the [host setup](getting-started.md) and run the commands below from th
 
 ## Basic firmware
 
-The [basic-firmware package](../examples/basic-firmware/) has a normal Rust entry point, an independent Cargo workspace, and NuttX firmware metadata. It is the starting point for [Your first application](first-application.md).
+The [basic-firmware package](../examples/basic-firmware/) has a normal Rust entry point and an independent Cargo workspace. It is the starting point for [Your first application](first-application.md).
 
 ```sh
-cargo run --locked --manifest-path website/examples/basic-firmware/Cargo.toml --bin hello
-cargo run --locked --manifest-path website/examples/basic-firmware/Cargo.toml --example worker
+cargo run --manifest-path website/examples/basic-firmware/Cargo.toml
+cargo run --manifest-path website/examples/basic-firmware/Cargo.toml --example worker
 ```
 
 `hello` prints a greeting. `worker` sends typed commands to a bounded inbox and joins the worker after shutdown. It uses no hardware-specific service or driver.
@@ -51,8 +51,8 @@ The greeting prints `Hello from NXRS`. The worker finishes with `Processed total
 [app/std-demo](../../app/std-demo/) contains collections, ownership, channels, synchronization, and deadline examples:
 
 ```sh
-cargo run --locked -p nxrs-std-demo -- --list
-cargo run --locked -p nxrs-std-demo -- --case channels
+cargo run -p nxrs-std-demo -- --list
+cargo run -p nxrs-std-demo -- --case channels
 ```
 
 The selected channel recipe finishes with `STD_DEMO PASS cases=1`. With no `--case`, the program runs all nine recipes and reports `STD_DEMO PASS cases=9`. Each recipe checks its own result before printing success.
@@ -86,8 +86,8 @@ Use [Standard-library APIs](standard-library.md) to choose APIs for your own cod
 `ao-stress` uses producer threads, bounded worker inboxes, and a collector. Start with the default configuration on the host:
 
 ```sh
-cargo run --locked -p nxrs-ao-stress -- --scenario steady
-cargo run --locked -p nxrs-ao-stress -- --scenario burst --rounds 3
+cargo run -p nxrs-ao-stress -- --scenario steady
+cargo run -p nxrs-ao-stress -- --scenario burst --rounds 3
 ```
 
 The first run ends with `AO_STRESS PASS scenarios=1 rounds=1`; the second ends with `AO_STRESS PASS scenarios=1 rounds=3`. Before that, `AO_RESULT` records report accepted work, losses, latency, owner progress, and shutdown behavior. Exact counts and timings depend on the executing system.
@@ -99,9 +99,9 @@ The stress workload deliberately counts full-queue drops. A passing run verifies
 Run these commands from the NXRS checkout. The camera and storage tests enable software features. The UDP fixture exercises standard-library sockets over host loopback.
 
 ```sh
-cargo test --locked -p nxrs-camera --features replay
-cargo test --locked -p nxrs-media-recording --features recording
-cargo run --locked -p nxrs-std-udp -- pass
+cargo test -p nxrs-camera --features replay
+cargo test -p nxrs-media-recording --features recording
+cargo run -p nxrs-std-udp -- pass
 ```
 
 For file input and output, use the [camera replay](../../hal/camera/README.md) and [recording](../../service/media-recording/README.md) guides. They explain setup, what success means, and how to stop cleanly. The [UDP fixture](../../tests/nuttx-std/udp/README.md) includes the separate NuttX socket test.
@@ -202,7 +202,7 @@ controller runs on the host and in a standalone CoreS3 image; no robot or motor
 connection is required for the compute measurement.
 
 ```sh
-cargo run --locked --release -p nxrs-microduck -- --steps 1500
+cargo run --release -p nxrs-microduck -- --steps 1500
 cargo nxrs build microduck-cores3
 ```
 

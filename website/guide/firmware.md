@@ -2,7 +2,7 @@
 
 Build the `hello` package from [Your first application](first-application.md) and run it at the NuttX shell prompt. Then change the greeting, rebuild, and check that QEMU boots the new image.
 
-The walkthrough uses Ubuntu 24.04 on x86-64 and emulates an ESP32-S3 in QEMU. It needs no physical board. If you finished the host tutorial on another computer, bring the source, manifest, and lockfile to Ubuntu. Place `my-firmware` beside the NXRS checkout so the commands can find `../my-firmware/Cargo.toml`.
+The walkthrough uses Ubuntu 24.04 on x86-64 and emulates an ESP32-S3 in QEMU. It needs no physical board. If you finished the host tutorial on another computer, bring the source, manifest, and lockfile to Ubuntu. Place `hello` beside the NXRS checkout so the commands can find `../hello/Cargo.toml`.
 
 ## Prepare Ubuntu
 
@@ -33,7 +33,7 @@ The build frontend discovers this local tool bundle. Do not source its `environm
 
 <!-- tutorial:build -->
 ```sh
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock
+cargo nxrs build --manifest-path ../hello/Cargo.toml --target esp32s3_qemu_mock
 ```
 
 This compiles the `hello` binary, Rust standard-library integration, and NuttX. The profile supplies the board and operating-system configuration; it does not add hardware dependencies to this standard-library-only application.
@@ -70,11 +70,11 @@ nsh> echo $?
 0
 ```
 
-`hello` is the command registered by your manifest. Run it again to check that the program returns to the shell. Exit QEMU with **Ctrl+A, then X**; this returns to your host Bash shell. `-snapshot` keeps emulator writes out of the built flash image. Networking is disabled for this example.
+`hello` is the shell command NXRS derives from the binary name. Run it again to check that the program returns to the shell. Exit QEMU with **Ctrl+A, then X**; this returns to your host Bash shell. `-snapshot` keeps emulator writes out of the built flash image. Networking is disabled for this example.
 
 ## Edit, rebuild, and run again
 
-Change `../my-firmware/src/main.rs` to:
+Change `../hello/src/main.rs` to:
 
 <!-- tutorial:modified-source -->
 ```rust
@@ -86,7 +86,7 @@ fn main() {
 Run the host command again:
 
 ```sh
-cargo run --locked --manifest-path ../my-firmware/Cargo.toml --bin hello
+cargo run --manifest-path ../hello/Cargo.toml
 ```
 
 Then repeat the **build** and **QEMU** commands above. At `nsh>`, `hello` must now print:
@@ -116,9 +116,9 @@ Then [Build a controller](controller.md) uses a separate source package with the
 | `no such command: nxrs` | Run `cargo nxrs` from the NXRS checkout, where `.cargo/config.toml` defines the alias. |
 | `Linux x86_64 required` | Use an x86-64 Linux environment for the pinned target bundle. |
 | Missing Kconfig tools, compiler, or shared library | Complete both dependency-installation blocks and the tool installer above. Keep the Python environment active. |
-| Manifest or lockfile error | Check `../my-firmware/Cargo.toml` and regenerate its lockfile after editing dependencies. |
+| Manifest or lockfile error | Check `../hello/Cargo.toml` and run the host Cargo command to refresh its lockfile after editing dependencies. |
 | Host compilation unexpectedly uses the target compiler | Open a fresh Bash shell and activate only `target/tutorial-venv`. Use the QEMU environment in the shown subshell. |
-| `hello: command not found` in NSH | Check the manifest's `command`, the completed build, and the exact image path used to boot QEMU. |
+| `hello: command not found` in NSH | Check the binary name, optional command metadata, build result and image path. |
 | Old greeting after rebuilding | Stop the old QEMU process, check the build exit status, and boot the newly built image. |
 | QEMU starts without an NSH prompt | Keep the boot output and consult [Troubleshooting](testing.md#troubleshooting) and the [QEMU reference](../../docs/emulation.md#nuttx-qemu). |
 

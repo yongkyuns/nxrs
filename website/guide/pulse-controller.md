@@ -10,7 +10,7 @@ The [pulse controller package](../examples/pulse-controller/) is the canonical a
 
 <!-- tutorial:controller-host -->
 ```sh
-NXRS_PLATFORM=mock cargo run --locked --manifest-path website/examples/pulse-controller/Cargo.toml --bin controller
+NXRS_PLATFORM=mock cargo run --manifest-path website/examples/pulse-controller/Cargo.toml
 ```
 
 After Cargo's build messages, the default sequence prints:
@@ -29,7 +29,7 @@ Startup acquires the pulse session and establishes stopped output. With no argum
 Allow acquisition to run before inspecting its counters:
 
 ```sh
-NXRS_PLATFORM=mock cargo run --locked --manifest-path website/examples/pulse-controller/Cargo.toml --bin controller -- on wait 300 stats off
+NXRS_PLATFORM=mock cargo run --manifest-path website/examples/pulse-controller/Cargo.toml -- on wait 300 stats off
 ```
 
 `stats` prints `observed`, `rejected`, `processed`, `gaps`, `max_dispatch_us`, `last_interval_us`, `fault`, and `watchdog_fault`. The counts and times vary between runs. A successful observation run has `processed > 0`, consistent counts and both fault fields `none`, followed by `off: off` and `stopped: off`. The mock exercises delivery and ownership; its timer does not establish physical pulse accuracy.
@@ -270,7 +270,7 @@ A successful cross-build or historical native peripheral run does not qualify th
 
 <!-- tutorial:controller-test -->
 ```sh
-NXRS_PLATFORM=mock cargo test --locked --manifest-path website/examples/pulse-controller/Cargo.toml
+NXRS_PLATFORM=mock cargo test --manifest-path website/examples/pulse-controller/Cargo.toml
 ```
 
 Controlled session fixtures cover full admission, dropped replies, retained faults under saturation, failed output changes, failed shutdown and repeated lifetimes. The console tests cover bounded lines. The guide runner also exercises invalid input followed by successful reacquisition:

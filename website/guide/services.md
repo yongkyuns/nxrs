@@ -52,7 +52,7 @@ The owner handles one event at a time. Calls within a handler remain synchronous
 
 ## Run the worker in your application
 
-Replace `../my-firmware/src/main.rs` from [Your first application](first-application.md) with this complete program:
+Replace `../hello/src/main.rs` from [Your first application](first-application.md) with this complete program:
 
 <!-- tutorial:worker-source -->
 ```rust
@@ -106,13 +106,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 Keep your manifest unchanged. From the NXRS checkout, run the program on your computer.
 
 ```sh
-cargo run --locked --manifest-path ../my-firmware/Cargo.toml --bin hello
+cargo run --manifest-path ../hello/Cargo.toml
 ```
 
 You should see `Processed total: 6`. To run the same worker on NuttX, complete the [target setup](firmware.md#prepare-ubuntu) and build it from the checkout.
 
 ```sh
-cargo nxrs build --manifest-path ../my-firmware/Cargo.toml --target esp32s3_qemu_mock
+cargo nxrs build --manifest-path ../hello/Cargo.toml --target esp32s3_qemu_mock
 ```
 
 Start QEMU with the command in [Building for NuttX](firmware.md#boot-qemu). The binary and shell command remain `hello`, but now execute the worker:
@@ -131,7 +131,7 @@ Here, blocking `send` runs in top-level orchestration while the worker keeps con
 The checked-in source has tests for stop and disconnect behavior:
 
 ```sh
-cargo test --locked --manifest-path website/examples/basic-firmware/Cargo.toml --all-targets
+cargo test --manifest-path website/examples/basic-firmware/Cargo.toml --all-targets
 ```
 
 The documentation checks ensure this program matches that source. Target CI also compiles it as your application's `src/main.rs` and runs it in NuttX/QEMU.

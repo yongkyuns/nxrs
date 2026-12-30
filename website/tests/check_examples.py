@@ -25,7 +25,7 @@ def block(page: str, tag: str, language: str) -> str:
 
 
 def command(page: str, tag: str, project: Path) -> list[str]:
-    return [part.replace('../my-firmware', str(project.resolve()))
+    return [part.replace('../hello', str(project.resolve()))
             for part in shlex.split(block(page, tag, 'sh'))]
 
 
@@ -52,9 +52,7 @@ def create_project(project: Path, env: dict[str, str]) -> None:
     if project.exists():
         raise FileExistsError(f'refusing to overwrite {project}')
     run(command('first-application.md', 'create', project), ROOT, env)
-    (project / 'Cargo.toml').write_text(block('first-application.md', 'manifest', 'toml'))
     (project / 'src/main.rs').write_text(block('first-application.md', 'source', 'rust'))
-    run(command('first-application.md', 'lock', project), ROOT, env)
 
 
 def phases() -> list[tuple[str, str, str]]:
@@ -69,20 +67,33 @@ def main() -> None:
     env = environment()
     report = {'toolchain': env['RUSTUP_TOOLCHAIN'], 'checks': []}
     quick_start = shlex.split(block('getting-started.md', 'quick-start', 'sh').splitlines()[-1])
+    quick_lock = ROOT / 'website/examples/basic-firmware/Cargo.lock'
+    original_lock = quick_lock.read_bytes()
     if run(quick_start, ROOT, env).strip() != 'Hello from NXRS':
         raise RuntimeError('quick start: unexpected application output')
+    if quick_lock.read_bytes() != original_lock:
+        raise RuntimeError('quick start changed the checked-in lockfile')
     report['checks'].append('documented quick-start greeting')
     with tempfile.TemporaryDirectory(prefix='nxrs-guide-') as directory:
-        project = Path(directory) / 'my-firmware'
+        project = Path(directory) / 'hello'
         create_project(project, env)
+        lockfile = project / 'Cargo.lock'
+        original_lock = None
         for name, source, expected in phases():
             (project / 'src/main.rs').write_text(source)
             output = run(command('first-application.md', 'host', project), ROOT, env)
             if output.strip() != expected:
                 raise RuntimeError(f'{name}: unexpected application output')
+            if original_lock is None:
+                original_lock = lockfile.read_bytes()
+            elif lockfile.read_bytes() != original_lock:
+                raise RuntimeError(f'{name}: unexpected lockfile change')
             report['checks'].append(f'cargo-new source project: {name} host execution')
-        run(command('firmware.md', 'build', project) + ['--dry-run'], ROOT, env)
-        report['checks'].append('external application accepted by NuttX build planner (dry run)')
+        plan = json.loads(run(command('firmware.md', 'build', project) + ['--dry-run'], ROOT, env))
+        entry = plan['deployment']['resource-budgets']['registered-command']
+        if (plan['bin'], plan['command'], entry['priority'], entry['stack-bytes']) != ('hello', 'hello', 100, 32768):
+            raise RuntimeError('NuttX planner did not derive the vanilla Cargo entry defaults')
+        report['checks'].append('external application accepted by NuttX build planner with default entry settings')
 
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',
          str(ROOT / 'website/examples/basic-firmware/Cargo.toml'), '--all-targets'], ROOT, env)

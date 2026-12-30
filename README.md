@@ -29,7 +29,7 @@ Install Git, Rust through rustup, and the native build tools for [Linux, macOS, 
 ```sh
 git clone --depth 1 https://github.com/yongkyuns/nxrs.git
 cd nxrs
-cargo run --locked --manifest-path website/examples/basic-firmware/Cargo.toml --bin hello
+cargo run --manifest-path website/examples/basic-firmware/Cargo.toml
 ```
 
 The program prints `Hello from NXRS`. This example needs no board or target tools. Next, [create your own Cargo package](website/guide/first-application.md) and [boot it in QEMU](website/guide/firmware.md). The QEMU walkthrough uses Ubuntu 24.04 on x86-64.
@@ -75,7 +75,7 @@ Use `cargo nxrs config event_demo-cores3` to search, review, and save settings f
 Basic validation includes host tests, target build and ABI checks, simulator/QEMU execution, and on-board performance and memory evaluations.
 
 ```sh
-cargo test --locked
+cargo test
 python3 tools/check-architecture.py
 ```
 
