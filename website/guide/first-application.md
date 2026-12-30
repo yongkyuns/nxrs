@@ -52,7 +52,7 @@ Cargo uses your host Rust toolchain and creates `Cargo.lock` automatically. Comm
 | `Cargo.toml` | Package name, dependencies and features |
 | `Cargo.lock` | The resolved dependency versions used for reproducible builds |
 
-Keep your package in a separate directory from the NXRS checkout. You can add reusable NXRS components and other Rust libraries as ordinary Cargo dependencies.
+This example uses a separate package so it can live in its own repository. You can also develop within the SDK workspace under `app/`, as shown in the Blinky tutorial. Add reusable NXRS components and other Rust libraries as ordinary Cargo dependencies.
 
 ## Build the same project for NuttX
 

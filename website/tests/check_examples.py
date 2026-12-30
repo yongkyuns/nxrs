@@ -26,7 +26,7 @@ def block(page: str, tag: str, language: str) -> str:
 
 
 def command(page: str, tag: str, project: Path) -> list[str]:
-    return [part.replace(f'../{project.name}', str(project.resolve()))
+    return [str(project.resolve()) if part in (f'../{project.name}', f'app/{project.name}') else part
             for part in shlex.split(block(page, tag, 'sh'))]
 
 
@@ -78,7 +78,7 @@ def blinky_sources() -> tuple[str, str]:
     dependency = checked['dependencies']['nxrs-led']
     if (reference / dependency['path']).resolve() != ROOT / 'hal/led':
         raise ValueError('Blinky reference has the wrong LED dependency')
-    dependency['path'] = '../nxrs/hal/led'
+    dependency['path'] = '../../hal/led'
     if checked != published or source != (reference / 'src/main.rs').read_text():
         raise ValueError('Blinky tutorial differs from the checked-in application')
     return manifest, source
@@ -88,8 +88,9 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     if project.exists():
         raise FileExistsError(f'refusing to overwrite {project}')
     manifest, source = blinky_sources()
+    # Use a temporary detached package to preserve the SDK workspace during tests.
     run(command('blinky.md', 'blinky-create', project), ROOT, env)
-    manifest = manifest.replace('"../nxrs/hal/led"', json.dumps(str(ROOT / 'hal/led')))
+    manifest = manifest.replace('"../../hal/led"', json.dumps(str(ROOT / 'hal/led')))
     (project / 'Cargo.toml').write_text(manifest)
     (project / 'src/main.rs').write_text(source)
 
