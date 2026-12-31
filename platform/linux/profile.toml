@@ -4,6 +4,7 @@ target-os = ["linux"]
 
 [hal]
 timer = "linux"
+syslog = "linux"
 detector = "linux"
 wifi = "linux"
 ble = "linux"

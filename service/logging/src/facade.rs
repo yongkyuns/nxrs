@@ -106,14 +106,14 @@ impl Log for SystemLogger {
         }
         let line = Line::from_record(record);
         if self.native {
-            use os::syslog::Priority;
+            use syslog::Priority;
             let priority = match record.level() {
                 Level::Error => Priority::Error,
                 Level::Warn => Priority::Warning,
                 Level::Info => Priority::Info,
                 Level::Debug | Level::Trace => Priority::Debug,
             };
-            let _ = os::syslog::write(priority, line.as_bytes());
+            let _ = syslog::write(priority, line.as_bytes());
         } else {
             let _ = io::stderr().lock().write_all(line.as_bytes());
         }
@@ -137,10 +137,10 @@ pub fn init(level: LevelFilter) -> io::Result<()> {
             Err(io::ErrorKind::WouldBlock.into())
         };
     }
-    let result = match os::syslog::prepare() {
+    let result = match syslog::prepare() {
         Ok(()) => log::set_logger(&NATIVE).map_err(|_| {
-            let _ = os::syslog::write(
-                os::syslog::Priority::Error,
+            let _ = syslog::write(
+                syslog::Priority::Error,
                 b"syslog: logger already installed\n",
             );
             io::ErrorKind::AlreadyExists.into()

@@ -10,7 +10,3 @@ pub(crate) use super::unbound::clock;
 pub(crate) mod execution;
 #[cfg(not(os_support = "execution"))]
 pub(crate) use super::unbound::execution;
-#[cfg(os_support = "syslog")]
-pub(crate) mod syslog;
-#[cfg(not(os_support = "syslog"))]
-pub(crate) use super::unbound::syslog;

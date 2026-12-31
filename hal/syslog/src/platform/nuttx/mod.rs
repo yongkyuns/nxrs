@@ -1,5 +1,5 @@
 //! One native RAMLOG channel, with a separately owned nonblocking reader.
-use crate::syslog::lease::Lease;
+use crate::lease::Lease;
 use std::{
     fs::File,
     io::{self, Read},
@@ -9,13 +9,13 @@ use std::{
 const DEVICE_PATH: &str = env!("NXRS_SYSLOG_DEVICE");
 
 /// Submit bounded text only with the admitted RAMLOG configuration.
-pub fn write(priority: crate::syslog::Priority, bytes: &[u8]) -> io::Result<()> {
-    crate::unix_syslog::write(priority, bytes)
+pub fn write(priority: crate::Priority, bytes: &[u8]) -> io::Result<()> {
+    crate::unix::write(priority, bytes)
 }
 
 /// Initialize the RAM buffer during setup via a real native message.
 pub fn prepare() -> io::Result<()> {
-    write(crate::syslog::Priority::Info, b"syslog: RAM log online\n")
+    write(crate::Priority::Info, b"syslog: RAM log online\n")
 }
 
 /// The sole reader acquired through this HAL, with an independent native cursor.
@@ -45,7 +45,7 @@ impl Read for Reader {
         if bytes.is_empty() {
             return Ok(0);
         }
-        let len = bytes.len().min(crate::syslog::MAX_READ_LEN);
+        let len = bytes.len().min(crate::MAX_READ_LEN);
         match self.file.read(&mut bytes[..len]) {
             Ok(0) => Err(io::ErrorKind::WouldBlock.into()),
             result => result,

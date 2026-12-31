@@ -18,6 +18,7 @@ nxrs-allocation-probe = { path = "../../allocation-probe" }
 log = "0.4"
 logging = { path = "../../../service/logging", features = ["telemetry"] }
 os = { path = "../../../os", features = ["probe"] }
+syslog = { path = "../../../hal/syslog" }
 text = { path = "../../../shared/text" }
 telemetry = { path = "../../../service/telemetry" }
 

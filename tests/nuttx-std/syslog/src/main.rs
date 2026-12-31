@@ -2,7 +2,7 @@
 use log::LevelFilter;
 use nxrs_allocation_probe::Tracking;
 use os::execution::probe::snapshot;
-use os::syslog::Priority;
+use syslog::Priority;
 use std::alloc::System;
 use std::io::{self, Read};
 use std::sync::mpsc::sync_channel;
@@ -158,7 +158,7 @@ fn concurrent(reader: &mut impl Read) {
                             message[255] = b'\n';
                             ready.send(()).unwrap();
                             peer.recv().unwrap();
-                            os::syslog::write(Priority::Info, &message).unwrap();
+                            syslog::write(Priority::Info, &message).unwrap();
                         }
                     })
                     .unwrap()
@@ -196,7 +196,7 @@ fn main() {
     }
     native_positive_control();
     if raw {
-        os::syslog::prepare().unwrap();
+        syslog::prepare().unwrap();
         // The previous application used the same bounded formatter with a
         // boxed log callback that made the raw native write.
         logging::install(LevelFilter::Info, |_, line| {
@@ -247,7 +247,7 @@ fn main() {
             );
         });
         measure("unix", size, |message| {
-            os::syslog::write(Priority::Info, message).unwrap()
+            syslog::write(Priority::Info, message).unwrap()
         });
         // This path also formats the real Rust log record before native syslog.
         measure(

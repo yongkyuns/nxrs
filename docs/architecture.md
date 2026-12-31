@@ -20,10 +20,12 @@ The directories identify ownership. Apps can call a HAL or Rust `std` directly.
 HALs own managed device capabilities and their OS-specific implementations.
 Use Rust std for ordinary blocking waits. The timer HAL supplies independent
 timer notifications in task context. The existing `os/` crate is limited to its established
-clock control, scheduling, memory placement, filesystem space and native system
-logging operations beyond Rust std. TLS and SSH are shared protocol libraries. The logging service exposes native RAM-log access. Media recording
+clock control, scheduling, memory placement and filesystem space operations
+beyond Rust std. TLS and SSH are shared protocol libraries. The logging service
+uses `hal/syslog` to publish and read native system logs. Media recording
 uses Rust files and belongs to its own service, independent of the hardware
-profile. The existing `[hal]` bindings independently admit the OS clock, scheduling and logging operations; the selected NuttX adapter is shared.
+profile. The existing `[hal]` bindings independently select clock control,
+scheduling and system logging.
 
 Each service, HAL and driver boundary should correspond to behavior or resources
 that its callers can use independently.

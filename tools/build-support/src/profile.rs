@@ -43,7 +43,7 @@ pub const CAPABILITIES: &[&str] = &[
     "button",
 ];
 /// Independent product admissions owned by the one OS support package.
-pub const OS_CAPABILITIES: &[&str] = &["execution", "syslog", "time"];
+pub const OS_CAPABILITIES: &[&str] = &["execution", "time"];
 
 pub(crate) fn package_capabilities(package: &str) -> Result<Vec<&str>> {
     if package == "os" {

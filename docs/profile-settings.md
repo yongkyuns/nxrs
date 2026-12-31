@@ -103,7 +103,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `hal.rtc` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.settings` | string. Allowed none, nuttx, macos | Provider name. The value none leaves a capability unbound. |
 | `hal.ssh` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
-| `hal.syslog` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
+| `hal.syslog` | string. Allowed none, linux, macos, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.temperature` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.time` | string. Allowed none, nuttx | Provider name. The value none leaves a capability unbound. |
 | `hal.timer` | string. Allowed none, linux, macos, windows, mock, nuttx | Provider name. The value none leaves a capability unbound. |

@@ -2355,7 +2355,7 @@ dependencies = [
  "arrayvec",
  "log",
  "micropb",
- "os",
+ "syslog",
  "nxrs-protobuf-codegen",
  "text",
 ]
@@ -2920,6 +2920,7 @@ dependencies = [
  "nxrs-build-support",
  "logging",
  "os",
+ "syslog",
  "telemetry",
  "text",
 ]
@@ -5414,4 +5415,13 @@ name = "zune-jpeg"
 version = "0.5.15"
 dependencies = [
  "zune-core",
+]
+
+[[package]]
+name = "syslog"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "nxrs-build-support",
 ]

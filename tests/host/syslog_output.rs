@@ -10,11 +10,10 @@ use std::{
         Barrier,
     },
 };
-use syslog::{Priority, MAX_READ_LEN, MAX_WRITE_LEN};
 #[path = "../allocation-probe/src/lib.rs"]
 mod allocation_probe;
 extern crate self as libc;
-extern crate self as os;
+extern crate self as syslog;
 #[allow(non_camel_case_types)]
 pub type c_char = std::ffi::c_char;
 #[allow(non_camel_case_types)]
@@ -34,19 +33,20 @@ unsafe extern "C" {
     static test_len: usize;
     static test_bytes: [u8; 512];
 }
-#[path = "../../os/src/platform/nuttx/syslog.rs"]
+#[path = "../../hal/syslog/src/platform/nuttx/mod.rs"]
 pub(crate) mod provider;
-#[path = "../../os/src/platform/unbound/syslog.rs"]
+#[path = "../../hal/syslog/src/platform/unbound.rs"]
 mod unbound;
-#[path = "../../os/src/unix_syslog.rs"]
-mod unix_syslog;
-mod platform {
-    pub(crate) use crate::provider as syslog;
-}
+#[path = "../../hal/syslog/src/unix.rs"]
+mod unix;
+#[path = "../../hal/syslog/src/lease.rs"]
+mod lease;
+#[path = "../../hal/syslog/src/types.rs"]
+mod types;
+pub use provider::{open, prepare, write, Reader};
+pub use types::{Priority, MAX_READ_LEN, MAX_WRITE_LEN};
 #[path = "../../service/logging/src/facade.rs"]
 mod facade;
-#[path = "../../os/src/syslog.rs"]
-mod syslog;
 
 #[global_allocator]
 static ALLOCATOR: allocation_probe::Tracking<System> = allocation_probe::Tracking::new(System);

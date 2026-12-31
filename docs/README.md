@@ -29,7 +29,7 @@ your task.
 
 - [NuttX device access](nuttx-device-access.md) — native driver interfaces and descriptor lifetime.
 - [CoreS3 navigation and display](m5stack-cores3.md) and [microphone](cores3-microphone.md).
-- [Native syslog](../os/docs/syslog.md).
+- [Native syslog](../hal/syslog/README.md).
 - [Emulation and browser execution](emulation.md) — NuttX SIM, QEMU and browser thread support.
 
 <span id="performance-and-comparisons"></span>
