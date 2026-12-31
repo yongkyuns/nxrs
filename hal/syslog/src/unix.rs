@@ -1,5 +1,5 @@
 //! Standard Unix system logging shared by NuttX and desktop Unix.
-use crate::syslog::Priority;
+use crate::Priority;
 use std::io;
 
 #[cfg(not(platform = "nuttx"))]
@@ -10,7 +10,7 @@ pub fn prepare() -> io::Result<()> {
 /// Submit one bounded text message. Native syslog provides no delivery result.
 #[allow(unsafe_code)]
 pub fn write(priority: Priority, bytes: &[u8]) -> io::Result<()> {
-    if bytes.len() > crate::syslog::MAX_WRITE_LEN || bytes.contains(&0) {
+    if bytes.len() > crate::MAX_WRITE_LEN || bytes.contains(&0) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     if bytes.is_empty() {

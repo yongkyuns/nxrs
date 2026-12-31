@@ -22,7 +22,7 @@ class DeploymentTests(unittest.TestCase):
         self.app = self.root / "app/demo/Cargo.toml"
         self.app.parent.mkdir(parents=True)
         self.app.write_text('[package]\nname="demo"\n[dependencies]\nimu={path="../../hal/imu"}\n')
-        os_capabilities = {'execution', 'syslog', 'time'}
+        os_capabilities = {'execution', 'time'}
         for capability in PLATFORM.CAPABILITIES - os_capabilities:
             directory = self.root / "hal" / capability
             directory.mkdir(parents=True)
@@ -139,7 +139,7 @@ class DeploymentTests(unittest.TestCase):
         for name in ('linux', 'macos', 'windows'):
             profile = PLATFORM.resolve(name)
             for capability in ('camera', 'syslog', 'detector', 'timer'):
-                binding = name if capability in ('detector', 'timer') else None
+                binding = name if capability in ('detector', 'timer') or (capability == 'syslog' and name != 'windows') else None
                 self.assertEqual(profile['hal'].get(capability), binding)
                 cfgs = [line for line in PLATFORM.cargo_output(profile, capability, name)
                         if line.startswith('cargo:rustc-cfg=')]
@@ -148,23 +148,25 @@ class DeploymentTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     PLATFORM.validate_target(profile, wrong)
 
-    def test_os_package_owns_independent_native_admissions(self):
+    def test_syslog_and_os_own_independent_native_admissions(self):
         manifest = self.root / "os/Cargo.toml"
         self.profile('logging', '[hal]\nsyslog="nuttx"\n')
         profile = PLATFORM.resolve('logging', self.root)
         selection = CHECK.validate(self.app, 'logging', 'nuttx', root=self.root)
         self.assertEqual(selection['providers'], [
-            {'capability': 'syslog', 'implementation': 'nuttx', 'package': 'os'}])
+            {'capability': 'syslog', 'implementation': 'nuttx', 'package': 'syslog'}])
         for capability in ('syslog', 'time', 'execution'):
             lines = PLATFORM.cargo_output(profile, capability, 'nuttx', self.root)
-            self.assertIn(f'cargo:rerun-if-changed={manifest}', lines)
+            provider = self.root / 'hal/syslog/Cargo.toml' if capability == 'syslog' else manifest
+            self.assertIn(f'cargo:rerun-if-changed={provider}', lines)
             cfgs = [line for line in lines if line.startswith('cargo:rustc-cfg=')]
             self.assertEqual(cfgs, ['cargo:rustc-cfg=platform="nuttx"'] if capability == 'syslog' else [])
-        old = self.root / 'hal/syslog'
+        self.profile('clock', '[hal]\ntime="nuttx"\n')
+        old = self.root / 'hal/time'
         old.mkdir()
         (old / 'Cargo.toml').write_bytes(manifest.read_bytes())
         with self.assertRaisesRegex(ValueError, 'duplicate provider package'):
-            PLATFORM.resolve('logging', self.root)
+            PLATFORM.resolve('clock', self.root)
 
     def test_real_os_bindings_cannot_target_bare_metal(self):
         self.profile('device', '[hal]\ncamera="nuttx"\nsyslog="nuttx"\n[camera]\ndevice="/dev/video0"\n')

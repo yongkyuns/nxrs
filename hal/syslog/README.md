@@ -2,7 +2,8 @@
 
 Applications and libraries use the Rust `log` facade. Call
 `logging::init(log::LevelFilter::Info)` once at application startup. Logs go to
-Unix `syslog()` on Linux, macOS, and admitted NuttX profiles. The operating
+Unix `syslog()` when the selected profile binds the Linux, macOS or NuttX
+provider. The operating
 system owns retention. On NuttX, native C diagnostics and Rust messages share
 RAMLOG; on Linux and macOS use the system's logging facilities. An unbound
 profile uses standard error, or an existing embedding caller's logger.

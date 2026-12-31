@@ -138,7 +138,8 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   boundary. The existing `os/` package is
   reserved for its established OS operations and must not become a separate
   provider layer for new capabilities. Existing profile bindings admit clock
-  control, scheduling and RAM syslog independently. The logging service exposes system-log access. TLS
+  control and scheduling independently. Native system logging belongs in
+  `hal/syslog`; the logging service exposes system-log access. TLS
   and SSH remain shared protocol libraries. Media recording uses ordinary Rust files in
   `service/media-recording`, independent of a hardware binding.
   Shared Rust behavior belongs in ordinary modules outside `src/platform/`;

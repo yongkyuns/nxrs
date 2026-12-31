@@ -1,6 +1,6 @@
 use std::io::{self, Read};
 
-pub fn write(_: crate::syslog::Priority, _: &[u8]) -> io::Result<()> {
+pub fn write(_: crate::Priority, _: &[u8]) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 

@@ -898,6 +898,8 @@
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [
             "none",
+            "linux",
+            "macos",
             "nuttx"
           ],
           "type": "string"

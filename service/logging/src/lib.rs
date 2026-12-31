@@ -9,7 +9,7 @@ pub use facade::{init, install, Line};
 pub use file::{start_file, FileLog};
 /// Standard Rust logging macros and levels for applications using this backend.
 pub use log;
-pub use os::syslog::{open as open_system_log, Reader as SystemLogReader};
+pub use syslog::{open as open_system_log, Reader as SystemLogReader};
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};

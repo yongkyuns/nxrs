@@ -1,5 +1,5 @@
 //! Read this process's systemd journal entries through a nonblocking pipe.
-use crate::syslog::{lease::Lease, MAX_READ_LEN};
+use crate::{lease::Lease, MAX_READ_LEN};
 use std::{
     fs,
     io::{self, Read},
@@ -11,7 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub use crate::unix_syslog::{prepare, write};
+pub use crate::unix::{prepare, write};
 
 /// One journal follower with exclusive admission and transferable pipe ownership.
 #[derive(Debug)]

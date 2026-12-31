@@ -85,7 +85,7 @@ the backend.
 
 On a NuttX profile with the native system-log binding and RAMLOG enabled,
 Rust logging uses `libc::syslog()` and shares the native RAMLOG ring with C code.
-Linux and macOS use their system log through the same facade. The unbound provider
+The Linux and macOS profiles select their native system log through the same facade. The unbound provider
 uses standard error or an existing embedding logger. The separate file-log adapter
 supports bounded local archival where the filesystem is available.
 
@@ -94,7 +94,7 @@ one reader with `logging::open_system_log()` and moves it to the existing
 communications owner. `telemetry::logs::SystemLogs`
 applies the configured read cadence. A reader is opened only on a platform that
 supplies the operation. Other OS log collection requires its own admitted reader.
-The [native system logging reference](../../os/docs/syslog.md) documents the profile,
+The [native system logging reference](../../hal/syslog/README.md) documents the profile,
 formatting bounds, native API and platform support.
 
 ## Send both log types through telemetry

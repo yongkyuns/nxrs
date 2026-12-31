@@ -330,7 +330,7 @@ The communications worker reserves a common 21 KiB stack for BLE, summary delive
 ## System logs through telemetry
 
 The `m5stack-cores3-dual-imu`, `m5stack-cores3-stamp-catm` and inherited diagnostic
-profiles select the [native system log](../../os/docs/syslog.md). At startup,
+profiles select the [native system log](../../hal/syslog/README.md). At startup,
 `logging::init` installs a static logger. Rust `log` and native NuttX syslog
 share RAMLOG through standard `libc::syslog()`. The logger retains its bounded
 `[LEVEL target]` line, maps severity to the native priority and can be reused

@@ -14,7 +14,7 @@ may use their native OS or SDK. Native code does not all belong in `driver/`.
 | --- | --- |
 | Ordinary files, sockets, threads, synchronization, time reads and waits | Rust `std`, used directly |
 | System wall-clock mutation using qualified libc bindings | [`os::clock`](../os/docs/clock.md) |
-| Native system diagnostics and bounded RAM-log acquisition | `service/logging`, using [`os::syslog`](../os/docs/syslog.md) |
+| Native system diagnostics and bounded log acquisition | [`hal/syslog`](../hal/syslog/README.md) |
 | Scheduling, authenticated transport and maintenance access | `os::execution`, `shared/tls`, `shared/ssh` |
 | Bounded media recording and file publication | [`service/media-recording`](../service/media-recording/README.md) |
 | Direct retained hardware-clock access | `hal/rtc` |
@@ -206,7 +206,7 @@ the stream. The provider uses native readiness with ordinary `File` I/O and
 adds no worker. A profile must reserve receive space for the largest peer burst;
 a stream interface alone does not guarantee lossless native buffering.
 
-`os::syslog` owns the native diagnostic sink and one nonblocking log reader.
+`hal/syslog` owns the native diagnostic sink and one nonblocking log reader.
 The NuttX provider uses ordinary Rust file ownership with its build-validated
 device name. The Linux provider reads the system journal through a host-only
 follower and a nonblocking pipe. Formatting

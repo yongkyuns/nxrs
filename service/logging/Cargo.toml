@@ -10,7 +10,7 @@ telemetry = ["dep:micropb", "dep:arrayvec", "dep:nxrs-protobuf-codegen"]
 [dependencies]
 log = { version = "0.4", features = ["std"] }
 text = { path = "../../shared/text" }
-os = { path = "../../os" }
+syslog = { path = "../../hal/syslog" }
 micropb = { version = "=0.8.0", default-features = false, features = ["encode", "enable-64bit", "container-arrayvec-0-7"], optional = true }
 arrayvec = { version = "0.7", default-features = false, optional = true }
 

@@ -77,7 +77,7 @@ class SyslogOutputTests(unittest.TestCase):
                    "NXRS_SYSLOG_DEVICE": str(cls.device)}
         cls.compile = [
             os.environ.get("RUSTC", "rustc"), "--edition=2024", "-Dwarnings",
-            "--cfg", 'platform="nuttx"', "--cfg", 'os_support="syslog"',
+            "--cfg", 'platform="nuttx"',
             str(ROOT / "tests/host/syslog_output.rs"),
             "--extern", f"log={log}", "-L", f"dependency={log.parent}",
             "-C", "panic=abort", "-C", f"link-arg={fakes}",

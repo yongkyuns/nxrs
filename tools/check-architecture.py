@@ -85,6 +85,8 @@ PORTABLE_EXTERNAL_BY_PATH = {
     # Latest storage and acquisition ownership stay in NXRS.
     'service/navigation': {'log', 'sensor_fusion', 'stack-algebra', 'ryu', 'micropb', 'arrayvec'},
     'service/logging': {'log', 'micropb', 'arrayvec'},
+    # Qualified native syslog publication and Linux journal pipe readiness.
+    'hal/syslog': {'libc'},
     # Native filesystem capacity queries live with OS support.
     'os': {'libc', 'windows-sys'},
 }

@@ -359,7 +359,7 @@ configuration](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016
 
 ## Native system logging
 
-Use the [native system log contract](../os/docs/syslog.md) for RAM-only routing and bounded
+Use the [native system log contract](../hal/syslog/README.md) for RAM-only routing and bounded
 nonblocking retrieval. The logging facade and native callers use the same syslog sink. Acquire
 one reader at startup, keep it through communications work and release after join. Ring
 overwrite and framing loss remain explicit; a chunk may split a line.

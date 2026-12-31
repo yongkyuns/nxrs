@@ -4,6 +4,7 @@ target-os = ["macos"]
 
 [hal]
 timer = "macos"
+syslog = "macos"
 detector = "macos"
 wifi = "macos"
 ble = "macos"

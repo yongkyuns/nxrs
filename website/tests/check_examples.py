@@ -102,14 +102,14 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     workspace = project.parents[1]
     workspace.mkdir(parents=True)
     defaults = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['package']
-    members = ('hal/led', 'hal/timer', 'shared/messaging', 'service/logging', 'shared/text', 'os',
+    members = ('hal/led', 'hal/timer', 'shared/messaging', 'service/logging', 'shared/text', 'hal/syslog',
                'tools/build-support', 'tools/protobuf-codegen', 'tests/allocation-probe', 'shared/acquisition')
     for member in members:
         shutil.copytree(ROOT / member, workspace / member,
                         ignore=shutil.ignore_patterns("target", ".git"))
     workspace_manifest = workspace / 'Cargo.toml'
     workspace_manifest.write_text(
-        '[workspace]\nmembers = ["app/*", "hal/*", "shared/*", "service/*", "os", "tools/*", "tests/allocation-probe"]\nresolver = "2"\n\n[workspace.package]\n'
+        '[workspace]\nmembers = ["app/*", "hal/*", "shared/*", "service/*", "tools/*", "tests/allocation-probe"]\nresolver = "2"\n\n[workspace.package]\n'
         f'edition = {json.dumps(defaults["edition"])}\nversion = {json.dumps(defaults["version"])}\n')
     original_workspace = workspace_manifest.read_bytes()
     run(shlex.split(block('blinky.md', 'blinky-create', 'sh')), workspace, env)

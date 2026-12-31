@@ -4,6 +4,3 @@ pub(crate) mod clock;
 pub(crate) mod execution;
 #[allow(dead_code)]
 pub(crate) mod storage;
-#[cfg(not(os_support = "syslog"))]
-#[allow(dead_code)] // Unix hosts use only the unavailable reader.
-pub(crate) mod syslog;

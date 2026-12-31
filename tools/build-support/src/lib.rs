@@ -210,7 +210,7 @@ pub fn configure_capability() -> Result<String> {
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("missing Cargo manifest directory")?);
     let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
     if package == "os" {
-        println!("cargo:rustc-check-cfg=cfg(os_support, values(\"execution\", \"syslog\", \"time\"))");
+        println!("cargo:rustc-check-cfg=cfg(os_support, values(\"execution\", \"time\"))");
         println!("cargo:rustc-check-cfg=cfg(os_clock_slew)");
         println!("cargo:rustc-check-cfg=cfg(os_clock_available)");
     }
@@ -236,13 +236,15 @@ pub fn configure_capability() -> Result<String> {
     for line in directives {
         println!("{line}");
     }
-    if package == "os" && (profile.binding("time") == "nuttx" || profile.binding("syslog") == "nuttx") {
+    let clock = package == "os" && profile.binding("time") == "nuttx";
+    let ramlog = package == "syslog" && binding == "nuttx";
+    if clock || ramlog {
         let target = env::var("TARGET").map_err(|e| e.to_string())?;
         let context = PathBuf::from(env::var_os("NXRS_NUTTX_NATIVE_CONFIG").ok_or("missing NuttX native context")?);
         let native = native_nuttx::read_context(&context, &target)?;
         let header = PathBuf::from(native["include"].as_str().ok_or("native headers missing")?).join("nuttx/config.h");
         println!("cargo:rerun-if-changed={}", header.display());
-        for line in os_config::directives(&read(&header)?, profile.binding("time") == "nuttx", profile.binding("syslog") == "nuttx")? {
+        for line in os_config::directives(&read(&header)?, clock, ramlog)? {
             println!("{line}");
         }
     }

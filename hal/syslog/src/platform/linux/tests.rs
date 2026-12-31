@@ -1,5 +1,5 @@
 use super::*;
-use crate::syslog::Priority;
+use crate::Priority;
 use std::{
     io::Write,
     sync::Mutex,
