@@ -1,8 +1,8 @@
 //! One native RAMLOG channel, with a separately owned nonblocking reader.
+use crate::syslog::lease::Lease;
 use std::{
     fs::File,
     io::{self, Read},
-    sync::atomic::{AtomicBool, Ordering},
 };
 
 // Cargo supplies the device path only after checking the effective NuttX settings.
@@ -16,26 +16,6 @@ pub fn write(priority: crate::syslog::Priority, bytes: &[u8]) -> io::Result<()> 
 /// Initialize the RAM buffer during setup via a real native message.
 pub fn prepare() -> io::Result<()> {
     write(crate::syslog::Priority::Info, b"syslog: RAM log online\n")
-}
-
-static READER_TAKEN: AtomicBool = AtomicBool::new(false);
-
-#[derive(Debug)]
-struct Lease;
-
-impl Lease {
-    fn acquire() -> io::Result<Self> {
-        READER_TAKEN
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| io::Error::from(io::ErrorKind::AlreadyExists))?;
-        Ok(Self)
-    }
-}
-
-impl Drop for Lease {
-    fn drop(&mut self) {
-        READER_TAKEN.store(false, Ordering::Release);
-    }
 }
 
 /// The sole reader acquired through this HAL, with an independent native cursor.

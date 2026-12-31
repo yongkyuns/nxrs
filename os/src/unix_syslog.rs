@@ -3,9 +3,6 @@ use crate::syslog::Priority;
 use std::io;
 
 #[cfg(not(platform = "nuttx"))]
-pub use crate::platform::unbound::syslog::{open, Reader};
-
-#[cfg(not(platform = "nuttx"))]
 pub fn prepare() -> io::Result<()> {
     Ok(())
 }

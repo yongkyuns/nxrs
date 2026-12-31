@@ -28,8 +28,8 @@ a startup message during setup, subject to the native priority mask.
 ## Native NuttX retrieval
 
 `logging::open_system_log()` acquires one nonblocking `std::io::Read` reader
-of the native `CONFIG_SYSLOG_DEVPATH` endpoint. Non-NuttX providers return
-`Unsupported`. Build support rejects an invalid selected NuttX configuration
+of the native `CONFIG_SYSLOG_DEVPATH` endpoint. Build support rejects an
+invalid selected NuttX configuration
 before compiling the reader.
 A second reader returns `AlreadyExists`; failed opens release admission.
 The `File` closes before another reader can acquire it.
@@ -40,7 +40,7 @@ retries. Retain the reader across connections and let the existing
 communications owner decide when it can admit a chunk. RAMLOG overwrites old
 bytes and does not provide an exact loss count. A chunk may start or end in the
 middle of a message or UTF-8 sequence. The protocol reports native loss as
-unknown. Linux applications can consume their OS-managed journal independently.
+unknown.
 
 The selected NuttX configuration uses flat builds, RAMLOG, nonblocking reads,
 one static syslog channel, 4,104 allocated bytes (8-byte native header plus
@@ -108,6 +108,24 @@ static; opening a reader allocates native descriptor and reader state. Linux
 and macOS system logging may involve libc or daemon I/O, and the NuttX formatter
 has a different cost from a raw ring write. Ordinary log calls are task-context
 operations. Panic, OOM and ISR reporting have independent qualification.
+
+## Linux journal retrieval
+
+The Linux provider publishes through the same Unix `syslog()` API and can
+open one nonblocking reader of the local systemd journal. It checks journal
+availability during setup, then follows messages from the current process,
+current boot and acquisition time using `journalctl`. It admits the local journal
+in the process’s PID namespace; a journal belonging to an inaccessible host
+daemon is unsupported. This retains the reader
+across communications owner changes without a thread-bound journal handle.
+The reader owns one host-only follower process and its pipe; dropping the
+reader stops and reaps the process before another reader can acquire the log.
+
+Reads copy up to 96 bytes, returning `WouldBlock` while the pipe is empty or
+`UnexpectedEof` if the follower exits. The journal owns retention, permissions
+and message framing. Earlier messages remain in the system journal. Hosts
+without an accessible local journal return `Unsupported`, as do macOS and
+Windows readers. The publisher continues to use the host logging facilities.
 
 ## Verification
 

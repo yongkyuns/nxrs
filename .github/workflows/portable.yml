@@ -151,6 +151,11 @@ jobs:
       - name: Linux native radio build dependencies
         if: runner.os == 'Linux'
         run: bash .github/scripts/install-ubuntu-packages.sh build-essential pkg-config libglib2.0-dev dbus
+      - name: Linux system journal delivery
+        if: runner.os == 'Linux'
+        env:
+          NXRS_REQUIRE_LINUX_JOURNAL: '1'
+        run: cargo test --locked -p os --lib syslog::tests -- --nocapture
       - name: Headless Motion Tracker and observation log rotation
         if: runner.os != 'Windows'
         run: |

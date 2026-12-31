@@ -89,8 +89,9 @@ Linux and macOS use their system log through the same facade. The unbound provid
 uses standard error or an existing embedding logger. The separate file-log adapter
 supports bounded local archival where the filesystem is available.
 
-On NuttX, the application opens one reader with `logging::open_system_log()` and
-moves it to the existing communications owner. `telemetry::logs::SystemLogs`
+On NuttX and Linux with an accessible systemd journal, the application opens
+one reader with `logging::open_system_log()` and moves it to the existing
+communications owner. `telemetry::logs::SystemLogs`
 applies the configured read cadence. A reader is opened only on a platform that
 supplies the operation. Other OS log collection requires its own admitted reader.
 The [native system logging reference](../../os/docs/syslog.md) documents the profile,
