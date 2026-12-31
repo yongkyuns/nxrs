@@ -5,18 +5,11 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-fn device_path() -> io::Result<&'static str> {
-    if cfg!(os_ramlog) {
-        if let Some(path) = option_env!("NXRS_SYSLOG_DEVICE") {
-            return Ok(path);
-        }
-    }
-    Err(io::Error::from_raw_os_error(libc::EINVAL))
-}
+// Cargo supplies the device path only after checking the effective NuttX settings.
+const DEVICE_PATH: &str = env!("NXRS_SYSLOG_DEVICE");
 
 /// Submit bounded text only with the admitted RAMLOG configuration.
 pub fn write(priority: crate::syslog::Priority, bytes: &[u8]) -> io::Result<()> {
-    device_path()?;
     crate::unix_syslog::write(priority, bytes)
 }
 
@@ -59,9 +52,8 @@ pub struct Reader {
 
 /// Open the configured native RAMLOG device during owner setup.
 pub fn open() -> io::Result<Reader> {
-    let path = device_path()?;
     let lease = Lease::acquire()?;
-    let file = File::open(path)?;
+    let file = File::open(DEVICE_PATH)?;
     Ok(Reader {
         file,
         _lease: lease,
