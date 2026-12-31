@@ -1,131 +1,104 @@
 # Performance and memory
 
-A controller can deliver every message and still miss its deadline. A firmware image can fit in flash and still run short of RAM once its workers start. To answer either question, decide what work must finish, when its result is useful, and which memory region has to hold it.
+Firmware must fit within the target's flash and RAM, sustain its required data rates, and complete time-critical operations within their deadlines. On a microcontroller, the available memory, processor speed and peripheral bandwidth shape application design.
 
-This guide shows how to set those budgets, choose measuring points, and read NXRS results in context. The published measurements cover specific hardware, software builds, and workloads. Use a matching experiment to qualify your own application.
+This guide explains how to estimate these costs before selecting hardware or adding features, and how to verify the resulting firmware. It uses a hypothetical data logger that reads a sensor at 100 Hz as a running example. The logger must process each sample within 20 ms of data readiness without losing samples.
 
-For an overview of how NXRS performance and resource use compare to other execution models, see [RTOS performance comparisons](design-tradeoffs.md).
+<span id="define-the-workload-and-budget"></span>
+<span id="existing-evaluations"></span>
 
-## Existing evaluations
+## Flash footprint
 
-Choose the question first. Each report states its tested setup, assumptions and measurement boundaries before presenting results. Evidence links retain the firmware identities, workload and recorded runs.
+An NXRS image built for NuttX includes native operating-system code, board support, selected drivers, the Rust runtime and standard-library functions used by the application, and the application itself. CPU architecture, native configuration, compiler optimization and the capabilities you enable all affect linked size.
 
-| Your question | Start with | What you can take from it |
-| --- | --- | --- |
-| How do delivery, RAM and deadlines compare? | [RTOS comparison results](../../docs/rtos-comparison.md) | Zephyr delivery measurements and the RAM and deadline tradeoff with Embassy |
-| What does Rust std add to the firmware? | [Rust std costs on NuttX](../../docs/rust-std-overhead.md) | Paired C/POSIX and Rust examples for startup, formatting, files, heap, threads, sockets and failure |
-| Is my code allocating or retaining memory? | [Rust allocation probes](../../docs/memory-qualification.md) and [NuttX heap/stack checks](../../docs/nuttx-memory-qualification.md) | Construction, first-use, steady-state and teardown observations |
-| What is the overhead of recording timestamps across cores? | [Shared ESP32-S3 diagnostic clock](../../docs/nuttx-memory-qualification.md#shared-esp32-s3-diagnostic-clock) | Physical CoreS3 cycle counts, peripheral access cost and cross-core rollover validation |
-| Does it still make progress and recover under load? | [Evaluation method](../../docs/rtos-characterization.md) | Workload, overload, recovery and portability experiments |
-| Why does camera video or detection slow down? | [Camera performance report](../../docs/camera-performance.md#pico-performance) | Separate preprocessing, numerical execution, detection cadence and receiver FPS |
+Three factors determine the size of the linked Rust code.
 
-Transport, memory and detector results come from distinct experiments. Read the setup for the relevant report before applying its figures to your application's handlers, devices and concurrent work.
+- **Startup cost.** Entry and runtime support are linked once in the image.
+- **Cost of used functionality.** Formatting, file I/O, networking and other features add their implementations when linked.
+- **Application growth.** Additional behavior, data and specialized generic code can increase the image. Several instances of the same service may share machine code even when each instance needs storage at runtime.
 
-Historical native-adapter, compiler and model studies remain under **Historical measurements** in the [reference index](../../docs/README.md). Their results keep their original configuration; a new implementation is not automatically covered by an older run.
+In a [matched ESP32-S3 WROOM study](../../docs/rust-std-overhead.md#fixed-and-recurring-costs), an empty Rust application added 8,440 linked bytes over a C application on the same NuttX configuration. The first worker and its typed inbox added further code. Seven additional sequential instances of that same worker type increased the linked Rust image by only four bytes. These figures illustrate fixed and incremental code costs for the tested configuration. Concurrent instances still need runtime memory.
 
-## Define the workload and budget
+After [building your target](profiles.md#build-and-inspect-firmware), inspect `image-size.txt`, `image-layout.txt` and the final ELF in the output directory. Linked code and initialized data help identify which components account for flash growth. Check the actual image layout against the available application or bootloader partition when deciding whether it fits.
 
-Record event sources, rates, bursts, payload sizes, queue capacities, processing work and deadlines. Include startup, idle, overload and shutdown. Use isolated channel benchmarks to measure transport costs and application tests to measure the complete processing path.
+The [Rust std footprint analysis](../../docs/rust-std-overhead.md#what-rust-std-costs-on-nuttx) gives the measured breakdown by standard-library operation, including a matched C and Rust Blinky application. [RTOS performance comparisons](design-tradeoffs.md) presents the separate latency and memory comparisons with other execution models.
 
-Use the same measurement points in each comparison. Record producer admission time, wake-to-handler latency, handler CPU time and end-to-end delivery separately. A caller's elapsed time can include work done by a preempting consumer.
+<span id="measure-memory-use"></span>
 
-| Budget | Write down before measuring |
+## RAM budget
+
+Firmware needs memory for the kernel, static variables, stacks, device and application buffers, and dynamic allocations. Check the budget for each memory region. External RAM, when available, can have different access latency, DMA or execution restrictions from internal RAM.
+
+| Memory requirement | Estimate it from |
 | --- | --- |
-| Workload | Sources, useful operations, steady rate, burst size, and payload bytes |
-| Delivery | Required ordering, queue capacities, full-queue policy, and permitted loss |
-| Responsiveness | Release point, completion point, deadline, and interference |
-| Memory | Available region, stacks, queues, owned buffers, and headroom |
-| Lifecycle | Time to ready, cancellation, joined shutdown, and restart behavior |
+| Static data and native reservations | Linked sections and the target configuration |
+| Thread stacks | The requested stack size of each simultaneously active thread, plus native task overhead |
+| Queues and buffers | Capacity × storage per item, plus management and in-flight storage |
+| Other heap allocations | Maximum simultaneously live allocations, including native drivers and libraries |
 
-An inbox with `N` slots bounds queued messages. It does not bound all work in the system: include producer-held values, a message currently handled, pending replies, retry storage, and downstream buffers. Sustained arrival above service capacity eventually saturates any finite queue.
+A thread with a reserved 4 KiB stack needs that storage throughout its lifetime, even when its measured use is much lower. Similarly, a queue holding owned `Vec<u8>` values must account for the allocation behind each value as well as its queue slot. Count stacks and buffers allocated from a heap within its usage. Include the backing memory only once in the total RAM budget.
 
-### Size the queue and check the deadline separately
+For the logger, suppose a consumer may be unavailable for 50 ms and the sensor may produce four extra records in a burst. If regular records arrive at 0, 10, 20, 30 and 40 ms before the consumer resumes, an initially empty queue must hold nine records during that pause. At 64 bytes of inline payload per record, that is 576 bytes, plus queue metadata and any records held by the producer or consumer.
 
-Suppose the queue starts empty and the consumer pauses for 50 ms. A regular record arrives every 10 ms starting at the beginning of the pause, with four extra records in one burst. There are five regular arrivals before draining resumes, so nine slots cover the pause. At 64 bytes per inline record, the slots hold 576 bytes of payload. Budget queue metadata, an in-flight record and any upstream buffers separately.
+Use bounded storage when the input rate and maximum payload are known. Allocate reusable buffers during initialization where allocation latency could interfere with deadlines. Check peak use, remaining contiguous free memory and memory reclaimed after restart on the target before reducing a stack or buffer reservation.
+
+<span id="estimate-cpu-and-bus-cost-before-profiling"></span>
+
+## CPU and peripheral bandwidth
+
+Estimate work from the required rates and the physical operations needed to service them. For a periodic operation, calculate its share of one CPU with the following expression.
+
+**CPU utilization = (operations per second × CPU cycles per operation) / CPU frequency**
+
+At 240 MHz, the example logger has 2.4 million CPU cycles per second if its acquisition path is allocated 1% of one core. At 100 Hz, that gives 24,000 CPU cycles per sample. Include interrupt processing, wake-up and driver work in the estimate. If the complete path consumes 12,000 CPU cycles per sample, it uses 0.5% of one core. Add the costs of the processing and communications tasks separately.
+
+Peripheral bandwidth imposes another limit. Reading 14 data bytes over 400 kbit/s I²C requires at least 126 clock periods for the data and acknowledgement bits, or 315 µs, before addressing, register selection and other transaction phases. At 100 reads per second, this part of the transfer consumes 3.15% of bus time. A task blocked on a transfer need not consume CPU for that interval.
+
+A shared bus must also serve its other devices. Similarly, tasks running on multiple cores can contend for shared memory, buses and locks. When a workload approaches a physical limit, reducing the transfer volume, batching transactions or changing memory placement can matter more than optimizing Rust instructions.
+
+<span id="size-the-queue-and-check-the-deadline-separately"></span>
+<span id="measure-event-delivery"></span>
+
+## Latency and deadlines
+
+Average CPU utilization describes how much processing capacity a workload uses. Meeting a deadline depends on how long the complete operation takes, including time spent waiting for shared resources or other tasks.
+
+For the logger, the 20 ms deadline covers the interval from data readiness, through interrupt delivery, task wake-up, bus reads and parsing, to completion of sample processing. A queue can prevent loss during a short interruption, but it adds waiting time. The nine-slot queue above accommodates the 50 ms consumer pause. The first record still misses its deadline.
 
 <figure class="architecture-art architecture-art--compact">
   <img src="../../docs/assets/nxrs-queue-deadline.svg" alt="A record arriving at the start of a 50 ms pause misses its 20 ms deadline even though all nine arrivals fit in the queue." width="800" height="286" loading="lazy">
-  <figcaption>The hypothetical workload assumes one pause and an empty queue at its start. <a href="../../docs/assets/nxrs-queue-deadline.svg">Open the full-size diagram</a>.</figcaption>
+  <figcaption>The queue preserves the records during the pause. The consumer must resume sooner to meet the deadline.</figcaption>
 </figure>
 
-A record arriving at the start of the pause spends 50 ms waiting before the consumer can handle it. With a 20 ms deadline, measure what prevents the consumer from draining and reduce that delay. When pauses recur, check how fast the consumer clears the backlog while new records keep arriving.
+Keep time-critical acquisition independent of blocking storage or communications when those operations can delay samples. Use the target's scheduling policy to prioritize the necessary work. Bound lock contention, avoid unnecessary wake-ups and check that processing capacity exceeds the sustained arrival rate so the queue can drain after a burst.
 
-## Estimate CPU and bus cost before profiling
+The [services and concurrency guide](services.md#bound-execution-and-interference) explains the design of independent workers and bounded communication. A synchronous application can use the same latency and memory estimates for its control loop.
 
-Begin with the physical work required by the application. For a periodic source, multiply the event rate by the expected CPU cycles for one event. Add independent interrupt, worker and downstream processing costs. Divide by the number of CPU cycles available in the same interval.
+<span id="run-a-small-host-experiment"></span>
+<span id="compare-equivalent-configurations"></span>
+<span id="record-the-results"></span>
+<span id="use-a-short-result-format"></span>
 
-For example, suppose two sensor streams run at 100 Hz and a measured acquisition path needs 12,000 CPU cycles per sample, including its wake and processing cost. At 240 MHz, those acquisition paths require about 2.4 million cycles per second, or 1% of one core. That is 0.5% of the combined nominal CPU capacity on a two-core system at the same clock rate. Actual balancing and deadline feasibility depend on the scheduling and resource constraints.
+## Verify the budget on the target
 
-A bus also has a minimum time that depends on its signaling rate. Fourteen bytes plus acknowledgement bits take at least 315 µs on a 400 kbit/s I²C bus, before the address, register, start and stop phases. A blocking transfer can occupy the bus for that interval while its task sleeps. Attribute bus occupancy, elapsed transaction time, and CPU time separately.
+Build the intended firmware with its production capabilities and optimization settings. Use a normal workload at the required rates, then repeat with the expected concurrent traffic, bursts and recovery paths. Host tests can exercise application logic. Physical CPU cycles, interrupt latency, bus timing and resource use require measurements on the target board.
 
-Measure the same call path in isolation and with its concurrent consumers. If idle polling, repeated allocation or lock contention contributes significantly to the measured cycles, find the owning operation and improve it. Retest the useful work, fault recovery and overload behavior at the same clock and sample rate.
-
-## Measure memory use
-
-Record deployed code and read-only data, mutable static data, queue and payload storage, allocated thread stacks, heap high-water marks and retained buffers. Include alignment, allocator behavior and memory placement where they affect the result.
-
-Measure deployed sections rather than the total ELF file size. Record stack allocation and measured stack use separately. Include buffers and other allocations outside the message queues.
-
-| Memory figure | What it describes | Common accounting error |
-| --- | --- | --- |
-| Image sections | Code, read-only data, initialized data, and zero-filled storage | Using the full ELF file size as deployed flash consumption |
-| Stack reservation | Memory allocated to each execution context | Treating unused reserved stack as available to another owner |
-| Observed stack use | High-water use under the tested paths | Treating one observation as a worst-case bound |
-| Heap reservation and live allocations | Allocator arena and allocations within it | Counting the arena and the same suballocations twice |
-| Queue and payload storage | Slots, metadata, queued buffers, and in-flight ownership | Counting only `slots × payload size` as total application RAM |
-| Retained resources | Buffers, handles, and caches that survive an operation | Comparing startup with a warmed steady state without saying so |
-
-Measure startup, first use, steady state, saturation, and release separately. A lazy allocation may first occur when waiting or formatting a diagnostic. A successful smaller-stack build only establishes that the image links; exercise the relevant failure and shutdown paths before evaluating its margin.
-
-## Measure event delivery
-
-<figure class="architecture-art">
-  <img src="../../docs/assets/nxrs-latency-boundaries.svg" alt="Acquisition, queue admission, worker receive and handler output form the end-to-end path. Channel delivery measures only admission through receive; CPU time is measured separately." width="800" height="640" loading="lazy">
-  <figcaption>A fast queue does not guarantee a fast device-to-output path. Choose the interval that matches your requirement. This diagram is conceptual, not to time scale. <a href="../../docs/assets/nxrs-latency-boundaries.svg">Open SVG</a>.</figcaption>
-</figure>
-
-Test ready and blocked consumers separately. Record admitted and rejected transfers and verify payload order before calculating latency. Keep the source revision, compiler version, configuration and firmware image with the result.
-
-Scheduler policy, effective priorities, locking and endpoint lifetimes affect delivery behavior. The [event communication reference](../../docs/concurrency-event-communication.md) describes the relevant transport and lifecycle requirements.
-
-Read loss, latency, and throughput together. Dropped work has no completion-latency sample, so a faster-looking latency distribution can reflect rejected work. Compare offered load and useful completed work, and preserve per-producer results when a total could conceal starvation.
-
-## Run a small host experiment
-
-The existing stress application gives a quick way to observe these tradeoffs before setting up target measurements:
+From the NXRS checkout, open the [Memory Explorer](../../tools/memory-explorer/README.md) with the following command.
 
 ```sh
-cargo run -p ao-stress -- --scenario steady
-cargo run -p ao-stress -- --scenario slow-consumer
+cargo run -p nxrs-memory-explorer --features gui --
 ```
 
-Compare the `AO_CONFIG`, per-owner records, and `AO_RESULT` output. The slow-consumer scenario introduces a deliberate blocking-I/O surrogate, so inspect both ingress and egress losses. These runs describe your host and this synthetic workload.
+Open the final ELF and its matching linker map, when available, to inspect linked sections and memory region budgets. For runtime analysis, [enable NuttX diagnostics and record a trace](../../docs/nuttx-memory-qualification.md#diagnostic-builds) of scheduling, interrupts and allocator calls. Collect heap and stack measurements separately. The viewer also imports [addressed memory snapshots](../../docs/nuttx-memory-qualification.md#inspect-addressed-snapshots) from supported debugger targets. Diagnostic recording uses additional memory and CPU time. Check achieved data rates and deadlines with the production firmware as well.
 
-The reported percentile values are upper bounds of histogram buckets, and the storage budget is a logical payload bound rather than a measured total heap footprint. See the [metrics reference](../../docs/std-demo-and-ao-stress.md#metrics-and-their-limitations) before using those fields in a report. Physical measurements require the corresponding fixture, image, and board procedure.
+Use the measured results to identify which resource requires a design change.
 
-## Compare equivalent configurations
+| Observation | Investigate and act on |
+| --- | --- |
+| Flash capacity exceeded | Inspect retained code and dependencies. Remove unused functionality or reduce duplicate specializations. |
+| RAM is exhausted at runtime | Identify allocation owners and stack high-water marks. Adjust measured reservations and reusable storage. |
+| CPU usage exceeds the estimate | Attribute time to tasks and interrupts. Inspect transfers, repeated polling, unnecessary copies, allocation and wake-ups. |
+| Deadlines are missed despite spare CPU | Examine blocked operations, interrupt-to-task latency, priority and contention, and time spent waiting in queues. |
+| Samples disappear during export | Compare offered and completed sample counts, queue occupancy and output throughput. Change delivery or processing capacity without concealing loss. |
 
-Use comparable workloads, hardware, CPU/cache settings, compiler options, memory placement and scheduling. Record whether hot code runs from flash or internal RAM.
-
-Keep results from separate boots and configurations identifiable. Calculate component costs from matching measurements rather than subtracting unrelated percentiles. Report median, tail latency and observed maxima separately; a measured maximum is not a worst-case timing bound.
-
-## Record the results
-
-Include commands, raw data, configuration, workload, results and any failed runs. State whether timing uses calibrated time or raw counters, and whether execution was on a host, emulator or physical board.
-
-Repeat the relevant evaluations when services, payloads, devices or toolchains change.
-
-Use the result to make a specific decision: reduce a copy, bound a buffer, move blocking work to its owner, adjust a measured stack budget, or change queue admission. Keep the requirement and correctness check constant while changing one cause. [Testing and debugging](testing.md) covers the behavior checks that should accompany the measurement.
-
-## Use a short result format
-
-A useful report answers these questions in order:
-
-1. **Question and requirement.** For example, can this owner finish each admitted event before its deadline under the declared burst?
-2. **Tested setup and assumptions.** Board, pinned software/image, workload, priorities, capacities, memory placement, warm-up, sample counts, repetitions, measurement boundaries and correctness checks. State material exclusions or missing details before showing results.
-3. **Finding.** A small table of useful completions, rejection, latency tails and relevant resource costs.
-4. **Interpretation.** Which cost dominates, what mechanism explains the difference, and which explanation is still a hypothesis? Quantify the opportunity when the data permits it.
-5. **Decision and focused follow-up.** What changes for the user, and which one or two tests would resolve the main uncertainty? State what outcome would justify an optimization.
-6. **Evidence.** Commands, raw records and reproduction instructions in a linked fixture or report.
-
-Keep a run-by-run investigation log behind that summary. If the question or configuration changes, give the new experiment its own result instead of extending one table indefinitely.
+Compare builds with the same input rates, effective configuration, clocks and measurement boundaries. A latency percentile or maximum observed during a run characterizes that workload. A worst-case guarantee requires a bound covering the permitted workload and interference. Repeat the relevant timing, memory and correctness measurements after changing the design. The target results establish whether the application meets its rate, latency and memory requirements under the tested operating conditions.
