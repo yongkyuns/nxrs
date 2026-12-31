@@ -6,3 +6,5 @@ pub(super) mod memory;
 pub(super) mod probe;
 #[cfg(os_support = "execution")]
 pub(super) mod vector;
+#[cfg(os_support = "timer")]
+pub(super) mod timer;

@@ -77,18 +77,18 @@ The two lines appear about half a second apart, then the program returns to the 
 
 ## 4. Add event-driven concurrency
 
-The next version keeps three blinks in a worker thread. The application thread handles LED transitions and a one-second timer as typed events from the same logical blocking wait. This is a useful pattern for firmware that needs to do other work while a peripheral owner waits.
+The next version keeps three blinks in an LED worker. An independent periodic OS timer supplies heartbeat events through a timer producer. The application receives both event types through one blocking inbox. This is a useful pattern for firmware that needs to do other work while a peripheral owner waits.
 
 <figure class="architecture-art architecture-art--compact">
-  <img src="../../docs/assets/nxrs-blinky-architecture.svg" alt="The Blinky worker owns the LED HAL and sends typed transitions through a six-slot inbox. The application thread waits for an LED transition or timer deadline and dispatches both through one event loop. The selected binding reaches either a host mock or the native NuttX USERLED device." width="520" height="542" loading="lazy">
-  <figcaption>The application waits for a queued LED event or a timer deadline, then dispatches either as a typed event. The OS supplies the timed wait.</figcaption>
+  <img src="../../docs/assets/nxrs-blinky-architecture.svg" alt="The LED worker sends typed transitions and the timer producer sends native expiration events to the same eight-slot inbox. The application blocks once and dispatches either event. The LED HAL and native timer have their respective operating-system implementations." width="640" height="480" loading="lazy">
+  <figcaption>The LED and native timer producers publish to one bounded inbox. The application uses an indefinite blocking wait.</figcaption>
 </figure>
 
-Add the bounded messaging library, logging service and Rust `log` facade.
+Add the bounded messaging library, the OS timer interface, the logging service and the Rust `log` facade.
 
 <!-- tutorial:blinky-add -->
 ```sh
-cargo add messaging logging log@0.4
+cargo add messaging logging log@0.4 os
 ```
 
 Your manifest now has the following equivalent contents. Cargo may also include version requirements for local dependencies.
@@ -105,6 +105,7 @@ led = { path = "../../hal/led" }
 messaging = { path = "../../shared/messaging" }
 logging = { path = "../../service/logging" }
 log = "0.4"
+os = { path = "../../os" }
 ```
 
 Replace `src/main.rs` with the concurrent version.
@@ -112,18 +113,19 @@ Replace `src/main.rs` with the concurrent version.
 <!-- tutorial:blinky-source -->
 ```rust
 use led::{DeviceError, Led};
-use messaging::{bounded, Inbox, Sender};
+use messaging::{bounded, Sender};
+use os::timer::PeriodicTimer;
 use std::{
     io::{self, Write},
     process::ExitCode,
-    sync::mpsc::RecvTimeoutError,
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const HALF_PERIOD: Duration = Duration::from_millis(500);
 const HEARTBEAT: Duration = Duration::from_secs(1);
 const TRANSITIONS: usize = 6;
+const HEARTBEATS: usize = 2;
 
 #[derive(Clone, Copy)]
 enum Event {
@@ -137,58 +139,97 @@ fn main() -> ExitCode {
         let _ = io::stdout().lock().write_all(line.as_bytes());
     });
 
-    let (events, inbox) = bounded(TRANSITIONS);
-    let worker = match thread::Builder::new()
-        .stack_size(4096)
-        .spawn(move || blink(events))
-    {
-        Ok(worker) => worker,
+    let leds = match led::open().and_then(|leds| {
+        leds.supported().validate(0)?;
+        Ok(leds)
+    }) {
+        Ok(leds) => leds,
         Err(error) => {
-            log::error!("Worker start failed: {:?}", error.kind());
+            log::error!("Error: {error:?}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let timer = match PeriodicTimer::start(HEARTBEAT) {
+        Ok(timer) => timer,
+        Err(error) => {
+            log::error!("Timer start failed: {:?}", error.kind());
             return ExitCode::FAILURE;
         }
     };
 
-    let mut deadline = Instant::now() + HEARTBEAT;
-    while let Some(event) = wait_event(&inbox, deadline) {
+    let (events, inbox) = bounded(TRANSITIONS + HEARTBEATS);
+    let timer_events = events.clone();
+    let ticker = match thread::Builder::new()
+        .stack_size(4096)
+        .spawn(move || heartbeat(timer, timer_events))
+    {
+        Ok(ticker) => ticker,
+        Err(error) => {
+            log::error!("Timer worker start failed: {:?}", error.kind());
+            return ExitCode::FAILURE;
+        }
+    };
+    let worker = match thread::Builder::new()
+        .stack_size(4096)
+        .spawn(move || blink(leds, events))
+    {
+        Ok(worker) => worker,
+        Err(error) => {
+            drop(inbox);
+            let _ = ticker.join();
+            log::error!("LED worker start failed: {:?}", error.kind());
+            return ExitCode::FAILURE;
+        }
+    };
+
+    while let Ok(event) = inbox.wait(None) {
         match event {
             Event::LedChanged(true) => log::info!("LED on"),
             Event::LedChanged(false) => log::info!("LED off"),
-            Event::Timer => {
-                log::info!("Timer");
-                deadline = Instant::now() + HEARTBEAT;
-            }
+            Event::Timer => log::info!("Timer"),
         }
     }
 
-    match worker.join() {
-        Ok(Ok(())) => ExitCode::SUCCESS,
+    let led_ok = match worker.join() {
+        Ok(Ok(())) => true,
         Ok(Err(error)) => {
             log::error!("Error: {error:?}");
-            ExitCode::FAILURE
+            false
         }
         Err(_) => {
-            log::error!("Worker panicked");
-            ExitCode::FAILURE
+            log::error!("LED worker panicked");
+            false
+        }
+    };
+    let timer_ok = match ticker.join() {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => {
+            log::error!("Timer failed: {:?}", error.kind());
+            false
+        }
+        Err(_) => {
+            log::error!("Timer worker panicked");
+            false
+        }
+    };
+    if led_ok && timer_ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn heartbeat(mut timer: PeriodicTimer, events: Sender<Event>) -> io::Result<()> {
+    for _ in 0..HEARTBEATS {
+        timer.wait()?;
+        if events.send(Event::Timer).is_err() {
+            break;
         }
     }
+    Ok(())
 }
 
-fn wait_event(inbox: &Inbox<Event>, deadline: Instant) -> Option<Event> {
-    let now = Instant::now();
-    if now >= deadline {
-        return Some(Event::Timer);
-    }
-    match inbox.wait(Some(deadline - now)) {
-        Ok(event) => Some(event),
-        Err(RecvTimeoutError::Timeout) => Some(Event::Timer),
-        Err(RecvTimeoutError::Disconnected) => None,
-    }
-}
-
-fn blink(events: Sender<Event>) -> Result<(), DeviceError> {
-    let mut leds = led::open()?;
-    leds.supported().validate(0)?;
+fn blink(mut leds: impl Led, events: Sender<Event>) -> Result<(), DeviceError> {
     let result = blink_sequence(&mut leds, &events);
     if result.is_err() && leds.set(0, false).is_err() {
         log::error!("LED cleanup failed");
@@ -210,16 +251,16 @@ fn blink_sequence(leds: &mut impl Led, events: &Sender<Event>) -> Result<(), Dev
 }
 ```
 
-The worker owns the LED for its entire lifetime, with an explicit 4 KiB stack. It sends a `LedChanged(bool)` event after each successful write. Six slots reserve space for all six transitions in this finite example, so the worker can complete even when the consumer briefly falls behind. A closed receiver causes the worker to request LED off and return. The application joins the worker and reports its result.
+The application acquires the LED and arms the operating system's periodic timer before starting either producer. The LED worker takes ownership of the LED and sends `LedChanged(bool)` after each successful write. The timer producer owns the timer and blocks inside `PeriodicTimer::wait()` until an expiration is signaled. It forwards that signal as `Event::Timer` from task context. Interrupt handling stays inside the operating system.
+
+The timer has no hidden thread. A separate producer lets its native blocking wait run independently of the inbox and LED worker. Each producer reserves a 4 KiB worker stack. The eight-slot inbox can hold the six LED transitions and two timer notifications in this finite example. When both producers finish, their senders close, the application drains the remaining events and joins both workers. If startup fails after the timer worker starts, closing the inbox causes it to exit on its next expiration.
 
 <figure class="architecture-art architecture-art--compact">
-  <img src="../../docs/assets/nxrs-blinky-timing.svg" alt="An illustrative three-second timeline showing six LED transitions at half-second intervals, timer events at one and two seconds, and the application waiting on its inbox between wakeups." width="560" height="300" loading="lazy">
-  <figcaption>Nominal timing. An LED transition or timer expiry wakes the same blocking wait. Scheduling and I/O introduce timing variation.</figcaption>
+  <img src="../../docs/assets/nxrs-blinky-timing.svg" alt="At half-second intervals the LED worker sends transition events. The independent one-second OS timer supplies two timer events. Both wake the application from its blocking inbox." width="560" height="300" loading="lazy">
+  <figcaption>Nominal timing. Both producers wake the same inbox. The OS maintains the periodic timer even when the application is handling another event.</figcaption>
 </figure>
 
-The `while let` loop calls `wait_event` at the top of each iteration. It returns `LedChanged` when the inbox receives a transition and `Timer` when the one-second deadline expires. If the deadline has already passed, the timer is handled before accepting another queued transition. A disconnected inbox ends the loop after queued transitions are drained.
-
-`Inbox::wait(Some(...))` blocks until a message, disconnection or the remaining deadline. The OS supplies the timed wait. Mapping its timeout to `Event::Timer` keeps the two input types in one event loop without requiring a timer thread or another queue. The next heartbeat is scheduled after the timer handler completes. This allows queued transitions to make progress even when console logging is slow. A phase-locked timer would advance from the previous deadline and define how to handle missed intervals.
+The application calls `inbox.wait(None)` at the top of its loop. Both event types arrive through the same channel. The Rust [periodic timer](../../os/src/timer.rs) wraps an actual native timer. NuttX and Linux use a timer descriptor, macOS uses a kernel event timer, and Windows uses a waitable timer. Delayed timer notifications may coalesce at the OS boundary, so the example does not use these notifications as an acquisition timestamp.
 
 The observer uses `log::info!` for diagnostics, with the existing logging service filtering by level and formatting into bounded storage. This example sends those low-rate lines to the console. Production firmware uses [native RAM logging and telemetry](logging-telemetry.md); synchronous terminal output can block and formatting costs flash space.
 
@@ -241,7 +282,7 @@ NXRS_PLATFORM=mock cargo run
 [INFO blinky] LED off
 ```
 
-The program takes about three seconds and joins the worker before returning. The six transition messages remain in order while timer events can appear between them. A final timer event may appear if its deadline coincides with worker shutdown. Commit your application and the updated workspace `Cargo.lock`.
+The program takes about three seconds and joins both workers before returning. Six LED transitions remain in order, with two independent timer notifications interleaved. Commit your application and the updated workspace `Cargo.lock`.
 
 ## 5. Build and run the firmware
 
@@ -251,15 +292,17 @@ The profile selects the hardware below the LED API. For example, these settings 
 
 <!-- tutorial:blinky-profile -->
 ```toml
-hal = { led = "nuttx" }
+hal = { led = "nuttx", timer = "nuttx" }
 
 [kconfig.values]
+TIMER_FD = true
+TIMER_FD_POLL = false
 USERLED = true
 USERLED_LOWER = true
 ESP32S3_DEVKIT_FREENOVE_USERLED = true
 ```
 
-The LED dependency stays the same. These settings select the NuttX LED provider and enable the native board’s USERLED driver. See [platform configuration](overview.md#platform-configuration) for how Cargo and profiles cooperate.
+The same application now selects the NuttX LED and OS timer providers. The profile enables native USERLED and timer descriptors. See [platform configuration](overview.md#platform-configuration) for how Cargo and profiles cooperate.
 
 Build the concurrent program:
 

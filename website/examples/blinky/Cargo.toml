@@ -14,3 +14,4 @@ led = { path = "../../../hal/led" }
 messaging = { path = "../../../shared/messaging" }
 logging = { path = "../../../service/logging" }
 log = "0.4"
+os = { path = "../../../os" }
