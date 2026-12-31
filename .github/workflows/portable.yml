@@ -177,6 +177,13 @@ jobs:
         run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
       - name: Build frontend and support
         run: cargo test --locked -p nxrs-build-support -p nxrs-detector-build-support -p nxrs-build
+      - name: Zed Rust workspace and cross-crate navigation
+        if: runner.os == 'macOS'
+        run: |
+          rustup component add rust-analyzer rust-src
+          cargo nxrs editor host
+          cargo nxrs editor check
+          python tests/host/check_rust_analyzer.py
       - name: Named microphone access and ownership
         run: |
           cargo test --locked -p audio --lib

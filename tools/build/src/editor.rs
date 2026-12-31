@@ -584,9 +584,25 @@ fn check_active(root: &Path) -> Result<()> {
             ));
         }
     }
-    check_metadata(root, &cargo)?;
+    let mut projects = vec![root.to_owned()];
+    if let Some(linked) = server["initialization_options"]["linkedProjects"].as_array() {
+        for manifest in linked.iter().filter_map(Value::as_str) {
+            let manifest = root.join(manifest);
+            if manifest.file_name().is_some_and(|name| name == "Cargo.toml") {
+                let directory = manifest.parent().ok_or("missing Cargo project directory")?;
+                if !projects.iter().any(|project| project == directory) {
+                    projects.push(directory.to_owned());
+                }
+            }
+        }
+    }
+    for project in &projects {
+        check_metadata(project, &cargo)?;
+    }
     println!("PASS: editor Cargo metadata");
-    check_build_scripts(root, &cargo)?;
+    for project in &projects {
+        check_build_scripts(project, &cargo)?;
+    }
     println!("PASS: editor Cargo build scripts");
     Ok(())
 }
@@ -622,10 +638,10 @@ fn apply(root: &Path, args: &[String], announce: bool) -> Result<()> {
             profile.validate_target(os)?;
             (
                 json!({
-                    "extraEnv": {"NXRS_PLATFORM": profile.name(), "CARGO_TARGET_DIR": "target/rust-analyzer"},
+                    "extraEnv": {"NXRS_PLATFORM": profile.name(), "CARGO_TARGET_DIR": root.join("target/rust-analyzer")},
                     "buildScripts": {
                         "enable": true,
-                        "overrideCommand": ["cargo", "check", "--locked", "--lib", "--message-format=json"]
+                        "overrideCommand": ["cargo", "check", "--locked", "--message-format=json"]
                     }
                 }),
                 true,
@@ -686,6 +702,25 @@ fn install_settings(root: &Path, cargo: Value, check_on_save: bool, announce: bo
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .ok_or("invalid rust-analyzer initialization_options")?;
+    // The standalone tutorials have their own Cargo workspaces. Only the
+    // general host setup can check all of them with the same Cargo command.
+    let mut projects = vec![PathBuf::from("Cargo.toml")];
+    let examples = root.join("examples");
+    if check_on_save
+        && cargo["extraEnv"]["NXRS_EDITOR_SELECTION"].is_null()
+        && examples.try_exists().map_err(|e| e.to_string())?
+    {
+        for entry in fs::read_dir(examples).map_err(|e| e.to_string())? {
+            let manifest = entry.map_err(|e| e.to_string())?.path().join("Cargo.toml");
+            if manifest.is_file() {
+                projects.push(
+                    manifest.strip_prefix(root).map_err(|e| e.to_string())?.to_owned(),
+                );
+            }
+        }
+        projects.sort();
+    }
+    options.insert("linkedProjects".into(), json!(projects));
     options.insert("cargo".into(), cargo);
     options.insert("checkOnSave".into(), json!(check_on_save));
     let check = options.entry("check").or_insert_with(|| json!({}));
