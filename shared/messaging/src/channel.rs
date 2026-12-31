@@ -7,8 +7,8 @@
 use core::{cell::Cell, marker::PhantomData};
 use std::collections::VecDeque;
 use std::sync::{
+    Arc, Condvar, Mutex, MutexGuard, Weak,
     mpsc::{RecvTimeoutError, SendError, TryRecvError, TrySendError},
-    Arc, Condvar, Mutex,
 };
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,28 @@ struct Shared<E> {
     capacity: usize,
     readable: Condvar,
     writable: Condvar,
+}
+
+impl<E> Shared<E> {
+    fn try_send_locked(
+        &self,
+        mut state: MutexGuard<'_, State<E>>,
+        event: E,
+    ) -> Result<(), TrySendError<E>> {
+        if !state.receiver_open {
+            return Err(TrySendError::Disconnected(event));
+        }
+        if state.queue.len() == self.capacity {
+            return Err(TrySendError::Full(event));
+        }
+        state.queue.push_back(event);
+        let wake = state.receiver_waiting;
+        drop(state);
+        if wake {
+            self.readable.notify_one();
+        }
+        Ok(())
+    }
 }
 
 /// Create one bounded MPSC inbox and its first sender.
@@ -110,20 +132,62 @@ impl<E> Sender<E> {
     /// Admission never waits for queue capacity. The queue transaction uses the
     /// target's ordinary mutex; no message handling or wake callback runs in it.
     pub fn try_send(&self, event: E) -> Result<(), TrySendError<E>> {
-        let mut state = self.shared.state.lock().unwrap();
-        if !state.receiver_open {
+        let state = self.shared.state.lock().unwrap();
+        self.shared.try_send_locked(state, event)
+    }
+
+    /// Create a producer that does not keep the inbox connected.
+    pub fn downgrade(&self) -> WeakSender<E> {
+        WeakSender {
+            shared: Arc::downgrade(&self.shared),
+        }
+    }
+}
+
+/// A producer reference that does not count as a connected sender.
+///
+/// A weak sender may publish while a strong sender and the receiver remain
+/// open. It cannot reconnect a disconnected inbox. Like `std::sync::Weak`,
+/// it retains the allocation until dropped, and an admission temporarily
+/// holds the shared storage alive. Owners requiring task-local destruction
+/// must quiesce weak producers before releasing their final endpoints.
+pub struct WeakSender<E> {
+    shared: Weak<Shared<E>>,
+}
+
+impl<E> Clone for WeakSender<E> {
+    fn clone(&self) -> Self {
+        Self {
+            shared: self.shared.clone(),
+        }
+    }
+}
+
+impl<E> WeakSender<E> {
+    /// Acquire a strong sender while the channel is still connected.
+    pub fn upgrade(&self) -> Option<Sender<E>> {
+        let shared = self.shared.upgrade()?;
+        {
+            let mut state = shared.state.lock().unwrap();
+            if !state.receiver_open || state.senders == 0 {
+                return None;
+            }
+            state.senders += 1;
+        }
+        Some(Sender { shared })
+    }
+
+    /// Admit a message without retaining a strong sender or waiting for
+    /// queue capacity. Admission and last-sender closure use the same mutex.
+    pub fn try_send(&self, event: E) -> Result<(), TrySendError<E>> {
+        let Some(shared) = self.shared.upgrade() else {
+            return Err(TrySendError::Disconnected(event));
+        };
+        let state = shared.state.lock().unwrap();
+        if state.senders == 0 {
             return Err(TrySendError::Disconnected(event));
         }
-        if state.queue.len() == self.shared.capacity {
-            return Err(TrySendError::Full(event));
-        }
-        state.queue.push_back(event);
-        let wake = state.receiver_waiting;
-        drop(state);
-        if wake {
-            self.shared.readable.notify_one();
-        }
-        Ok(())
+        shared.try_send_locked(state, event)
     }
 }
 
@@ -312,6 +376,60 @@ mod tests {
         let waiting = std::thread::spawn(move || sender.send(2));
         drop(inbox);
         assert_eq!(waiting.join().unwrap(), Err(SendError(2)));
+    }
+
+    #[test]
+    fn weak_sender_does_not_keep_inbox_open_or_reconnect_it() {
+        let (sender, inbox) = bounded(1);
+        let weak = sender.downgrade();
+        let another = weak.clone();
+        weak.try_send(5).unwrap();
+        assert_eq!(another.try_send(6), Err(TrySendError::Full(6)));
+        drop(sender);
+
+        assert_eq!(inbox.wait(None), Ok(5));
+        assert!(weak.upgrade().is_none());
+        assert_eq!(another.try_send(7), Err(TrySendError::Disconnected(7)));
+        assert_eq!(
+            inbox.wait(Some(Duration::from_secs(1))),
+            Err(RecvTimeoutError::Disconnected)
+        );
+        drop(inbox);
+        assert_eq!(weak.try_send(8), Err(TrySendError::Disconnected(8)));
+    }
+
+    #[test]
+    fn weak_upgrade_becomes_a_strong_sender_until_dropped() {
+        let (sender, inbox) = bounded(1);
+        let weak = sender.downgrade();
+        let upgraded = weak.upgrade().unwrap();
+        drop(sender);
+        weak.try_send(3).unwrap();
+        assert_eq!(inbox.try_recv(), Ok(3));
+        drop(upgraded);
+        assert_eq!(inbox.try_recv(), Err(TryRecvError::Disconnected));
+        assert!(weak.upgrade().is_none());
+
+        let (sender, inbox) = bounded(1);
+        let weak = sender.downgrade();
+        drop(inbox);
+        assert!(weak.upgrade().is_none());
+        assert_eq!(weak.try_send(4), Err(TrySendError::Disconnected(4)));
+    }
+
+    #[test]
+    fn weak_admission_racing_last_sender_drop_is_drained_or_rejected() {
+        for _ in 0..32 {
+            let (sender, inbox) = bounded(1);
+            let weak = sender.downgrade();
+            let attempt = std::thread::spawn(move || weak.try_send(7));
+            drop(sender);
+            match attempt.join().unwrap() {
+                Ok(()) => assert_eq!(inbox.try_recv(), Ok(7)),
+                Err(error) => assert_eq!(error, TrySendError::Disconnected(7)),
+            }
+            assert_eq!(inbox.try_recv(), Err(TryRecvError::Disconnected));
+        }
     }
 
     #[test]

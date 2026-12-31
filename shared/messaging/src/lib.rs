@@ -13,7 +13,7 @@ extern crate std;
 #[cfg(feature = "channels")]
 mod channel;
 #[cfg(feature = "channels")]
-pub use channel::{bounded, Inbox, Sender};
+pub use channel::{Inbox, Sender, WeakSender, bounded};
 
 #[cfg(feature = "latest")]
 pub mod latest;

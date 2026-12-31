@@ -173,7 +173,10 @@ capability supplies a preallocated positive-capacity FIFO and std
 synchronization; HAL contracts disable that capability for core-only builds. Producers accept ordinary `FnMut(T) -> DeliveryResult<T>`
 callbacks; no sink trait or forwarding worker is needed. Multi-instance identity
 uses local variants or bounded tags when needed. Explicit fan-out needs a partial-admission policy; a
-sender clone is not a broadcast subscription.
+sender clone is not a broadcast subscription. A `WeakSender<T>` created with
+`Sender::downgrade` admits events only while the inbox has a live sender.
+It uses the existing channel allocation and cannot extend connection lifetime
+or reopen a disconnected inbox.
 
 Independent timers use the [timer HAL](../hal/timer/README.md), which
 delivers short deferred callbacks in task context. An application injects a
