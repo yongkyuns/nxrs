@@ -1,6 +1,6 @@
 # Operating system support
 
-Use Rust `std` for files, sockets, time reads, threads and synchronization. This package is limited to the established operating-system operations below. Application timers use [shared messaging](../shared/messaging/src/timer.rs); new OS-specific capability providers belong at the HAL boundary.
+Use Rust `std` for files, sockets, time reads, threads and synchronization. This package is limited to the established operating-system operations below. Independent timer callbacks use the [timer HAL](../hal/timer/README.md); new OS-specific capability providers belong at the HAL boundary.
 
 - [Clock control](docs/clock.md) sets and adjusts the system wall clock.
 - [System logging](docs/syslog.md) uses libc syslog on Unix, with ordinary Rust file reads of NuttX RAMLOG.

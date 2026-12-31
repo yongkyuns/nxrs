@@ -146,6 +146,11 @@ kind = "abi"
 reason = "Target-header USERLED ioctl argument construction only; Rust owns the File and validates the public contract."
 
 [[bridge]]
+path = "hal/timer/src/platform/nuttx/ffi/timer.c"
+kind = "abi"
+reason = "Native POSIX timer configuration and SIGEV_THREAD callback ABI; Rust owns callback lifetime and retirement."
+
+[[bridge]]
 path = "hal/wifi/src/platform/macos/ffi/wifi.m"
 kind = "abi"
 reason = "CoreWLAN/CoreLocation object fields, individual SDK operations and interface-address layouts absent from std. Rust owns selection, ownership and rollback."

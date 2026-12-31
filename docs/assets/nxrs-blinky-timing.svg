@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="560" height="300" viewBox="0 0 560 300" role="img" aria-labelledby="title description">
   <title id="title">Nominal Blinky timing</title>
-  <desc id="description">At nominal half-second intervals the worker alternates LED on and off, sending six events. The same blocking wait returns LED transitions or timer events at about one and two seconds. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.</desc>
+  <desc id="description">At nominal half-second intervals the worker alternates LED on and off, sending six events. The independent timer callback sends events at about one and two seconds, waking the same blocking inbox. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>

@@ -728,17 +728,17 @@ function logDataflow(p) {
 
 function blinkyArchitecture(p) {
   return guideFigure(p, 'Blinky event producers and application wait',
-    'The LED worker owns the LED HAL and sends ordered events to the bounded inbox. A periodic timer owned by the consumer supplies deadlines to the same blocking inbox wait. The application dispatches both typed events.', 330, `
+    'The LED worker owns the LED HAL and sends ordered events to the bounded inbox. The timer HAL supplies deferred callbacks that send events to the same blocking inbox. The application dispatches both typed events.', 330, `
   ${panel({id:'hal',x:18,y:18,w:216,h:76,title:'LED HAL',lines:['Host mock / USERLED']})}
-  ${panel({id:'timer',x:286,y:18,w:216,h:76,title:'Periodic timer',lines:['Consumer-owned'],accent:p.orange})}
+  ${panel({id:'timer',x:286,y:18,w:216,h:76,title:'Timer HAL',lines:['Deferred callback'],accent:p.orange})}
   ${edge('worker','hal','M126 124 V96')}
   ${edge('timer','inbox','M394 94 V122')}
   ${panel({id:'worker',x:18,y:124,w:216,h:76,title:'LED worker',lines:['Owns LED · 4 KiB'],accent:p.blue})}
   ${edge('worker','inbox','M234 162 H284')}
-  ${panel({id:'inbox',x:286,y:124,w:216,h:76,title:'Bounded inbox',lines:['FIFO + timer deadline'],accent:p.blue})}
+  ${panel({id:'inbox',x:286,y:124,w:216,h:76,title:'Bounded inbox',lines:['LED and timer events'],accent:p.blue})}
   ${edge('inbox','main','M394 200 V228')}
-  ${panel({id:'main',x:286,y:230,w:216,h:76,title:'App event loop',lines:['wait_with_timers()'],accent:p.blue})}
-  ${label(126,270,'One worker + app','middle')}
+  ${panel({id:'main',x:286,y:230,w:216,h:76,title:'App event loop',lines:['inbox.wait(None)'],accent:p.blue})}
+  ${label(126,270,'Typed events','middle')}
 `, 17, 520);
 }
 
@@ -746,7 +746,7 @@ function blinkyTiming(p) {
   const start = 128, step = 66, end = start + 6 * step;
   const ticks = Array.from({length:7}, (_, i) => start + i * step);
   return guideFigure(p, 'Nominal Blinky timing',
-    'At nominal half-second intervals the worker alternates LED on and off, sending six events. The same blocking wait returns LED transitions or timer events at about one and two seconds. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.', 300, `
+    'At nominal half-second intervals the worker alternates LED on and off, sending six events. The independent timer callback sends events at about one and two seconds, waking the same blocking inbox. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.', 300, `
   ${ticks.map((x,i) => `<path d="M${x} 38 V268" stroke="${p.groupBorder}" stroke-dasharray="3 5"/><text x="${x}" y="26" text-anchor="middle" class="edge-label">${i/2} s</text>`).join('')}
   <text x="20" y="70" class="label" font-size="19">LED</text>
   <text x="115" y="55" text-anchor="end" class="edge-label">On</text>

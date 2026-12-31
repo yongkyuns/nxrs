@@ -204,7 +204,7 @@ requirements](architecture.md#embedded-execution-requirements).
 
 ## WROOM Blinky footprint
 
-The measured Blinky implementation ran one LED worker and a timed inbox. The current [Blinky tutorial](../website/guide/blinky.md) exposes the same pattern through the shared messaging timer API. The counts below describe the recorded revision.
+The measured Blinky implementation ran one LED worker and a timed inbox. The current [Blinky tutorial](../website/guide/blinky.md) uses the timer HAL to publish independent events. The counts below describe the recorded revision.
 
 A matched WROOM experiment at the [recorded source revision](assets/std-overhead/wroom.json) used the same NuttX configuration, 32 KiB entry stack, 4 KiB worker stack and six-transition workload. The C control uses native USERLED, a pthread, a condition variable and a fixed queue. The Rust builds use the LED HAL and bounded messaging. All three images completed the same workload twice in ESP32-S3 QEMU.
 

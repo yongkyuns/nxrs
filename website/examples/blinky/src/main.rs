@@ -1,8 +1,9 @@
 use led::{DeviceError, Led};
-use messaging::{Sender, Timer, bounded};
+use messaging::{Sender, bounded};
 use std::{
     io::{self, Write},
     process::ExitCode,
+    sync::Arc,
     thread,
     time::Duration,
 };
@@ -24,17 +25,35 @@ fn main() -> ExitCode {
         let _ = io::stdout().lock().write_all(line.as_bytes());
     });
 
-    let mut timers = match Timer::periodic(HEARTBEAT, || Event::Timer) {
-        Ok(timer) => [timer],
+    let leds = match led::open().and_then(|leds| {
+        leds.supported().validate(0)?;
+        Ok(leds)
+    }) {
+        Ok(leds) => leds,
         Err(error) => {
-            log::error!("Timer start failed: {error:?}");
+            log::error!("Error: {error:?}");
             return ExitCode::FAILURE;
         }
     };
-    let (events, inbox) = bounded(TRANSITIONS);
+    let (events, inbox) = bounded(TRANSITIONS + HEARTBEATS);
+    // The timer will not extend the LED worker's sender lifetime.
+    let events = Arc::new(events);
+    let timer_events = Arc::downgrade(&events);
+    let mut heartbeat = match timer::periodic(HEARTBEAT, move || {
+        if let Some(sender) = timer_events.upgrade() {
+            // A missed heartbeat may be dropped if the inbox is full.
+            let _ = sender.try_send(Event::Timer);
+        }
+    }) {
+        Ok(timer) => timer,
+        Err(error) => {
+            log::error!("Timer start failed: {:?}", error.kind());
+            return ExitCode::FAILURE;
+        }
+    };
     let worker = match thread::Builder::new()
         .stack_size(4096)
-        .spawn(move || blink(events))
+        .spawn(move || blink(leds, &events))
     {
         Ok(worker) => worker,
         Err(error) => {
@@ -44,22 +63,32 @@ fn main() -> ExitCode {
     };
 
     let mut heartbeats = 0;
-    while let Ok(event) = inbox.wait_with_timers(&mut timers) {
+    while let Ok(event) = inbox.wait(None) {
         match event {
             Event::LedChanged(true) => log::info!("LED on"),
             Event::LedChanged(false) => log::info!("LED off"),
-            Event::Timer => {
+            Event::Timer if heartbeats < HEARTBEATS => {
                 log::info!("Timer");
                 heartbeats += 1;
-                if heartbeats == HEARTBEATS {
-                    timers[0].cancel();
-                }
             }
+            Event::Timer => {}
         }
     }
 
+    let timer_ok = match heartbeat.cancel() {
+        Ok(()) if heartbeats == HEARTBEATS => true,
+        Ok(()) => {
+            log::error!("Missing timer notifications");
+            false
+        }
+        Err(error) => {
+            log::error!("Timer cancellation failed: {:?}", error.kind());
+            false
+        }
+    };
     match worker.join() {
-        Ok(Ok(())) => ExitCode::SUCCESS,
+        Ok(Ok(())) if timer_ok => ExitCode::SUCCESS,
+        Ok(Ok(())) => ExitCode::FAILURE,
         Ok(Err(error)) => {
             log::error!("Error: {error:?}");
             ExitCode::FAILURE
@@ -71,10 +100,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn blink(events: Sender<Event>) -> Result<(), DeviceError> {
-    let mut leds = led::open()?;
-    leds.supported().validate(0)?;
-    let result = blink_sequence(&mut leds, &events);
+fn blink(mut leds: impl Led, events: &Sender<Event>) -> Result<(), DeviceError> {
+    let result = blink_sequence(&mut leds, events);
     if result.is_err() && leds.set(0, false).is_err() {
         log::error!("LED cleanup failed");
     }
