@@ -22,8 +22,18 @@ come from the owning device HAL.
   `SIG_EVTHREAD_HPWORK` disabled. A product already running LPWORK reuses it.
   Each timer allocates its callback state and native timer at creation,
   without a dedicated Rust worker or steady-state heap allocation.
-- The explicit host mock uses a cancellable std worker to exercise the
-  application's callback and shutdown behavior.
+- The Linux, macOS and Windows providers and the explicit host mock share
+  one Rust dispatcher per process. It starts on first registration with a
+  64 KiB requested worker stack, blocks on a condition variable until the
+  next deadline or registration change, and exits when the last timer is
+  released. Each registration owns a callback allocation and a registry
+  entry. Finding the next deadline scans the active registry. Callbacks run
+  serially outside the registry lock, with no dispatcher allocation per
+  expiration. Keep them bounded and register and cancel timers from owner
+  tasks. Registration from the dispatcher callback returns `WouldBlock`.
+  An unwinding callback stops that timer and reports failure on cancellation
+  while other timers continue. Callback captures and panic payloads are
+  destroyed on the owner task, with ordinary Rust destructor semantics.
 - An unbound provider returns an unsupported error.
 
 NuttX retirement first disarms the watchdog and synchronously cancels queued
@@ -41,6 +51,8 @@ overlay, five complete runs returned to the same task list. The shared
 LPWORK stack reserved 2,048 bytes and reached 640 of 1,776 usable bytes.
 The [SMP qualification](../../tests/nuttx-std/timer-smp/README.md) exercises
 active callback cancellation across two cores, along with concurrent
-publication of native notification pairs. Host tests exercise cancellation,
-one-shot delivery and invalid periods. Physical latency and stack high-water
+publication of native notification pairs. Host tests exercise shared worker
+lifetime, concurrent registration and retirement, joined cancellation,
+one-shot and periodic delivery, callback panic isolation, callback-context
+registration rejection and invalid periods. Physical latency and stack high-water
 require board qualification.

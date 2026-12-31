@@ -6,7 +6,7 @@ build = "../../tools/build-support/cargo/capability.rs"
 
 [package.metadata.nxrs]
 kind = "capability"
-platforms = ["mock", "nuttx"]
+platforms = ["linux", "macos", "windows", "mock", "nuttx"]
 
 [build-dependencies]
 nxrs-build-support = { path = "../../tools/build-support" }

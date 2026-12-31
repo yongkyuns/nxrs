@@ -3,6 +3,7 @@ name = "linux"
 target-os = ["linux"]
 
 [hal]
+timer = "linux"
 detector = "linux"
 wifi = "linux"
 ble = "linux"
