@@ -2,6 +2,7 @@
 """Render zero-based charts from the matched NuttX std qualification records."""
 import argparse
 import json
+from math import cos, pi, sin
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -10,9 +11,11 @@ HERE = Path(__file__).resolve().parent
 RESULTS = HERE.parents[2] / "tests/rtos-bench/std-overhead/results/mps2-an521.json"
 PALETTES = {
     "light": dict(bg="#ffffff", ink="#142331", muted="#475569", line="#dce5ed",
-             native="#2563a5", rust="#ad4c19"),
+             native="#2563a5", rust="#ad4c19", thread="#168685", diagnostic="#b86a25",
+             extra_native="#7955a0", other="#677b91"),
     "dark": dict(bg="#111a23", ink="#f0f5fa", muted="#b1bfcb", line="#354757",
-                  native="#65aaf2", rust="#ffae74"),
+                  native="#65aaf2", rust="#ffae74", thread="#56c9c1", diagnostic="#f9b66c",
+                  extra_native="#bd9ce6", other="#9eb1c8"),
 }
 
 
@@ -71,8 +74,8 @@ def chart_rows(records):
     return charts
 
 
-def palette_rules(theme):
-    return " ".join(f"--{key}: {value};" for key, value in PALETTES[theme].items())
+def palette_rules(theme, keys=("bg", "ink", "muted", "line", "native", "rust")):
+    return " ".join(f"--{key}: {PALETTES[theme][key]};" for key in keys)
 
 
 def draw(unit, ticks, limit, rows):
@@ -124,14 +127,63 @@ def draw(unit, ticks, limit, rows):
     return "\n".join((*parts, "</g>", "</svg>")) + "\n"
 
 
+def draw_wroom_pie(record):
+    added = record["additional_linked"]
+    total = record["rust_linked"]
+    assert record["c_linked"] + sum(added.values()) == total
+    rows = [
+        ("C control", record["c_linked"], "native"),
+        ("Threads + messaging", added["Thread runtime, synchronization, messaging"], "thread"),
+        ("Formatting, logs, I/O", sum(added[k] for k in (
+            "Formatting, Unicode, escaping", "Rust std I/O", "Logging facade")), "diagnostic"),
+        ("Additional native code", added["Additional native NuttX code"], "extra_native"),
+    ]
+    rows.append(("Other increments", total - sum(row[1] for row in rows), "other"))
+    keys = tuple(PALETTES["light"])
+    width, height = 460, 370
+    cx, cy, radius = 230, 92, 76
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" role="img" aria-labelledby="title desc">',
+        '<title id="title">WROOM Blinky linked footprint</title>',
+        '<desc id="desc">' + escape('; '.join(f"{name}: {value:,} bytes"
+                                              for name, value, _ in rows)) + '</desc>',
+        f'<style>:root {{ {palette_rules("light", keys)} }}'
+        f' @media (prefers-color-scheme: dark) {{ :root {{ {palette_rules("dark", keys)} }} }}</style>',
+        f'<rect width="{width}" height="{height}" rx="12" fill="var(--bg)"/>',
+        '<g font-family="system-ui, sans-serif">',
+    ]
+    angle = -pi / 2
+    for i, (name, value, color) in enumerate(rows):
+        end = angle + 2 * pi * value / total
+        x1, y1 = cx + radius * cos(angle), cy + radius * sin(angle)
+        x2, y2 = cx + radius * cos(end), cy + radius * sin(end)
+        large = int(end - angle > pi)
+        parts.append(f'<path d="M{cx} {cy} L{x1:.3f} {y1:.3f} A{radius} {radius} 0 '
+                     f'{large} 1 {x2:.3f} {y2:.3f} Z" fill="var(--{color})" '
+                     'stroke="var(--bg)" stroke-width="1.6"/>')
+        angle = end
+        y = 225 + i * 28
+        parts.extend([
+            f'<rect x="20" y="{y-13}" width="13" height="13" rx="2" fill="var(--{color})"/>',
+            f'<text x="43" y="{y}" fill="var(--ink)" font-size="17">{escape(name)}</text>',
+            f'<text x="440" y="{y}" text-anchor="end" fill="var(--muted)" font-size="16">'
+            f'{value:,} B · {value/total:.1%}</text>',
+        ])
+    parts.append(f'<text x="{cx}" y="190" text-anchor="middle" fill="var(--ink)" font-size="17">'
+                 f'Total {total:,} B</text>')
+    return "\n".join((*parts, "</g>", "</svg>")) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     rows = chart_rows(json.loads(RESULTS.read_text()))
-    for name, values in rows.items():
+    charts = {name: draw(*values) for name, values in rows.items()}
+    charts["wroom-blinky"] = draw_wroom_pie(json.loads((HERE / "wroom.json").read_text())["blinky"])
+    for name, content in charts.items():
         path = HERE / f"{name}.svg"
-        content = draw(*values)
         if args.check:
             if not path.is_file() or path.read_text() != content:
                 raise SystemExit(f"regenerate {path}")

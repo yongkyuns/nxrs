@@ -47,6 +47,8 @@ parses correctly can still contain overlapping text or ambiguous connections.
 | [Architecture overview](nxrs-architecture.svg) | Profiles, reusable firmware and the parallel std/peripheral routes to NuttX |
 | [Six call paths into NuttX](nxrs-stack-paths.svg) | Networking, UART, storage, IMU, LED, and threads across the Rust and native boundaries |
 | [Application interfaces](nxrs-interface-boundaries.svg) | Public capability contracts, private providers and ordinary Rust APIs |
+| [Blinky architecture](nxrs-blinky-architecture.svg) | Worker ownership, typed inbox, logging and device-provider selection |
+| [Blinky timing](nxrs-blinky-timing.svg) | Nominal LED transitions, independent deadlines and blocking waits |
 | [Build workflow](nxrs-build-workflow.svg) | Source inputs, selected dependencies, compilation and checked output |
 | [Profile composition](nxrs-profile-composition.svg) | Resources, physical devices, canonical instances and aliases |
 | [Motion Tracker profile and resource ownership](nxrs-motion-tracker-product.svg) | The dashboard and BLE example from generated configuration to the sensor and radio resources |

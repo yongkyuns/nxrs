@@ -58,12 +58,22 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertEqual(tomllib.loads(manifest)['dependencies']['led'],
                          {'path': '../../hal/led'})
         self.assertEqual(command('blinky.md', 'blinky-create', project), ['cargo', 'new', str(project)])
-        self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'led', 'messaging', 'logging', 'log@0.4'])
+        self.assertEqual(command('blinky.md', 'blinky-add-led', project), ['cargo', 'add', 'led'])
+        self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'messaging', 'logging', 'log@0.4'])
+        self.assertEqual(block('blinky.md', 'blinky-minimal-output', 'text').splitlines(),
+                         ['LED on', 'LED off'])
         self.assertEqual(command('blinky.md', 'blinky-host', project), ['NXRS_PLATFORM=mock', 'cargo', 'run'])
         self.assertEqual(command('blinky.md', 'blinky-build', project),
                          ['cargo', 'nxrs', 'build', '--target', 'wroom_blinky'])
+        profile = tomllib.loads((ROOT / 'platform/nuttx/esp32s3/wroom/profiles/wroom-blinky.toml').read_text())
+        excerpt = tomllib.loads(block('blinky.md', 'blinky-profile', 'toml'))
+        self.assertEqual(excerpt['hal'], profile['hal'])
+        for key, value in excerpt['kconfig']['values'].items():
+            self.assertEqual(value, profile['kconfig']['values'][key])
         self.assertEqual(command('blinky.md', 'blinky-board', project),
-                         ['cargo', 'nxrs', 'build', '--target', 'pico2w_blinky', '--dry-run'])
+                         ['cargo', 'nxrs', 'build', '--target', 'pico2w_blinky'])
+        self.assertEqual(command('blinky.md', 'blinky-cores3', project),
+                         ['cargo', 'nxrs', 'build', '--target', 'm5stack_cores3_blinky'])
         output = block('blinky.md', 'blinky-output', 'text')
         self.assertEqual([line for line in output.splitlines() if 'LED ' in line],
                          ['[INFO blinky] LED on', '[INFO blinky] LED off'] * 3)

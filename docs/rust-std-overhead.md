@@ -202,6 +202,46 @@ requirements](architecture.md#embedded-execution-requirements).
 
 [Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/rust-std-overhead.md#panic-and-recoverable-errors).
 
+## WROOM Blinky footprint
+
+The [Blinky tutorial](../website/guide/blinky.md) runs one LED worker with a typed inbox and an independent timed consumer. How much of its firmware is needed by the native board and kernel, and how much does the Rust design add?
+
+A matched WROOM experiment used the same NuttX configuration, 32 KiB entry stack, 4 KiB worker stack and six-transition workload. The C control uses native USERLED, a pthread, a condition variable and a fixed queue. The Rust builds use the LED HAL and bounded messaging. All three images completed the same workload twice in ESP32-S3 QEMU.
+
+<figure class="architecture-art architecture-art--compact">
+  <img src="assets/std-overhead/wroom-blinky.svg" alt="Pie chart of 179,612 linked bytes: matched C control 159,476, additional threads and messaging 5,960, formatting, logging and I/O 4,703, additional native code 2,748 and other increments 6,725." width="460" height="370" loading="lazy">
+  <figcaption>The matched C control accounts for 88.8% of the Rust image's linked storage. The remaining slices show the estimated category contributions to the measured increase.</figcaption>
+</figure>
+
+| WROOM build | Linked text + initialized data | Unpadded image |
+| --- | ---: | ---: |
+| NuttX C control | 159,476 B | 212,608 B |
+| Rust with default size optimization | 179,612 B | 214,868 B |
+| Rust with preformatted terminal output | 178,512 B | 214,700 B |
+
+The Rust build adds 20,136 linked bytes (12.6% over the C control). The increase in the unpadded file is 2,260 bytes (1.1%), because ESP32-S3 segments are aligned. All three merged flash files occupy 4 MiB including layout padding. Use linked size when attributing code growth and the actual flash image when checking a partition's capacity.
+
+The C control includes the common kernel, shell, native driver and C application. The pie chart groups additional linked sections by their owning code or archive. Link-time optimization can inline code across component boundaries, so the category contributions are estimates. Removing the logging facade from the Rust workload saved 1,100 linked bytes while retaining the same output and error formatting.
+
+### Fixed and recurring costs
+
+A separate matched WROOM study used the default size-optimized build settings and varied the application while holding native configuration constant. Every image completed two QEMU runs. The table reports total linked code and initialized data for six Rust cases and five C controls.
+
+| Workload | C | Rust | Rust over C |
+| --- | ---: | ---: | ---: |
+| Empty application | 156,730 B | 165,170 B | 8,440 B |
+| First logging call | 156,842 B | 168,570 B | 11,728 B |
+| One worker and typed inbox | 159,172 B | 176,332 B | 17,160 B |
+| Eight instances of the same service type | 159,172 B | 176,336 B | 17,164 B |
+| Eight message types, same payload layout | 159,172 B | 182,556 B | 23,384 B |
+| Eight different message layouts | 159,224 B | 186,096 B | 26,872 B |
+
+The empty application adds 8,440 B of fixed entry and runtime code. The first logging call adds another 3,288 B of incremental Rust-over-C cost, and the first worker and typed inbox add another 5,432 B. These shared paths are linked once when used. Seven additional instances of the same type add only 4 linked bytes, while distinct types can retain specialized Rust code. Sharing identical non-generic implementation paths can reduce this growth while preserving typed APIs.
+
+The service instances in this experiment run sequentially. Concurrent workers need separate stacks, and live inboxes need their own bounded storage. Peak dynamic RAM, stack high-water and timing on hardware require separate measurements. See [measured thread and queue memory](rust-std-footprint.md) for those budgets.
+
+[WROOM control sources, reproduction and measurement data](../tests/service-footprint/README.md#blinky-size-comparison).
+
 ## Read the detailed evidence
 
 Use the headroom in the current release image to judge a linked cost.
