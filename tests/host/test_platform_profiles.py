@@ -403,6 +403,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["pico2w-retained-crash"] = {"watchdog": "nuttx"}
                 expected["m5stack-cores3-blinky"] = {"led": "nuttx", "timer": "nuttx"}
                 expected["wroom-blinky"] = {"led": "nuttx", "timer": "nuttx"}
+                expected["wroom-timer-smp"] = expected["wroom-blinky"]
                 # The Pico 2 W LED is on the CYW43439 radio, so native board
                 # bring-up deliberately retains the Wi-Fi binding.
                 expected["pico2w-blinky"] = {"led": "nuttx", "timer": "nuttx", "wifi": "nuttx"}
