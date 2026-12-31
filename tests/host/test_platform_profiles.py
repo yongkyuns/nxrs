@@ -401,11 +401,11 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["cores3-retained-crash"] = {"imu": "none", "gnss": "none", "watchdog": "nuttx"}
                 expected["mps2-an521-retained-crash"] = {"imu": "none", "gnss": "none"}
                 expected["pico2w-retained-crash"] = {"watchdog": "nuttx"}
-                expected["m5stack-cores3-blinky"] = {"led": "nuttx"}
-                expected["wroom-blinky"] = {"led": "nuttx"}
+                expected["m5stack-cores3-blinky"] = {"led": "nuttx", "timer": "nuttx"}
+                expected["wroom-blinky"] = {"led": "nuttx", "timer": "nuttx"}
                 # The Pico 2 W LED is on the CYW43439 radio, so native board
                 # bring-up deliberately retains the Wi-Fi binding.
-                expected["pico2w-blinky"] = {"led": "nuttx", "wifi": "nuttx"}
+                expected["pico2w-blinky"] = {"led": "nuttx", "timer": "nuttx", "wifi": "nuttx"}
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
