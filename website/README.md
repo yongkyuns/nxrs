@@ -4,7 +4,7 @@ The website is static HTML, CSS, and JavaScript generated from the guide and rep
 
 ## Content
 
-- `guide/`: task-oriented guides for the first build, architecture and APIs, application design, configuration, debugging, and examples.
+- `guide/`: tutorials, how-to guides, architecture explanations, reference summaries and application examples.
 - `api.md` and `api.json`: the Rust API introduction and curated public-library catalog.
 - `build_api.py`: the separate Rust documentation builder and artifact validator.
 - `site.json`: page titles, guide sections, reference groups and reader-facing descriptions.
@@ -104,9 +104,9 @@ Use relative Markdown links between guide and reference sources. The build rewri
 
 Link to `api.md` when directing readers to the Rust API catalog. Maintain its package names, Rust library names, descriptions, and feature selection in `api.json`; the builder checks the catalog against the Cargo manifests. The generated item pages and rustdoc search belong to the artifact, and should not be edited or committed as website source. Website search indexes the library catalog, while rustdoc supplies symbol search.
 
-Add a guide to `site.json` and exactly one section. Add curated references to `reference_groups` and describe them in `reference_descriptions`. Register a reference owned outside `docs/` in `reference_sources`, using its repository path as the key and its path under `reference/` as the value. Ensure the Website workflow watches the source. Remaining references appear under Additional engineering notes. Mark historical groups with `"archive": true` to collapse their lists and limit search to their titles and descriptions. Keep current explanations at established routes, and preserve original reports under `docs/history/` or in a linked exact Git revision. Preserve old URL fragments when a heading is renamed.
+Add a guide to `site.json` and exactly one section. Add curated repository pages to `reference_groups` and describe them in `reference_descriptions`. A group with `section` appears under that reader purpose in the sidebar; the default is Reference. Register a reference owned outside `docs/` in `reference_sources`, using its repository path as the key and its path under `reference/` as the value. Ensure the Website workflow watches the source. Remaining references appear under Additional engineering notes. Mark historical groups with `"archive": true` to collapse their lists and limit search to their titles and descriptions. Keep current explanations at established routes, and preserve original reports under `docs/history/` or in a linked exact Git revision. Preserve old URL fragments when a heading is renamed.
 
-The guide order also defines previous/next navigation across sections. A `reference_guides` entry connects an engineering reference to its practical introduction without duplicating its source. Keep the homepage reading paths and section navigation aligned with that organization.
+The Tutorials section defines previous/next navigation for the learning path. A `reference_guides` entry connects an engineering reference to its practical introduction without duplicating its source. Keep the homepage reading paths and section navigation aligned with that organization.
 
 The Motion Tracker guide opens a same-origin iframe when a reader starts the demo. The IMU and Home Cam guides embed their controls and load firmware only when the reader runs it. The website builders package each recorded firmware image and reuse the IMU emulator for Home Cam. These three guides permit same-origin frames. Other pages use `frame-src 'none'`.
 

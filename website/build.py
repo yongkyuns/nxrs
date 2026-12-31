@@ -269,8 +269,14 @@ class Site:
         else:
             headings_for_search = ' '.join(x['title'] for x in headings)
             text_for_search = ' '.join(texts)
+        purpose = next((section['title'] for section in self.config.get('sections', [])
+                        if page['route'] in (f'guide/{key}/' for key in section['pages'])), None)
+        if purpose is None:
+            purpose = next((group.get('section', 'Reference')
+                            for group in self.config.get('reference_groups', [])
+                            if page['source'].removeprefix('docs/') in group['pages']), page['section'])
         self.search.append(dict(title=page['title'], url=self.url(page['route']),
-                                section=page['section'], description=page['description'],
+                                section=page['section'], purpose=purpose, description=page['description'],
                                 headings=headings_for_search, text=text_for_search))
         content = self.md.renderer.render(tokens, self.md.options, {})
         if page['source'] == tracker_demo.GUIDE:
@@ -405,7 +411,7 @@ class Site:
                               related_guide=related_guide), encoding='utf-8')
 
         emit('', 'Embedded firmware in Rust', 'home')
-        emit('reference/', 'Engineering reference', 'reference-index')
+        emit('reference/', 'Technical reference', 'reference-index')
         for page in self.pages.values():
             content, toc = self.render(page)
             kind = ('guide' if page['section'] == 'User guide' else

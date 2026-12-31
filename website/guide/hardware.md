@@ -94,30 +94,10 @@ Keep callbacks, buffers and descriptors alive until the producer has stopped. Fo
 
 Portable applications and services use capability contracts. OS/provider selection stays at module and factory boundaries. Cargo selects optional driver and resource code; profile records describe concrete instances and their resources. The catalogue's `resource-features` mapping selects the bus adapters needed by consumed capabilities. An unused capability's profile records do not activate its HAL, drivers, or native helpers. See [resource dependency selection](../../platform/device/README.md#select-resource-dependencies) and [Profiles and overlays](profiles.md).
 
-## Add a peripheral
+<span id="add-a-peripheral"></span>
 
-First determine which of these cases applies:
+Follow [Configure devices](device-configuration.md#add-a-peripheral) to integrate a peripheral in a profile.
 
-| Situation | Work needed |
-| --- | --- |
-| Supported device on an already registered bus | Add the device and alias to a profile or overlay |
-| Supported device on a new bus or pin arrangement | Add the BSP resource mapping and supported native configuration, then the device |
-| New chip using an existing bus contract | Implement and test the chip driver, declare its binding, register the optional dependency, then compose an instance |
-| Native NuttX device driver with a new control operation | Enable/register the native device and implement the capability's minimal ABI binding |
-| New board or controller support | Bring up the NuttX BSP before adding NXRS resource declarations |
+<span id="verify-the-boundary-you-changed"></span>
 
-For a chip driven by NXRS over a raw bus, NuttX initializes the controller and registers the bus endpoint. The Rust driver owns the chip protocol. If the HAL uses a native NuttX device driver, enable that driver and register the device in board bring-up, then check that its file operations or ioctls match the HAL provider. If the device uses a wired interrupt, qualify the pin, trigger and readiness path on the board as well. See [Prepare the NuttX BSP](profiles.md#prepare-the-nuttx-bsp).
-
-With a supported driver and bus, add a device to the profile or overlay. If the bus is new to the profile, add a resource that selects its registered BSP binding and supplies bus and pin settings. The device names that resource, its driver-compatible string, and settings such as an address. An alias gives the app a stable device name. The [CoreS3 example](examples.md#add-a-second-sensor-on-cores3) shows the files and commands.
-
-For a new driver in an existing composed capability family, implement the peripheral contract and declare the supported combinations in the driver's `bindings.toml`. Register an optional NuttX path dependency in the selected composition crate, either in the SDK or the product workspace. Build support enables its Cargo feature and generates the typed wiring for the selected device. See the [driver registration example](../../platform/device/README.md).
-
-A new capability also needs its own HAL contract and provider. If it will participate in the device catalogue, add the corresponding composition support; a binding declaration by itself cannot introduce a new subsystem. The [composition reference](../../docs/peripheral-composition.md) identifies the currently implemented families.
-
-## Verify the boundary you changed
-
-A useful sequence is to test the chip protocol with a scripted bus, validate profile resolution, build the target and check its native ABI, then exercise real acquisition on the board. Test failure as well as a successful sample: missing device, invalid configuration, saturated output, stop during a wait, and repeated acquisition.
-
-DMA buffers, callbacks, file descriptors, and device leases must remain valid until the associated work has stopped. Include those lifetimes in tests when changing an implementation. Host tests of an adapter do not establish physical transfer timing or electrical correctness.
-
-Continue with [Profiles and overlays](profiles.md) to configure a device, or [Testing and debugging](testing.md) to choose the validation path. The [HAL architecture](../../docs/hal-platform-architecture.md) and [NuttX device access](../../docs/nuttx-device-access.md) references contain the implementation rules.
+For the integration and failure tests, see [Configure devices](device-configuration.md) and [Testing and troubleshooting](testing.md). The [HAL architecture](../../docs/hal-platform-architecture.md) and [NuttX device access](../../docs/nuttx-device-access.md) references define the implementation contracts.

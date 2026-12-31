@@ -4,17 +4,7 @@ A host test can reproduce a parser error quickly. A board test can show whether 
 
 ## Choose a test level
 
-| Question | Test level | What a pass establishes |
-| --- | --- | --- |
-| Does this algorithm, parser, or state machine behave correctly? | Portable unit tests | Behavior for the tested inputs |
-| Does an owner handle overload, cancellation, and restart? | Host component/lifecycle tests | The tested ownership and failure paths |
-| Are target features, native headers, and symbols compatible? | A selected NuttX build and ABI checks | The selected image compiles, links, and passes its build checks |
-| Does the app handle controlled device inputs? | Capability HAL fixture | Behavior against typed mock or recorded inputs on the selected runtime |
-| Does the program execute inside NuttX? | NuttX simulator | Kernel and native device fixture behavior when NuttX runs on the host or in WebAssembly |
-| Does the target image boot and execute? | Renode or QEMU | Startup and behavior on the emulated target and its modeled devices |
-| Does the device work with the actual wiring and timing? | Physical board tests | The measured configuration and workload on that board |
-
-Keep these results distinct. The [device emulation guide](emulation.md) shows which layers execute in each case and how device models are reused. Physical I/O operation, device interrupt timing and stack headroom require measurements on the selected hardware.
+Use portable Cargo tests for algorithms, state machines and component lifecycles. For native ABI, executable image and modeled device behavior, choose the target test boundary described in [Device emulation and simulation](emulation.md). Actual wiring, interrupt timing and resource use require a physical board.
 
 ## Run the host checks
 
@@ -83,6 +73,30 @@ Start with the [ESP32-S3 QEMU walkthrough](firmware.md) to check the firmware im
 Begin with a small target test that checks startup, application output and exit status. Add device workloads once the entry path works. The [first-firmware runner](../README.md#tests) provides an automated example of that progression.
 
 Follow the owning fixture's boot and restart procedure. A tutorial command designed to run repeatedly in one NSH boot does not establish that every Rust workload, target, or qualification image supports the same restart pattern.
+
+## Run firmware in an emulator
+
+From the NXRS checkout, run the fixture that matches your device in its documented host-tool environment. These Bash commands build and run the firmware. Each runner can also execute an existing firmware image for debugging.
+
+```sh
+python3 tests/nuttx-std/tracker-sim/native.py --build-dir target/nuttx-sim-tracker
+python3 tests/nuttx-std/imu-qemu/run.py --build-dir target/imu-qemu --sensor bmi270 --bus spi
+bash tests/nuttx-std/renode/qualify.sh drivers
+bash tests/nuttx-std/renode/qualify.sh wearables
+```
+
+Choose the matching tool setup below before running. For QEMU, source
+`target/qemu-tools/environment.sh` in Bash. Use the dedicated native NuttX SIM environment for the SIM runner and follow the Renode prerequisites for Nordic firmware.
+
+
+- [Run Nordic firmware in Renode](../../tests/nuttx-std/renode/README.md) to exercise native RTC interrupts, PDM, BLE H4, and the wearable application tests.
+- [Build firmware for QEMU](firmware.md) to boot a target image and explore the NuttX shell.
+- [Native NuttX SIM qualification](../../docs/emulation.md#nuttx-sim) runs modeled devices and fault/recovery scenarios on a host.
+- [Sensor playback](../../tools/sensor-playback.md) provides recorded measurements through normal capability sessions, including on physical hardware.
+- [IMU bus tutorial](sensor-bus.md) runs the same application with different sensor drivers and bus fixtures.
+- [Processor-in-the-loop controller test](../../tests/microduck-pil/README.md) closes the loop between a physical controller and a host dynamics model.
+
+Use the selected target's resource checks and [performance measurement guidance](measure.md) before making hardware budget claims. Record exact profile and overlay order, source revisions, model inputs, admitted sample counts, simulated duration and observed wall time so later tests can reproduce the result.
 
 ## Record a useful failure report
 

@@ -10,7 +10,8 @@ your task.
 | 🧭 [Architecture overview](../website/guide/overview.md) | Portable interfaces and component hierarchy |
 | 🛠️ [Configure and build](../website/guide/profiles.md) | Target selection, profiles and overlays |
 | 📚 [Rust API catalog](../website/api.md) | Public types, interfaces and methods |
-| 🧪 [Testing and qualification](../website/guide/testing.md) | Test environments, troubleshooting and measurement |
+| 🧪 [Testing and troubleshooting](../website/guide/testing.md) | Test environments and troubleshooting |
+| [Measure firmware resources](../website/guide/measure.md) | Inspect linked memory and capture runtime measurements |
 | 📊 [RTOS performance comparisons](../website/guide/design-tradeoffs.md) | Measured latency, memory and deadline comparisons |
 
 <span id="framework-and-development"></span>

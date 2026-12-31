@@ -1,8 +1,6 @@
 # Logging and telemetry
 
-How can a sensor, controller, or other capability record its data without knowing
-which network or storage device a product uses? NXRS provides two ways to publish
-logs. Use the Rust `log` facade or native `syslog()` for diagnostic messages, and
+To publish measurements or diagnostic messages from a reusable component, connect the producer to the application's chosen log or telemetry destination. NXRS provides two publishing interfaces. Use the Rust `log` facade or native `syslog()` for diagnostic messages, and
 publish typed values through a telemetry sink for structured data such as measurements.
 Protocol Buffers (Protobuf) encodes these records using a versioned schema.
 The application chooses where those records should go and connects the endpoints

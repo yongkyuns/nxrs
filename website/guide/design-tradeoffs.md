@@ -7,7 +7,7 @@ Firmware developers need to know how familiar Rust abstractions affect code size
 
 ## Comparison scope
 
-The comparisons use selected workload and hardware configurations. The [architecture overview](overview.md) explains why NXRS uses standard Rust and what NuttX supplies. [Performance and memory](performance.md) explains how to repeat measurements for your own application.
+The comparisons use selected workload and hardware configurations. The [architecture overview](overview.md) explains why NXRS uses standard Rust and what NuttX supplies. [Performance and memory](performance.md) explains the resource model. [Measure firmware resources](measure.md) covers the measurement workflow.
 
 ## Compare development models
 
@@ -37,7 +37,9 @@ Preemptive threads and cooperative tasks offer different progress and memory cha
 
 The comparisons below concern specific firmware builds and workloads.
 
-### What does bounded message delivery cost?
+<span id="what-does-bounded-message-delivery-cost"></span>
+
+### Bounded message delivery
 
 The matched WROOM comparison uses an ESP32-S3 at 240 MHz on a single core, with radios and PSRAM disabled. Both implementations ran the same Rust producer/consumer workload with four producers and eight queue slots. NXRS used NuttX Rust `std::sync::mpsc::sync_channel`, and the Zephyr arm used native message queues and threads.
 
@@ -54,7 +56,9 @@ The matched WROOM comparison uses an ESP32-S3 at 240 MHz on a single core, with 
 
 Both delivered admitted messages in per-producer order under this workload. The similar stream tails show that the Rust delivery interface can operate in the same latency range as the native queue on this setup. Repeat the comparison on your target because hardware, workload and build settings affect delivery latency. See the [measured results and method](../../docs/rtos-comparison.md#message-delivery-on-wroom).
 
-### What does independent execution cost?
+<span id="what-does-independent-execution-cost"></span>
+
+### Independent execution
 
 A separate single-core WROOM experiment ran 20 services with 480 slots of 64 bytes each. Each long-handler pass offered and delivered 3,900 events, with deadlines of 20, 40 or 80 ms depending on the event class. The threaded variants requested 4 KiB per worker. The Embassy arm shared an 8 KiB stack and retained its task state between polls.
 
@@ -73,4 +77,4 @@ The measurements characterize latency and memory for the tested workloads and co
 
 <span id="decide-what-to-qualify"></span>
 
-For your application, use [the performance guide](performance.md#define-the-workload-and-budget) to define a workload, resource limits and deadlines before measuring. The [engineering comparison](../../docs/rtos-comparison.md) provides the full results and reproduction details.
+For your application, establish resource limits and deadlines using [the performance guide](performance.md), then [measure the target firmware](measure.md). The [engineering comparison](../../docs/rtos-comparison.md) provides the full results and reproduction details.

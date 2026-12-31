@@ -101,7 +101,7 @@ async function search() {
     for (const { item } of matches.slice(0, 12)) {
       const li = document.createElement('li'), link = document.createElement('a');
       const heading = document.createElement('strong'), section = document.createElement('small'), excerpt = document.createElement('p');
-      link.href = item.url; heading.textContent = item.title; section.textContent = item.section;
+      link.href = item.url; heading.textContent = item.title; section.textContent = item.purpose || item.section;
       const at = Math.max(0, item.normalizedText.indexOf(words[0]) - 55);
       excerpt.textContent = `${at ? '…' : ''}${item.text.slice(at, at + 210)}${item.text.length > at + 210 ? '…' : ''}`;
       link.append(heading, section, excerpt); li.append(link); results.append(li);

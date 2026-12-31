@@ -133,7 +133,7 @@ the resolver derives both NuttX configuration and typed Rust endpoint bindings.
 The mapping and every input are hashed for Cargo freshness and build receipts.
 NuttX retains its existing controller initialization and endpoint registration.
 
-See the [configuration guide](../website/guide/profiles.md#configuration-responsibilities) for the profile-to-device diagram.
+See the [configuration guide](../website/guide/composition.md#configuration-responsibilities) for the profile-to-device diagram.
 
 Select `binding` and supply its declared native pin symbols in the resource's
 `kconfig` table. Do not repeat `kind`, `/dev` paths or the binding's fixed Kconfig

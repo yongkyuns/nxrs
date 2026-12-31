@@ -1,7 +1,6 @@
 # Home Cam in the browser
 
-How can you test a camera application before connecting a camera? This example
-runs Home Cam's capture, JPEG encoding and streaming components inside NuttX on
+This example runs Home Cam’s capture, JPEG encoding and streaming components inside NuttX on
 an emulated ESP32-S3. The camera input is a short recorded raw clip and the
 receiver is a firmware task connected through the NuttX TCP loopback interface.
 The browser displays JPEGs that the receiver actually obtained.
@@ -133,19 +132,6 @@ Follow the [camera delivery architecture](../../docs/camera-detection-delivery.m
 for the identity of each frame and the [Home Cam setup](../../app/home-cam/README.md)
 for signing, enrollment, trusted time and updates.
 
-## Rebuild and verify
+<span id="rebuild-and-verify"></span>
 
-Install the [NuttX firmware tools](firmware.md) and FFmpeg, then follow the
-[reproduction instructions](../examples/home-cam/README.md). Prepare the compact
-recording and build the ESP32-S3 fixture from the checkout using Bash in the target-tool environment. Replace the example recording path with your file:
-
-```sh
-NXRS_PIL_RECORDING=/path/to/recording.bin \
-  cargo nxrs build --manifest-path tests/nuttx-std/camera-pil/qemu/Cargo.toml \
-    --profile esp32s3-qemu-camera-pil --stack-size 32768 --priority 100 \
-    --out target/home-cam-browser
-python3 tests/browser/home-cam-demo/verify_native.py \
-  target/home-cam-browser target/home-cam-browser-native --recording /path/to/recording.bin
-```
-
-Use the console and received images to inspect the output. The [demo build instructions](../examples/home-cam/README.md) explain how to use the rebuilt image in the browser. The [camera verification reference](../../tests/nuttx-std/camera-pil/README.md) records the test scenarios and physical measurements.
+Follow the [Home Cam browser demo reproduction guide](../examples/home-cam/README.md) to rebuild the fixture with your own raw recording and verify native output. It covers firmware tooling, recording support and browser packaging. The [physical camera fixture](../../tests/nuttx-std/camera-pil/README.md) documents the camera-specific tests.

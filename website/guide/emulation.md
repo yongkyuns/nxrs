@@ -24,25 +24,9 @@ In a modeled NuttX I²C lower half, the chip protocol driver and the native reso
 
 The [Nordic Renode tests](../../tests/nuttx-std/renode/README.md) exercise native tickless wake, PDM EasyDMA and UART H4 BLE. Voice Wearable records over native PDM and GPIO. Smartwatch uses native TWIM temperature, LCDDEV and UINPUT. Both retain records through modeled external MTD across fresh boots. Their connected qualification uses the same H4/TLS peer with modeled credentials and entropy, and tests authenticated recording transfer and reconnect. Physical credential and RNG providers, flash, display, radio behavior and nRF5340 dual-core execution need their respective models or hardware.
 
-## Build and run
+<span id="build-and-run"></span>
 
-All three NuttX execution environments start with `cargo nxrs build`. Select the board and device bindings using the profile and test overlays. The host runner then loads the build artifact and connects the modeled devices. App and service code use ordinary capability APIs in each environment.
-
-| Execution | Build target | Run and connect devices |
-| --- | --- | --- |
-| Renode | Native Nordic NuttX ELF | Renode board description and monitor commands |
-| QEMU | Native target NuttX image | QEMU machine and device adapters |
-| NuttX SIM | Native host or WebAssembly NuttX executable | SIM runner and native lower-half interfaces |
-
-The flow is the same for each environment:
-
-1. Resolve the app, profile and any overlays with the existing build tool.
-2. Build the firmware against the selected NuttX configuration and device bindings.
-3. Launch the matching runner with the build output and test inputs.
-
-Start with the real board profile when the emulator models that board. Add a fixture overlay for each modeled resource that requires a different native binding. The DevKit IMU test shares the physical qualification’s board and sensor profile and replaces I²C and GPIO lower halves. For the SPI and LSM6DSO variants, it applies the same physical sensor overlays before the fixture overlay. The CoreS3 tracker uses a DevKit CPU proxy in QEMU, and the nRF5340 wearables use an nRF52840 DK proxy in Renode. Their test profiles reuse production chip declarations and explicitly select modeled resources. Keep emulator-specific machine definitions, model fixes and host adapters in the corresponding test fixtures. The shared recording storage registration and LCDDEV panel fixture, for example, are compiled into both Nordic Renode and NuttX SIM images. Only the runner supplies the emulator's memory and input transport.
-
-The [testing guide](testing.md) also describes portable unit tests, build and ABI checks, which address narrower parts of a firmware change.
+The [test guide](testing.md#run-firmware-in-an-emulator) explains how to launch the matching fixture.
 
 ## Reuse the models
 
@@ -53,13 +37,7 @@ Keep device behavior independent of its connection to the execution environment.
   <figcaption>The tracker fixtures demonstrate reuse both inside NuttX and on the host. The dashed connections select the same source at build time. The bridges connect device memory and UART traffic to the same browser components. <a href="../../docs/assets/nxrs-emulation-model-reuse.svg">Open the device model diagram</a>.</figcaption>
 </figure>
 
-Native NuttX SIM profiles share the host target settings in [`nuttx-sim`](../../tests/profiles/nuttx-sim.toml). The native and WebAssembly tracker profiles share the CoreS3 IMU, GNSS and battery declarations with QEMU. An overlay connects those declarations to the SIM UART and I²C model. Smartwatch SIM shares the Nordic temperature and optical chip settings. The voice SIM fixture uses an AXP2101 power model. Nordic Renode tests the nPM1300 driver with the wearable application.
-
-The [Motion Tracker native device fixture](../../tests/nuttx-std/tracker-sim/devices.c) registers modeled devices through the normal NuttX lower-half interfaces, including I²C, SPI and settings storage. Native SIM, QEMU and browser firmware builds reuse that fixture source.
-
-The [native H4 UART helper](../../tests/nuttx-std/tracker-sim/h4_uart.h) shares registration and the RAM ring layout. The [QEMU host adapter](../../tests/nuttx-std/tracker-sim/qtest.py) supplies memory and UART access through QTest, while the [WebAssembly RAM UART adapter](../../tests/browser/nuttx-sim/ram-uart.mjs) carries bytes using the same ring format. The [shared H4 peer](../../tests/nuttx-std/tracker-sim/h4_peer.py) also connects to Renode’s UART socket. Higher-level device peers consume the same HCI packet stream independently of the memory-access mechanism.
-
-In the browser, the shared [tracker peer](../../tests/browser/tracker-demo/tracker-peer.mjs) connects the H4 controller, display and touchscreen components to the app protocol. The [browser SIM port](../../tests/browser/nuttx-sim/README.md) handles the kernel's task contexts and host clock separately from these models.
+For example, the [Motion Tracker device models](../../tests/nuttx-std/tracker-sim/devices.c) register I²C, SPI and storage through normal NuttX lower-half interfaces. The same model code can run in a target CPU emulator or a NuttX SIM image. A UART H4 peer handles Bluetooth controller messages independent of whether the transport uses QEMU memory, a Renode UART socket or the browser memory adapter. The [emulation reference](../../docs/emulation.md) describes these runner and model interfaces.
 
 Use test profiles and overlays to choose device instances and resources. Keep model state, injected failures, transport endpoints and expected results in the test fixtures. Drivers, HALs and services retain their existing typed contracts and lifecycle rules. Record which model and boundary a test actually exercises.
 
@@ -69,26 +47,6 @@ The [Motion Tracker demo](motion-tracker.md) is an example of selecting a shallo
 
 Choose the recorded drive for accelerated playback. The live sensor scenario exercises the CPU instruction emulator. Browser playback throughput depends on the host and the selected device models. For the matched instruction-emulator and SIM measurements, see the [recorded-drive reference](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive). Use physical boards to measure CPU time, interrupt latency and electrical or radio timing.
 
-## Pick a fixture to start
+<span id="pick-a-fixture-to-start"></span>
 
-From the NXRS checkout, run the fixture that matches your device in its documented host-tool environment. These Bash commands build and run the firmware. Each runner can also execute an existing firmware image for debugging.
-
-```sh
-python3 tests/nuttx-std/tracker-sim/native.py --build-dir target/nuttx-sim-tracker
-python3 tests/nuttx-std/imu-qemu/run.py --build-dir target/imu-qemu --sensor bmi270 --bus spi
-bash tests/nuttx-std/renode/qualify.sh drivers
-bash tests/nuttx-std/renode/qualify.sh wearables
-```
-
-Choose the matching tool setup below before running. For QEMU, source
-`target/qemu-tools/environment.sh` in Bash. Use the dedicated native NuttX SIM environment for the SIM runner and follow the Renode prerequisites for Nordic firmware.
-
-
-- [Run Nordic firmware in Renode](../../tests/nuttx-std/renode/README.md) to exercise native RTC interrupts, PDM, BLE H4, and the wearable application tests.
-- [Build firmware for QEMU](firmware.md) to boot a target image and explore the NuttX shell.
-- [Native NuttX SIM qualification](../../docs/emulation.md#nuttx-sim) runs modeled devices and fault/recovery scenarios on a host.
-- [Sensor playback](../../tools/sensor-playback.md) provides recorded measurements through normal capability sessions, including on physical hardware.
-- [IMU bus tutorial](sensor-bus.md) runs the same application with different sensor drivers and bus fixtures.
-- [Processor-in-the-loop controller test](../../tests/microduck-pil/README.md) closes the loop between a physical controller and a host dynamics model.
-
-Use the selected target's resource checks and [performance measurement guidance](performance.md) before making hardware budget claims. Record exact profile and overlay order, source revisions, model inputs, admitted sample counts, simulated duration and observed wall time so later tests can reproduce the result.
+For runnable target fixtures, see [Run firmware in an emulator](testing.md#run-firmware-in-an-emulator).

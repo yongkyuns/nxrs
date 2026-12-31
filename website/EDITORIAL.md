@@ -6,7 +6,9 @@ Introduce NXRS as an independent, general-purpose development environment for po
 
 Start with host setup and a minimal Cargo application on one page. Follow with the NuttX build and then hardware access. Develop the general topics independently: standard-library APIs, services and concurrency, hardware access, networking/storage, profiles, and tests.
 
-Give readers a continuous learning path and use the persistent navigation and search for returning users. Explain the architecture once in the architecture section; tutorials link the relevant concepts as they are used. Compare measured execution behavior under testing and performance. Keep the build workflow separate from the first target tutorial: one explains how inputs become artifacts, while the other takes a particular program through a working build and boot. Group architecture explanations together, then follow them with task guides and tested examples. When comparing execution models, describe their interfaces and resource tradeoffs, link primary documentation, and keep measured conclusions within the tested workload and target.
+Organize the site by the four reader needs in [Diátaxis](https://diataxis.fr/start-here/). Tutorials teach the skill through a working program. How-to guides solve a specific development task for an existing application. Architecture explains design choices, component boundaries and mechanisms. Reference provides precise contracts, supported settings and scoped measurements. Examples present full applications and interactive firmware demos.
+
+Keep the first-build tutorial sequence independent of the later tasks. Put conceptual configuration, execution and resource models in Architecture. Put commands for editing configuration, integrating a board, testing and collecting measurements in How-to guides. Keep performance comparisons and raw evidence with their measured scope in Reference. Use direct links between these purposes rather than repeating the explanation or instructions.
 
 Domain-specific applications belong under Examples or application-specific reference notes. They may illustrate a general concept, but a reader should not need to understand sensor fusion, a camera pipeline, or any other product to learn the framework.
 
@@ -64,7 +66,7 @@ Interpret the result rather than restating the table. Identify the dominant meas
 
 Keep current explanations at their established routes. Keep original investigations accessible under `docs/history/` or through an exact Git revision, and link them from the maintained summary. Original numbers, failed controls and provenance remain intact. Do not combine different firmware, workloads or observers into a new apparent result, or turn historical “pending” statements into current status.
 
-Reference navigation separates findings, measurement methods and historical evidence. Give each
+How-to navigation links measurement methods. Reference navigation separates current findings from historical evidence. Give each
 entry a short description of the question it answers in `site.json`; a filename alone is not a
 useful introduction. Add results to the appropriate summary instead of appending a new
 chronology to the reader's main path. Keep detailed implementation contracts with their owning
@@ -81,9 +83,9 @@ Keep the source-project workflow runnable. Add real behavior only when it helps 
 
 ## Navigation and reference ownership
 
-`site.json` declares the guide order and sections. Each guide belongs to one section. Core references appear in the persistent sidebar; application-specific notes are linked from Examples and the categorized Reference index.
+`site.json` assigns every guide to one reader purpose. Existing repository sources stay at their published URLs. A reference group may specify `section` to put a tutorial, task guide or example in the appropriate sidebar section. Reference contracts, measurements and archived reports remain under Reference.
 
-Pagination follows the entire guide across section boundaries. Reference-to-guide links help a reader who arrives through search recover the user-facing introduction. The mobile section index is native HTML and remains useful without JavaScript.
+Pagination follows only the ordered tutorial sequence. Other pages use task-specific links and the grouped sidebar. Reference-to-guide links help a reader who arrives through search recover the user-facing introduction. The mobile section index is native HTML and remains useful without JavaScript.
 
 The index renders every `docs/**/*.md` source once. Collapse historical groups and index their titles and descriptions for search. Keep current decisions, practical commands and durable findings in the reader-facing references; link original results without duplicating intermediate controls or progress reports.
 

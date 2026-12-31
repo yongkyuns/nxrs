@@ -108,7 +108,7 @@ Exit the previous emulator before rebuilding and boot a new process afterward. R
 
 ## Next step
 
-You now have the same source running on your computer and on an embedded operating system. Continue with [Blinky](blinky.md) to add a profile-selected hardware capability. To explore independent workers, see [Services and concurrency](services.md#run-the-worker-in-your-application).
+You now have the same source running on your computer and on an embedded operating system. Continue with [Blinky](blinky.md) to add a profile-selected hardware capability. To explore independent workers, see [Services and concurrency](worker.md#run-the-worker-in-your-application).
 
 ## Common setup problems
 

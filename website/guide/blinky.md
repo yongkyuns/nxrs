@@ -372,6 +372,6 @@ For the linked size and memory implications of this example, see [Rust firmware 
 
 ## Where to go next
 
-Change the blink interval or number of transitions and run the program again. [Build a controller](controller.md) extends the design with typed commands, completion replies and a worker lifecycle.
+Change the blink interval or number of transitions and run the program again. [Run a worker with Rust threads](worker.md) explores bounded channels using only Rust `std`. Then [Build a controller](controller.md) extends the pattern with a capability output and completion replies.
 
 The [checked-in Blinky package](../examples/blinky/) contains both source versions. The [external application reference](../../docs/build-system.md#external-applications-and-package-boundaries) explains how to use the SDK from a separate repository.

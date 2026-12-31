@@ -35,8 +35,10 @@ do not create a competing architectural authority.
 
 ## 2. Build a useful learning sequence
 
-Read [natural writing](references/natural-writing.md). Choose a main page purpose:
-tutorial, task guide, reference, or explanation. Open with the reader’s problem
+Read [natural writing](references/natural-writing.md). Choose a main page purpose using Diátaxis:
+tutorial (develop a skill), how-to (complete a task), reference (look up facts),
+or explanation (understand a mechanism). Keep architecture concepts in Architecture,
+measurement procedures in How-to, and measured results with their owning references. Open with the reader’s problem
 or next goal, why it matters, and what they need to know to follow the approach.
 Bring scope and limitations forward when they affect the reader’s decision. Explain
 each concept where it first becomes useful.

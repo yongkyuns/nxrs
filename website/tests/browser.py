@@ -644,9 +644,9 @@ def check_camera_demo(page, url, output):
 
 def click_sidebar_link(page, name):
     link = page.locator('#sidebar').get_by_role('link', name=name, exact=True, include_hidden=True)
-    group = link.locator('xpath=ancestor::details[1]')
-    if group.get_attribute('open') is None:
-        group.locator('summary').click()
+    for group in link.locator('xpath=ancestor::details').all():
+        if group.get_attribute('open') is None:
+            group.locator(':scope > summary').click()
     link.click()
 
 
@@ -723,7 +723,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             page.keyboard.press('/')
             expect(page.locator('#search-dialog')).to_be_visible()
-            for query, title in (('configure NuttX', 'Configure and build'),
+            for query, title in (('configure NuttX', 'Configure NuttX'),
                                  ('install Rust', 'Getting started'),
                                  ('logging and telemetry', 'Logging and telemetry')):
                 page.locator('#search-input').fill(query)
@@ -734,14 +734,14 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             report['checks'].append('keyboard search, ranked results and focus restoration')
 
             main_nav = page.get_by_role('navigation', name='Main navigation')
-            main_nav.get_by_role('link', name='Getting started', exact=True).click()
+            main_nav.get_by_role('link', name='Tutorials', exact=True).click()
             expect(page).to_have_url(url + 'guide/getting-started/')
             expect(page.locator('h1')).to_have_text('Getting started')
-            expect(page.locator('#sidebar .nav-group')).to_have_count(8)
-            expect(page.locator('#sidebar .nav-heading').first).to_have_text('Getting started')
+            expect(page.locator('#sidebar .nav-group')).to_have_count(5)
+            expect(page.locator('#sidebar .nav-heading').first).to_have_text('Tutorials')
             expect(page.locator('#sidebar details[open]')).to_have_count(1)
-            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_text('Getting started')
-            architecture = page.locator('#sidebar .nav-group').nth(1)
+            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_text('Tutorials')
+            architecture = page.locator('#sidebar .nav-group').nth(2)
             expect(architecture.locator('summary')).to_have_text('Architecture')
             architecture.locator('summary').focus()
             page.keyboard.press('Enter')
@@ -761,7 +761,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             click_sidebar_link(page, 'Architecture overview')
             expect(page.locator('h1')).to_have_text('Architecture overview')
             expect(page.locator('.breadcrumb')).to_contain_text('Architecture')
-            expect(page.locator('.page-navigation a[rel="next"]')).to_have_attribute('href', prefix + 'guide/hardware/')
+            assert page.locator('.page-navigation').count() == 0
             page.screenshot(path=str(output / 'motivation-desktop.png'), full_page=True)
             click_sidebar_link(page, 'RTOS performance comparisons')
             expect(page.locator('h1')).to_have_text('RTOS performance comparisons')
@@ -771,11 +771,11 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('.prose table').first).to_contain_text('Embassy')
             expect(page.locator('.toc a')).to_have_count(page.locator('.prose h2').count())
             page.screenshot(path=str(output / 'execution-models.png'), full_page=True)
-            expect(page.locator('.breadcrumb')).to_contain_text('Test and debug')
-            report['checks'].append('architecture navigation and RTOS comparisons under Test and debug')
+            expect(page.locator('.breadcrumb')).to_contain_text('Reference')
+            report['checks'].append('architecture navigation and RTOS comparisons under Reference')
             click_sidebar_link(page, 'Current status')
             expect(page.locator('h1')).to_have_text('Current status')
-            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_text('Examples and status')
+            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_text('Reference')
             expect(page.locator('#completed-validation')).to_be_visible()
             assert page.locator('.page-navigation a[rel="next"]').count() == 0
             main_nav.get_by_role('link', name='Examples', exact=True).click()
@@ -802,6 +802,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             page.get_by_role('link', name='CoreS3 and M135 setup', exact=True).click()
             expect(page).to_have_url(url + 'reference/m5stack-cores3/')
+            expect(page.locator('.breadcrumb')).to_contain_text('How-to guides')
             page.locator('.prose').get_by_role('link', name='Tracker relay', exact=True).click()
             expect(page).to_have_url(url + 'reference/motion-tracker/relay/#public-live-aiding')
             expect(page.locator('#public-live-aiding')).to_be_visible()
@@ -809,11 +810,12 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             main_nav.get_by_role('link', name='Examples', exact=True).click()
             page.get_by_role('link', name='Simulated Matter light', exact=True).click()
             expect(page).to_have_url(url + 'reference/matter/led-example/')
+            expect(page.locator('.breadcrumb')).to_contain_text('Tutorials')
             expect(page.locator('h1')).to_have_text('Switch an Nxrs LED from Home Assistant')
             expect(page.locator('#adapt-it-to-your-own-project')).to_be_visible()
             report['checks'].append('examples lead directly to the standalone Matter light tutorial')
 
-            main_nav.get_by_role('link', name='Getting started', exact=True).click()
+            main_nav.get_by_role('link', name='Tutorials', exact=True).click()
             expect(page).to_have_url(url + 'guide/getting-started/')
             expect(page.locator('h1')).to_contain_text('Getting started')
             expect(page.locator('.prose')).to_contain_text('cargo new ../hello')
@@ -832,18 +834,20 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             click_sidebar_link(page, 'Logging and telemetry')
             expect(page).to_have_url(url + 'guide/logging-telemetry/')
             expect(page.locator('h1')).to_have_text('Logging and telemetry')
-            page.locator('.page-navigation a[rel="next"]').click()
+            assert page.locator('.page-navigation').count() == 0
+            main_nav.get_by_role('link', name='How-to guides', exact=True).click()
             expect(page).to_have_url(url + 'guide/profiles/')
             expect(page.locator('h1')).to_have_text('Configure and build')
-            expect(page.locator('.breadcrumb')).to_contain_text('Configure and build')
+            expect(page.locator('.breadcrumb')).to_contain_text('How-to guides')
             page.screenshot(path=str(output / 'build-workflow-desktop.png'), full_page=True)
             report['checks'].append('neutral onboarding, new subsystem guides, code controls and source-backed example')
-            report['checks'].append('guide pagination crosses section boundaries')
+            report['checks'].append('tutorial pagination stays in the learning path and task guides use direct navigation')
 
             click_sidebar_link(page, 'Services and concurrency')
-            page.locator('.page-navigation a[rel="next"]').click()
-            expect(page).to_have_url(url + 'guide/standard-library/')
-            expect(page.locator('.breadcrumb')).to_contain_text('Develop firmware')
+            assert page.locator('.page-navigation').count() == 0
+            expect(page.locator('.breadcrumb')).to_contain_text('Architecture')
+            click_sidebar_link(page, 'Run a worker with Rust threads')
+            expect(page.locator('.page-navigation a[rel="next"]')).to_have_attribute('href', prefix + 'guide/controller/')
             page.locator('.page-navigation a[rel="next"]').click()
             expect(page).to_have_url(url + 'guide/controller/')
             expect(page.locator('h1')).to_have_text('Build a controller')
@@ -863,7 +867,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
 
             page.goto(url + 'reference/architecture/', wait_until='networkidle')
             expect(page.locator('.reference-note a')).to_have_text('Architecture overview')
-            expect(page.locator('#sidebar .reference-nav-group[open] > summary')).to_have_text('Architecture and build')
+            expect(page.locator('#sidebar .reference-nav-group[open] > summary')).to_have_text('Architecture contracts')
             expect(page.locator('#sidebar a[aria-current="page"]')).to_have_text('Architecture and source ownership')
             page.goto(url + 'guide/overview/', wait_until='networkidle')
             architecture_image = page.locator('.prose .architecture-art img').first
@@ -887,16 +891,16 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             report['checks'].append('reference figures render in both palettes from one SVG')
 
             main_nav.get_by_role('link', name='Reference', exact=True).click()
-            expect(page.locator('.reference-category h2').first).to_have_text('Architecture and build')
-            expected = sorted(item['url'] for item in search if item['section'] == 'Reference')
-            actual = sorted(page.locator('.reference-list a').evaluate_all('(links) => links.map(a => a.getAttribute("href"))'))
+            expect(page.locator('.reference-category h2').first).to_have_text('Architecture contracts')
+            expected = sorted(item['url'] for item in search if item['section'] == 'Reference' and item['purpose'] == 'Reference')
+            actual = sorted(page.locator('.reference-category .reference-list a').evaluate_all('(links) => links.map(a => a.getAttribute("href"))'))
             assert actual == expected, (actual, expected)
             sidebar_reference_links = sorted(page.locator('#sidebar .reference-nav-group a').evaluate_all('(links) => links.map(a => a.getAttribute("href"))'))
-            assert sidebar_reference_links == expected
+            assert sidebar_reference_links == sorted(item['url'] for item in search if item['section'] == 'Reference')
             page.screenshot(path=str(output / 'reference-index.png'), full_page=True)
             report['checks'].append('categorized reference index retains every source exactly once')
 
-            main_nav.get_by_role('link', name='Rust API', exact=True).click()
+            click_sidebar_link(page, 'Rust API reference')
             expect(page.locator('h1')).to_have_text('Rust API reference')
             expect(page.locator('.api-catalog tbody tr')).to_have_count(len(libraries))
             expect(page.locator('#api-navigation td').last).to_contain_text('ble')
@@ -1005,7 +1009,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
                     assert frame.get_attribute('data-src') == prefix + 'demos/wearable/?app=' + app
                 else:
                     assert page.locator('iframe').count() == 0
-                for label in ('Getting started', 'Architecture', 'Examples', 'Reference', 'Rust API', 'GitHub ↗'):
+                for label in ('Tutorials', 'How-to guides', 'Architecture', 'Examples', 'Reference', 'GitHub ↗'):
                     expect(main_nav.get_by_role('link', name=label, exact=True)).to_be_visible()
                 if route == 'guide/design-tradeoffs/':
                     table = page.get_by_role('region', name='Compare development models')

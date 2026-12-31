@@ -2,7 +2,7 @@
 
 When a controller accepts a command, the caller still needs to learn whether the output changed. You’ll run a simulated LED controller whose replies distinguish a command entering the queue from the worker finishing it. The example also shows how to close admission, drain accepted work, and join the worker. You can run the same program on your computer and on NuttX in QEMU.
 
-**Before you start:** complete [Your first application](getting-started.md#create-a-source-project) and the [bounded worker](services.md#run-the-worker-in-your-application). Target execution also needs the Ubuntu tool setup in [Building for NuttX](firmware.md). Run the commands in this chapter from the NXRS checkout.
+**Before you start:** complete [Your first application](getting-started.md#create-a-source-project) and the [bounded worker](worker.md#run-the-worker-in-your-application). Target execution also needs the Ubuntu tool setup in [Building for NuttX](firmware.md). Run the commands in this chapter from the NXRS checkout.
 
 The mock LED reports the result of each command. You can follow the entire tutorial without a board.
 

@@ -1,6 +1,6 @@
 # Smartwatch in the browser
 
-How can a wearable keep its display responsive while sensors and a phone supply new data? Try the actual NXRS smartwatch display and a paired phone that receives committed health summaries, sends notifications and acknowledges their dismissal.
+Explore the NXRS smartwatch interface with recorded health measurements, alarms and a simulated paired phone. The phone receives committed health summaries, sends notifications and acknowledges their dismissal.
 
 The browser runs the portable Rust display, gesture, health and recording code in WebAssembly. The 240 × 240 display uses the same shared UI renderer and antialiased fonts as the firmware. Recorded wrist acceleration, optical blood volume pulse and skin temperature are aligned on the watch clock. The browser replays 25 Hz acceleration and pulse samples and supplies a temperature observation once a second. The phone consumes the actual encoded health records. The demo runs the application at the device and authenticated peer boundaries using simulated devices and transport. Physical sensor accuracy, radio behavior and power consumption require hardware.
 
