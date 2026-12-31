@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="520" height="330" viewBox="0 0 520 330" role="img" aria-labelledby="title description">
   <title id="title">Blinky event producers and application wait</title>
-  <desc id="description">The LED worker owns the LED HAL and sends ordered events to the bounded inbox. A periodic timer owned by the consumer supplies deadlines to the same blocking inbox wait. The application dispatches both typed events.</desc>
+  <desc id="description">The LED worker owns the LED HAL and sends ordered events to the bounded inbox. The timer HAL supplies deferred callbacks that send events to the same blocking inbox. The application dispatches both typed events.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -34,8 +34,8 @@
   <g id="node-timer" data-panel="true">
     <rect x="286" y="18" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
     <rect x="301" y="38" width="4" height="36" rx="2" fill="var(--orange)"/>
-    <text x="394" y="50" text-anchor="middle" class="label" font-size="22">Periodic timer</text>
-    <text x="394" y="77" text-anchor="middle" class="subtitle">Consumer-owned</text>
+    <text x="394" y="50" text-anchor="middle" class="label" font-size="22">Timer HAL</text>
+    <text x="394" y="77" text-anchor="middle" class="subtitle">Deferred callback</text>
   </g>
   <path id="edge-worker-hal" data-from="worker" data-to="hal" d="M126 124 V96" class="edge"/>
   <path id="edge-timer-inbox" data-from="timer" data-to="inbox" d="M394 94 V122" class="edge"/>
@@ -50,15 +50,15 @@
     <rect x="286" y="124" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
     <rect x="301" y="144" width="4" height="36" rx="2" fill="var(--blue)"/>
     <text x="394" y="156" text-anchor="middle" class="label" font-size="22">Bounded inbox</text>
-    <text x="394" y="183" text-anchor="middle" class="subtitle">FIFO + timer deadline</text>
+    <text x="394" y="183" text-anchor="middle" class="subtitle">LED and timer events</text>
   </g>
   <path id="edge-inbox-main" data-from="inbox" data-to="main" d="M394 200 V228" class="edge"/>
   <g id="node-main" data-panel="true">
     <rect x="286" y="230" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
     <rect x="301" y="250" width="4" height="36" rx="2" fill="var(--blue)"/>
     <text x="394" y="262" text-anchor="middle" class="label" font-size="22">App event loop</text>
-    <text x="394" y="289" text-anchor="middle" class="subtitle">wait_with_timers()</text>
+    <text x="394" y="289" text-anchor="middle" class="subtitle">inbox.wait(None)</text>
   </g>
-  <text x="126" y="270" text-anchor="middle" class="edge-label">One worker + app</text>
+  <text x="126" y="270" text-anchor="middle" class="edge-label">Typed events</text>
 
 </svg>

@@ -19,6 +19,7 @@ dependencies = [
  "log",
  "logging",
  "messaging",
+ "timer",
 ]
 
 [[package]]
@@ -315,6 +316,14 @@ dependencies = [
 [[package]]
 name = "text"
 version = "0.1.0"
+
+[[package]]
+name = "timer"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-build-support",
+]
 
 [[package]]
 name = "toml"

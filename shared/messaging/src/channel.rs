@@ -4,12 +4,11 @@
 //! mutex. Waiting for capacity or an event releases it.
 #![forbid(unsafe_code)]
 
-use crate::Timer;
 use core::{cell::Cell, marker::PhantomData};
 use std::collections::VecDeque;
 use std::sync::{
-    Arc, Condvar, Mutex,
     mpsc::{RecvTimeoutError, SendError, TryRecvError, TrySendError},
+    Arc, Condvar, Mutex,
 };
 use std::time::{Duration, Instant};
 
@@ -136,56 +135,12 @@ pub struct Inbox<E> {
 }
 
 impl<E> Inbox<E> {
-    /// Wait for work or disconnection, optionally for a bounded duration.
-    /// An available queued message takes precedence over a timeout.
+    /// Wait on the same predicate for work and disconnection, optionally until
+    /// a deadline. Recompute the remaining duration after a spurious wake.
     pub fn wait(&self, timeout: Option<Duration>) -> Result<E, RecvTimeoutError> {
         let timeout = timeout.map(|duration| (Instant::now(), duration));
-        self.wait_for::<false>(timeout)
-    }
-
-    /// Wait on the FIFO and a caller-owned set of timers at one blocking point.
-    ///
-    /// The earliest due timer takes precedence over queued messages. Equal
-    /// deadlines follow slice order. Timer events are generated on receipt,
-    /// so they do not occupy FIFO capacity or need a producer thread.
-    /// When all senders close, queued messages drain before disconnection,
-    /// and timer delivery stops. Timer priority can delay queued work if
-    /// handlers overrun their periods. With no active timers this behaves
-    /// like wait(None).
-    pub fn wait_with_timers(&self, timers: &mut [Timer<E>]) -> Result<E, RecvTimeoutError> {
-        let next = timers
-            .iter()
-            .enumerate()
-            .filter_map(|(index, timer)| timer.deadline().map(|deadline| (index, deadline)))
-            .min_by_key(|&(_, deadline)| deadline);
-        let Some((index, deadline)) = next else {
-            return self.wait(None);
-        };
-        let now = Instant::now();
-        let timeout = deadline.saturating_duration_since(now);
-        match self.wait_for::<true>(Some((now, timeout))) {
-            Err(RecvTimeoutError::Timeout) => Ok(timers[index].expire(deadline, Instant::now())),
-            result => result,
-        }
-    }
-
-    fn wait_for<const TIMER_FIRST: bool>(
-        &self,
-        timeout: Option<(Instant, Duration)>,
-    ) -> Result<E, RecvTimeoutError> {
         let mut state = self.shared.state.lock().unwrap();
         loop {
-            if state.senders == 0 && state.queue.is_empty() {
-                return Err(RecvTimeoutError::Disconnected);
-            }
-            let timer_remaining = if TIMER_FIRST && state.senders != 0 {
-                timeout.map(|(start, duration)| duration.saturating_sub(start.elapsed()))
-            } else {
-                None
-            };
-            if timer_remaining == Some(Duration::ZERO) {
-                return Err(RecvTimeoutError::Timeout);
-            }
             if let Some(event) = state.queue.pop_front() {
                 let wake = state.waiting_senders != 0;
                 drop(state);
@@ -194,10 +149,12 @@ impl<E> Inbox<E> {
                 }
                 return Ok(event);
             }
+            if state.senders == 0 {
+                return Err(RecvTimeoutError::Disconnected);
+            }
             state = match timeout {
-                Some((start, duration)) => {
-                    let remaining =
-                        timer_remaining.unwrap_or_else(|| duration.saturating_sub(start.elapsed()));
+                Some((start, timeout)) => {
+                    let remaining = timeout.saturating_sub(start.elapsed());
                     if remaining.is_zero() {
                         return Err(RecvTimeoutError::Timeout);
                     }
@@ -355,46 +312,6 @@ mod tests {
         let waiting = std::thread::spawn(move || sender.send(2));
         drop(inbox);
         assert_eq!(waiting.join().unwrap(), Err(SendError(2)));
-    }
-
-    #[test]
-    fn timers_and_messages_share_the_same_wait() {
-        let (sender, inbox) = bounded(1);
-        let period = Duration::from_millis(10);
-        let start = Instant::now();
-        let mut timers = [Timer::periodic(period, || 7u8).unwrap()];
-        assert_eq!(inbox.wait_with_timers(&mut timers), Ok(7));
-        assert!(start.elapsed() >= period);
-
-        sender.send(9).unwrap();
-        timers[0].cancel();
-        assert_eq!(inbox.wait_with_timers(&mut timers), Ok(9));
-        drop(sender);
-        assert_eq!(
-            inbox.wait_with_timers(&mut timers),
-            Err(RecvTimeoutError::Disconnected)
-        );
-    }
-
-    #[test]
-    fn due_timers_precede_queued_messages_and_disconnection_ends_wait() {
-        let (sender, inbox) = bounded(1);
-        let mut timers = [
-            Timer::after(Duration::ZERO, || 1u8).unwrap(),
-            Timer::after(Duration::ZERO, || 2u8).unwrap(),
-            Timer::periodic(Duration::from_secs(10), || 3u8).unwrap(),
-        ];
-        sender.send(4).unwrap();
-        for event in [1, 2] {
-            assert_eq!(inbox.wait_with_timers(&mut timers), Ok(event));
-        }
-        timers[0] = Timer::after(Duration::ZERO, || 1u8).unwrap();
-        drop(sender);
-        assert_eq!(inbox.wait_with_timers(&mut timers), Ok(4));
-        assert_eq!(
-            inbox.wait_with_timers(&mut timers),
-            Err(RecvTimeoutError::Disconnected)
-        );
     }
 
     #[test]
