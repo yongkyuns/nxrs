@@ -20,11 +20,11 @@ import tomllib
 from check_examples import ROOT, block, environment
 
 PAGE = 'pulse-controller.md'
-PROJECT = ROOT / 'website/examples/pulse-controller'
+PROJECT = ROOT / 'examples/pulse-controller'
 PROFILE = ROOT / 'tests/profiles/esp32s3-qemu-pulse-mock.toml'
 IMAGE = ROOT / 'target/build/controller-esp32s3_qemu_pulse_mock/nuttx/nuttx.merged.bin'
 REPORT = ROOT / 'target/pulse-controller-tutorial'
-MANIFEST = 'website/examples/pulse-controller/Cargo.toml'
+MANIFEST = 'examples/pulse-controller/Cargo.toml'
 HOST = ['cargo', 'run', '--manifest-path', MANIFEST]
 TEST = ['cargo', 'test', '--manifest-path', MANIFEST]
 BUILD = ['cargo', 'nxrs', 'build', '--manifest-path', MANIFEST,
@@ -87,7 +87,7 @@ def check_sources() -> dict[str, dict[str, str | int]]:
     """The guide explains checked excerpts of the one canonical source package."""
     guide = (ROOT / 'website/guide' / PAGE).read_text()
     for name in ('Cargo.toml', 'Cargo.lock', 'src/main.rs', 'src/lib.rs', 'tests/behaviour.rs'):
-        if f'../examples/pulse-controller/{name}' not in guide:
+        if f'../../examples/pulse-controller/{name}' not in guide:
             raise ValueError(f'the guide must link the canonical {name}')
     library = (PROJECT / 'src/lib.rs').read_text()
     for name in ('commands', 'start', 'admit', 'stop'):

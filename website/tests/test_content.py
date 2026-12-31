@@ -57,14 +57,14 @@ class ContentTests(unittest.TestCase):
 
     def test_application_excerpt_matches_implementation(self):
         guide = (ROOT / 'website/guide/getting-started.md').read_text()
-        source = (ROOT / 'website/examples/basic-firmware/src/main.rs').read_text()
+        source = (ROOT / 'examples/basic-firmware/src/main.rs').read_text()
         match = re.search(r'```rust\n(.*?)\n```', guide, re.S)
         self.assertIsNotNone(match)
         self.assertEqual(normalize(match.group(1)), normalize(source))
 
     def test_worker_excerpt_matches_implementation(self):
         guide = (ROOT / 'website/guide/worker.md').read_text()
-        source = (ROOT / 'website/examples/basic-firmware/examples/worker.rs').read_text()
+        source = (ROOT / 'examples/basic-firmware/examples/worker.rs').read_text()
         match = re.search(r'```rust\n(.*?)\n```', guide, re.S)
         self.assertIsNotNone(match)
         self.assertIn(normalize(match.group(1)), normalize(source))

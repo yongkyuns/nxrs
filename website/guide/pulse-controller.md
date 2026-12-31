@@ -4,13 +4,13 @@ A successful PWM configuration tells you the driver accepted the request. To obs
 
 **Before you start:** run the [LED controller](controller.md) first. Target execution needs the tools in [Building for NuttX](firmware.md); the Pico additionally needs the ARM setup below. Run the commands from the NXRS checkout. Host examples use Bash or Zsh syntax for environment assignments; see [other shells](getting-started.md#set-environment-variables). Target build and flash steps use Bash in the Ubuntu tool environment.
 
-The [pulse controller package](../examples/pulse-controller/) is the canonical application throughout this chapter. Its `pulse` capability combines output ownership with a managed observation stream using the existing PWM, GPIO and acquisition adapters. The two board profiles sense the PWM on the same pad, so this exercise needs no external sensor or jumper.
+The [pulse controller package](../../examples/pulse-controller/) is the canonical application throughout this chapter. Its `pulse` capability combines output ownership with a managed observation stream using the existing PWM, GPIO and acquisition adapters. The two board profiles sense the PWM on the same pad, so this exercise needs no external sensor or jumper.
 
 ## Run and inspect on your host
 
 <!-- tutorial:controller-host -->
 ```sh
-NXRS_PLATFORM=mock cargo run --manifest-path website/examples/pulse-controller/Cargo.toml
+NXRS_PLATFORM=mock cargo run --manifest-path examples/pulse-controller/Cargo.toml
 ```
 
 After Cargo's build messages, the default sequence prints:
@@ -29,7 +29,7 @@ Startup acquires the pulse session and establishes stopped output. With no argum
 Allow acquisition to run before inspecting its counters:
 
 ```sh
-NXRS_PLATFORM=mock cargo run --manifest-path website/examples/pulse-controller/Cargo.toml -- on wait 300 stats off
+NXRS_PLATFORM=mock cargo run --manifest-path examples/pulse-controller/Cargo.toml -- on wait 300 stats off
 ```
 
 `stats` prints `observed`, `rejected`, `processed`, `gaps`, `max_dispatch_us`, `last_interval_us`, `fault`, and `watchdog_fault`. The counts and times vary between runs. A successful observation run has `processed > 0`, consistent counts and both fault fields `none`, followed by `off: off` and `stopped: off`. The mock exercises delivery and ownership; its timer does not establish physical pulse accuracy.
@@ -52,12 +52,12 @@ The state `on (25 Hz, 25%)` records a successful output request. It is not elect
 
 | File | Responsibility |
 | --- | --- |
-| [Cargo.toml](../examples/pulse-controller/Cargo.toml) | Ordinary dependencies, independent workspace and NuttX command metadata |
-| [Cargo.lock](../examples/pulse-controller/Cargo.lock) | Dependencies pinned for the locked commands |
-| [src/main.rs](../examples/pulse-controller/src/main.rs) | Console and batch input, completion reporting and cleanup on every exit path |
-| [src/lib.rs](../examples/pulse-controller/src/lib.rs) | Typed commands, bounded admission, observation accounting and session lifetime |
-| [src/supervision.rs](../examples/pulse-controller/src/supervision.rs) | Optional watchdog health, feed and shutdown policy on the existing owner |
-| [tests/behaviour.rs](../examples/pulse-controller/tests/behaviour.rs) | Controlled session fixtures for overload, failure and joined cleanup |
+| [Cargo.toml](../../examples/pulse-controller/Cargo.toml) | Ordinary dependencies, independent workspace and NuttX command metadata |
+| [Cargo.lock](../../examples/pulse-controller/Cargo.lock) | Dependencies pinned for the locked commands |
+| [src/main.rs](../../examples/pulse-controller/src/main.rs) | Console and batch input, completion reporting and cleanup on every exit path |
+| [src/lib.rs](../../examples/pulse-controller/src/lib.rs) | Typed commands, bounded admission, observation accounting and session lifetime |
+| [src/supervision.rs](../../examples/pulse-controller/src/supervision.rs) | Optional watchdog health, feed and shutdown policy on the existing owner |
+| [tests/behaviour.rs](../../examples/pulse-controller/tests/behaviour.rs) | Controlled session fixtures for overload, failure and joined cleanup |
 | [Pulse capability](../../hal/pulse/README.md) | Portable waveform, observation and shutdown contracts |
 
 The manifest requires the `pulse` capability and registers `controller` as both the binary and NSH command. The profile supplies the provider and native endpoints; application source contains no board paths or platform branches. The package is a standalone Cargo workspace. An external product can use the same ordinary dependency arrangement described in [the build-system guide](profiles.md#build-workflow-keep-an-application-outside-the-sdk).
@@ -158,7 +158,7 @@ The [QEMU profile](../../tests/profiles/esp32s3-qemu-pulse-mock.toml) extends `e
 
 <!-- tutorial:controller-build -->
 ```sh
-cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml --target esp32s3_qemu_pulse_mock
+cargo nxrs build --manifest-path examples/pulse-controller/Cargo.toml --target esp32s3_qemu_pulse_mock
 ```
 
 <!-- tutorial:controller-qemu -->
@@ -218,9 +218,9 @@ Select one profile and use the same inspection/build sequence:
 
 ```sh
 profile=wroom-pulse
-cargo nxrs profile --platform "$profile" --manifest-path website/examples/pulse-controller/Cargo.toml
-cargo nxrs config check --manifest-path website/examples/pulse-controller/Cargo.toml --profile "$profile"
-cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml --target "profile_$profile" --out "target/controller-$profile"
+cargo nxrs profile --platform "$profile" --manifest-path examples/pulse-controller/Cargo.toml
+cargo nxrs config check --manifest-path examples/pulse-controller/Cargo.toml --profile "$profile"
+cargo nxrs build --manifest-path examples/pulse-controller/Cargo.toml --target "profile_$profile" --out "target/controller-$profile"
 sha256sum "target/controller-$profile/nuttx/nuttx" "target/controller-$profile/nuttx/nuttx.bin"
 ```
 
@@ -272,7 +272,7 @@ Restore the saved firmware when you finish the board exercise.
 
 <!-- tutorial:controller-test -->
 ```sh
-NXRS_PLATFORM=mock cargo test --manifest-path website/examples/pulse-controller/Cargo.toml
+NXRS_PLATFORM=mock cargo test --manifest-path examples/pulse-controller/Cargo.toml
 ```
 
 Controlled session fixtures cover full admission, dropped replies, retained faults under saturation, failed output changes, failed shutdown and repeated lifetimes. The console tests cover bounded lines. To run the host scenarios with [your Python executable](getting-started.md#python-and-multiline-commands), use:

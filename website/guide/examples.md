@@ -17,11 +17,11 @@ For physical Motion Tracker hardware, follow the [CoreS3 and M135 setup](../../d
 
 ## Basic firmware
 
-The tutorials use the [basic-firmware package](../examples/basic-firmware/) and independent Cargo applications. Begin with [Getting started](getting-started.md), [Building for NuttX](firmware.md), and [Blinky](blinky.md). The [worker tutorial](worker.md) covers standard Rust threads and channels.
+The tutorials use the [basic-firmware package](../../examples/basic-firmware/) and independent Cargo applications. Begin with [Getting started](getting-started.md), [Building for NuttX](firmware.md), and [Blinky](blinky.md). The [worker tutorial](worker.md) covers standard Rust threads and channels.
 
 ## Controller application
 
-[Build a controller](controller.md) demonstrates typed commands, completion and shutdown using an LED. [Observe a PWM output](pulse-controller.md) adds timed output and readback. The [Simulated Matter light](../examples/matter-led/README.md) connects a similar output to Home Assistant.
+[Build a controller](controller.md) demonstrates typed commands, completion and shutdown using an LED. [Observe a PWM output](pulse-controller.md) adds timed output and readback. The [Simulated Matter light](../../examples/matter-led/README.md) connects a similar output to Home Assistant.
 
 <span id="exercise-overload-and-shutdown"></span>
 <span id="test-a-reusable-software-capability"></span>

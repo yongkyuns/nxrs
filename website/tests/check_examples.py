@@ -70,7 +70,7 @@ def create_project(project: Path, env: dict[str, str]) -> None:
 def blinky_sources() -> tuple[str, str]:
     manifest = block('blinky.md', 'blinky-manifest', 'toml')
     source = block('blinky.md', 'blinky-source', 'rust')
-    reference = ROOT / 'website/examples/blinky'
+    reference = ROOT / 'examples/blinky'
     checked = tomllib.loads((reference / 'Cargo.toml').read_text())
     published = tomllib.loads(manifest)
     sdk = tomllib.loads((ROOT / 'Cargo.toml').read_text())
@@ -227,7 +227,7 @@ def main() -> None:
 
     env = environment()
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',
-         str(ROOT / 'website/examples/basic-firmware/Cargo.toml'), '--all-targets'], ROOT, env)
+         str(ROOT / 'examples/basic-firmware/Cargo.toml'), '--all-targets'], ROOT, env)
     report['checks'].append('source-matched worker lifecycle tests')
     output = run(['cargo', 'run', '--locked', '-p', 'std-demo', '--', '--list'], ROOT, env)
     if 'channels' not in output.splitlines() or 'deadlines' not in output.splitlines():
