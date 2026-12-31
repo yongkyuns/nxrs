@@ -157,7 +157,7 @@ fn editor_check_rejects_stale_metadata_features_and_can_select_host() {
         "version = 4\n[[package]]\nname = \"editor-probe\"\nversion = \"0.1.0\"\n",
     )
     .unwrap();
-    let example = root.0.join("website/examples/blinky");
+    let example = root.0.join("examples/blinky");
     fs::create_dir_all(example.join("src")).unwrap();
     fs::write(
         example.join("Cargo.toml"),
@@ -199,7 +199,7 @@ fn editor_check_rejects_stale_metadata_features_and_can_select_host() {
         serde_json::from_value(settings.pointer(options).unwrap()["linkedProjects"].clone()).unwrap();
     assert_eq!(
         linked,
-        [PathBuf::from("Cargo.toml"), PathBuf::from("website/examples/blinky/Cargo.toml")]
+        [PathBuf::from("Cargo.toml"), PathBuf::from("examples/blinky/Cargo.toml")]
     );
     assert!(success(editor("check").output().unwrap()).contains("PASS: editor Cargo build scripts"));
     fs::write(example.join("src/main.rs"), "fn main() { missing_function(); }\n").unwrap();

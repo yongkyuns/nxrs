@@ -40,7 +40,7 @@ async def request(server, request_id, method, params=None):
 
 
 async def navigate(server, root, config):
-    source = root / "website/examples/blinky/src/main.rs"
+    source = root / "examples/blinky/src/main.rs"
     definition = root / "hal/timer/src/lib.rs"
     text = source.read_text()
     line, column = next(
@@ -92,7 +92,7 @@ async def check():
     config = json.loads((root / ".zed/settings.json").read_text())["lsp"]["rust-analyzer"]
     expected = {"Cargo.toml"} | {
         path.relative_to(root).as_posix()
-        for path in root.glob("website/examples/*/Cargo.toml")
+        for path in root.glob("examples/*/Cargo.toml")
     }
     linked = set(config["initialization_options"].get("linkedProjects", []))
     if linked != expected:

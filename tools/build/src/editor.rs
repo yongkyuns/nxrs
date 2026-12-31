@@ -705,7 +705,7 @@ fn install_settings(root: &Path, cargo: Value, check_on_save: bool, announce: bo
     // The standalone tutorials have their own Cargo workspaces. Only the
     // general host setup can check all of them with the same Cargo command.
     let mut projects = vec![PathBuf::from("Cargo.toml")];
-    let examples = root.join("website/examples");
+    let examples = root.join("examples");
     if check_on_save
         && cargo["extraEnv"]["NXRS_EDITOR_SELECTION"].is_null()
         && examples.try_exists().map_err(|e| e.to_string())?

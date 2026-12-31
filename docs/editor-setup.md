@@ -14,7 +14,7 @@ the matching host OS. NuttX targets use the installed cross tools. Browser edito
 preparation is not supported.
 
 For general host editing, `cargo nxrs editor host` also loads the independent
-Cargo workspaces in `website/examples/`, so navigation works between tutorials
+Cargo workspaces in `examples/`, so navigation works between tutorials
 and NXRS crates. Selecting a specific app and target returns to the main
 workspace with the app's build configuration.
 
