@@ -31,7 +31,7 @@ const RAMLOG_FORBIDDEN: &[&str] = &[
     "CONFIG_SYSLOG_TO_SCHED_NOTE",
 ];
 
-pub(crate) fn directives(header: &str, time: bool, syslog: bool) -> Vec<String> {
+pub(crate) fn directives(header: &str, time: bool, syslog: bool) -> crate::Result<Vec<String>> {
     let config = |name: &str| {
         header.lines().find_map(|line| {
             let (key, value) = line
@@ -49,22 +49,24 @@ pub(crate) fn directives(header: &str, time: bool, syslog: bool) -> Vec<String> 
             output.push("cargo:rustc-cfg=os_clock_slew".into());
         }
     }
-    if syslog
-        && RAMLOG_REQUIRED
-            .iter()
-            .all(|(name, value)| config(name) == Some(value))
-        && RAMLOG_FORBIDDEN.iter().all(|name| config(name).is_none())
-    {
-        if let Some(path) = config("CONFIG_SYSLOG_DEVPATH")
-            .and_then(|value| serde_json::from_str::<String>(value).ok())
-        {
-            if path.starts_with('/') && !path.contains(['\0', '\r', '\n']) {
-                output.push("cargo:rustc-cfg=os_ramlog".into());
-                output.push(format!("cargo:rustc-env=NXRS_SYSLOG_DEVICE={path}"));
+    if syslog {
+        for &(name, value) in RAMLOG_REQUIRED {
+            if config(name) != Some(value) {
+                return Err(format!("NuttX RAM syslog requires {name}={value}"));
             }
         }
+        for &name in RAMLOG_FORBIDDEN {
+            if config(name).is_some() {
+                return Err(format!("NuttX RAM syslog requires {name} to be disabled"));
+            }
+        }
+        let path = config("CONFIG_SYSLOG_DEVPATH")
+            .and_then(|value| serde_json::from_str::<String>(value).ok())
+            .filter(|path| path.starts_with('/') && !path.contains(['\0', '\r', '\n']))
+            .ok_or("NuttX RAM syslog requires a valid absolute CONFIG_SYSLOG_DEVPATH")?;
+        output.push(format!("cargo:rustc-env=NXRS_SYSLOG_DEVICE={path}"));
     }
-    output
+    Ok(output)
 }
 
 #[cfg(test)]
@@ -104,7 +106,7 @@ mod tests {
             ),
         ] {
             let config = header(&symbols);
-            let output = directives(&config, true, false);
+            let output = directives(&config, true, false).unwrap();
             assert_eq!(
                 output
                     .iter()
@@ -115,7 +117,7 @@ mod tests {
                 output.iter().any(|s| s == "cargo:rustc-cfg=os_clock_slew"),
                 slew
             );
-            assert!(directives(&config, false, false).is_empty());
+            assert!(directives(&config, false, false).unwrap().is_empty());
         }
     }
 
@@ -123,33 +125,46 @@ mod tests {
     fn only_the_qualified_native_ram_ring_is_admitted() {
         let mut symbols = RAMLOG_REQUIRED.to_vec();
         symbols.push(("CONFIG_SYSLOG_DEVPATH", "\"/dev/ramlog\""));
-        let expected = [
-            "cargo:rustc-cfg=os_ramlog",
-            "cargo:rustc-env=NXRS_SYSLOG_DEVICE=/dev/ramlog",
-        ];
-        assert_eq!(directives(&header(&symbols), false, true), expected);
-        assert!(directives(&header(&symbols), false, false).is_empty());
+        let expected = ["cargo:rustc-env=NXRS_SYSLOG_DEVICE=/dev/ramlog"];
+        assert_eq!(
+            directives(&header(&symbols), false, true).unwrap(),
+            expected
+        );
+        assert!(directives(&header(&symbols), false, false)
+            .unwrap()
+            .is_empty());
         for index in 0..symbols.len() {
             let mut missing = symbols.clone();
             missing.remove(index);
-            assert!(directives(&header(&missing), false, true).is_empty());
+            assert!(directives(&header(&missing), false, true)
+                .unwrap_err()
+                .contains(symbols[index].0));
         }
         for name in RAMLOG_FORBIDDEN {
             let mut conflicting = symbols.clone();
             conflicting.push((name, "1"));
-            assert!(directives(&header(&conflicting), false, true).is_empty());
+            assert!(directives(&header(&conflicting), false, true)
+                .unwrap_err()
+                .contains(name));
         }
         for (name, value) in [
             ("CONFIG_RAMLOG_BUFSIZE", "4096"),
             ("CONFIG_SYSLOG_MAX_CHANNELS", "2"),
             ("CONFIG_SYSLOG_BUFSIZE", "64"),
             ("CONFIG_SYSLOG_DEVPATH", "\"relative\""),
+            ("CONFIG_SYSLOG_DEVPATH", r#""/dev/kmsg\n""#),
+            ("CONFIG_SYSLOG_DEVPATH", r#""/dev/kmsg\u0000""#),
         ] {
             let mut invalid = symbols.clone();
             invalid.iter_mut().find(|entry| entry.0 == name).unwrap().1 = value;
-            assert!(directives(&header(&invalid), false, true).is_empty());
+            assert!(directives(&header(&invalid), false, true)
+                .unwrap_err()
+                .contains(name));
         }
         symbols.push(("CONFIG_SMP", "1"));
-        assert_eq!(directives(&header(&symbols), false, true), expected);
+        assert_eq!(
+            directives(&header(&symbols), false, true).unwrap(),
+            expected
+        );
     }
 }

@@ -201,7 +201,6 @@ pub fn configure_capability() -> Result<String> {
         "CARGO_CFG_OS_SUPPORT",
         "CARGO_CFG_OS_CLOCK_SLEW",
         "CARGO_CFG_OS_CLOCK_AVAILABLE",
-        "CARGO_CFG_OS_RAMLOG",
     ] {
         if env::var_os(name).is_some() {
             return Err("Select one NXRS_PLATFORM, not hand-written platform cfg flags".into());
@@ -214,7 +213,6 @@ pub fn configure_capability() -> Result<String> {
         println!("cargo:rustc-check-cfg=cfg(os_support, values(\"execution\", \"syslog\", \"time\"))");
         println!("cargo:rustc-check-cfg=cfg(os_clock_slew)");
         println!("cargo:rustc-check-cfg=cfg(os_clock_available)");
-        println!("cargo:rustc-check-cfg=cfg(os_ramlog)");
     }
     let Some((root, profile)) = selected_profile(&directory)? else {
         return Ok("none".into());
@@ -244,7 +242,7 @@ pub fn configure_capability() -> Result<String> {
         let native = native_nuttx::read_context(&context, &target)?;
         let header = PathBuf::from(native["include"].as_str().ok_or("native headers missing")?).join("nuttx/config.h");
         println!("cargo:rerun-if-changed={}", header.display());
-        for line in os_config::directives(&read(&header)?, profile.binding("time") == "nuttx", profile.binding("syslog") == "nuttx") {
+        for line in os_config::directives(&read(&header)?, profile.binding("time") == "nuttx", profile.binding("syslog") == "nuttx")? {
             println!("{line}");
         }
     }

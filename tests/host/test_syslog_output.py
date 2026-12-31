@@ -72,40 +72,39 @@ class SyslogOutputTests(unittest.TestCase):
                    if artifact.get("reason") == "compiler-artifact"
                    and artifact["target"]["name"] == "log"
                    for name in artifact["filenames"] if name.endswith(".rlib"))
-        cls.binaries = {}
-        for valid in (True, False):
-            binary = directory / f"provider-{valid}"
-            env = {**os.environ, "SYSLOG_TEST_FILE": str(cls.device),
-                   "SYSLOG_TEST_VALID": str(valid)}
-            env.pop("NXRS_SYSLOG_DEVICE", None)
-            if valid:
-                env["NXRS_SYSLOG_DEVICE"] = str(cls.device)
-            cls.run_command([
-                os.environ.get("RUSTC", "rustc"), "--edition=2024", "-Dwarnings",
-                "--cfg", 'platform="nuttx"',
-                *(["--cfg", "os_ramlog"] if valid else []),
-                str(ROOT / "tests/host/syslog_output.rs"),
-                "--extern", f"log={log}", "-L", f"dependency={log.parent}",
-                "-C", "panic=abort", "-C", f"link-arg={fakes}", "-o", str(binary),
-            ], env=env)
-            cls.binaries[valid] = binary
+        cls.binary = directory / "provider"
+        cls.env = {**os.environ, "SYSLOG_TEST_FILE": str(cls.device),
+                   "NXRS_SYSLOG_DEVICE": str(cls.device)}
+        cls.compile = [
+            os.environ.get("RUSTC", "rustc"), "--edition=2024", "-Dwarnings",
+            "--cfg", 'platform="nuttx"',
+            str(ROOT / "tests/host/syslog_output.rs"),
+            "--extern", f"log={log}", "-L", f"dependency={log.parent}",
+            "-C", "panic=abort", "-C", f"link-arg={fakes}",
+        ]
+        cls.run_command([*cls.compile, "-o", str(cls.binary)], env=cls.env)
 
-    def run_case(self, valid, case):
+    def run_case(self, case):
         self.device.write_bytes(bytes(range(256)))
-        output = self.run_command([str(self.binaries[valid]), case])
+        output = self.run_command([str(self.binary), case])
         self.assertIn(f"syslog {case} PASS", output)
         print(output.strip())
 
     def test_provider_priority_bounds_read_lifetime_and_allocations(self):
-        self.run_case(True, "provider")
+        self.run_case("provider")
 
-    def test_invalid_native_and_unbound_are_distinct(self):
-        self.run_case(False, "provider")
+    def test_selected_provider_requires_build_validated_path(self):
+        env = self.env.copy()
+        del env["NXRS_SYSLOG_DEVICE"]
+        result = subprocess.run([*self.compile, "-o", str(self.binary.with_name("invalid"))],
+                                env=env, capture_output=True, text=True, timeout=120)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("NXRS_SYSLOG_DEVICE", result.stderr)
 
     def test_logger_restart_overlap_and_foreign_backend(self):
         for case in ("own", "busy", "foreign"):
             with self.subTest(case=case):
-                self.run_case(True, case)
+                self.run_case(case)
 
 
 if __name__ == "__main__":

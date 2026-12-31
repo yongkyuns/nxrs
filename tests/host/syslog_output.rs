@@ -19,7 +19,6 @@ extern crate self as os;
 pub type c_char = std::ffi::c_char;
 #[allow(non_camel_case_types)]
 pub type c_int = std::ffi::c_int;
-pub const EINVAL: i32 = 22;
 pub const LOG_USER: i32 = 8;
 pub const LOG_ERR: i32 = 3;
 pub const LOG_WARNING: i32 = 4;
@@ -88,18 +87,6 @@ fn provider_checks() {
         unbound::open().unwrap_err().kind(),
         io::ErrorKind::Unsupported
     );
-    if env!("SYSLOG_TEST_VALID") != "True" {
-        assert_eq!(
-            no_alloc(provider::prepare).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
-        assert_eq!(
-            no_alloc(syslog::open).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
-        assert_native(0, 0, b"");
-        return;
-    }
     no_alloc(provider::prepare).unwrap();
     assert_native(1, LOG_INFO, b"syslog: RAM log online\n");
     for (level, priority) in [
