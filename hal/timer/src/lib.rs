@@ -3,6 +3,13 @@
 
 use std::{io, marker::PhantomData, rc::Rc, time::Duration};
 
+#[cfg(any(
+    platform = "linux",
+    platform = "macos",
+    platform = "windows",
+    platform = "mock"
+))]
+mod host;
 mod platform;
 
 /// Exclusive timer lifetime, owned by the task that starts it.
@@ -10,6 +17,7 @@ mod platform;
 /// Keep callbacks short, nonblocking and allocation-free. Expirations may
 /// coalesce when the callback executor is busy. Cancel from the owner task,
 /// outside the callback; successful cancellation joins all pending work.
+/// Register timers from their owning tasks, never from a callback.
 pub struct Timer<F: Fn() + Send + Sync + 'static> {
     inner: platform::Timer<F>,
     owner: PhantomData<Rc<()>>,

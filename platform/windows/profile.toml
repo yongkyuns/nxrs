@@ -3,4 +3,5 @@ name = "windows"
 target-os = ["windows"]
 
 [hal]
+timer = "windows"
 detector = "windows"

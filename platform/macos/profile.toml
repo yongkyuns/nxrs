@@ -3,6 +3,7 @@ name = "macos"
 target-os = ["macos"]
 
 [hal]
+timer = "macos"
 detector = "macos"
 wifi = "macos"
 ble = "macos"

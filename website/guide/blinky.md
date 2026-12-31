@@ -239,7 +239,7 @@ The LED worker owns the output for its lifetime, with a 4 KiB stack. After a suc
   <figcaption>Nominal timing. Either producer wakes the app's blocking wait. Scheduling and device I/O introduce timing variation.</figcaption>
 </figure>
 
-The [timer HAL](../../hal/timer/README.md) owns the native timer and deferred callback. NuttX dispatches the callback using its low-priority kernel work queue, so the timer needs no dedicated application worker. The host mock uses a cancellable blocking worker.
+The [timer HAL](../../hal/timer/README.md) owns the native timer and deferred callback. NuttX dispatches the callback using its low-priority kernel work queue, so the timer needs no dedicated application worker. The native desktop providers and host mock share a single blocking timer dispatcher.
 
 The application calls `inbox.wait(None)` once per iteration. The timer publishes through a weak sender created with `events.downgrade()`. It can deliver heartbeats while the LED worker’s sender remains open, and cannot keep the inbox connected after the worker finishes. The app logs two heartbeats, then observes inbox disconnection after the final LED transition. It cancels the timer and joins the LED worker before returning; missing heartbeats cause an error.
 
