@@ -1,11 +1,9 @@
 # Freenove WROOM-1 onboard GPIO2 LED. The merged image boots on QEMU or the board.
 extends = "esp32s3-devkit"
 image = "nuttx.merged.bin"
-hal = { led = "nuttx", timer = "nuttx" }
+hal = { led = "nuttx" }
 
 [kconfig.values]
-TIMER_FD = true
-TIMER_FD_POLL = false
 ESP32S3_QEMU_IMAGE = true
 ESP32S3_SPIRAM = false
 USERLED = true

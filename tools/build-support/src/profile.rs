@@ -36,14 +36,13 @@ pub const CAPABILITIES: &[&str] = &[
     "battery",
     "rtc",
     "time",
-    "timer",
     "flash",
     "display",
     "touch",
     "button",
 ];
 /// Independent product admissions owned by the one OS support package.
-pub const OS_CAPABILITIES: &[&str] = &["execution", "syslog", "time", "timer"];
+pub const OS_CAPABILITIES: &[&str] = &["execution", "syslog", "time"];
 
 pub(crate) fn package_capabilities(package: &str) -> Result<Vec<&str>> {
     if package == "os" {

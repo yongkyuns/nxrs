@@ -216,15 +216,12 @@ def main() -> None:
                 raise RuntimeError(f'Blinky: unexpected build selection for {profile}')
             if tag == 'blinky-build' and Path(plan['output']) != blinky.resolve() / BLINKY_BUILD_DIR:
                 raise RuntimeError('Blinky: build output differs from the illustrated QEMU path')
-            for capability in ('led', 'timer'):
-                if not any(p['capability'] == capability and p['implementation'] == 'nuttx'
-                           for p in plan['deployment']['providers']):
-                    raise RuntimeError(f'Blinky: {profile} must use the native {capability} provider')
+            if not any(p['capability'] == 'led' and p['implementation'] == 'nuttx'
+                       for p in plan['deployment']['providers']):
+                raise RuntimeError(f'Blinky: {profile} must use the native LED driver')
         report['checks'].append('cargo-new Blinky minimal and concurrent host mock, QEMU and board profile selection')
-        (blinky / 'src/main.rs').write_text((ROOT / 'website/examples/blinky/src/main.rs').read_text())
-        run(['cargo', 'test', '--locked', '--offline'], blinky,
-            dict(env, NXRS_PLATFORM='mock', NXRS_SDK_ROOT=str(ROOT)))
-        report['checks'].append('Blinky native timer event and disconnection test')
+        run(['cargo', 'test', '--locked', '--offline', '-p', 'messaging', '--lib'], blinky, env)
+        report['checks'].append('shared messaging timer and disconnection tests')
 
     env = environment()
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',

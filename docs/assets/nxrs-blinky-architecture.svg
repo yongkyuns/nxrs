@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="330" viewBox="0 0 520 330" role="img" aria-labelledby="title description">
   <title id="title">Blinky event producers and application wait</title>
-  <desc id="description">An LED worker owns the LED capability. A timer producer waits on a native periodic timer. Both send typed events to one bounded inbox, and the application thread blocks on that inbox and logs each event. The target profile selects the native LED and timer implementations.</desc>
+  <desc id="description">The LED worker owns the LED HAL and sends ordered events to the bounded inbox. A periodic timer owned by the consumer supplies deadlines to the same blocking inbox wait. The application dispatches both typed events.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -23,49 +23,42 @@
       .edge-label { fill: var(--secondary); font-size: 16px; }
     </style>
   </defs>
-  <rect width="640" height="480" rx="24" fill="var(--canvas)"/>
+  <rect width="520" height="330" rx="24" fill="var(--canvas)"/>
 
-  <g id="node-led" data-panel="true">
-    <rect x="22" y="18" width="248" height="76" rx="15" class="card" filter="url(#shadow)"/>
+  <g id="node-hal" data-panel="true">
+    <rect x="18" y="18" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
 
-    <text x="146" y="50" text-anchor="middle" class="label" font-size="22">LED HAL</text>
-    <text x="146" y="77" text-anchor="middle" class="subtitle">Host mock / USERLED</text>
-  </g>
-  <g id="node-native-timer" data-panel="true">
-    <rect x="370" y="18" width="248" height="76" rx="15" class="card" filter="url(#shadow)"/>
-
-    <text x="494" y="50" text-anchor="middle" class="label" font-size="22">OS timer</text>
-    <text x="494" y="77" text-anchor="middle" class="subtitle">Native periodic timer</text>
-  </g>
-  <g id="node-worker" data-panel="true">
-    <rect x="22" y="132" width="248" height="76" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="37" y="152" width="4" height="36" rx="2" fill="var(--blue)"/>
-    <text x="146" y="164" text-anchor="middle" class="label" font-size="22">LED worker</text>
-    <text x="146" y="191" text-anchor="middle" class="subtitle">Owns LED · 4 KiB</text>
+    <text x="126" y="50" text-anchor="middle" class="label" font-size="22">LED HAL</text>
+    <text x="126" y="77" text-anchor="middle" class="subtitle">Host mock / USERLED</text>
   </g>
   <g id="node-timer" data-panel="true">
-    <rect x="370" y="132" width="248" height="76" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="385" y="152" width="4" height="36" rx="2" fill="var(--orange)"/>
-    <text x="494" y="164" text-anchor="middle" class="label" font-size="22">Timer producer</text>
-    <text x="494" y="191" text-anchor="middle" class="subtitle">Waits on timer · 4 KiB</text>
+    <rect x="286" y="18" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="301" y="38" width="4" height="36" rx="2" fill="var(--orange)"/>
+    <text x="394" y="50" text-anchor="middle" class="label" font-size="22">Periodic timer</text>
+    <text x="394" y="77" text-anchor="middle" class="subtitle">Consumer-owned</text>
   </g>
-  <path id="edge-worker-led" data-from="worker" data-to="led" d="M146 132 V96" class="edge"/>
-  <path id="edge-native-timer-timer" data-from="native-timer" data-to="timer" d="M494 94 V130" class="edge"/>
+  <path id="edge-worker-hal" data-from="worker" data-to="hal" d="M126 124 V96" class="edge"/>
+  <path id="edge-timer-inbox" data-from="timer" data-to="inbox" d="M394 94 V122" class="edge"/>
+  <g id="node-worker" data-panel="true">
+    <rect x="18" y="124" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="33" y="144" width="4" height="36" rx="2" fill="var(--blue)"/>
+    <text x="126" y="156" text-anchor="middle" class="label" font-size="22">LED worker</text>
+    <text x="126" y="183" text-anchor="middle" class="subtitle">Owns LED · 4 KiB</text>
+  </g>
+  <path id="edge-worker-inbox" data-from="worker" data-to="inbox" d="M234 162 H284" class="edge"/>
   <g id="node-inbox" data-panel="true">
-    <rect x="196" y="248" width="248" height="76" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="211" y="268" width="4" height="36" rx="2" fill="var(--blue)"/>
-    <text x="320" y="280" text-anchor="middle" class="label" font-size="22">Bounded inbox</text>
-    <text x="320" y="307" text-anchor="middle" class="subtitle">8 typed events</text>
+    <rect x="286" y="124" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="301" y="144" width="4" height="36" rx="2" fill="var(--blue)"/>
+    <text x="394" y="156" text-anchor="middle" class="label" font-size="22">Bounded inbox</text>
+    <text x="394" y="183" text-anchor="middle" class="subtitle">FIFO + timer deadline</text>
   </g>
-  <path id="edge-worker-inbox" data-from="worker" data-to="inbox" d="M146 208 V286 H194" class="edge"/>
-  <path id="edge-timer-inbox" data-from="timer" data-to="inbox" d="M494 208 V286 H446" class="edge"/>
+  <path id="edge-inbox-main" data-from="inbox" data-to="main" d="M394 200 V228" class="edge"/>
   <g id="node-main" data-panel="true">
-    <rect x="196" y="360" width="248" height="76" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="211" y="380" width="4" height="36" rx="2" fill="var(--blue)"/>
-    <text x="320" y="392" text-anchor="middle" class="label" font-size="22">App event loop</text>
-    <text x="320" y="419" text-anchor="middle" class="subtitle">inbox.wait(None)</text>
+    <rect x="286" y="230" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="301" y="250" width="4" height="36" rx="2" fill="var(--blue)"/>
+    <text x="394" y="262" text-anchor="middle" class="label" font-size="22">App event loop</text>
+    <text x="394" y="289" text-anchor="middle" class="subtitle">wait_with_timers()</text>
   </g>
-  <path id="edge-inbox-main" data-from="inbox" data-to="main" d="M320 324 V358" class="edge"/>
-  <text x="320" y="462" text-anchor="middle" class="edge-label">Logs each LED or timer event</text>
+  <text x="126" y="270" text-anchor="middle" class="edge-label">One worker + app</text>
 
 </svg>

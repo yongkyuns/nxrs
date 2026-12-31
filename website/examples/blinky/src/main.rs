@@ -1,6 +1,5 @@
 use led::{DeviceError, Led};
-use messaging::{bounded, Sender};
-use os::timer::PeriodicTimer;
+use messaging::{Sender, Timer, bounded};
 use std::{
     io::{self, Write},
     process::ExitCode,
@@ -25,97 +24,56 @@ fn main() -> ExitCode {
         let _ = io::stdout().lock().write_all(line.as_bytes());
     });
 
-    let leds = match led::open().and_then(|leds| {
-        leds.supported().validate(0)?;
-        Ok(leds)
-    }) {
-        Ok(leds) => leds,
+    let mut timers = match Timer::periodic(HEARTBEAT, || Event::Timer) {
+        Ok(timer) => [timer],
         Err(error) => {
-            log::error!("Error: {error:?}");
+            log::error!("Timer start failed: {error:?}");
             return ExitCode::FAILURE;
         }
     };
-    let timer = match PeriodicTimer::start(HEARTBEAT) {
-        Ok(timer) => timer,
-        Err(error) => {
-            log::error!("Timer start failed: {:?}", error.kind());
-            return ExitCode::FAILURE;
-        }
-    };
-
-    let (events, inbox) = bounded(TRANSITIONS + HEARTBEATS);
-    let timer_events = events.clone();
-    let ticker = match thread::Builder::new()
-        .stack_size(4096)
-        .spawn(move || heartbeat(timer, timer_events))
-    {
-        Ok(ticker) => ticker,
-        Err(error) => {
-            log::error!("Timer worker start failed: {:?}", error.kind());
-            return ExitCode::FAILURE;
-        }
-    };
+    let (events, inbox) = bounded(TRANSITIONS);
     let worker = match thread::Builder::new()
         .stack_size(4096)
-        .spawn(move || blink(leds, events))
+        .spawn(move || blink(events))
     {
         Ok(worker) => worker,
         Err(error) => {
-            drop(inbox);
-            let _ = ticker.join();
-            log::error!("LED worker start failed: {:?}", error.kind());
+            log::error!("Worker start failed: {:?}", error.kind());
             return ExitCode::FAILURE;
         }
     };
 
-    while let Ok(event) = inbox.wait(None) {
+    let mut heartbeats = 0;
+    while let Ok(event) = inbox.wait_with_timers(&mut timers) {
         match event {
             Event::LedChanged(true) => log::info!("LED on"),
             Event::LedChanged(false) => log::info!("LED off"),
-            Event::Timer => log::info!("Timer"),
+            Event::Timer => {
+                log::info!("Timer");
+                heartbeats += 1;
+                if heartbeats == HEARTBEATS {
+                    timers[0].cancel();
+                }
+            }
         }
     }
 
-    let led_ok = match worker.join() {
-        Ok(Ok(())) => true,
+    match worker.join() {
+        Ok(Ok(())) => ExitCode::SUCCESS,
         Ok(Err(error)) => {
             log::error!("Error: {error:?}");
-            false
+            ExitCode::FAILURE
         }
         Err(_) => {
-            log::error!("LED worker panicked");
-            false
+            log::error!("Worker panicked");
+            ExitCode::FAILURE
         }
-    };
-    let timer_ok = match ticker.join() {
-        Ok(Ok(())) => true,
-        Ok(Err(error)) => {
-            log::error!("Timer failed: {:?}", error.kind());
-            false
-        }
-        Err(_) => {
-            log::error!("Timer worker panicked");
-            false
-        }
-    };
-    if led_ok && timer_ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
     }
 }
 
-fn heartbeat(mut timer: PeriodicTimer, events: Sender<Event>) -> io::Result<()> {
-    for _ in 0..HEARTBEATS {
-        timer.wait()?;
-        if events.send(Event::Timer).is_err() {
-            break;
-        }
-    }
-    Ok(())
-}
-
-fn blink(mut leds: impl Led, events: Sender<Event>) -> Result<(), DeviceError> {
+fn blink(events: Sender<Event>) -> Result<(), DeviceError> {
+    let mut leds = led::open()?;
+    leds.supported().validate(0)?;
     let result = blink_sequence(&mut leds, &events);
     if result.is_err() && leds.set(0, false).is_err() {
         log::error!("LED cleanup failed");
@@ -134,21 +92,4 @@ fn blink_sequence(leds: &mut impl Led, events: &Sender<Event>) -> Result<(), Dev
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn native_timer_producer_delivers_events_and_closes_inbox() {
-        let (sender, inbox) = bounded(HEARTBEATS);
-        let timer = PeriodicTimer::start(Duration::from_millis(10)).unwrap();
-        let worker = thread::spawn(move || heartbeat(timer, sender));
-        for _ in 0..HEARTBEATS {
-            assert!(matches!(inbox.wait(None), Ok(Event::Timer)));
-        }
-        assert!(inbox.wait(None).is_err());
-        assert!(worker.join().unwrap().is_ok());
-    }
 }
