@@ -10,11 +10,11 @@ The [Rust API reference](../api.md) links the `led` library's `Led`, `LedSet`, `
 
 ## Run the controller on your host
 
-The [controller package](../examples/controller/) is a standalone Cargo workspace inside the checkout. Its dependency on the LED capability is an ordinary relative path dependency. The host commands use Bash or Zsh. For other shells, use the [environment-variable syntax in Getting Started](getting-started.md#set-environment-variables).
+The [controller package](../../examples/controller/) is a standalone Cargo workspace inside the checkout. Its dependency on the LED capability is an ordinary relative path dependency. The host commands use Bash or Zsh. For other shells, use the [environment-variable syntax in Getting Started](getting-started.md#set-environment-variables).
 
 <!-- tutorial:controller-host -->
 ```sh
-NXRS_PLATFORM=mock cargo run --manifest-path website/examples/controller/Cargo.toml
+NXRS_PLATFORM=mock cargo run --manifest-path examples/controller/Cargo.toml
 ```
 
 After Cargo's build messages, the program prints:
@@ -37,7 +37,7 @@ Startup validates LED index `0` and requests it off before starting the worker. 
 Supply positional arguments after Cargo's `--`:
 
 ```sh
-NXRS_PLATFORM=mock cargo run --manifest-path website/examples/controller/Cargo.toml -- on status off stop
+NXRS_PLATFORM=mock cargo run --manifest-path examples/controller/Cargo.toml -- on status off stop
 ```
 
 This produces the same five application lines. `stop` must be the final argument; reaching the end of the arguments also stops the application. The program runs a finite sequence and returns to your shell.
@@ -52,7 +52,7 @@ This produces the same five application lines. `stop` must be the final argument
 Try an invalid command after a valid one:
 
 ```sh
-NXRS_PLATFORM=mock cargo run --manifest-path website/examples/controller/Cargo.toml -- on invalid
+NXRS_PLATFORM=mock cargo run --manifest-path examples/controller/Cargo.toml -- on invalid
 ```
 
 This intentionally exits with status `1`. The application prints `ready: off`, `on: on` and `stopped: off`, and reports the unknown command on standard error. Input is checked as the sequence executes: the earlier `on` command has already completed. Cleanup still runs after that input error.
@@ -63,11 +63,11 @@ The CLI waits for each ticket, so this sequential exercise does not fill the inb
 
 | File | Responsibility |
 | --- | --- |
-| [Cargo.toml](../examples/controller/Cargo.toml) | Declared dependency, independent workspace and NuttX entry metadata |
-| [Cargo.lock](../examples/controller/Cargo.lock) | Resolved dependencies used by the locked commands |
-| [src/main.rs](../examples/controller/src/main.rs) | Acquire the output, parse arguments, submit commands, print results and always attempt joined cleanup |
-| [src/lib.rs](../examples/controller/src/lib.rs) | Typed commands, completion tickets and the output owner's lifetime |
-| [tests/behaviour.rs](../examples/controller/tests/behaviour.rs) | Controlled output fixtures and failure/lifecycle checks |
+| [Cargo.toml](../../examples/controller/Cargo.toml) | Declared dependency, independent workspace and NuttX entry metadata |
+| [Cargo.lock](../../examples/controller/Cargo.lock) | Resolved dependencies used by the locked commands |
+| [src/main.rs](../../examples/controller/src/main.rs) | Acquire the output, parse arguments, submit commands, print results and always attempt joined cleanup |
+| [src/lib.rs](../../examples/controller/src/lib.rs) | Typed commands, completion tickets and the output owner's lifetime |
+| [tests/behaviour.rs](../../examples/controller/tests/behaviour.rs) | Controlled output fixtures and failure/lifecycle checks |
 | [LED mock profile](../../tests/profiles/esp32s3-qemu-led-mock.toml) | Reuse the ESP32-S3 QEMU setup and bind the LED capability explicitly |
 
 The complete manifest is:
@@ -95,7 +95,7 @@ priority = 100
 stack-size = 65536
 
 [dependencies]
-led = { path = "../../../hal/led" }
+led = { path = "../../hal/led" }
 ```
 
 `required-capabilities = ["led"]` makes the target builder reject an unbound LED configuration. The dependency adds software; the selected profile supplies its provider. `controller` is both the binary and the command registered in NSH. The entry stack and priority are explicit tutorial settings, not recommended values for every product.
@@ -328,7 +328,7 @@ In Bash on Ubuntu x86-64, reuse the target tools and active Python environment f
 
 <!-- tutorial:controller-build -->
 ```sh
-cargo nxrs build --manifest-path website/examples/controller/Cargo.toml --target esp32s3_qemu_led_mock
+cargo nxrs build --manifest-path examples/controller/Cargo.toml --target esp32s3_qemu_led_mock
 ```
 
 The build compiles this application's source, its dependencies, Rust standard-library integration and NuttX. The outputs are under `target/build/controller-esp32s3_qemu_led_mock/`. Boot that build's flash image:
@@ -365,10 +365,10 @@ Run the example's host tests with the same explicit binding:
 
 <!-- tutorial:controller-test -->
 ```sh
-NXRS_PLATFORM=mock cargo test --manifest-path website/examples/controller/Cargo.toml
+NXRS_PLATFORM=mock cargo test --manifest-path examples/controller/Cargo.toml
 ```
 
-The [behavior tests](../examples/controller/tests/behaviour.rs) inject controlled implementations of the existing `Led` trait. They can pause an output operation or return an error at a chosen point without depending on timing guesses or a physical device.
+The [behavior tests](../../examples/controller/tests/behaviour.rs) inject controlled implementations of the existing `Led` trait. They can pause an output operation or return an error at a chosen point without depending on timing guesses or a physical device.
 
 | Situation to verify | Required observation |
 | --- | --- |
@@ -385,7 +385,7 @@ Use the [controller test runner](../README.md#tests) to repeat the host and QEMU
 
 ## Adapt the application
 
-The [Matter LED example](../examples/matter-led/README.md) uses this controller
+The [Matter LED example](../../examples/matter-led/README.md) uses this controller
 to switch the simulated LED from Home Assistant.
 
 Start by defining the new command, its result, and how failure affects later commands. Keep output operations in the controller. If you add a recorder or network worker, decide how much work it can queue and when it reports success.

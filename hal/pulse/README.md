@@ -7,7 +7,7 @@ Applications use the same API with an explicit timer-driven mock or a NuttX
 profile that binds real endpoints. It adds one acquisition worker because GPIO
 readiness can block. It does not add an application event bus or controller.
 
-The existing [controller application](../../website/examples/pulse-controller/) is
+The existing [controller application](../../examples/pulse-controller/) is
 the runnable example. Its application policy, commands and shutdown remain in
 that one package.
 

@@ -83,7 +83,7 @@ Here, blocking `send` runs in top-level orchestration while the worker keeps con
 The checked-in source has tests for stop and disconnect behavior. Run these from the SDK checkout:
 
 ```sh
-cargo test --manifest-path website/examples/basic-firmware/Cargo.toml --all-targets
+cargo test --manifest-path examples/basic-firmware/Cargo.toml --all-targets
 ```
 
 [Build a controller](controller.md) adds a capability output and an explicit completion ticket to this progression. It also demonstrates shutdown by closing the only sender, so an occupied command inbox does not need another slot for a stop message.

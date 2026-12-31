@@ -29,10 +29,10 @@ def observed_output():
 class PublishedSourceTests(unittest.TestCase):
     def test_published_source_and_commands_match_the_executed_package(self):
         receipts = controller.check_sources()
-        for path in ('website/examples/pulse-controller/Cargo.toml',
-                     'website/examples/pulse-controller/Cargo.lock',
-                     'website/examples/pulse-controller/src/lib.rs',
-                     'website/examples/pulse-controller/src/main.rs',
+        for path in ('examples/pulse-controller/Cargo.toml',
+                     'examples/pulse-controller/Cargo.lock',
+                     'examples/pulse-controller/src/lib.rs',
+                     'examples/pulse-controller/src/main.rs',
                      'tests/profiles/esp32s3-qemu-pulse-mock.toml'):
             self.assertIn(path, receipts)
             self.assertEqual(len(receipts[path]['sha256']), 64)

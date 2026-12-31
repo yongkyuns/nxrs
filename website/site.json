@@ -41,7 +41,7 @@
     {"title": "Examples", "pages": ["examples", "motion-tracker", "home-cam", "smartwatch", "voice-wearable"]}
   ],
   "reference_sources": {
-    "website/examples/matter-led/README.md": "matter/led-example",
+    "examples/matter-led/README.md": "matter/led-example",
     "app/motion-tracker/README.md": "motion-tracker/runtime",
     "service/navigation/README.md": "navigation",
     "os/docs/syslog.md": "system-logging",
@@ -52,7 +52,7 @@
     "gateway/tests/matter/conformance.md": "matter/conformance"
   },
   "reference_groups": [
-    {"title": "Integration tutorial", "section": "Tutorials", "pages": ["website/examples/matter-led/README.md"], "description": "Connect a working LED example to a Matter controller."},
+    {"title": "Integration tutorial", "section": "Tutorials", "pages": ["examples/matter-led/README.md"], "description": "Connect a working LED example to a Matter controller."},
     {"title": "Editor and board setup", "section": "How-to guides", "pages": ["editor-setup.md", "m5stack-cores3.md", "cores3-microphone.md"], "description": "Configure development tools and supported board peripherals."},
     {"title": "Troubleshooting and diagnostics", "section": "How-to guides", "pages": ["nuttx-memory-qualification.md", "rtos-characterization.md"], "description": "Capture native timing and memory data and evaluate workloads."},
     {"title": "Connectivity and deployment", "section": "How-to guides", "pages": ["dropbear-ssh.md", "tools/tracker-map/README.md", "gateway/matter/README.md", "gateway/matter/integration.md"], "description": "Set up maintenance access, GNSS assistance and a Matter gateway."},
@@ -67,7 +67,7 @@
   ],
   "reference_guides": {
     "profile-settings.md": "profiles",
-    "website/examples/matter-led/README.md": "controller",
+    "examples/matter-led/README.md": "controller",
     "architecture.md": "overview",
     "build-system.md": "composition",
     "nuttx-std.md": "standard-library",
@@ -102,7 +102,7 @@
   },
   "reference_descriptions": {
     "profile-settings.md": "Generated configuration keys, allowed values, driver bindings and board resources.",
-    "website/examples/matter-led/README.md": "Switch a simulated Nxrs LED through Home Assistant and adapt the light to your own output.",
+    "examples/matter-led/README.md": "Switch a simulated Nxrs LED through Home Assistant and adapt the light to your own output.",
     "gateway/matter/integration.md": "Architecture, playback signaling, and integration with Home Assistant, Matter controllers and custom apps.",
     "gateway/matter/README.md": "Build, configure, commission and run the gateway bridge on Linux or macOS.",
     "gateway/tests/matter/README.md": "Compatibility, recovery and endurance evidence, with reproduction steps and test boundaries.",

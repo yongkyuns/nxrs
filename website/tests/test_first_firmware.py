@@ -31,7 +31,7 @@ class SourceWorkflowTests(unittest.TestCase):
                 invoke.assert_not_called()
 
     def test_manifest_and_hello_are_the_published_source(self):
-        reference = ROOT / 'website/examples/basic-firmware'
+        reference = ROOT / 'examples/basic-firmware'
         manifest = tomllib.loads((reference / 'Cargo.toml').read_text())
         self.assertEqual(manifest['package']['name'], 'hello')
         self.assertNotIn('metadata', manifest['package'])
@@ -41,7 +41,7 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertFalse(manifest.get('dependencies'))
 
     def test_full_worker_matches_tested_source(self):
-        reference = (ROOT / 'website/examples/basic-firmware/examples/worker.rs').read_text()
+        reference = (ROOT / 'examples/basic-firmware/examples/worker.rs').read_text()
         self.assertEqual(block('worker.md', 'worker-source', 'rust').strip(),
                          reference.split('#[cfg(test)]')[0].strip())
         cases = phases()

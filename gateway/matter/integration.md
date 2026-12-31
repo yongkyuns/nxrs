@@ -2,7 +2,7 @@
 
 Connect an NXRS camera to Home Assistant, a Matter controller, or your own
 viewer. If you’re new to Matter, start with the
-[simulated LED](../../website/examples/matter-led/README.md). It lets you try
+[simulated LED](../../examples/matter-led/README.md). It lets you try
 pairing and sending commands from Home Assistant without a camera or gateway.
 
 ## From a room to an app
@@ -27,7 +27,7 @@ controller is called *commissioning*.
 ## Build your first connected project
 
 1. **Try pairing and control.** Run the
-   [simulated LED](../../website/examples/matter-led/README.md) and switch it
+   [simulated LED](../../examples/matter-led/README.md) and switch it
    from Home Assistant. Read [Build a controller](../../website/guide/controller.md)
    to see how the application confirms commands.
 2. **Try camera playback and occupancy.** If your camera and gateway are
