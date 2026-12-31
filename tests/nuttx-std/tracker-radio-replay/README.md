@@ -247,3 +247,19 @@ pressure probe still reports the bounded HCI credits and pending packets.
 Signal loss can stop controller packet completions even when these counts
 are correct. Record the signal strength and disconnect cause when qualifying
 weak links, and distinguish this condition from host credit accounting.
+
+## Qualify ESP32-S3 SMP RNG pacing
+
+Build the normal CoreS3 radio fixture with the existing private Wi-Fi input
+and add `native/rng-burst.c` as a target C source. Set
+`EXTRALINKCMDS='--wrap=bt_start_advertising'`. The fixture checks RF entropy
+admission and runs the native sampler before the first BLE advertisement.
+It pins two tasks to different CPUs and measures dense same-core pairs,
+512 alternating requests per core, and 2,048 concurrent requests per core.
+The output contains only timing and counts. The independent shared timer
+checks aggregate minimum spacing, while the local cycle counter checks
+closely spaced calls. Timer observation tolerances are recorded in the test.
+Require two passing `RNG_BURST core=` records and one aggregate `RNG_BURST`
+PASS, then use the normal full-rate BLE recording check through all three
+Wi-Fi reconnects. The test does not measure entropy quality or establish an
+absolute interrupt latency bound.
