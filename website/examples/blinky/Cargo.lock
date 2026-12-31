@@ -19,7 +19,6 @@ dependencies = [
  "log",
  "logging",
  "messaging",
- "os",
 ]
 
 [[package]]

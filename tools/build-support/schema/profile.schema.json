@@ -918,14 +918,6 @@
           ],
           "type": "string"
         },
-        "timer": {
-          "description": "Provider name. The value none leaves a capability unbound.",
-          "enum": [
-            "none",
-            "nuttx"
-          ],
-          "type": "string"
-        },
         "tls": {
           "description": "Provider name. The value none leaves a capability unbound.",
           "enum": [

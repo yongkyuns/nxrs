@@ -22,7 +22,7 @@ class DeploymentTests(unittest.TestCase):
         self.app = self.root / "app/demo/Cargo.toml"
         self.app.parent.mkdir(parents=True)
         self.app.write_text('[package]\nname="demo"\n[dependencies]\nimu={path="../../hal/imu"}\n')
-        os_capabilities = {'execution', 'syslog', 'time', 'timer'}
+        os_capabilities = {'execution', 'syslog', 'time'}
         for capability in PLATFORM.CAPABILITIES - os_capabilities:
             directory = self.root / "hal" / capability
             directory.mkdir(parents=True)
@@ -155,7 +155,7 @@ class DeploymentTests(unittest.TestCase):
         selection = CHECK.validate(self.app, 'logging', 'nuttx', root=self.root)
         self.assertEqual(selection['providers'], [
             {'capability': 'syslog', 'implementation': 'nuttx', 'package': 'os'}])
-        for capability in ('syslog', 'time', 'execution', 'timer'):
+        for capability in ('syslog', 'time', 'execution'):
             lines = PLATFORM.cargo_output(profile, capability, 'nuttx', self.root)
             self.assertIn(f'cargo:rerun-if-changed={manifest}', lines)
             cfgs = [line for line in lines if line.startswith('cargo:rustc-cfg=')]

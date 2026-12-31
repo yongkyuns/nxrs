@@ -728,27 +728,25 @@ function logDataflow(p) {
 
 function blinkyArchitecture(p) {
   return guideFigure(p, 'Blinky event producers and application wait',
-    'An LED worker owns the LED capability. A timer producer waits on a native periodic timer. Both send typed events to one bounded inbox, and the application thread blocks on that inbox and logs each event. The target profile selects the native LED and timer implementations.', 480, `
-  ${panel({id:'led',x:22,y:18,w:248,h:76,title:'LED HAL',lines:['Host mock / USERLED']})}
-  ${panel({id:'native-timer',x:370,y:18,w:248,h:76,title:'OS timer',lines:['Native periodic timer']})}
-  ${panel({id:'worker',x:22,y:132,w:248,h:76,title:'LED worker',lines:['Owns LED · 4 KiB'],accent:p.blue})}
-  ${panel({id:'timer',x:370,y:132,w:248,h:76,title:'Timer producer',lines:['Waits on timer · 4 KiB'],accent:p.orange})}
-  ${edge('worker','led','M146 132 V96')}
-  ${edge('native-timer','timer','M494 94 V130')}
-  ${panel({id:'inbox',x:196,y:248,w:248,h:76,title:'Bounded inbox',lines:['8 typed events'],accent:p.blue})}
-  ${edge('worker','inbox','M146 208 V286 H194')}
-  ${edge('timer','inbox','M494 208 V286 H446')}
-  ${panel({id:'main',x:196,y:360,w:248,h:76,title:'App event loop',lines:['inbox.wait(None)'],accent:p.blue})}
-  ${edge('inbox','main','M320 324 V358')}
-  ${label(320,462,'Logs each LED or timer event')}
-`, 17, 640);
+    'The LED worker owns the LED HAL and sends ordered events to the bounded inbox. A periodic timer owned by the consumer supplies deadlines to the same blocking inbox wait. The application dispatches both typed events.', 330, `
+  ${panel({id:'hal',x:18,y:18,w:216,h:76,title:'LED HAL',lines:['Host mock / USERLED']})}
+  ${panel({id:'timer',x:286,y:18,w:216,h:76,title:'Periodic timer',lines:['Consumer-owned'],accent:p.orange})}
+  ${edge('worker','hal','M126 124 V96')}
+  ${edge('timer','inbox','M394 94 V122')}
+  ${panel({id:'worker',x:18,y:124,w:216,h:76,title:'LED worker',lines:['Owns LED · 4 KiB'],accent:p.blue})}
+  ${edge('worker','inbox','M234 162 H284')}
+  ${panel({id:'inbox',x:286,y:124,w:216,h:76,title:'Bounded inbox',lines:['FIFO + timer deadline'],accent:p.blue})}
+  ${edge('inbox','main','M394 200 V228')}
+  ${panel({id:'main',x:286,y:230,w:216,h:76,title:'App event loop',lines:['wait_with_timers()'],accent:p.blue})}
+  ${label(126,270,'One worker + app','middle')}
+`, 17, 520);
 }
 
 function blinkyTiming(p) {
   const start = 128, step = 66, end = start + 6 * step;
   const ticks = Array.from({length:7}, (_, i) => start + i * step);
   return guideFigure(p, 'Nominal Blinky timing',
-    'At nominal half-second intervals the worker alternates LED on and off, sending six events. An independent native periodic timer generates events at about one and two seconds; both producers wake the same blocking inbox. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.', 300, `
+    'At nominal half-second intervals the worker alternates LED on and off, sending six events. The same blocking wait returns LED transitions or timer events at about one and two seconds. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.', 300, `
   ${ticks.map((x,i) => `<path d="M${x} 38 V268" stroke="${p.groupBorder}" stroke-dasharray="3 5"/><text x="${x}" y="26" text-anchor="middle" class="edge-label">${i/2} s</text>`).join('')}
   <text x="20" y="70" class="label" font-size="19">LED</text>
   <text x="115" y="55" text-anchor="end" class="edge-label">On</text>

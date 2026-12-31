@@ -102,7 +102,7 @@ guarantees.
 
 ## Blinky size comparison
 
-The recorded Blinky footprint experiment uses `blinky.c` as a matched native NuttX control. To reproduce the published counts, use the [recorded source revision](../../docs/assets/std-overhead/wroom.json) in a disposable checkout. The current tutorial has an independent native timer producer, which changes the workload and native configuration. From the repository root with the documented ESP32-S3 tools active, build the Rust example into a disposable tree. Save its unpadded image and ELF size, then build the C control using the verified same configuration:
+The published Blinky footprint uses `blinky.c` as the native NuttX control. To reproduce the counts, use the [recorded source revision](../../docs/assets/std-overhead/wroom.json) in a disposable checkout with the recorded size-optimized settings. From the repository root with the documented ESP32-S3 tools active, build the Rust example into a disposable tree. Save its unpadded image and ELF size, then build the C control using the verified same configuration:
 
 ```sh
 CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \

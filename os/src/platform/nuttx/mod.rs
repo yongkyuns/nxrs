@@ -14,8 +14,3 @@ pub(crate) use super::unbound::execution;
 pub(crate) mod syslog;
 #[cfg(not(os_support = "syslog"))]
 pub(crate) use super::unbound::syslog;
-
-#[cfg(os_support = "timer")]
-pub(crate) mod timer;
-#[cfg(not(os_support = "timer"))]
-pub(crate) use super::unbound::timer;

@@ -18,4 +18,4 @@ cfg_if::cfg_if! {
 }
 pub(crate) mod unbound;
 
-pub(crate) use selected::{clock, execution, storage, syslog, timer};
+pub(crate) use selected::{clock, execution, storage, syslog};
