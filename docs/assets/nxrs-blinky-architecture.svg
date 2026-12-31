@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="520" height="542" viewBox="0 0 520 542" role="img" aria-labelledby="title description">
-  <title id="title">Blinky thread and device boundaries</title>
-  <desc id="description">The LED worker owns the LED and sends ordered typed events through a six-slot inbox to the application thread, which waits for a queued LED event or its one-second deadline and dispatches both as typed events. Host selection binds the LED HAL to a mock. Native profiles bind the same API to NuttX USERLED, which uses the board configuration for the specific device.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="330" viewBox="0 0 520 330" role="img" aria-labelledby="title description">
+  <title id="title">Blinky event producers and application wait</title>
+  <desc id="description">The LED worker owns the LED HAL and sends ordered events to the bounded inbox. A periodic timer owned by the consumer supplies deadlines to the same blocking inbox wait. The application dispatches both typed events.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -23,72 +23,42 @@
       .edge-label { fill: var(--secondary); font-size: 16px; }
     </style>
   </defs>
-  <rect width="520" height="542" rx="24" fill="var(--canvas)"/>
+  <rect width="520" height="330" rx="24" fill="var(--canvas)"/>
 
-  <g id="node-worker" data-panel="true">
-    <rect x="18" y="18" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="33" y="38" width="4" height="36" rx="2" fill="var(--blue)"/>
-    <text x="126" y="50" text-anchor="middle" class="label" font-size="22">LED worker</text>
-    <text x="126" y="77" text-anchor="middle" class="subtitle">Owns LED · 4 KiB</text>
-  </g>
-  <g id="node-inbox" data-panel="true">
-    <rect x="286" y="18" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="301" y="38" width="4" height="36" rx="2" fill="var(--blue)"/>
-    <text x="394" y="50" text-anchor="middle" class="label" font-size="22">Bounded inbox</text>
-    <text x="394" y="77" text-anchor="middle" class="subtitle">6 typed events</text>
-  </g>
-  <path id="edge-worker-inbox" data-from="worker" data-to="inbox" d="M234 56 H284" class="edge"/>
-  <path id="edge-worker-hal" data-from="worker" data-to="hal" d="M126 94 V122" class="edge"/>
-  <path id="edge-inbox-main" data-from="inbox" data-to="main" d="M394 94 V122" class="edge"/>
   <g id="node-hal" data-panel="true">
-    <rect x="18" y="124" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="18" y="18" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
 
-    <text x="126" y="156" text-anchor="middle" class="label" font-size="22">LED HAL</text>
-    <text x="126" y="183" text-anchor="middle" class="subtitle">open() · set()</text>
+    <text x="126" y="50" text-anchor="middle" class="label" font-size="22">LED HAL</text>
+    <text x="126" y="77" text-anchor="middle" class="subtitle">Host mock / USERLED</text>
   </g>
-  <g id="node-main" data-panel="true">
+  <g id="node-timer" data-panel="true">
+    <rect x="286" y="18" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="301" y="38" width="4" height="36" rx="2" fill="var(--orange)"/>
+    <text x="394" y="50" text-anchor="middle" class="label" font-size="22">Periodic timer</text>
+    <text x="394" y="77" text-anchor="middle" class="subtitle">Consumer-owned</text>
+  </g>
+  <path id="edge-worker-hal" data-from="worker" data-to="hal" d="M126 124 V96" class="edge"/>
+  <path id="edge-timer-inbox" data-from="timer" data-to="inbox" d="M394 94 V122" class="edge"/>
+  <g id="node-worker" data-panel="true">
+    <rect x="18" y="124" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
+    <rect x="33" y="144" width="4" height="36" rx="2" fill="var(--blue)"/>
+    <text x="126" y="156" text-anchor="middle" class="label" font-size="22">LED worker</text>
+    <text x="126" y="183" text-anchor="middle" class="subtitle">Owns LED · 4 KiB</text>
+  </g>
+  <path id="edge-worker-inbox" data-from="worker" data-to="inbox" d="M234 162 H284" class="edge"/>
+  <g id="node-inbox" data-panel="true">
     <rect x="286" y="124" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
     <rect x="301" y="144" width="4" height="36" rx="2" fill="var(--blue)"/>
-    <text x="394" y="156" text-anchor="middle" class="label" font-size="22">App event loop</text>
-    <text x="394" y="183" text-anchor="middle" class="subtitle">LED or timer</text>
+    <text x="394" y="156" text-anchor="middle" class="label" font-size="22">Bounded inbox</text>
+    <text x="394" y="183" text-anchor="middle" class="subtitle">FIFO + timer deadline</text>
   </g>
-  <g id="node-selection" data-panel="true">
-    <rect x="18" y="230" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
-    <rect x="33" y="250" width="4" height="36" rx="2" fill="var(--orange)"/>
-    <text x="126" y="262" text-anchor="middle" class="label" font-size="22">Build selection</text>
-    <text x="126" y="289" text-anchor="middle" class="subtitle">Mock or profile</text>
-  </g>
-  <path id="edge-selection-hal" data-from="selection" data-to="hal" d="M126 230 V202" class="edge" stroke-dasharray="4 6"/>
-  <path id="edge-main-logging" data-from="main" data-to="logging" d="M394 200 V228" class="edge"/>
-  <g id="node-logging" data-panel="true">
+  <path id="edge-inbox-main" data-from="inbox" data-to="main" d="M394 200 V228" class="edge"/>
+  <g id="node-main" data-panel="true">
     <rect x="286" y="230" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
-
-    <text x="394" y="262" text-anchor="middle" class="label" font-size="22">Logging service</text>
-    <text x="394" y="289" text-anchor="middle" class="subtitle">Terminal sink</text>
+    <rect x="301" y="250" width="4" height="36" rx="2" fill="var(--blue)"/>
+    <text x="394" y="262" text-anchor="middle" class="label" font-size="22">App event loop</text>
+    <text x="394" y="289" text-anchor="middle" class="subtitle">wait_with_timers()</text>
   </g>
-  <path id="edge-hal-mock" data-from="hal" data-to="mock" d="M234 162 H260 V326 H126 V344" class="edge"/>
-  <path id="edge-hal-native" data-from="hal" data-to="native" d="M234 162 H260 V326 H394 V344" class="edge"/>
-  <g id="node-mock" data-panel="true">
-    <rect x="18" y="346" width="216" height="96" rx="15" class="card" filter="url(#shadow)"/>
-
-    <text x="126" y="378" text-anchor="middle" class="label" font-size="22">Host mock</text>
-    <text x="126" y="405" text-anchor="middle" class="subtitle">Simulated LED</text>
-    <text x="126" y="430" text-anchor="middle" class="subtitle">Native OS</text>
-  </g>
-  <g id="node-native" data-panel="true">
-    <rect x="286" y="346" width="216" height="96" rx="15" class="card" filter="url(#shadow)"/>
-
-    <text x="394" y="378" text-anchor="middle" class="label" font-size="22">NuttX USERLED</text>
-    <text x="394" y="405" text-anchor="middle" class="subtitle">/dev/userleds</text>
-    <text x="394" y="430" text-anchor="middle" class="subtitle">Board Kconfig + driver</text>
-  </g>
-  <path id="edge-native-device" data-from="native" data-to="device" d="M394 442 V468" class="edge"/>
-  <g id="node-device">
-      <rect x="254" y="470" width="248" height="56" rx="15" class="card" filter="url(#shadow)"/>
-
-      <text x="378" y="506" text-anchor="middle" class="label" font-size="16">QEMU / WROOM · Pico · CoreS3</text>
-
-    </g>
-  <text x="18" y="329" text-anchor="start" class="edge-label">Selected path</text>
+  <text x="126" y="270" text-anchor="middle" class="edge-label">One worker + app</text>
 
 </svg>

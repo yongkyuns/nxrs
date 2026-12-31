@@ -727,26 +727,18 @@ function logDataflow(p) {
 }
 
 function blinkyArchitecture(p) {
-  return guideFigure(p, 'Blinky thread and device boundaries',
-    'The LED worker owns the LED and sends ordered typed events through a six-slot inbox to the application thread, which waits for a queued LED event or its one-second deadline and dispatches both as typed events. Host selection binds the LED HAL to a mock. Native profiles bind the same API to NuttX USERLED, which uses the board configuration for the specific device.', 542, `
-  ${panel({id:'worker',x:18,y:18,w:216,h:76,title:'LED worker',lines:['Owns LED · 4 KiB'],accent:p.blue})}
-  ${panel({id:'inbox',x:286,y:18,w:216,h:76,title:'Bounded inbox',lines:['6 typed events'],accent:p.blue})}
-  ${edge('worker','inbox','M234 56 H284')}
-  ${edge('worker','hal','M126 94 V122')}
-  ${edge('inbox','main','M394 94 V122')}
-  ${panel({id:'hal',x:18,y:124,w:216,h:76,title:'LED HAL',lines:['open() · set()']})}
-  ${panel({id:'main',x:286,y:124,w:216,h:76,title:'App event loop',lines:['LED or timer'],accent:p.blue})}
-  ${panel({id:'selection',x:18,y:230,w:216,h:76,title:'Build selection',lines:['Mock or profile'],accent:p.orange})}
-  ${edge('selection','hal','M126 230 V202',true)}
-  ${edge('main','logging','M394 200 V228')}
-  ${panel({id:'logging',x:286,y:230,w:216,h:76,title:'Logging service',lines:['Terminal sink']})}
-  ${edge('hal','mock','M234 162 H260 V326 H126 V344')}
-  ${edge('hal','native','M234 162 H260 V326 H394 V344')}
-  ${panel({id:'mock',x:18,y:346,w:216,h:96,title:'Host mock',lines:['Simulated LED','Native OS']})}
-  ${panel({id:'native',x:286,y:346,w:216,h:96,title:'NuttX USERLED',lines:['/dev/userleds','Board Kconfig + driver']})}
-  ${edge('native','device','M394 442 V468')}
-  ${card({id:'device',x:254,y:470,w:248,h:56,title:'QEMU / WROOM · Pico · CoreS3',size:16})}
-  ${label(18,329,'Selected path','start')}
+  return guideFigure(p, 'Blinky event producers and application wait',
+    'The LED worker owns the LED HAL and sends ordered events to the bounded inbox. A periodic timer owned by the consumer supplies deadlines to the same blocking inbox wait. The application dispatches both typed events.', 330, `
+  ${panel({id:'hal',x:18,y:18,w:216,h:76,title:'LED HAL',lines:['Host mock / USERLED']})}
+  ${panel({id:'timer',x:286,y:18,w:216,h:76,title:'Periodic timer',lines:['Consumer-owned'],accent:p.orange})}
+  ${edge('worker','hal','M126 124 V96')}
+  ${edge('timer','inbox','M394 94 V122')}
+  ${panel({id:'worker',x:18,y:124,w:216,h:76,title:'LED worker',lines:['Owns LED · 4 KiB'],accent:p.blue})}
+  ${edge('worker','inbox','M234 162 H284')}
+  ${panel({id:'inbox',x:286,y:124,w:216,h:76,title:'Bounded inbox',lines:['FIFO + timer deadline'],accent:p.blue})}
+  ${edge('inbox','main','M394 200 V228')}
+  ${panel({id:'main',x:286,y:230,w:216,h:76,title:'App event loop',lines:['wait_with_timers()'],accent:p.blue})}
+  ${label(126,270,'One worker + app','middle')}
 `, 17, 520);
 }
 

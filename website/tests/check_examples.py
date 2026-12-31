@@ -140,7 +140,7 @@ def validate_blinky_output(output: str, expected: str) -> None:
     lines = output.strip().splitlines()
     transitions = [i for i, line in enumerate(lines) if line != timer]
     if ([lines[i] for i in transitions] != [line for line in expected.splitlines() if line != timer]
-            or lines.count(timer) < 2
+            or lines.count(timer) != expected.splitlines().count(timer)
             or not any(line == timer for line in lines[transitions[0] + 1:transitions[-1]])):
         raise ValueError(f'Blinky: unexpected event output {lines!r}')
 
@@ -220,10 +220,8 @@ def main() -> None:
                        for p in plan['deployment']['providers']):
                 raise RuntimeError(f'Blinky: {profile} must use the native LED driver')
         report['checks'].append('cargo-new Blinky minimal and concurrent host mock, QEMU and board profile selection')
-        (blinky / 'src/main.rs').write_text((ROOT / 'website/examples/blinky/src/main.rs').read_text())
-        run(['cargo', 'test', '--locked', '--offline'], blinky,
-            dict(env, NXRS_PLATFORM='mock', NXRS_SDK_ROOT=str(ROOT)))
-        report['checks'].append('Blinky single-wait timer and disconnection tests')
+        run(['cargo', 'test', '--locked', '--offline', '-p', 'messaging', '--lib'], blinky, env)
+        report['checks'].append('shared messaging timer and disconnection tests')
 
     env = environment()
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',

@@ -175,6 +175,18 @@ callbacks; no sink trait or forwarding worker is needed. Multi-instance identity
 uses local variants or bounded tags when needed. Explicit fan-out needs a partial-admission policy; a
 sender clone is not a broadcast subscription.
 
+Use [`messaging::Timer`](../shared/messaging/src/timer.rs) for ordinary
+application deadlines. The consumer owns a fixed set of one-shot or periodic
+timers and passes it to `Inbox::wait_with_timers`. The inbox waits on its
+condition variable with the earliest active deadline. On NuttX the Rust
+timed wait reaches the kernel watchdog through `pthread_cond_timedwait` and
+`nxsem_clockwait`. Timer events use the same event type as queued messages, consume no FIFO capacity, and require no
+worker. Due timers take precedence while senders remain open; missed periods
+coalesce. Closing all senders drains queued messages and ends delivery.
+Bound handler work and choose timer rates that allow queued work to progress.
+Hardware timing and interrupt notification remain with the HAL. The HAL can
+send a typed event through the same inbox from task context.
+
 The inbox reserves payload slots at creation and initializes its mutex and
 condition variables before publishing endpoints. The state lock protects only
 FIFO movement, participant counts and wait predicates. Blocked senders release

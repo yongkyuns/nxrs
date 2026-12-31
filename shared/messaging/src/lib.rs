@@ -1,7 +1,8 @@
 //! Layer-neutral typed delivery and optional task-context communication.
 //!
-//! `channels` supplies bounded event queues; the independent `latest` feature
-//! supplies fixed-reader, coalescing snapshots through `messaging::latest`.
+//! `channels` supplies bounded event queues and consumer-owned timers.
+//! The independent `latest` feature supplies fixed-reader, coalescing snapshots
+//! through `messaging::latest`.
 //! `pooled` supplies retained, shared-capacity delivery of scalar records from
 //! three exclusive sources. With no features, delivery contracts need only
 //! core. `latest` uses `no_std + alloc`; `channels` and `pooled` use `std`.
@@ -13,7 +14,11 @@ extern crate std;
 #[cfg(feature = "channels")]
 mod channel;
 #[cfg(feature = "channels")]
-pub use channel::{bounded, Inbox, Sender};
+pub use channel::{Inbox, Sender, bounded};
+#[cfg(feature = "channels")]
+mod timer;
+#[cfg(feature = "channels")]
+pub use timer::{Timer, TimerError};
 
 #[cfg(feature = "latest")]
 pub mod latest;

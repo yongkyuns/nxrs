@@ -102,11 +102,12 @@ guarantees.
 
 ## Blinky size comparison
 
-The [Blinky tutorial](../../website/guide/blinky.md#8-measure-the-firmware-footprint) uses `blinky.c` as a matched native NuttX control. The commands below measure the selected checkout. Published byte counts apply to the [recorded source revision](../../docs/assets/std-overhead/wroom.json) and matched size-optimized builds. From the repository root with the documented ESP32-S3 tools active, build the Rust example into a disposable tree. Save its unpadded image and ELF size, then build the C control using the verified same configuration:
+The published Blinky footprint uses `blinky.c` as the native NuttX control. To reproduce the counts, use the [recorded source revision](../../docs/assets/std-overhead/wroom.json) in a disposable checkout with the recorded size-optimized settings. From the repository root with the documented ESP32-S3 tools active, build the Rust example into a disposable tree. Save its unpadded image and ELF size, then build the C control using the verified same configuration:
 
 ```sh
-cargo nxrs build --manifest-path website/examples/blinky/Cargo.toml \
-  --target wroom_blinky --out target/blinky-size
+CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+  cargo nxrs build --manifest-path website/examples/blinky/Cargo.toml \
+  --target wroom_blinky --size-optimized --out target/blinky-size
 xtensa-esp32s3-elf-size target/blinky-size/nuttx/nuttx
 wc -c target/blinky-size/nuttx/nuttx.bin
 python3 tests/service-footprint/build_c.py \
@@ -116,7 +117,7 @@ python3 tests/service-footprint/build_c.py \
   --command blinky --stack-size 32768 --out target/blinky-size-c --reuse-kernel
 ```
 
-For the preformatted-output control, use a disposable checkout of the same Rust example. Remove the logger installation, replace fixed log messages with `io::stdout().lock().write_all(...)`, and use `writeln!` for the two formatted error messages. Preserve the `[INFO blinky]` and `[ERROR blinky]` prefixes and newlines. Build with the same default target settings. Confirm the six ordered transitions, at least two timer events and successful exit on QEMU for each image.
+For the preformatted-output control, use a disposable checkout of the same Rust example. Remove the logger installation, replace fixed log messages with `io::stdout().lock().write_all(...)`, and use `writeln!` for the two formatted error messages. Preserve the `[INFO blinky]` and `[ERROR blinky]` prefixes and newlines. Build with the same size-optimized settings. Confirm the six ordered transitions, at least two timer events and successful exit on QEMU for each image.
 
 
 ### WROOM linked-size scaling

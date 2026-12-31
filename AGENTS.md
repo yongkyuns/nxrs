@@ -132,9 +132,12 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   and GNSS only through a distinct simulation profile. `mock` is an explicit
   test fixture. Rust `std` is an available
   environment, never a platform, provider choice, profile, or Cargo feature.
-  OS support lives in `os/`, using std and qualified libc operations before native
-  ABI bindings. Existing profile bindings admit clock control, scheduling and
-  RAM syslog independently. The logging service exposes system-log access. TLS
+  Use Rust std for ordinary OS operations and keep portable application
+  scheduling in `shared/messaging`. New OS-specific capability implementations
+  belong at the owning HAL/driver boundary. The existing `os/` package is
+  reserved for its established OS operations and must not become a separate
+  provider layer for new capabilities. Existing profile bindings admit clock
+  control, scheduling and RAM syslog independently. The logging service exposes system-log access. TLS
   and SSH remain shared protocol libraries. Media recording uses ordinary Rust files in
   `service/media-recording`, independent of a hardware binding.
   Shared Rust behavior belongs in ordinary modules outside `src/platform/`;

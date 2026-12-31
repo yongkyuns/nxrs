@@ -17,7 +17,11 @@ a small application.
 | Where are OS and board choices made? | [Platform composition](#platform-directory) and [build policy](#build-policy) |
 
 The directories identify ownership. Apps can call a HAL or Rust `std` directly.
-HALs own managed device capabilities. The `os/` crate owns clock control, scheduling, memory placement and native system logging beyond Rust std. TLS and SSH are shared protocol libraries. The logging service exposes native RAM-log access. Media recording
+HALs own managed device capabilities and their OS-specific implementations.
+Use Rust std for portable scheduling and the shared messaging timer for typed
+application deadlines. The existing `os/` crate is limited to its established
+clock control, scheduling, memory placement, filesystem space and native system
+logging operations beyond Rust std. TLS and SSH are shared protocol libraries. The logging service exposes native RAM-log access. Media recording
 uses Rust files and belongs to its own service, independent of the hardware
 profile. The existing `[hal]` bindings independently admit the OS clock, scheduling and logging operations; the selected NuttX adapter is shared.
 

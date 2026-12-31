@@ -1,16 +1,16 @@
 use led::{DeviceError, Led};
-use messaging::{bounded, Inbox, Sender};
+use messaging::{Sender, Timer, bounded};
 use std::{
     io::{self, Write},
     process::ExitCode,
-    sync::mpsc::RecvTimeoutError,
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const HALF_PERIOD: Duration = Duration::from_millis(500);
 const HEARTBEAT: Duration = Duration::from_secs(1);
 const TRANSITIONS: usize = 6;
+const HEARTBEATS: usize = 2;
 
 #[derive(Clone, Copy)]
 enum Event {
@@ -24,6 +24,13 @@ fn main() -> ExitCode {
         let _ = io::stdout().lock().write_all(line.as_bytes());
     });
 
+    let mut timers = match Timer::periodic(HEARTBEAT, || Event::Timer) {
+        Ok(timer) => [timer],
+        Err(error) => {
+            log::error!("Timer start failed: {error:?}");
+            return ExitCode::FAILURE;
+        }
+    };
     let (events, inbox) = bounded(TRANSITIONS);
     let worker = match thread::Builder::new()
         .stack_size(4096)
@@ -36,14 +43,17 @@ fn main() -> ExitCode {
         }
     };
 
-    let mut deadline = Instant::now() + HEARTBEAT;
-    while let Some(event) = wait_event(&inbox, deadline) {
+    let mut heartbeats = 0;
+    while let Ok(event) = inbox.wait_with_timers(&mut timers) {
         match event {
             Event::LedChanged(true) => log::info!("LED on"),
             Event::LedChanged(false) => log::info!("LED off"),
             Event::Timer => {
                 log::info!("Timer");
-                deadline = Instant::now() + HEARTBEAT;
+                heartbeats += 1;
+                if heartbeats == HEARTBEATS {
+                    timers[0].cancel();
+                }
             }
         }
     }
@@ -58,18 +68,6 @@ fn main() -> ExitCode {
             log::error!("Worker panicked");
             ExitCode::FAILURE
         }
-    }
-}
-
-fn wait_event(inbox: &Inbox<Event>, deadline: Instant) -> Option<Event> {
-    let now = Instant::now();
-    if now >= deadline {
-        return Some(Event::Timer);
-    }
-    match inbox.wait(Some(deadline - now)) {
-        Ok(event) => Some(event),
-        Err(RecvTimeoutError::Timeout) => Some(Event::Timer),
-        Err(RecvTimeoutError::Disconnected) => None,
     }
 }
 
@@ -94,35 +92,4 @@ fn blink_sequence(leds: &mut impl Led, events: &Sender<Event>) -> Result<(), Dev
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn overdue_timer_precedes_queued_led_event() {
-        let (sender, inbox) = bounded(1);
-        assert!(sender.send(Event::LedChanged(true)).is_ok());
-        drop(sender);
-
-        assert!(matches!(
-            wait_event(&inbox, Instant::now()),
-            Some(Event::Timer)
-        ));
-        let deadline = Instant::now() + Duration::from_secs(10);
-        assert!(matches!(
-            wait_event(&inbox, deadline),
-            Some(Event::LedChanged(true))
-        ));
-        assert!(wait_event(&inbox, deadline).is_none());
-    }
-
-    #[test]
-    fn empty_inbox_wakes_on_timer_deadline() {
-        let (_sender, inbox) = bounded(1);
-        let deadline = Instant::now() + Duration::from_millis(10);
-        assert!(matches!(wait_event(&inbox, deadline), Some(Event::Timer)));
-        assert!(Instant::now() >= deadline);
-    }
 }

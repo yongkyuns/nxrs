@@ -53,6 +53,9 @@ class SourceWorkflowTests(unittest.TestCase):
         manifest, source = blinky_sources()
         self.assertNotIn('metadata', tomllib.loads(manifest)['package'])
         self.assertIn('thread::sleep(HALF_PERIOD)', source)
+        self.assertIn('Timer::periodic(HEARTBEAT, || Event::Timer)', source)
+        self.assertIn('inbox.wait_with_timers(&mut timers)', source)
+        self.assertNotIn('Instant::now()', source)
         project = Path(tempfile.gettempdir()).resolve() / 'blinky'
         self.assertEqual(block('blinky.md', 'blinky-create', 'sh').strip(), 'cargo new app/blinky')
         self.assertEqual(tomllib.loads(manifest)['dependencies']['led'],
