@@ -77,18 +77,18 @@ The two lines appear about half a second apart, then the program returns to the 
 
 ## 4. Add event-driven concurrency
 
-The next version keeps three blinks in a worker thread. The application thread handles LED transitions and a one-second timer as typed events from the same logical blocking wait. This is a useful pattern for firmware that needs to do other work while a peripheral owner waits.
+The next version keeps three blinks in an LED worker. A timer HAL supplies independent heartbeat callbacks. Both producers deliver typed events to the application through the same inbox.
 
 <figure class="architecture-art architecture-art--compact">
-  <img src="../../docs/assets/nxrs-blinky-architecture.svg" alt="The LED worker sends transitions to the bounded inbox. A consumer-owned periodic timer shares the same wait. The app handles both typed events." width="520" height="330" loading="lazy">
-  <figcaption>The inbox combines queued LED events and the periodic timer. The application has one blocking wait.</figcaption>
+  <img src="../../docs/assets/nxrs-blinky-architecture.svg" alt="The LED worker and deferred timer callback publish typed events to one bounded inbox. The application waits on the inbox and handles both." width="520" height="330" loading="lazy">
+  <figcaption>The timer is an independent event source. The application uses a single blocking wait regardless of which producer sends the event.</figcaption>
 </figure>
 
-Add the bounded messaging library, logging service and Rust `log` facade.
+Add the timer HAL, bounded messaging library, logging service and Rust `log` facade.
 
 <!-- tutorial:blinky-add -->
 ```sh
-cargo add messaging logging log@0.4
+cargo add messaging logging log@0.4 timer
 ```
 
 Your manifest now has the following equivalent contents. Cargo may also include version requirements for local dependencies.
@@ -105,6 +105,7 @@ led = { path = "../../hal/led" }
 messaging = { path = "../../shared/messaging" }
 logging = { path = "../../service/logging" }
 log = "0.4"
+timer = { path = "../../hal/timer" }
 ```
 
 Replace `src/main.rs` with the concurrent version.
@@ -112,10 +113,11 @@ Replace `src/main.rs` with the concurrent version.
 <!-- tutorial:blinky-source -->
 ```rust
 use led::{DeviceError, Led};
-use messaging::{Sender, Timer, bounded};
+use messaging::{Sender, bounded};
 use std::{
     io::{self, Write},
     process::ExitCode,
+    sync::Arc,
     thread,
     time::Duration,
 };
@@ -137,17 +139,35 @@ fn main() -> ExitCode {
         let _ = io::stdout().lock().write_all(line.as_bytes());
     });
 
-    let mut timers = match Timer::periodic(HEARTBEAT, || Event::Timer) {
-        Ok(timer) => [timer],
+    let leds = match led::open().and_then(|leds| {
+        leds.supported().validate(0)?;
+        Ok(leds)
+    }) {
+        Ok(leds) => leds,
         Err(error) => {
-            log::error!("Timer start failed: {error:?}");
+            log::error!("Error: {error:?}");
             return ExitCode::FAILURE;
         }
     };
-    let (events, inbox) = bounded(TRANSITIONS);
+    let (events, inbox) = bounded(TRANSITIONS + HEARTBEATS);
+    // The timer will not extend the LED worker's sender lifetime.
+    let events = Arc::new(events);
+    let timer_events = Arc::downgrade(&events);
+    let mut heartbeat = match timer::periodic(HEARTBEAT, move || {
+        if let Some(sender) = timer_events.upgrade() {
+            // A missed heartbeat may be dropped if the inbox is full.
+            let _ = sender.try_send(Event::Timer);
+        }
+    }) {
+        Ok(timer) => timer,
+        Err(error) => {
+            log::error!("Timer start failed: {:?}", error.kind());
+            return ExitCode::FAILURE;
+        }
+    };
     let worker = match thread::Builder::new()
         .stack_size(4096)
-        .spawn(move || blink(events))
+        .spawn(move || blink(leds, &events))
     {
         Ok(worker) => worker,
         Err(error) => {
@@ -157,22 +177,32 @@ fn main() -> ExitCode {
     };
 
     let mut heartbeats = 0;
-    while let Ok(event) = inbox.wait_with_timers(&mut timers) {
+    while let Ok(event) = inbox.wait(None) {
         match event {
             Event::LedChanged(true) => log::info!("LED on"),
             Event::LedChanged(false) => log::info!("LED off"),
-            Event::Timer => {
+            Event::Timer if heartbeats < HEARTBEATS => {
                 log::info!("Timer");
                 heartbeats += 1;
-                if heartbeats == HEARTBEATS {
-                    timers[0].cancel();
-                }
             }
+            Event::Timer => {}
         }
     }
 
+    let timer_ok = match heartbeat.cancel() {
+        Ok(()) if heartbeats == HEARTBEATS => true,
+        Ok(()) => {
+            log::error!("Missing timer notifications");
+            false
+        }
+        Err(error) => {
+            log::error!("Timer cancellation failed: {:?}", error.kind());
+            false
+        }
+    };
     match worker.join() {
-        Ok(Ok(())) => ExitCode::SUCCESS,
+        Ok(Ok(())) if timer_ok => ExitCode::SUCCESS,
+        Ok(Ok(())) => ExitCode::FAILURE,
         Ok(Err(error)) => {
             log::error!("Error: {error:?}");
             ExitCode::FAILURE
@@ -184,10 +214,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn blink(events: Sender<Event>) -> Result<(), DeviceError> {
-    let mut leds = led::open()?;
-    leds.supported().validate(0)?;
-    let result = blink_sequence(&mut leds, &events);
+fn blink(mut leds: impl Led, events: &Sender<Event>) -> Result<(), DeviceError> {
+    let result = blink_sequence(&mut leds, events);
     if result.is_err() && leds.set(0, false).is_err() {
         log::error!("LED cleanup failed");
     }
@@ -208,18 +236,16 @@ fn blink_sequence(leds: &mut impl Led, events: &Sender<Event>) -> Result<(), Dev
 }
 ```
 
-The worker owns the LED for its entire lifetime, with an explicit 4 KiB stack. It sends a `LedChanged(bool)` event after each successful write. Six slots reserve space for all six transitions in this finite example, so the worker can complete even when the consumer briefly falls behind. A closed receiver causes the worker to request LED off and return. The application joins the worker and reports its result.
+The LED worker owns the output for its lifetime, with a 4 KiB stack. After a successful change it sends `LedChanged(bool)`. The timer callback publishes `Event::Timer` through another sender to the same eight-slot inbox. The callback skips a heartbeat if capacity is exhausted.
 
 <figure class="architecture-art architecture-art--compact">
-  <img src="../../docs/assets/nxrs-blinky-timing.svg" alt="An illustrative three-second timeline showing six LED transitions at half-second intervals, timer events at one and two seconds, and the application waiting on its inbox between wakeups." width="560" height="300" loading="lazy">
-  <figcaption>Nominal timing. An LED transition or timer expiry wakes the same blocking wait. Scheduling and I/O introduce timing variation.</figcaption>
+  <img src="../../docs/assets/nxrs-blinky-timing.svg" alt="Six LED transitions occur at nominal half-second intervals. The periodic timer sends two heartbeat events. Both wake the application from its inbox wait." width="560" height="300" loading="lazy">
+  <figcaption>Nominal timing. Either producer wakes the app's blocking wait. Scheduling and device I/O introduce timing variation.</figcaption>
 </figure>
 
-The `while let` loop calls `inbox.wait_with_timers(&mut timers)` at the top of each iteration. The [messaging timer](../../shared/messaging/src/timer.rs) produces the same `Event` type as the LED worker. The application owns the timer and cancels it after two heartbeats.
+The [timer HAL](../../hal/timer/README.md) owns the native timer and deferred callback. NuttX dispatches the callback using its low-priority kernel work queue, so the timer needs no dedicated application worker. The host mock uses a cancellable blocking worker.
 
-Messaging uses a single OS-backed blocking wait until a queued event or the earliest timer deadline. Expired timers take precedence over queued messages, missed periods coalesce, and the event constructor runs after the inbox releases its lock. The timer needs no worker or queue storage. When the LED worker closes its sender, the inbox drains queued transitions and returns a disconnection error.
-
-Use this timer for application scheduling. Hardware acquisition remains owned by the HAL, which can publish a typed event after a qualified hardware notification.
+The application calls `inbox.wait(None)` once per iteration. The timer upgrades a weak reference to the LED worker’s sender for each heartbeat, so the timer cannot keep the inbox open after the worker finishes. The app logs two heartbeats, then observes inbox disconnection after the final LED transition. It cancels the timer and joins the LED worker before returning; missing heartbeats cause an error.
 
 The observer uses `log::info!` for diagnostics, with the existing logging service filtering by level and formatting into bounded storage. This example sends those low-rate lines to the console. Production firmware uses [native RAM logging and telemetry](logging-telemetry.md); synchronous terminal output can block and formatting costs flash space.
 
@@ -251,15 +277,20 @@ The profile selects the hardware below the LED API. For example, these settings 
 
 <!-- tutorial:blinky-profile -->
 ```toml
-hal = { led = "nuttx" }
+hal = { led = "nuttx", timer = "nuttx" }
 
 [kconfig.values]
+SIG_EVTHREAD = true
+SIG_EVTHREAD_HPWORK = false
+SCHED_LPWORK = true
+SCHED_LPNTHREADS = 1
+DISABLE_POSIX_TIMERS = false
 USERLED = true
 USERLED_LOWER = true
 ESP32S3_DEVKIT_FREENOVE_USERLED = true
 ```
 
-The LED dependency stays the same. These settings select the NuttX LED provider and enable the native board’s USERLED driver. See [platform configuration](overview.md#platform-configuration) for how Cargo and profiles cooperate.
+The dependencies stay the same. These settings select the NuttX LED and timer providers, enable USERLED, and admit timer callbacks through one low-priority kernel worker. See [platform configuration](overview.md#platform-configuration) for how Cargo and profiles cooperate.
 
 Build the concurrent program:
 

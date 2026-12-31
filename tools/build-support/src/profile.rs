@@ -22,6 +22,7 @@ pub const CAPABILITIES: &[&str] = &[
     "audio",
     "settings",
     "led",
+    "timer",
     "pulse",
     "ppg",
     "temperature",

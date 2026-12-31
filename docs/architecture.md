@@ -18,8 +18,8 @@ a small application.
 
 The directories identify ownership. Apps can call a HAL or Rust `std` directly.
 HALs own managed device capabilities and their OS-specific implementations.
-Use Rust std for portable scheduling and the shared messaging timer for typed
-application deadlines. The existing `os/` crate is limited to its established
+Use Rust std for ordinary blocking waits. The timer HAL supplies independent
+timer notifications in task context. The existing `os/` crate is limited to its established
 clock control, scheduling, memory placement, filesystem space and native system
 logging operations beyond Rust std. TLS and SSH are shared protocol libraries. The logging service exposes native RAM-log access. Media recording
 uses Rust files and belongs to its own service, independent of the hardware

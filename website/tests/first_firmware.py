@@ -123,6 +123,11 @@ class Console:
             self.log.write_bytes(self.raw)
 
 
+def task_ids(response: str) -> set[int]:
+    return {int(fields[0]) for line in response.splitlines()
+            if (fields := line.split()) and fields[0].isdigit()}
+
+
 def boot(qemu: Path, image: Path, expected: str, log: Path, *, app_command: str = 'hello') -> dict:
     before = digest(image)
     # Same machine/flash/no-network/snapshot options as the interactive guide.
@@ -135,9 +140,17 @@ def boot(qemu: Path, image: Path, expected: str, log: Path, *, app_command: str 
     try:
         console.until('nsh>', 60)
         verify_identity(console.shell)
+        if app_command == 'blinky':
+            tasks = console.shell('ps')
+            baseline = task_ids(tasks)
+            workers = [line for line in tasks.splitlines() if re.search(r'\blpwork\b', line)]
+            if not baseline or len(workers) != 1:
+                raise RuntimeError('Blinky requires one shared LPWORK callback worker')
         for _ in range(2):
             validate_response(console.shell(app_command), app_command, expected)
             validate_response(console.shell('echo $?'), 'echo $?', '0')
+        if app_command == 'blinky' and task_ids(console.shell('ps')) != baseline:
+            raise RuntimeError('Blinky did not restore the baseline task list')
         if re.search(rb'panic|assertion failed|guru meditation', console.raw, re.I):
             raise RuntimeError('guest reported a fatal error')
         if console.process.poll() is not None:

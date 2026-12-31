@@ -102,7 +102,7 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
     workspace = project.parents[1]
     workspace.mkdir(parents=True)
     defaults = tomllib.loads((ROOT / 'Cargo.toml').read_text())['workspace']['package']
-    members = ('hal/led', 'shared/messaging', 'service/logging', 'shared/text', 'os',
+    members = ('hal/led', 'hal/timer', 'shared/messaging', 'service/logging', 'shared/text', 'os',
                'tools/build-support', 'tools/protobuf-codegen', 'tests/allocation-probe', 'shared/acquisition')
     for member in members:
         shutil.copytree(ROOT / member, workspace / member,
@@ -216,12 +216,14 @@ def main() -> None:
                 raise RuntimeError(f'Blinky: unexpected build selection for {profile}')
             if tag == 'blinky-build' and Path(plan['output']) != blinky.resolve() / BLINKY_BUILD_DIR:
                 raise RuntimeError('Blinky: build output differs from the illustrated QEMU path')
-            if not any(p['capability'] == 'led' and p['implementation'] == 'nuttx'
-                       for p in plan['deployment']['providers']):
-                raise RuntimeError(f'Blinky: {profile} must use the native LED driver')
+            for capability in ('led', 'timer'):
+                if not any(p['capability'] == capability and p['implementation'] == 'nuttx'
+                           for p in plan['deployment']['providers']):
+                    raise RuntimeError(f'Blinky: {profile} must use the native {capability} provider')
         report['checks'].append('cargo-new Blinky minimal and concurrent host mock, QEMU and board profile selection')
-        run(['cargo', 'test', '--locked', '--offline', '-p', 'messaging', '--lib'], blinky, env)
-        report['checks'].append('shared messaging timer and disconnection tests')
+        run(['cargo', 'test', '--locked', '--offline', '-p', 'timer', '--lib'], blinky,
+            dict(env, NXRS_PLATFORM='mock', NXRS_SDK_ROOT=str(ROOT)))
+        report['checks'].append('timer callback and joined cancellation tests')
 
     env = environment()
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',

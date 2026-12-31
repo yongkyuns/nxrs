@@ -6,7 +6,7 @@ crossdev = "xtensa-esp32s3-elf-"
 machine = "Tensilica Xtensa Processor"
 image = "nuttx.bin"
 requires-qemu = false
-hal = { led = "nuttx" }
+hal = { led = "nuttx", timer = "nuttx" }
 
 [math]
 library = "toolchain"
@@ -21,6 +21,11 @@ size-optimized = true
 device = "/dev/userleds"
 
 [kconfig.values]
+SIG_EVTHREAD = true
+SIG_EVTHREAD_HPWORK = false
+SCHED_LPWORK = true
+SCHED_LPNTHREADS = 1
+DISABLE_POSIX_TIMERS = false
 USERLED = true
 ESP32S3_M5_CORES3_CHARGE_LED = true
 USERLED_LOWER = false

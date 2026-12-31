@@ -71,6 +71,7 @@ points. The workflow files are the authority for job triggers and exact commands
 | `flash` | SIM: real MTD/BCH partition boundary, cache and reopen. QEMU: storage fault/recovery | Power removal during program/erase, endurance |
 | `gnss` | Portable: acquisition and lifecycle. QEMU: recorded GNSS, outage and aiding | RF accuracy and board-specific UART timing |
 | `imu` | Portable: lifecycle/FIFO/errors. QEMU/SIM/Browser: 100 Hz streams and failure/replay | Jitter, real IRQ, calibration and thermal behavior |
+| `timer` | Blinky: host callback fixture and WROOM QEMU deferred timer | Physical timing and worker stack high-water |
 | `led` | Controller: native USERLED. SIM/Nordic: product status indication | Electrical output |
 | `ppg` | Portable: acquisition. SIM: optical interrupt and history | Optical accuracy and motion artifacts |
 | `pulse` | Controller: PWM/feedback and fault teardown | Physical load and actual period/duty |
