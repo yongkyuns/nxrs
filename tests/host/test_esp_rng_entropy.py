@@ -19,6 +19,7 @@ COEX_PATCH = ROOT/'upstream/nuttx/patches/0177-esp32s3-guard-entropy-across-radi
 ADAPTER = 'arch/xtensa/src/esp32s3/esp32s3_wifi_adapter.c'
 PHY = 'components/esp_phy/src/phy_init.c'
 PHY_PATCH = ROOT/'upstream/esp-hal-3rdparty/patches/0003-esp32s3-serialize-wifi-phy-state.patch'
+SDK_RNG_PATCH = ROOT/'upstream/esp-hal-3rdparty/patches/0008-esp32s3-smp-rng.patch'
 
 
 def function(source, name):
@@ -249,3 +250,131 @@ class EspRngTests(unittest.TestCase):
                     result = subprocess.run([str(binary)], capture_output=True, timeout=5,
                                             env={**os.environ, 'ASAN_OPTIONS': 'detect_leaks=0:abort_on_error=1'})
                     self.assertEqual(result.returncode == 0, success, result.stderr.decode())
+
+    def test_sdk_shared_clock_preserves_entropy_interval(self):
+        cc = shutil.which('cc')
+        if not cc:
+            self.skipTest('host C compiler unavailable')
+        added = '\n'.join(line[1:] for line in SDK_RNG_PATCH.read_text().splitlines()
+                          if line.startswith('+') and not line.startswith('+++'))
+        start = added.index('#define RNG_SHARED_RTC_CLOCK')
+        end = added.index('#endif', start)
+        helper = added[start:end]
+        start = added.index('    uint64_t now_rtc;')
+        end = added.index('#endif', start)
+        decision = added[start:end]
+        start = added.index('    s_random_rtc_valid = apb_freq')
+        end = added.index('#endif', start)
+        store = added[start:end]
+        source = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#define DRAM_ATTR
+#define APB_CYCLE_WAIT_NUM 1778U
+#define RTC_CNTL_CLK_CONF_REG 0
+#define RTC_CNTL_ANA_CLK_RTC_SEL 0
+static uint64_t readings[2];
+static unsigned int index_now, clock_source;
+static bool source_switch;
+static uint32_t rtc_count_reads;
+#define REG_GET_FIELD(reg, field) clock_source
+
+static uint64_t rtc_timer_hal_get_cycle_count(int unused)
+{
+    rtc_count_reads++;
+    assert(index_now < 2);
+    uint64_t value = readings[index_now++];
+    if (source_switch && index_now == 2) clock_source = 1;
+    return value;
+}
+static void sample(uint64_t a, uint64_t b, unsigned source)
+{
+    readings[0] = a; readings[1] = b; index_now = 0; clock_source = source;
+    source_switch = false;
+}
+'''
+        source += helper + '''
+static uint32_t selected_start(uint32_t last_ccount, uint32_t apb_freq,
+                               uint32_t cpu_to_apb_freq_ratio)
+{
+''' + decision + '''
+    return last_ccount;
+}
+static void record_sample(uint32_t apb_freq)
+{
+''' + store + '''
+}
+'''
+        source += r'''
+int main(void)
+{
+    const uint32_t ccount = 1000;
+    const uint32_t wait = 3 * APB_CYCLE_WAIT_NUM;
+    const uint32_t before = ccount - wait; /* Also exercises 32-bit wrap. */
+    uint32_t apb = 80000000;
+
+    /* No prior hardware draw: wait regardless of RTC value. */
+    sample(100, 100, 0);
+    assert(selected_start(ccount, apb, 3) == ccount && !rtc_count_reads);
+    record_sample(apb);
+    assert(s_random_rtc_valid && s_random_last_rtc == 100);
+
+    /* 23 RTC ticks cannot prove the full 22.225 us at the 1 MHz bound.
+       The minimum accepted interval of 24 proves at least 23 periods. */
+    sample(123, 123, 0);
+    assert(selected_start(ccount, apb, 3) == ccount);
+    sample(124, 124, 0);
+    assert(selected_start(ccount, apb, 3) == before);
+
+    /* A caller on another core may have any local CCOUNT value. */
+    sample(125, 126, 0);
+    assert(selected_start(17, apb, 3) == (uint32_t)(17 - wait));
+
+    /* Never trust an unsuitable source, frequency, backward clock, or
+       unstable pair of RTC snapshots; preserve the full original wait. */
+    sample(1000, 1000, 1);
+    assert(selected_start(ccount, apb, 3) == ccount);
+    sample(1000, 1000, 0);
+    assert(selected_start(ccount, 40000000, 3) == ccount);
+    sample(99, 99, 0);
+    assert(selected_start(ccount, apb, 3) == ccount);
+    sample(1000, 1005, 0);
+    assert(selected_start(ccount, apb, 3) == ccount);
+    sample(1000, 1000, 0);
+    source_switch = true;
+    assert(selected_start(ccount, apb, 3) == ccount);
+    sample(0x100000001ULL, 0xffffffffULL, 0);
+    assert(selected_start(ccount, apb, 3) == ccount);
+
+    /* A sample taken while the timebase is invalid cannot authorize
+       a future shortcut. */
+    sample(1000, 1000, 1);
+    record_sample(apb);
+    assert(!s_random_rtc_valid);
+    sample(2000, 2000, 0);
+    assert(selected_start(ccount, apb, 3) == ccount);
+
+    /* Update from the time AFTER the most recent output word; two adjacent
+       calls cannot repeatedly use an old timestamp. */
+    record_sample(apb);
+    sample(2023, 2023, 0);
+    assert(selected_start(ccount, apb, 3) == ccount);
+    sample(2024, 2024, 0);
+    assert(selected_start(ccount, apb, 3) == before);
+    sample(2024, 2024, 0);
+    record_sample(apb);
+    sample(2025, 2025, 0);
+    assert(selected_start(ccount, apb, 3) == ccount);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            src, binary = path / 'rng.c', path / 'rng'
+            src.write_text(source)
+            build = subprocess.run([cc, '-std=c11', '-O2', str(src), '-o', str(binary)],
+                                   capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            subprocess.run([str(binary)], check=True, timeout=5)
