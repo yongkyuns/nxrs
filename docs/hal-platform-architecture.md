@@ -206,9 +206,10 @@ the stream. The provider uses native readiness with ordinary `File` I/O and
 adds no worker. A profile must reserve receive space for the largest peer burst;
 a stream interface alone does not guarantee lossless native buffering.
 
-`os::syslog` owns the native diagnostic sink and one nonblocking RAM-log reader.
-It uses ordinary Rust file ownership for reads and a private native binding for
-NuttX's raw syslog channel entry point and configured device name. Formatting
+`os::syslog` owns the native diagnostic sink and one nonblocking log reader.
+The NuttX provider uses ordinary Rust file ownership with its build-validated
+device name. The Linux provider reads the system journal through a host-only
+follower and a nonblocking pipe. Formatting
 and diagnostic wire encoding stay in `service/logging`; navigation-specific encoding stays in `service/navigation`;
 drain cadence and destination selection belong to the product's existing
 communications owner. This boundary supplies neither a second log store nor a
