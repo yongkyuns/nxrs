@@ -81,8 +81,8 @@ capitalization, and titles instead of silently imposing a house-style rewrite.
 The first-application guide teaches an external Cargo workspace. Its complete
 manifest, source, and commands are checked by `website/tests/check_examples.py`.
 Preserve the existing `<!-- tutorial:... -->` markers and source relationships when
-editing excerpts. Use `website/examples/basic-firmware/` and
-`website/examples/controller/` as maintained source projects, not bundles of
+editing excerpts. Use `examples/basic-firmware/` and
+`examples/controller/` as maintained source projects, not bundles of
 precompiled output to copy into a user's application.
 
 For each example:

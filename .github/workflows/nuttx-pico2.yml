@@ -42,7 +42,7 @@ on:
       - 'hal/watchdog/**'
       - 'driver/gpio/**'
       - 'driver/pwm/**'
-      - 'website/examples/pulse-controller/**'
+      - 'examples/pulse-controller/**'
       - 'upstream/mbedtls/**'
       - 'tests/profiles/pico2*.toml'
       - 'tests/profiles/mps2-an521-tracker-replay.toml'
@@ -108,7 +108,7 @@ jobs:
           done
       - name: Cross-build the canonical controller for Pico 2 W peripherals
         run: |
-          cargo +1.100.0 nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml \
+          cargo +1.100.0 nxrs build --manifest-path examples/pulse-controller/Cargo.toml \
             --target pico2w_pulse --out target/controller-pico2w
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

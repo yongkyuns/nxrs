@@ -24,7 +24,7 @@ cargo run -p std-demo
 The small application template is tested independently:
 
 ```sh
-cargo test --manifest-path website/examples/basic-firmware/Cargo.toml --all-targets
+cargo test --manifest-path examples/basic-firmware/Cargo.toml --all-targets
 ```
 
 The [firmware test coverage matrix](../../docs/test-coverage.md) maps each driver, HAL, service and application to its CI fixtures and remaining physical tests. The [test index](../../tests/README.md) lists suite prerequisites.

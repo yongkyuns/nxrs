@@ -440,7 +440,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 self.assertFalse(any("NXRS_PULSE_STACK_BYTES" in line for line in output))
 
     def test_controller_uses_hardware_profiles_without_weakening_qualification_admission(self):
-        manifest = "website/examples/pulse-controller/Cargo.toml"
+        manifest = "examples/pulse-controller/Cargo.toml"
         for profile in ("wroom-pulse", "pico2w-pulse", "esp32s3-qemu-pulse-mock"):
             with self.subTest(profile=profile):
                 output = self.cargo_firmware("build", "--manifest-path", manifest,

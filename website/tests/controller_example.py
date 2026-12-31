@@ -16,11 +16,11 @@ import tomllib
 from check_examples import ROOT, block, environment
 
 PAGE = 'controller.md'
-PROJECT = ROOT / 'website/examples/controller'
+PROJECT = ROOT / 'examples/controller'
 PROFILE = ROOT / 'tests/profiles/esp32s3-qemu-led-mock.toml'
 IMAGE = ROOT / 'target/build/controller-esp32s3_qemu_led_mock/nuttx/nuttx.merged.bin'
 REPORT = ROOT / 'target/controller-tutorial'
-MANIFEST = 'website/examples/controller/Cargo.toml'
+MANIFEST = 'examples/controller/Cargo.toml'
 HOST = ['cargo', 'run', '--manifest-path', MANIFEST]
 TEST = ['cargo', 'test', '--manifest-path', MANIFEST]
 BUILD = ['cargo', 'nxrs', 'build', '--manifest-path', MANIFEST,

@@ -25,7 +25,7 @@ Use repository-root paths below as the source map:
 | Editorial and build conventions | `website/EDITORIAL.md`, `website/README.md` |
 | API catalog and build configuration | `website/api.md`, `website/api.json`, owning crates |
 | Website presentation | `website/layout.html`, `website/static/`, `website/build.py` |
-| Runnable documentation projects | `website/examples/basic-firmware/`, `website/examples/controller/` |
+| Runnable documentation projects | `examples/basic-firmware/`, `examples/controller/` |
 | Architecture authority | `AGENTS.md` and the focused documents it names under `docs/` |
 
 Follow existing HAL, platform, composition, and lifecycle ownership. Link to

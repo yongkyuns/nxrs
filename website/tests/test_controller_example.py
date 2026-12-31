@@ -14,10 +14,10 @@ import controller_example as controller
 class PublishedSourceTests(unittest.TestCase):
     def test_published_source_and_commands_match_the_executed_package(self):
         receipts = controller.check_sources()
-        for path in ('website/examples/controller/Cargo.toml',
-                     'website/examples/controller/Cargo.lock',
-                     'website/examples/controller/src/lib.rs',
-                     'website/examples/controller/src/main.rs',
+        for path in ('examples/controller/Cargo.toml',
+                     'examples/controller/Cargo.lock',
+                     'examples/controller/src/lib.rs',
+                     'examples/controller/src/main.rs',
                      'tests/profiles/esp32s3-qemu-led-mock.toml'):
             self.assertIn(path, receipts)
             self.assertEqual(len(receipts[path]['sha256']), 64)

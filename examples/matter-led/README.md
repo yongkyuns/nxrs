@@ -1,7 +1,7 @@
 # Switch an Nxrs LED from Home Assistant
 
 Run a Matter light on your computer and switch it from Home Assistant. The
-light uses the simulated LED from [Build a controller](../../guide/controller.md),
+light uses the simulated LED from [Build a controller](../../website/guide/controller.md),
 so you can follow the example without a board.
 
 | Piece | What it does |
@@ -22,13 +22,13 @@ On Debian or Ubuntu, install `build-essential`, `pkg-config`,
 service is running.
 macOS uses its built-in Bonjour service.
 
-Run these commands in Bash or Zsh from the root of the NXRS checkout. Use the [host shell guidance](../../guide/getting-started.md#set-environment-variables) to translate the environment assignment when using another Unix shell.
+Run these commands in Bash or Zsh from the root of the NXRS checkout. Use the [host shell guidance](../../website/guide/getting-started.md#set-environment-variables) to translate the environment assignment when using another Unix shell.
 
 ```sh
 rustup toolchain install 1.98.1 --profile minimal
 led_state="$HOME/.nxrs-matter-led"
 NXRS_PLATFORM=mock cargo +1.98.1 run --release --locked \
-  --manifest-path website/examples/matter-led/Cargo.toml -- "$led_state" --pair
+  --manifest-path examples/matter-led/Cargo.toml -- "$led_state" --pair
 ```
 
 The first run builds the pinned Matter SDK. The example prints the QR and
@@ -74,10 +74,10 @@ Assistant and choose a new state-directory path.
    in the `DEVICE` settings. Pair with a new state directory when you want
    Home Assistant to discover it as a separate test device.
 2. Replace the output at `Controller::start`. For a binary output, provide
-   a type that implements the [LED capability](../../../hal/led/src/lib.rs).
+   a type that implements the [LED capability](../../hal/led/src/lib.rs).
    Its `set` operation should report whether it succeeded, and `supported`
    identifies the available outputs. If the output lives on a NuttX board,
-   build and test that board with its [hardware profile](../../guide/profiles.md).
+   build and test that board with its [hardware profile](../../website/guide/profiles.md).
    Keep this Matter process on the host. Have your host output type send a
    command to the board and return success after the board confirms it.
 3. Keep the [Matter adapter](src/main.rs) at the network boundary. It sends
@@ -90,6 +90,6 @@ Assistant and choose a new state-directory path.
    of device, choose the Matter device type and its required clusters
    before testing it with your intended controller.
 
-See [Build a controller](../../guide/controller.md) for queue admission and
-shutdown, and the [Matter integration guide](../../../gateway/matter/integration.md)
+See [Build a controller](../../website/guide/controller.md) for queue admission and
+shutdown, and the [Matter integration guide](../../gateway/matter/integration.md)
 for how this pattern fits into a larger system.
