@@ -13,6 +13,11 @@ The terminal equivalent is `cargo nxrs editor select`, or select directly with
 the matching host OS. NuttX targets use the installed cross tools. Browser editor
 preparation is not supported.
 
+For general host editing, `cargo nxrs editor host` also loads the independent
+Cargo workspaces in `examples/`, so navigation works between tutorials
+and NXRS crates. Selecting a specific app and target returns to the main
+workspace with the app's build configuration.
+
 The preparation uses the same installed target tools as ordinary Nxrs builds.
 Configure any target-specific tool environment in the ignored
 `target/editor/<rust-target>.env.json` file as a JSON object of environment
@@ -25,6 +30,8 @@ for SDK requirements. SDK installation is a prerequisite.
 **Nxrs editor: Check active selection** (or `cargo nxrs editor check`) verifies
 Cargo metadata and the build-script command after a checkout or configuration
 change. The CoreS3 CI build runs the same checks against its prepared inputs.
+The macOS CI job checks the host and tutorial workspaces, then uses rust-analyzer
+to resolve Blinky's timer call to the timer HAL.
 If the selected inputs are stale, use **Select app and target** to prepare them again.
 
 For qualification or an explicit configuration, use **Nxrs editor: Select explicit profile**

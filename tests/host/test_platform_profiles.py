@@ -306,6 +306,10 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-wifi": {"wifi": "nuttx"},
                             "pico2w-ble": {"ble": "nuttx"}}
                 expected["wroom-pulse-smp-psram"] = expected["wroom-pulse"]
+                expected["m5stack-cores3-blinky"] = {"led": "nuttx", "timer": "nuttx"}
+                expected["wroom-blinky"] = expected["m5stack-cores3-blinky"]
+                expected["wroom-timer-smp"] = expected["wroom-blinky"]
+                expected["pico2w-blinky"] = {**expected["wroom-blinky"], "wifi": "nuttx"}
                 for name, bindings in expected.items():
                     if name.startswith("esp32s3-camera-stream") or name == "esp32s3-camera-tls":
                         bindings.update(console="nuttx", execution="nuttx")
@@ -812,8 +816,8 @@ class FirmwareFrontendTests(unittest.TestCase):
             enabled = name in ("pico2w-wifi", "pico2w-ble", "pico2w-radio", "pico2w-mpsc",
                                "pico2w-std-qualification", "pico2w-peripherals", "pico2w-pulse",
                                "pico2w-camera-loopback", "pico2w-camera-pil", "pico2w-tracker-playback",
-                               "pico2w-retained-crash")
-            self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled)
+                               "pico2w-retained-crash", "pico2w-blinky")
+            self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled, name)
 
     def test_radio_profiles_omit_retired_instrumentation_and_keep_bounded_logs(self):
         for platform in ("pico2w-radio", "esp32s3-radio"):
