@@ -11,6 +11,7 @@ use communications::{
 use connectivity::ble::{BleStatus, BleView};
 use connectivity::Endpoint;
 use display::Device as _;
+use logging::log;
 use maps::Zoom;
 use messaging::{bounded, Sender};
 use navigation::observations::{

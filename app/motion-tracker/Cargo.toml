@@ -16,7 +16,6 @@ probe = ["navigation/probe"]
 [dependencies]
 telemetry = { path = "../../service/telemetry", features = ["collector-tls", "persistent-logs"] }
 connectivity = { path = "../../service/connectivity" }
-log = "0.4"
 logging = { path = "../../service/logging", features = ["telemetry"] }
 device = { path = "../../platform/device", features = ["imu", "gnss", "battery", "display", "touch"] }
 battery = { path = "../../hal/battery" }

@@ -2467,7 +2467,6 @@ dependencies = [
 name = "motion-tracker"
 version = "0.1.0"
 dependencies = [
- "log",
  "nxrs-allocation-probe",
  "battery",
  "boot",

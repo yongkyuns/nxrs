@@ -1,6 +1,7 @@
 //! Motion Tracker's collector policy and the cellular link status it consumes.
 use super::Endpoint;
 use connectivity::AdmittedRoute;
+use logging::log;
 use logging::wire::Encoding as LogEncoding;
 use navigation::telemetry::export::CaptureLog;
 use navigation::telemetry::{Capture, Snapshot, collector::Reports, wire::Frame};

@@ -7,6 +7,7 @@ use display::graphics::{Area, Raster as Canvas};
 use display::{Display, Error};
 #[cfg(test)]
 use display::{Rect, Size};
+use logging::log;
 use maps::{Key, Position, Tile, View as MapView, Viewport, Zoom};
 use text::{FixedDecimal, Text};
 use ui::chart::{Columns, Point};

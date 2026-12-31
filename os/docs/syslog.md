@@ -29,7 +29,8 @@ a startup message during setup, subject to the native priority mask.
 
 `logging::open_system_log()` acquires one nonblocking `std::io::Read` reader
 of the native `CONFIG_SYSLOG_DEVPATH` endpoint. Non-NuttX providers return
-`Unsupported`. An invalid selected NuttX configuration returns `InvalidInput`.
+`Unsupported`. Build support rejects an invalid selected NuttX configuration
+before compiling the reader.
 A second reader returns `AlreadyExists`; failed opens release admission.
 The `File` closes before another reader can acquire it.
 
@@ -49,7 +50,8 @@ buffer permits a bounded Rust message with ordinary native prefixes to fit in
 one ring write. Native long messages can still split and interleave. Admission
 rejects alternate console/file/stream/remote channels and dynamic channel
 registration; the ordinary console remains independent. Build support validates
-the effective target configuration and supplies the actual device path.
+the effective native configuration and supplies its device path as a required
+compile-time value (`NXRS_SYSLOG_DEVICE`).
 
 ### Embedded allocation and formatting
 

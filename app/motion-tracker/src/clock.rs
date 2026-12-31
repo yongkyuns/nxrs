@@ -1,4 +1,5 @@
 use gnss::{aiding::TimeAid, PpsTime};
+use logging::log;
 use navigation::observations::{Measurement, Observation};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use os::clock::Control;

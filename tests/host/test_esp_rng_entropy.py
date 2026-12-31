@@ -19,6 +19,7 @@ COEX_PATCH = ROOT/'upstream/nuttx/patches/0177-esp32s3-guard-entropy-across-radi
 ADAPTER = 'arch/xtensa/src/esp32s3/esp32s3_wifi_adapter.c'
 PHY = 'components/esp_phy/src/phy_init.c'
 PHY_PATCH = ROOT/'upstream/esp-hal-3rdparty/patches/0003-esp32s3-serialize-wifi-phy-state.patch'
+SDK_RNG_PATCH = ROOT/'upstream/esp-hal-3rdparty/patches/0008-esp32s3-smp-rng.patch'
 
 
 def function(source, name):
@@ -249,3 +250,85 @@ class EspRngTests(unittest.TestCase):
                     result = subprocess.run([str(binary)], capture_output=True, timeout=5,
                                             env={**os.environ, 'ASAN_OPTIONS': 'detect_leaks=0:abort_on_error=1'})
                     self.assertEqual(result.returncode == 0, success, result.stderr.decode())
+
+    def test_sdk_cycle_count_reuse_preserves_entropy_interval(self):
+        compiler = shutil.which('cc')
+        if not compiler:
+            self.skipTest('native C compiler required')
+        added = '\n'.join(line[1:] for line in SDK_RNG_PATCH.read_text().splitlines()
+                          if line.startswith('+') and not line.startswith('+++'))
+        start = added.index('#if defined(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ)')
+        state = added[start:added.index('#endif', start) + len('#endif')]
+        start = added.index('#ifdef RNG_REUSE_CCOUNT')
+        decision = added[start:added.index('#endif', start) + len('#endif')]
+        start = added.index('#ifdef RNG_REUSE_CCOUNT', start + 1)
+        store = added[start:added.index('#endif', start) + len('#endif')]
+        source = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#define DRAM_ATTR
+static int current_core;
+static uint32_t cycle_count;
+static int esp_cpu_get_core_id(void) { return current_core; }
+static uint32_t esp_cpu_get_cycle_count(void) { return cycle_count; }
+'''
+        source += state + r'''
+static uint32_t sample(int caller, uint32_t start, uint32_t cpu_freq,
+                       uint32_t apb_freq, uint32_t expected_wait)
+{
+    current_core = caller;
+    cycle_count = start;
+    uint32_t last_ccount = esp_cpu_get_cycle_count();
+''' + decision + r'''
+    uint32_t minimum = (cpu_freq / apb_freq) * 1778U;
+    uint32_t elapsed = cycle_count - last_ccount;
+    uint32_t waited = elapsed < minimum ? minimum - elapsed : 0;
+    assert(waited == expected_wait);
+    // Model the final RNG read after the wait and vendor mixing.
+    cycle_count += waited + 100;
+''' + store + r'''
+    return cycle_count;
+}
+
+int main(void)
+{
+    const uint32_t cpu = 240000000, apb = 80000000, wait = 5334;
+    uint32_t end = sample(0, 100, cpu, apb, wait);
+#ifdef TEST_REUSE
+    // A close call waits only the remaining periods after the final read.
+    end = sample(0, end + 100, cpu, apb, wait - 100);
+    end = sample(0, end + wait, cpu, apb, 0);
+    // Each crossing must wait, including returning to a previously used CPU.
+    end = sample(1, 0xf0000000, cpu, apb, wait);
+    end = sample(0, end + wait, cpu, apb, wait);
+    // Explicit clock mismatches invalidate the prior sample.
+    end = sample(0, end + wait, 160000000, apb, 3556);
+    end = sample(0, end + wait, cpu, apb, wait);
+    end = sample(0, end + wait, cpu, 40000000, 10668);
+    end = sample(0, end + wait, cpu, apb, wait);
+    // A counter wrapping across zero still measures the minimum correctly.
+    end = sample(1, UINT32_MAX - wait - 150, cpu, apb, wait);
+    assert(end == UINT32_MAX - 50);
+    end = sample(1, end + 100, cpu, apb, wait - 100);
+    sample(1, end + wait, cpu, apb, 0);
+#else
+    // Dynamic clock or sleep configurations retain the conservative wait.
+    end = sample(0, end + wait, cpu, apb, wait);
+    sample(1, end + wait, cpu, apb, wait);
+#endif
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='nxrs-sdk-rng-') as temporary:
+            root = Path(temporary)
+            src, binary = root / 'rng.c', root / 'rng'
+            src.write_text(source)
+            for flags in (['TEST_REUSE', 'CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240'],
+                          ['CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240', 'CONFIG_PM'],
+                          ['CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240', 'CONFIG_ESPRESSIF_AUTO_SLEEP'],
+                          ['CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240', 'CONFIG_ESP32S3_AUTO_SLEEP'], []):
+                with self.subTest(flags=flags):
+                    subprocess.run([compiler, '-std=c11', '-O2', *['-D' + flag for flag in flags],
+                                    str(src), '-o', str(binary)], check=True, capture_output=True)
+                    subprocess.run([str(binary)], check=True, timeout=5)

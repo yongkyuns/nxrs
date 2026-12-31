@@ -97,7 +97,7 @@ The [sensor-bus tutorial](website/guide/sensor-bus.md) also demonstrates how dif
 
 ## Tests and evaluations
 
-NXRS maintains host and target tests, firmware emulation, and physical measurements of performance and memory. The [performance guide](website/guide/performance.md) explains the resource model, and [Measure firmware resources](website/guide/measure.md) covers the analysis tools. See the [matched RTOS comparisons](docs/rtos-comparison.md) and [firmware footprint measurements](docs/rust-std-footprint.md) for results.
+NXRS maintains host and target tests, firmware emulation, and physical measurements of performance and memory. The [performance guide](website/guide/performance.md) explains the resource model, and [Measure firmware resources](website/guide/measure.md) covers the analysis tools. See the [matched RTOS comparisons](docs/rtos-comparison.md) and [Rust std memory and image sizes](docs/rust-std-footprint.md) for measurements.
 
 ## Documentation and examples
 

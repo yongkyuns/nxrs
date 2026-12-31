@@ -306,10 +306,6 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "pico2w-wifi": {"wifi": "nuttx"},
                             "pico2w-ble": {"ble": "nuttx"}}
                 expected["wroom-pulse-smp-psram"] = expected["wroom-pulse"]
-                expected["m5stack-cores3-blinky"] = {"led": "nuttx", "timer": "nuttx"}
-                expected["wroom-blinky"] = expected["m5stack-cores3-blinky"]
-                expected["wroom-timer-smp"] = expected["wroom-blinky"]
-                expected["pico2w-blinky"] = {**expected["wroom-blinky"], "wifi": "nuttx"}
                 for name, bindings in expected.items():
                     if name.startswith("esp32s3-camera-stream") or name == "esp32s3-camera-tls":
                         bindings.update(console="nuttx", execution="nuttx")
@@ -405,6 +401,12 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["cores3-retained-crash"] = {"imu": "none", "gnss": "none", "watchdog": "nuttx"}
                 expected["mps2-an521-retained-crash"] = {"imu": "none", "gnss": "none"}
                 expected["pico2w-retained-crash"] = {"watchdog": "nuttx"}
+                expected["m5stack-cores3-blinky"] = {"led": "nuttx", "timer": "nuttx"}
+                expected["wroom-blinky"] = {"led": "nuttx", "timer": "nuttx"}
+                expected["wroom-timer-smp"] = expected["wroom-blinky"]
+                # The Pico 2 W LED is on the CYW43439 radio, so native board
+                # bring-up deliberately retains the Wi-Fi binding.
+                expected["pico2w-blinky"] = {"led": "nuttx", "timer": "nuttx", "wifi": "nuttx"}
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
