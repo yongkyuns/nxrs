@@ -3,7 +3,7 @@ use super::{
     ALLOCATOR, ITERATIONS, STACK, check_native_requests, drain, native_requests, syslog_write,
 };
 use logging::wire::{SYSLOG_CHUNK_BYTES, protobuf_frame, syslog_frame};
-use os::execution::probe::snapshot;
+use execution::probe::snapshot;
 use std::hint::black_box;
 use std::io::{self, Read, Write};
 use std::thread;

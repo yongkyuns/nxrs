@@ -31,6 +31,7 @@ BOARD_SOURCES = tuple("platform/nuttx/esp32s3/cores3/board/" + name for name in 
     "Kconfig", "configs/nsh/defconfig", "include/board.h", "include/board_memorymap.h",
     "scripts/Make.defs", "src/Make.defs", "src/cores3_i2c.h", "src/esp32s3_boot.c",
     "src/esp32s3_camera.c", "src/esp32s3_lcd_bus.c", "src/esp32s3_microphone.c",
+    "src/esp32s3_red_led.c",
 ))
 MATRIX_ROOT = "tests/nuttx-std/device-composition"
 TWO_IMUS = MATRIX_ROOT + "/overlays/two-bmi270.toml"
@@ -419,7 +420,7 @@ def validate_cargo(e, case):
             return False
         directory = Path(directory)
         return any(directory.is_relative_to(e.workspace / layer) for layer in (
-            "app", "service", "hal", "shared", "driver", "platform", "os", "tools", "tests"))
+            "app", "service", "hal", "shared", "driver", "platform", "tools", "tests"))
 
     by_name = {}
     for artifact in target:

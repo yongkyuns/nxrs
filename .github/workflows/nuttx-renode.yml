@@ -30,7 +30,6 @@ on:
       - 'hal/**'
       - 'service/**'
       - 'shared/**'
-      - 'os/**'
       - 'tools/build/**'
       - 'tools/build-support/**'
       - 'tools/apply-nuttx-patches.py'

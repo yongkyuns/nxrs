@@ -16,7 +16,6 @@ on:
       - 'driver/**'
       - 'shared/messaging/**'
       - 'shared/text/**'
-      - 'os/src/**'
       - 'upstream/rust-std/**'
       - 'upstream/libc/**'
       - 'tests/profiles/*syslog*.toml'
@@ -75,7 +74,6 @@ on:
       - 'driver/**'
       - 'shared/messaging/**'
       - 'shared/text/**'
-      - 'os/src/**'
       - 'upstream/rust-std/**'
       - 'upstream/libc/**'
       - 'tests/profiles/*syslog*.toml'
@@ -345,7 +343,7 @@ jobs:
           NXRS_SHARED_CARGO_TARGET_DIR: ${{ github.workspace }}/target/time-sync-cargo
         run: |
           fixture=tests/nuttx-std/time-sync
-          cargo +1.100.0 test --locked -p os
+          cargo +1.100.0 test --locked -p time@0.1.0 -p execution -p storage
           cargo +1.100.0 test --locked --manifest-path "$fixture/Cargo.toml" --features controller --lib
           cargo +1.100.0 test --locked -p nxrs-build-support os_config::tests
           python3 -m unittest discover -s tests/nuttx-std/time-sync -p 'test_*.py' -v

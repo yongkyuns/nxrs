@@ -35,7 +35,7 @@ platforms = ["linux", "macos", "windows", "nuttx"]
 required-features = ["pico-model"]
 
 [target.'cfg(target_os = "nuttx")'.dependencies]
-os = { path = "../../os" }
+execution = { path = "../../hal/execution" }
 
 [build-dependencies]
 nxrs-detector-build-support = { path = "../../tools/detector-build-support" }

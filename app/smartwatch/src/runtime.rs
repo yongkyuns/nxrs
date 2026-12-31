@@ -9,7 +9,7 @@ use battery::Device as _;
 use connectivity::ble::{self, Listener, Pairing};
 use display::Device as _;
 use health::sources::{self, Faults, Retirement};
-use os::clock::Control as _;
+use time::Control as _;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -218,7 +218,7 @@ pub fn run_with_pairing<L: Listener>(
         reading: Snapshot::default(),
         next: Instant::now(),
     };
-    let mut control = os::clock::open();
+    let mut control = time::open();
     let mut alerts = Alerts::default();
     let mut peer = pairing.map(WatchPeer::new);
     let mut history_state = HistoryState::Unavailable;

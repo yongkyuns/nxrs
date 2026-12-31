@@ -76,14 +76,14 @@ pub struct Session {
 
 impl Session {
     /// Prepare the optional split-heap model before acquiring a binary console.
-    pub fn prepare_weights(&mut self) -> Result<usize, os::execution::memory::Error> {
+    pub fn prepare_weights(&mut self) -> Result<usize, execution::memory::Error> {
         self.controller.prepare_weights()
     }
 
     pub fn prepare_weight_cache(
         &mut self,
         cache: microduck::WeightCache,
-    ) -> Result<usize, os::execution::memory::Error> {
+    ) -> Result<usize, execution::memory::Error> {
         self.controller.prepare_weight_cache(cache)
     }
 

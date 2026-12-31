@@ -1997,9 +1997,9 @@ name = "camera"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
+ "execution",
  "jpeg-encoder",
  "nxrs-build-support",
- "os",
 ]
 
 [[package]]
@@ -2073,11 +2073,11 @@ name = "detector"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
+ "execution",
  "microflow",
  "nalgebra",
  "nxrs-build-support",
  "nxrs-detector-build-support",
- "os",
  "zune-jpeg",
 ]
 
@@ -2253,9 +2253,9 @@ dependencies = [
  "detector",
  "device",
  "enrollment",
+ "execution",
  "firmware-update",
  "media-stream",
- "os",
  "person-detection",
  "settings",
  "ssh",
@@ -2436,8 +2436,8 @@ dependencies = [
 name = "microduck"
 version = "0.1.0"
 dependencies = [
+ "execution",
  "nxrs-allocation-probe",
- "os",
 ]
 
 [[package]]
@@ -2455,11 +2455,11 @@ dependencies = [
 name = "nxrs-microduck-pil"
 version = "0.1.0"
 dependencies = [
- "nxrs-allocation-probe",
  "connectivity",
  "console",
+ "execution",
  "microduck",
- "os",
+ "nxrs-allocation-probe",
  "tls",
 ]
 
@@ -2467,29 +2467,30 @@ dependencies = [
 name = "motion-tracker"
 version = "0.1.0"
 dependencies = [
- "nxrs-allocation-probe",
  "battery",
  "boot",
  "connectivity",
  "console",
  "device",
  "display",
+ "execution",
  "gnss",
  "imu",
  "logging",
  "maps",
  "messaging",
  "navigation",
- "os",
+ "nxrs-allocation-probe",
+ "qrcodegen",
+ "qrcodegen-no-heap",
  "settings",
  "telemetry",
  "text",
+ "time 0.1.0",
  "tls",
  "touch",
  "ui",
  "watchdog",
- "qrcodegen",
- "qrcodegen-no-heap",
 ]
 
 [[package]]
@@ -2562,16 +2563,6 @@ version = "0.1.0"
 dependencies = [
  "camera",
  "media-recording",
-]
-
-[[package]]
-name = "os"
-version = "0.1.0"
-dependencies = [
- "cfg-if",
- "libc",
- "nxrs-build-support",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2738,10 +2729,10 @@ dependencies = [
  "health",
  "imu",
  "messaging",
- "os",
  "recording",
  "settings",
  "text",
+ "time 0.1.0",
  "tls",
  "touch",
  "ui",
@@ -2853,18 +2844,18 @@ name = "nxrs-std-stream"
 version = "0.1.0"
 dependencies = [
  "boot",
- "nxrs-build-support",
  "camera",
  "connectivity",
  "console",
  "detector",
  "enrollment",
+ "execution",
  "home-cam",
  "media-stream",
- "os",
+ "nxrs-build-support",
+ "nxrs-std-wifi",
  "person-detection",
  "settings",
- "nxrs-std-wifi",
  "tls",
  "watchdog",
  "wifi",
@@ -2914,12 +2905,12 @@ dependencies = [
 name = "nxrs-syslog-qualification"
 version = "0.1.0"
 dependencies = [
+ "execution",
  "libc",
  "log",
+ "logging",
  "nxrs-allocation-probe",
  "nxrs-build-support",
- "logging",
- "os",
  "syslog",
  "telemetry",
  "text",
@@ -2931,7 +2922,7 @@ version = "0.1.0"
 dependencies = [
  "log",
  "messaging",
- "os",
+ "storage",
  "tls",
 ]
 
@@ -3795,7 +3786,7 @@ dependencies = [
  "ratatui-core",
  "serde",
  "strum",
- "time",
+ "time 0.3.55",
  "unicode-segmentation",
  "unicode-width",
 ]
@@ -5419,6 +5410,33 @@ dependencies = [
 
 [[package]]
 name = "syslog"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "nxrs-build-support",
+]
+
+[[package]]
+name = "execution"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "nxrs-build-support",
+]
+
+[[package]]
+name = "storage"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "time"
 version = "0.1.0"
 dependencies = [
  "cfg-if",

@@ -35,9 +35,10 @@ OS implementations live in each HAL's `src/platform/`, named `linux`,
 available environment, not a platform or provider choice. Reusable code lives
 in ordinary modules outside `platform/`, with no OS flags or copied OS wrappers.
 The root tree owns configuration and build wiring; HAL code stays in its crate.
-Rust's target selects the OS; profiles enable capabilities at module/factory
-boundaries. Each `src/platform/mod.rs` uses one `cfg_if::cfg_if!` to select the
-validated binding. Local providers use `src/platform/<binding>/mod.rs` and the
+Profiles select providers for capabilities such as wall-clock control and
+execution support. Mounted filesystem space is an intrinsic OS operation
+selected by the compiled target. Each `src/platform/mod.rs` uses one
+`cfg_if::cfg_if!` to select its provider. Local providers use `src/platform/<binding>/mod.rs` and the
 unavailable fallback uses `src/platform/unbound.rs`.
 
 Rust owns validation, ownership, queues, synchronization, retries, cancellation,

@@ -19,13 +19,12 @@ a small application.
 The directories identify ownership. Apps can call a HAL or Rust `std` directly.
 HALs own managed device capabilities and their OS-specific implementations.
 Use Rust std for ordinary blocking waits. The timer HAL supplies independent
-timer notifications in task context. The existing `os/` crate is limited to its established
-clock control, scheduling, memory placement and filesystem space operations
-beyond Rust std. TLS and SSH are shared protocol libraries. The logging service
-uses `hal/syslog` to publish and read native system logs. Media recording
-uses Rust files and belongs to its own service, independent of the hardware
-profile. The existing `[hal]` bindings independently select clock control,
-scheduling and system logging.
+timer notifications in task context. The time, execution, storage and syslog
+HALs supply operations beyond Rust std, including wall-clock mutation, thread
+priority, memory placement, mounted filesystem capacity and system logging.
+The filesystem capacity query follows the compiled native OS, since a normal
+filesystem path identifies its volume. TLS and SSH are shared protocol libraries.
+Media recording uses Rust files and belongs to its own service.
 
 Each service, HAL and driver boundary should correspond to behavior or resources
 that its callers can use independently.
@@ -381,7 +380,7 @@ and the difference between linked and measured runtime memory.
 ### Time synchronization ownership
 
 Use `std::time::Instant` for deadlines and elapsed time, `std::time::SystemTime`
-for wall-clock reads, and std wait facilities. [`os::clock`](../os/docs/clock.md)
+for wall-clock reads, and std wait facilities. [`time`](../hal/time/README.md)
 owns system wall-clock writes and gradual correction. [`hal/rtc`](../hal/rtc/src/lib.rs)
 owns direct access to the hardware clock. A product that sets the clock must
 coordinate these writes with any other clock writer.

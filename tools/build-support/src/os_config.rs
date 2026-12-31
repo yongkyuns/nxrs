@@ -42,11 +42,11 @@ pub(crate) fn directives(header: &str, time: bool, syslog: bool) -> crate::Resul
     };
     let mut output = Vec::new();
     if time && config("CONFIG_RTC_HIRES").is_none() {
-        output.push("cargo:rustc-cfg=os_clock_available".into());
+        output.push("cargo:rustc-cfg=clock_available".into());
         if config("CONFIG_CLOCK_TIMEKEEPING") == Some("1")
             && config("CONFIG_CLOCK_ADJTIME") == Some("1")
         {
-            output.push("cargo:rustc-cfg=os_clock_slew".into());
+            output.push("cargo:rustc-cfg=clock_slew".into());
         }
     }
     if syslog {
@@ -110,11 +110,11 @@ mod tests {
             assert_eq!(
                 output
                     .iter()
-                    .any(|s| s == "cargo:rustc-cfg=os_clock_available"),
+                    .any(|s| s == "cargo:rustc-cfg=clock_available"),
                 available
             );
             assert_eq!(
-                output.iter().any(|s| s == "cargo:rustc-cfg=os_clock_slew"),
+                output.iter().any(|s| s == "cargo:rustc-cfg=clock_slew"),
                 slew
             );
             assert!(directives(&config, false, false).unwrap().is_empty());

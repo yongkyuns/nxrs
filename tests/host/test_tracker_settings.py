@@ -40,7 +40,7 @@ class TrackerSettingsTests(unittest.TestCase):
                 directories.add(path.parent)
                 if filename.endswith(".rlib"):
                     libraries[artifact["target"]["name"]] = path
-        required = ("settings", "navigation", "watchdog", "touch", "os", "log",
+        required = ("settings", "navigation", "watchdog", "touch", "time", "execution", "log",
                     "text", "nxrs_allocation_probe", "tls",
                     "connectivity", "battery")
         self.assertTrue(set(required) <= libraries.keys())

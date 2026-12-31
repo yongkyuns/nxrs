@@ -480,8 +480,8 @@ fn run(
 ) -> Result<(), Error> {
     // Pairing from the display can spawn this worker after the display has
     // taken its fixed background priority.
-    match os::execution::configure_current(os::execution::Priority::Normal) {
-        Ok(()) | Err(os::execution::Error::Unsupported) => {}
+    match execution::configure_current(execution::Priority::Normal) {
+        Ok(()) | Err(execution::Error::Unsupported) => {}
         Err(error) => return Err(Error::Priority(error)),
     }
     telemetry.capture.register_owner();

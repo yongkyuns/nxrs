@@ -13,9 +13,11 @@ may use their native OS or SDK. Native code does not all belong in `driver/`.
 | Responsibility | Owner |
 | --- | --- |
 | Ordinary files, sockets, threads, synchronization, time reads and waits | Rust `std`, used directly |
-| System wall-clock mutation using qualified libc bindings | [`os::clock`](../os/docs/clock.md) |
+| System wall-clock mutation using qualified libc bindings | [`time`](../hal/time/README.md) |
 | Native system diagnostics and bounded log acquisition | [`hal/syslog`](../hal/syslog/README.md) |
-| Scheduling, authenticated transport and maintenance access | `os::execution`, `shared/tls`, `shared/ssh` |
+| Calling-thread scheduling, memory placement and resource observations | [`hal/execution`](../hal/execution/README.md) |
+| Mounted filesystem space | [`hal/storage`](../hal/storage/README.md) |
+| Authenticated transport and maintenance access | `shared/tls`, `shared/ssh` |
 | Bounded media recording and file publication | [`service/media-recording`](../service/media-recording/README.md) |
 | Direct retained hardware-clock access | `hal/rtc` |
 | Reusable chip protocols and hardware-resource adapters | `driver/<device-or-resource>` |
@@ -78,6 +80,10 @@ the Rust provider owns the descriptor and validates keys and buffer lengths.
 The application controls record encoding and when to read or commit a record.
 Product profiles bind this capability with `settings = "nuttx"` in `[hal]`.
 Use `std::fs` for ordinary files and product profiles for build configuration.
+
+Mounted filesystem capacity is a native OS operation on a standard filesystem
+path. `hal/storage` selects this intrinsic implementation at its OS module
+boundary without a device or profile binding.
 
 Use ordinary qualified `std::fs`, `std::io`, `std::net`, `std::thread`, and
 `std::sync` operations directly wherever available. One standard-library
@@ -193,7 +199,7 @@ entry wiring. It receives an application descriptor as input and contains no
 application identities, runtime crates or command-specific branches. Profiles
 supply resource configuration; capability HALs consume the applicable data.
 Console byte-stream ownership belongs to the console HAL; calling-thread
-scheduling controls belong to `os::execution`. Standard Rust still owns files,
+scheduling controls belong to `execution`. Standard Rust still owns files,
 sockets, thread creation, waiting and joins. Device-specific qualification stays
 under `tests/`.
 

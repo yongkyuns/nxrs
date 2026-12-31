@@ -78,6 +78,6 @@ impl Operations for VectorOperations {
 
 impl CameraOperations for VectorOperations {
     fn run<T>(operation: impl FnOnce() -> T) -> T {
-        os::execution::with_vector_context(operation)
+        execution::with_vector_context(operation)
     }
 }

@@ -28,7 +28,8 @@ boot = { path = "../../hal/boot" }
 watchdog = { path = "../../hal/watchdog" }
 messaging = { path = "../../shared/messaging", features = ["channels"] }
 navigation = { path = "../../service/navigation", features = ["ble"] }
-os = { path = "../../os" }
+execution = { path = "../../hal/execution" }
+time = { path = "../../hal/time" }
 settings = { path = "../../hal/settings" }
 qrcodegen-no-heap = "=1.8.1"
 maps = { path = "../../shared/map" }

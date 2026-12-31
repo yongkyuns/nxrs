@@ -13,7 +13,7 @@ stack-size = 16384
 probe = []
 
 [dependencies]
-os = { path = "../../os", features = ["probe"] }
+execution = { path = "../../hal/execution", features = ["probe"] }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../../tests/allocation-probe" }

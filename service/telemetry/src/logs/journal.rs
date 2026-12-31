@@ -1,6 +1,6 @@
 //! A capacity-limited journal with bounded startup recovery. One owner performs all file I/O.
 use super::{decode, frame_length, read_frame, Frame, HEADER};
-use os::storage::{self, Space};
+use storage::Space;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};

@@ -9,10 +9,10 @@ publish = false
 
 [features]
 default = []
-controller = ["dep:os", "dep:time-sync"]
+controller = ["dep:time", "dep:time-sync"]
 
 [dependencies]
-os = { path = "../../../../os", optional = true }
+time = { path = "../../../../hal/time", optional = true }
 time-sync = { package = "nxrs-time-sync-contract", path = "..", features = ["controller"], optional = true }
 
 [package.metadata.nxrs]
