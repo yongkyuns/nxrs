@@ -12,6 +12,14 @@ Domain-specific applications belong under Examples or application-specific refer
 
 Open a tutorial with what the reader will accomplish and what they need. Put prerequisites before the commands, then show the expected output and explain the files the reader will change. End with one practical next step. Label design examples so readers can tell which code they can run. Keep configuration requirements next to the step that uses them.
 
+Tutorials teach a repeatable task. Describe the steps and the expected behavior
+from the reader’s perspective. Keep historical run counts, qualification status,
+instrumented results and pending test work in the relevant engineering reference.
+Link that reference only where readers need the support or evidence. Identify the
+shell when a command uses shell-specific syntax. Centralize alternate
+environment-variable syntax in the host setup guide; never imply that Bash,
+Zsh, Command Prompt or PowerShell commands are interchangeable.
+
 Before the first long table, code block, or figure, give readers a reason to
 keep reading. Open with a concrete task, problem, or decision. Supply the minimum
 background and motivation for the approach, and put any prerequisite or limitation

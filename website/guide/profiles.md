@@ -455,19 +455,13 @@ check. Opening a physical device verifies that acquisition can start.
 
 ## Portable development with Cargo
 
-For host code using profile-selected HALs, `NXRS_PLATFORM` selects the profile. For example, check the LED HAL with the Linux host integration:
+For host code using profile-selected HALs, `NXRS_PLATFORM` selects the profile. For example, in Bash or Zsh, check the LED HAL with the Linux host binding:
 
 ```sh
 NXRS_PLATFORM=linux cargo check -p led
 ```
 
-On Windows, PowerShell uses an environment assignment before the command and removes it afterward:
-
-```powershell
-$env:NXRS_PLATFORM = "windows"
-cargo check -p led
-Remove-Item Env:NXRS_PLATFORM
-```
+Use the host’s profile name, such as `macos` or `windows`, and follow the [environment-variable syntax for your shell](getting-started.md#set-environment-variables).
 
 NuttX firmware and qualification builds use `cargo nxrs build`; their Cargo adapters require its prepared inputs. For host fixtures, use the profile matching the host and package, with the prerequisites in the owning HAL's documentation. Standard-library-only programs, including the first examples, do not need a profile. Without one, HAL crates expose portable contracts and leave hardware implementations unbound.
 

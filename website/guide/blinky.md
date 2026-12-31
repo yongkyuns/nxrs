@@ -48,20 +48,20 @@ fn main() -> Result<(), DeviceError> {
 
 `led::open()` acquires the selected LED set exclusively. Logical index 0 identifies its first output. A missing binding returns `DeviceError::Unsupported`, and a competing owner returns `Busy`. Each write returns a result; the program prints a line only after a successful write. The handle is released when it goes out of scope.
 
-The two `println!` calls make this first host test visible. The concurrent version uses the logging service instead. The 500 ms sleep blocks the calling thread through the operating system. This is appropriate for a simple output interval. Sensor acquisition uses readiness or a hardware notification instead.
+The two `println!` calls display the state changes on the host. The concurrent version uses the logging service instead. The 500 ms sleep blocks the calling thread through the operating system. This is appropriate for a simple output interval. Sensor acquisition uses readiness or a hardware notification instead.
 
 <span id="4-run-on-your-computer"></span>
 
 ## 3. Run on your computer
 
-Select the explicit mock provider for this invocation. It implements the same LED contract without requiring a physical LED.
+Select the mock LED provider for this run. It implements the same LED contract without requiring a physical LED. In a Bash or Zsh shell, run:
 
 <!-- tutorial:blinky-host -->
 ```sh
 NXRS_PLATFORM=mock cargo run
 ```
 
-In PowerShell, set `$env:NXRS_PLATFORM = 'mock'`, run `cargo run`, then clear the variable with `Remove-Item Env:NXRS_PLATFORM`.
+For other shells, see [setting environment variables](getting-started.md#set-environment-variables).
 
 Expected output:
 
@@ -71,7 +71,7 @@ LED on
 LED off
 ```
 
-The two lines appear about half a second apart, then the command exits successfully. The mock exercises the portable API and allows the application to run on the host. The messages report successful mock operations. Physical LED observation comes in the board steps.
+The two lines appear about half a second apart, then the program returns to the shell. Each line confirms that the corresponding mock LED operation completed.
 
 <span id="3-write-the-application"></span>
 
@@ -211,7 +211,7 @@ The application uses `Inbox::wait(Some(...))` as a single wait point for message
 
 The observer uses `log::info!` for diagnostics, with the existing logging service filtering by level and formatting into bounded storage. This example sends those low-rate lines to the console. Production firmware uses [native RAM logging and telemetry](logging-telemetry.md); synchronous terminal output can block and formatting costs flash space.
 
-Run the same host command again:
+Run the same host command again using your shell’s environment-variable syntax:
 
 ```sh
 NXRS_PLATFORM=mock cargo run
@@ -300,7 +300,7 @@ image=../../target/build/blinky-wroom_blinky/nuttx/nuttx.merged.bin
 esptool.py --chip esp32s3 --port "$PORT" write_flash 0x0 "$image"
 ```
 
-Open the UART console at 115200 baud and enter `blinky`. The onboard LED should blink three times. The same native image ran successfully twice in QEMU; physical WROOM LED observation is pending. The GPIO2 wiring is documented in the [Freenove board guide](https://docs.freenove.com/projects/fnk0083/en/latest/fnk0083/codes/C/0_LED.html).
+Open the UART console at 115200 baud and enter `blinky`. The onboard LED should blink three times. The GPIO2 wiring is documented in the [Freenove board guide](https://docs.freenove.com/projects/fnk0083/en/latest/fnk0083/codes/C/0_LED.html).
 
 <span id="7-run-on-pico-2-w"></span>
 
@@ -331,7 +331,7 @@ nsh> ifup wlan0
 nsh> blinky
 ```
 
-The wireless firmware is needed for LED control even without joining a Wi-Fi network. The concurrent Pico build passed target linking and ABI checks. Visible blinking still requires physical verification. A conventional non-wireless Pico 2 has a different LED circuit and must use its own native board configuration.
+The wireless firmware is needed for LED control even without joining a Wi-Fi network. A conventional non-wireless Pico 2 has a different LED circuit and must use its own native board configuration.
 
 ### CoreS3 physical LED
 
@@ -352,9 +352,9 @@ image=../../target/build/blinky-m5stack_cores3_blinky/nuttx/nuttx.bin
 esptool.py --chip esp32s3 --port "$PORT" write_flash 0x0 "$image"
 ```
 
-The profile boots directly into Blinky, so it performs three on/off cycles automatically. An earlier physical qualification confirmed visible red LED blinking and PMIC readback for each transition, with approximately 0.51 seconds between transitions. The current binding passes the native build and host failure-injection test; the latest physical rerun is pending.
+The profile boots directly into Blinky. Watch the red indicator for three on/off cycles.
 
-| Execution environment | Device implementation | What it checks |
+| Execution environment | Device implementation | What you can observe |
 | --- | --- | --- |
 | Host | Explicit LED mock | Application and portable API behavior |
 | QEMU | NuttX USERLED, emulated GPIO | Target instructions, scheduling and native driver integration |
@@ -362,16 +362,16 @@ The profile boots directly into Blinky, so it performs three on/off cycles autom
 | Pico 2 W | NuttX USERLED, CYW43439 GPIO0 | Same application on ARM and a different LED circuit |
 | CoreS3 | NuttX USERLED, AXP2101 | Same application through an I²C power-management chip |
 
-See the [emulation guide](emulation.md) for the test coverage at each boundary.
+See the [emulation guide](emulation.md) for the purpose and limitations of each execution environment. Consult the [LED capability reference](../../hal/led/README.md#tests-and-evidence-limits) for board support and qualification details.
 
 <span id="8-measure-the-firmware-footprint"></span>
 
 ## Firmware size
 
-The matched WROOM build measures 179,612 bytes of linked code and data with size optimization enabled. See [Rust firmware footprint and incremental costs](../../docs/rust-std-overhead.md#wroom-blinky-footprint) for the native C comparison, breakdown of fixed and recurring costs, and the separate effects of image padding.
+For the linked size and memory implications of this example, see [Rust firmware footprint and incremental costs](../../docs/rust-std-overhead.md#wroom-blinky-footprint).
 
 ## Where to go next
 
 Change the blink interval or number of transitions and run the program again. [Build a controller](controller.md) extends the design with typed commands, completion replies and a worker lifecycle.
 
-The [checked-in Blinky package](../examples/blinky/) contains both source versions. Tutorial tests create a fresh package, execute the host examples, and boot the concurrent version in QEMU. The [external application reference](../../docs/build-system.md#external-applications-and-package-boundaries) explains how to use the SDK from a separate repository.
+The [checked-in Blinky package](../examples/blinky/) contains both source versions. The [external application reference](../../docs/build-system.md#external-applications-and-package-boundaries) explains how to use the SDK from a separate repository.
