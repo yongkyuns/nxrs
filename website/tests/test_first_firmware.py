@@ -64,7 +64,7 @@ class SourceWorkflowTests(unittest.TestCase):
                          {'path': '../../hal/led'})
         self.assertEqual(command('blinky.md', 'blinky-create', project), ['cargo', 'new', str(project)])
         self.assertEqual(command('blinky.md', 'blinky-add-led', project), ['cargo', 'add', 'led'])
-        self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'messaging', 'logging', 'log@0.4', 'timer'])
+        self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'messaging', 'logging', 'timer'])
         self.assertEqual(block('blinky.md', 'blinky-minimal-output', 'text').splitlines(),
                          ['LED on', 'LED off'])
         self.assertEqual(command('blinky.md', 'blinky-host', project), ['NXRS_PLATFORM=mock', 'cargo', 'run'])

@@ -68,13 +68,20 @@ and [sink contract](../../service/telemetry/src/logs.rs).
 ## Collect system logs through the operating system
 
 Ordinary diagnostic messages already have an OS-supported publication interface.
-Initialize the logging facade once during application startup using
-`logging::init(log::LevelFilter::Info)`, then write messages in any Rust module.
+Add the `logging` service to your application. It re-exports the standard Rust
+`log` facade. Initialize the backend once during startup, then log from any Rust
+module.
 
 ```rust
+use logging::log;
+
+logging::init(log::LevelFilter::Info)?;
 log::info!("acquisition started");
 log::warn!("device read timed out");
 ```
+
+Reusable libraries can depend directly on `log` so the application chooses
+the backend.
 
 On a NuttX profile with the native system-log binding and RAMLOG enabled,
 Rust logging uses `libc::syslog()` and shares the native RAMLOG ring with C code.

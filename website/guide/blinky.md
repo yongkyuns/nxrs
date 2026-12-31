@@ -84,11 +84,11 @@ The next version keeps three blinks in an LED worker. A timer HAL supplies indep
   <figcaption>The timer is an independent event source. The application uses a single blocking wait regardless of which producer sends the event.</figcaption>
 </figure>
 
-Add the timer HAL, bounded messaging library, logging service and Rust `log` facade.
+Add the timer HAL, bounded messaging library and logging service. The logging service re-exports the Rust `log` facade.
 
 <!-- tutorial:blinky-add -->
 ```sh
-cargo add messaging logging log@0.4 timer
+cargo add messaging logging timer
 ```
 
 Your manifest now has the following equivalent contents. Cargo may also include version requirements for local dependencies.
@@ -104,7 +104,6 @@ version.workspace = true
 led = { path = "../../hal/led" }
 messaging = { path = "../../shared/messaging" }
 logging = { path = "../../service/logging" }
-log = "0.4"
 timer = { path = "../../hal/timer" }
 ```
 
@@ -113,6 +112,7 @@ Replace `src/main.rs` with the concurrent version.
 <!-- tutorial:blinky-source -->
 ```rust
 use led::{DeviceError, Led};
+use logging::log;
 use messaging::{Sender, bounded};
 use std::{
     io::{self, Write},

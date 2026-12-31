@@ -15,6 +15,7 @@ mod sensors;
 mod tracker;
 mod usb;
 
+use logging::log;
 use preferences::Interval;
 use std::io;
 

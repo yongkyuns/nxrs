@@ -1,4 +1,5 @@
 use crate::error::Error;
+use logging::log;
 use std::time::Duration;
 use watchdog::{DeviceError, RuntimeWatchdog};
 
