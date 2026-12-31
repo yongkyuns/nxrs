@@ -1,3 +1,4 @@
+use logging::log;
 use navigation::observations::SensorFault;
 pub use navigation::telemetry::{reading_status, Reading, Snapshot};
 use std::time::Duration;

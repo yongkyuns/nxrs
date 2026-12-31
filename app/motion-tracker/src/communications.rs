@@ -12,6 +12,7 @@ use aiding::Aiding;
 pub(super) use aiding::Config as AidingConfig;
 use connectivity::ble::{BleServices, BleStatus, BleView, Service, Uuid};
 use connectivity::{Endpoint, Route, RoutePolicy, Session as _, WifiAuth};
+use logging::log;
 use maps::wire::Response;
 use maps::{Key, Tile};
 use navigation::observations::ObservationReader;

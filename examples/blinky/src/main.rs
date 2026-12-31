@@ -1,4 +1,5 @@
 use led::{DeviceError, Led};
+use logging::log;
 use messaging::{Sender, bounded};
 use std::{
     io::{self, Write},

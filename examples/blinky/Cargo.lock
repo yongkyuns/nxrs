@@ -16,7 +16,6 @@ name = "blinky"
 version = "0.1.0"
 dependencies = [
  "led",
- "log",
  "logging",
  "messaging",
  "timer",

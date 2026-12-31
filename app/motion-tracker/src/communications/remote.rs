@@ -2,6 +2,7 @@
 mod exchange;
 
 use exchange::Exchange;
+use logging::log;
 use maps::wire::{Key, Receiver, Response};
 
 use super::{

@@ -1,5 +1,6 @@
 //! Navigation runs on one computation worker, independent of drawing.
 
+use logging::log;
 use navigation::{
     EstimatorConfig, FusionConfig, FusionHandle, FusionInputs, FusionService, FusionStats,
     PositionReader, Solution,

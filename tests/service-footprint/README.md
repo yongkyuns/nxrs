@@ -126,13 +126,15 @@ For the preformatted-output control, use a disposable checkout of the same Rust 
 
 The [WROOM results](../../docs/assets/std-overhead/wroom.json) retain the raw section sizes, effective configuration hashes, QEMU invocation counts and source revisions for the Blinky and scaling experiments. The scaling experiment ran at NXRS revision `d3dd6428`. Each Rust variant used the Blinky manifest and native profile, command `scale_probe`, 32 KiB entry stack and a 4 KiB worker stack. The C builder verified the same native configuration apart from the application registration. The two equal-layout Rust variants use the same C control. See [the analysis](../../docs/rust-std-overhead.md#wroom-blinky-footprint).
 
-In a disposable checkout with the WROOM tools active, generate one of the original Rust fixtures (`empty`, `log`, `one`, `same8`, `distinct-tags8`, `distinct-layouts8`) and build it:
+In a disposable checkout of the recorded revision, copy `scaling_sources.py` and `scaling.c` from the current checkout’s `tests/service-footprint/` directory into the corresponding directory. With the WROOM tools active, generate one of the original Rust fixtures (`empty`, `log`, `one`, `same8`, `distinct-tags8`, `distinct-layouts8`) and build it:
 
 ```sh
 python3 tests/service-footprint/scaling_sources.py one > website/examples/blinky/src/main.rs
 cargo nxrs build --manifest-path website/examples/blinky/Cargo.toml \
   --target wroom_blinky --command scale_probe --out target/scaling-rust
 ```
+
+For a new comparison on the current checkout, generate the fixture in `examples/blinky/src/main.rs` and add `use logging::log;` to the nonempty variants.
 
 Save the effective config and size results. Build the native control with `CASE=0` for empty, `1` for logging, `2` for one worker, `3` for eight equal layouts and `4` for eight different layouts:
 
