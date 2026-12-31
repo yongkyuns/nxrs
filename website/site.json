@@ -18,7 +18,7 @@
     ["sensor-bus", "Switch an IMU from I²C to SPI", "Follow profile-selected Rust types and run four sensor and bus combinations in QEMU or the browser"],
     ["testing", "Testing and troubleshooting", "Host, emulator and device tests and common failures"],
     ["emulation", "Device emulation and simulation", "Choose CPU instruction, NuttX SIM, or HAL-level fixtures"],
-    ["performance", "Performance and memory", "Understand results and measure your workload"],
+    ["performance", "Performance and memory", "Estimate flash, RAM, CPU and timing costs and verify them on your target."],
     ["design-tradeoffs", "RTOS performance comparisons", "Compare measured message delivery, RAM and deadlines across embedded execution models."],
     ["examples", "NXRS examples", "Learning programs and optional application examples"],
     ["motion-tracker", "Motion Tracker in the browser", "Run the tracker dashboard, pair over BLE, and accelerate recorded sensor playback"],

@@ -44,6 +44,12 @@ each concept where it first becomes useful.
 Apply [plain language](../../../AGENTS.md#plain-language) to prose, headings,
 diagrams, UI labels and new names. Use exact existing identifiers when citing them.
 
+For technical guides, define the engineering decisions the reader should be able
+to make before outlining the page. Check each section against that outcome.
+Explain the mechanism, constraints and consequences through relevant examples,
+calculations or measured results. Keep inventories of past work and general
+report-writing instructions out of application guides.
+
 For a site-wide review, map the published sections first. Follow the new-reader path
 in order and enter each section as a returning reader arriving from search. Check
 that the preceding page supplies any assumed knowledge, each concept has a clear
