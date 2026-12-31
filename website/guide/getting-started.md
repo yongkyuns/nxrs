@@ -38,6 +38,19 @@ cargo install --path tools/build --locked
 
 This installs `cargo-nxrs` in Cargo's bin directory (normally `~/.cargo/bin`). It uses this checkout as its SDK, so keep the checkout and rerun the installation after updating it. Run `cargo nxrs targets` from any application directory to list the available targets. For repository development, `cargo firmware` is available in the SDK checkout. The [build reference](../../docs/build-system.md#external-applications-and-package-boundaries) describes SDK selection and checkout aliases.
 
+## Set environment variables
+
+Some examples select an implementation for one command using an environment variable. Use the syntax for your shell. Replace `mock` and `cargo run` with the environment value and command shown in the guide.
+
+| Shell | Select the mock provider and run a Cargo application |
+| --- | --- |
+| Bash / Zsh | `NXRS_PLATFORM=mock cargo run` |
+| Other Unix shells | `env NXRS_PLATFORM=mock cargo run` |
+| Windows Command Prompt | `cmd /C "set NXRS_PLATFORM=mock&& cargo run"` |
+| PowerShell | `$env:NXRS_PLATFORM = 'mock'; cargo run`, then `Remove-Item Env:NXRS_PLATFORM` |
+
+The Command Prompt command runs in a child shell. PowerShell sets the variable in the current session, so clear it after running the example before building with a different provider.
+
 ## Create and run your application
 
 Follow [Your first application](first-application.md) to create your own Cargo package. Then add a worker on the host or [build it for NuttX](firmware.md) and run `hello` at the `nsh>` prompt in QEMU.

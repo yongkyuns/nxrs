@@ -97,6 +97,16 @@ after failures. Linux also checks that descriptors close. C tests use fake heade
 to check request values, output arguments and error handling. These tests do not
 establish target ABI compatibility, physical timing or native driver allocation.
 
+The [Blinky walkthrough](../../website/guide/blinky.md) uses three physical
+board profiles. WROOM's GPIO2 path completed repeated firmware execution in QEMU;
+physical WROOM LED observation and Pico 2 W visible blinking remain unqualified.
+The CoreS3 charge indicator was physically observed over three blink cycles,
+with PMIC readback and approximately 0.51 seconds between transitions. A later
+native build checked the current binding; a physical rerun remains outstanding.
+The [Blinky qualification](https://github.com/yongkyuns/nxrs/pull/811)
+confirmed target linking and ABI checks on all three profiles. See [the footprint reference](../../docs/rust-std-overhead.md#wroom-blinky-footprint)
+for measured image size.
+
 For footprint qualification, compare the same target/config/toolchain with a
 std baseline, LED Rust path, and final helper/driver enabled. Record text/rodata,
 data/bss, stack and steady-state allocations separately. The two small C helpers
