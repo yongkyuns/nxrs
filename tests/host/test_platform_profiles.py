@@ -401,6 +401,11 @@ class FirmwareFrontendTests(unittest.TestCase):
                 expected["cores3-retained-crash"] = {"imu": "none", "gnss": "none", "watchdog": "nuttx"}
                 expected["mps2-an521-retained-crash"] = {"imu": "none", "gnss": "none"}
                 expected["pico2w-retained-crash"] = {"watchdog": "nuttx"}
+                expected["m5stack-cores3-blinky"] = {"led": "nuttx"}
+                expected["wroom-blinky"] = {"led": "nuttx"}
+                # The Pico 2 W LED is on the CYW43439 radio, so native board
+                # bring-up deliberately retains the Wi-Fi binding.
+                expected["pico2w-blinky"] = {"led": "nuttx", "wifi": "nuttx"}
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
@@ -812,8 +817,8 @@ class FirmwareFrontendTests(unittest.TestCase):
             enabled = name in ("pico2w-wifi", "pico2w-ble", "pico2w-radio", "pico2w-mpsc",
                                "pico2w-std-qualification", "pico2w-peripherals", "pico2w-pulse",
                                "pico2w-camera-loopback", "pico2w-camera-pil", "pico2w-tracker-playback",
-                               "pico2w-retained-crash")
-            self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled)
+                               "pico2w-retained-crash", "pico2w-blinky")
+            self.assertEqual(config.get("CDCACM_1200BPS_BOOTLOADER") == "y", enabled, name)
 
     def test_radio_profiles_omit_retired_instrumentation_and_keep_bounded_logs(self):
         for platform in ("pico2w-radio", "esp32s3-radio"):
