@@ -1,0 +1,70 @@
+--- a/sched/signal/sig_notification.c
++++ b/sched/signal/sig_notification.c
+@@ -33,6 +33,7 @@
+ #include <nuttx/debug.h>
+ 
+ #include <nuttx/signal.h>
++#include <nuttx/spinlock.h>
+ 
+ #include "sched/sched.h"
+ #include "signal/signal.h"
+@@ -48,6 +49,14 @@
+ #endif
+ 
+ /****************************************************************************
++ * Private Data
++ ****************************************************************************/
++
++#ifdef CONFIG_SIG_EVTHREAD
++static spinlock_t g_sigwork_lock = SP_UNLOCKED;
++#endif
++
++/****************************************************************************
+  * Name: nxsig_notification_worker
+  *
+  * Description:
+@@ -65,12 +74,22 @@
+ static void nxsig_notification_worker(FAR void *arg)
+ {
+   FAR struct sigwork_s *work = (FAR struct sigwork_s *)arg;
++  sigev_notify_function_t func;
++  union sigval value;
++  irqstate_t flags;
+ 
+   DEBUGASSERT(work != NULL);
+ 
+-  /* Perform the callback */
+-
+-  work->func(work->value);
++  /* Snapshot the notification while excluding concurrent expiration or
++   * notification on another CPU.  Run the callback outside the lock.
++   */
++
++  flags = spin_lock_irqsave(&g_sigwork_lock);
++  func = work->func;
++  value = work->value;
++  spin_unlock_irqrestore(&g_sigwork_lock, flags);
++
++  func(value);
+ }
+ 
+ #endif /* CONFIG_SIG_EVTHREAD */
+@@ -196,10 +215,16 @@
+ 
+   else if (event->sigev_notify & SIGEV_THREAD)
+     {
+-      /* Initialize the work information */
+-
++      irqstate_t flags;
++
++      /* Publish the function and value as one notification.  The previous
++       * notification may still be executing on another CPU.
++       */
++
++      flags = spin_lock_irqsave(&g_sigwork_lock);
+       work->value = event->sigev_value;
+       work->func  = event->sigev_notify_function;
++      spin_unlock_irqrestore(&g_sigwork_lock, flags);
+ 
+       /* Then queue the work */
+ 

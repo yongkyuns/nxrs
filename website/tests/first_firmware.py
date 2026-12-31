@@ -47,6 +47,11 @@ def validate_response(text: str, sent: str, expected: str) -> None:
         lines.pop(0)
     if sent == 'blinky':
         validate_blinky_output('\n'.join(lines), expected)
+    elif sent == 'timer_smp':
+        match = re.fullmatch(re.escape(expected) + r' callbacks=([1-9][0-9]*) mismatches=0 wrong_cpu=0',
+                             '\n'.join(lines))
+        if not match or not 2 < int(match[1]) <= 20000:
+            raise ValueError(f'timer SMP qualification failed: {lines!r}')
     elif lines != expected.splitlines():
         raise ValueError(f'{sent!r}: expected {expected.splitlines()!r}, got {lines!r}')
 
@@ -140,17 +145,17 @@ def boot(qemu: Path, image: Path, expected: str, log: Path, *, app_command: str 
     try:
         console.until('nsh>', 60)
         verify_identity(console.shell)
-        if app_command == 'blinky':
+        if app_command in ('blinky', 'timer_smp'):
             tasks = console.shell('ps')
             baseline = task_ids(tasks)
             workers = [line for line in tasks.splitlines() if re.search(r'\blpwork\b', line)]
             if not baseline or len(workers) != 1:
-                raise RuntimeError('Blinky requires one shared LPWORK callback worker')
+                raise RuntimeError('Timer qualification requires one shared LPWORK callback worker')
         for _ in range(2):
             validate_response(console.shell(app_command), app_command, expected)
             validate_response(console.shell('echo $?'), 'echo $?', '0')
-        if app_command == 'blinky' and task_ids(console.shell('ps')) != baseline:
-            raise RuntimeError('Blinky did not restore the baseline task list')
+        if app_command in ('blinky', 'timer_smp') and task_ids(console.shell('ps')) != baseline:
+            raise RuntimeError('Timer qualification did not restore the baseline task list')
         if re.search(rb'panic|assertion failed|guru meditation', console.raw, re.I):
             raise RuntimeError('guest reported a fatal error')
         if console.process.poll() is not None:
@@ -246,6 +251,26 @@ def main() -> None:
                        manifest_sha256=digest(blinky / 'Cargo.toml'), host_output=expected)
             report['blinky'] = row
             print('TUTORIAL_PHASE PASS phase=blinky', flush=True)
+            # Qualify the same timer HAL on both CPUs, including cancellation
+            # while LPWORK executes a callback and repeated notifications.
+            fixture = ROOT / 'tests/nuttx-std/timer-smp'
+            smp_report = REPORT / 'timer-smp'
+            smp_report.mkdir(exist_ok=True)
+            smp_out = Path(directory) / 'timer-smp-build'
+            smp_image = smp_out / 'nuttx/nuttx.merged.bin'
+            args = ['cargo', 'nxrs', 'build', '--manifest-path', str(fixture / 'Cargo.toml'),
+                    '--target', 'wroom_timer_smp', '--target-c-source',
+                    str(fixture / 'affinity.c'), '--out', str(smp_out)]
+            build(args, env, smp_report / 'build.log', expected_image=smp_image)
+            for pattern in ('*.json', '*.config'):
+                for record in smp_out.glob(pattern):
+                    shutil.copy2(record, smp_report / record.name)
+            expected = 'TIMER_SMP PASS rounds=16 owner=0 callback=1 notifications=20000'
+            row = boot(qemu, smp_image, expected, smp_report / 'console.log',
+                       app_command='timer_smp')
+            row.update(build_command=args, source_sha256=digest(fixture / 'src/main.rs'))
+            report['timer_smp'] = row
+            print('TIMER_SMP PASS', flush=True)
         report['result'] = 'passed'
     except BaseException as error:
         report['error'] = f'{type(error).__name__}: {error}'
