@@ -11,7 +11,7 @@ The website is static HTML, CSS, and JavaScript generated from the guide and rep
 - `layout.html`: shared homepage and documentation layouts.
 - `static/`: local styles, search, theme, and navigation behavior.
 - `examples/basic-firmware/`: a dependency-free Cargo workspace used by the introductory guides.
-- `examples/blinky/`: the source-matched first LED application.
+- `examples/blinky/`: the source-matched minimal LED program and concurrent application.
 - `examples/controller/`: a runnable controller that switches an output and reports completed commands.
 - `examples/pulse-controller/`: a controller that configures PWM and receives GPIO observations through a bounded inbox.
 - `examples/matter-led/`: the same controller and simulated LED, exposed as a Matter light to Home Assistant.

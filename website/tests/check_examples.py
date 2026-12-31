@@ -85,6 +85,9 @@ def blinky_sources() -> tuple[str, str]:
             if (ROOT / 'app/blinky' / dependency['path']).resolve() != (reference / reference_dependency['path']).resolve():
                 raise ValueError(f'Blinky tutorial has the wrong {name} dependency')
             reference_dependency['path'] = dependency['path']
+    minimal = block('blinky.md', 'blinky-minimal-source', 'rust')
+    if minimal != (reference / 'examples/minimal.rs').read_text():
+        raise ValueError('Blinky minimal tutorial differs from the checked-in application')
     if checked != published or source != (reference / 'src/main.rs').read_text():
         raise ValueError('Blinky tutorial differs from the checked-in application')
     return manifest, source
@@ -109,6 +112,12 @@ def create_blinky_project(project: Path, env: dict[str, str]) -> None:
         f'edition = {json.dumps(defaults["edition"])}\nversion = {json.dumps(defaults["version"])}\n')
     original_workspace = workspace_manifest.read_bytes()
     run(shlex.split(block('blinky.md', 'blinky-create', 'sh')), workspace, env)
+    run(command('blinky.md', 'blinky-add-led', project), project, env)
+    (project / 'src/main.rs').write_text(block('blinky.md', 'blinky-minimal-source', 'rust'))
+    host = command('blinky.md', 'blinky-host', project)
+    output = run(host[1:], project, dict(env, NXRS_PLATFORM='mock', NXRS_SDK_ROOT=str(ROOT)))
+    if output.strip() != block('blinky.md', 'blinky-minimal-output', 'text').strip():
+        raise ValueError(f'Blinky minimal: unexpected output {output!r}')
     run(command('blinky.md', 'blinky-add', project), project, env)
     if workspace_manifest.read_bytes() != original_workspace:
         raise ValueError('Cargo did not discover Blinky through the workspace glob')
@@ -196,10 +205,10 @@ def main() -> None:
             raise RuntimeError('Blinky: expected an unbound LED profile')
         report['checks'].append('Blinky unbound profile is accepted and HAL returns Unsupported')
         for tag, profile in [('blinky-build', 'wroom-blinky'),
-                             ('blinky-board', 'pico2w-blinky')]:
+                             ('blinky-board', 'pico2w-blinky'),
+                             ('blinky-cores3', 'm5stack-cores3-blinky')]:
             args = command('blinky.md', tag, blinky)
-            if tag == 'blinky-build':
-                args.append('--dry-run')
+            args.append('--dry-run')
             plan = json.loads(run(args, blinky, env))
             selected = plan['bin'], plan['command'], plan['deployment']['platform']
             if selected != ('blinky', 'blinky', profile):
@@ -209,7 +218,7 @@ def main() -> None:
             if not any(p['capability'] == 'led' and p['implementation'] == 'nuttx'
                        for p in plan['deployment']['providers']):
                 raise RuntimeError(f'Blinky: {profile} must use the native LED driver')
-        report['checks'].append('cargo-new Blinky source, host mock, QEMU and board profile selection')
+        report['checks'].append('cargo-new Blinky minimal and concurrent host mock, QEMU and board profile selection')
 
     env = environment()
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',

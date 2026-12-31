@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="300" viewBox="0 0 560 300" role="img" aria-labelledby="title description">
+  <title id="title">Nominal Blinky timing</title>
+  <desc id="description">At nominal half-second intervals the worker alternates LED on and off, sending six events. The application waits between events and handles independent timer deadlines at about one and two seconds. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
+      <feFlood flood-color="var(--shadow)" flood-opacity="0.055" result="shadow-color"/>
+      <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
+      <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      :root { --canvas: #FCFDFE; --surface: #FFFFFF; --group: #F4F7FB; --border: #D7E1EB; --groupBorder: #CCD9E6; --ink: #203042; --secondary: #596B7D; --line: #8A9CAF; --blue: #73B9E2; --orange: #F08A4B; --shadow: #24374A; }
+      @media (prefers-color-scheme: dark) { :root { --canvas: #10161F; --surface: #1A2533; --group: #141E2B; --border: #34465A; --groupBorder: #3B5066; --ink: #E5EDF5; --secondary: #ACBDCE; --line: #8199B1; --blue: #83C5EA; --orange: #F2A06A; --shadow: #000000; } }
+      text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+      .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+      .label { fill: var(--ink); font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: var(--secondary); font-size: 17px; }
+      .edge { fill: none; stroke: var(--line); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: var(--secondary); font-size: 16px; }
+    </style>
+  </defs>
+  <rect width="560" height="300" rx="24" fill="var(--canvas)"/>
+
+  <path d="M128 38 V268" stroke="var(--groupBorder)" stroke-dasharray="3 5"/><text x="128" y="26" text-anchor="middle" class="edge-label">0 s</text><path d="M194 38 V268" stroke="var(--groupBorder)" stroke-dasharray="3 5"/><text x="194" y="26" text-anchor="middle" class="edge-label">0.5 s</text><path d="M260 38 V268" stroke="var(--groupBorder)" stroke-dasharray="3 5"/><text x="260" y="26" text-anchor="middle" class="edge-label">1 s</text><path d="M326 38 V268" stroke="var(--groupBorder)" stroke-dasharray="3 5"/><text x="326" y="26" text-anchor="middle" class="edge-label">1.5 s</text><path d="M392 38 V268" stroke="var(--groupBorder)" stroke-dasharray="3 5"/><text x="392" y="26" text-anchor="middle" class="edge-label">2 s</text><path d="M458 38 V268" stroke="var(--groupBorder)" stroke-dasharray="3 5"/><text x="458" y="26" text-anchor="middle" class="edge-label">2.5 s</text><path d="M524 38 V268" stroke="var(--groupBorder)" stroke-dasharray="3 5"/><text x="524" y="26" text-anchor="middle" class="edge-label">3 s</text>
+  <text x="20" y="70" class="label" font-size="19">LED</text>
+  <text x="115" y="55" text-anchor="end" class="edge-label">On</text>
+  <text x="115" y="91" text-anchor="end" class="edge-label">Off</text>
+  <path d="M128 52 H194 V88 H260 V52 H326 V88 H392 V52 H458 V88 H524" fill="none" stroke="var(--blue)" stroke-width="4" stroke-linejoin="round"/>
+  <text x="20" y="130" class="label" font-size="19">LED event</text>
+  <path d="M128 124 H524" stroke="var(--groupBorder)" stroke-width="2"/>
+  <circle cx="128" cy="124" r="5" fill="var(--blue)"/><circle cx="194" cy="124" r="5" fill="var(--blue)"/><circle cx="260" cy="124" r="5" fill="var(--blue)"/><circle cx="326" cy="124" r="5" fill="var(--blue)"/><circle cx="392" cy="124" r="5" fill="var(--blue)"/><circle cx="458" cy="124" r="5" fill="var(--blue)"/>
+  <text x="20" y="190" class="label" font-size="19">Timer</text>
+  <path d="M128 184 H524" stroke="var(--groupBorder)" stroke-width="2"/>
+  <path d="M260 176 l8 8 -8 8 -8 -8Z" fill="var(--orange)"/><path d="M392 176 l8 8 -8 8 -8 -8Z" fill="var(--orange)"/>
+  <text x="20" y="246" class="label" font-size="19">App thread</text>
+  <rect x="136" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="124" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="202" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="190" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="268" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="256" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="334" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="322" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="400" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="388" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="466" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="454" y="226" width="8" height="22" rx="2" fill="var(--blue)"/>
+  <rect x="520" y="226" width="8" height="22" rx="2" fill="var(--orange)"/>
+  <text x="128" y="279" text-anchor="start" class="edge-label">Handle event</text>
+  <text x="326" y="279" text-anchor="middle" class="edge-label">Blocking waits</text>
+  <text x="524" y="279" text-anchor="end" class="edge-label">Join</text>
+
+</svg>

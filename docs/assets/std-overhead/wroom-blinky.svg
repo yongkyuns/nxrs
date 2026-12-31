@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="370" viewBox="0 0 460 370" role="img" aria-labelledby="title desc">
+<title id="title">WROOM Blinky linked footprint</title>
+<desc id="desc">C control: 159,476 bytes; Threads + messaging: 5,960 bytes; Formatting, logs, I/O: 4,703 bytes; Additional native code: 2,748 bytes; Other increments: 6,725 bytes</desc>
+<style>:root { --bg: #ffffff; --ink: #142331; --muted: #475569; --line: #dce5ed; --native: #2563a5; --rust: #ad4c19; --thread: #168685; --diagnostic: #b86a25; --extra_native: #7955a0; --other: #677b91; } @media (prefers-color-scheme: dark) { :root { --bg: #111a23; --ink: #f0f5fa; --muted: #b1bfcb; --line: #354757; --native: #65aaf2; --rust: #ffae74; --thread: #56c9c1; --diagnostic: #f9b66c; --extra_native: #bd9ce6; --other: #9eb1c8; } }</style>
+<rect width="460" height="370" rx="12" fill="var(--bg)"/>
+<g font-family="system-ui, sans-serif">
+<path d="M230 92 L230.000 16.000 A76 76 0 1 1 180.784 34.088 Z" fill="var(--native)" stroke="var(--bg)" stroke-width="1.6"/>
+<rect x="20" y="212" width="13" height="13" rx="2" fill="var(--native)"/>
+<text x="43" y="225" fill="var(--ink)" font-size="17">C control</text>
+<text x="440" y="225" text-anchor="end" fill="var(--muted)" font-size="16">159,476 B · 88.8%</text>
+<path d="M230 92 L180.784 34.088 A76 76 0 0 1 193.837 25.155 Z" fill="var(--thread)" stroke="var(--bg)" stroke-width="1.6"/>
+<rect x="20" y="240" width="13" height="13" rx="2" fill="var(--thread)"/>
+<text x="43" y="253" fill="var(--ink)" font-size="17">Threads + messaging</text>
+<text x="440" y="253" text-anchor="end" fill="var(--muted)" font-size="16">5,960 B · 3.3%</text>
+<path d="M230 92 L193.837 25.155 A76 76 0 0 1 205.273 20.135 Z" fill="var(--diagnostic)" stroke="var(--bg)" stroke-width="1.6"/>
+<rect x="20" y="268" width="13" height="13" rx="2" fill="var(--diagnostic)"/>
+<text x="43" y="281" fill="var(--ink)" font-size="17">Formatting, logs, I/O</text>
+<text x="440" y="281" text-anchor="end" fill="var(--muted)" font-size="16">4,703 B · 2.6%</text>
+<path d="M230 92 L205.273 20.135 A76 76 0 0 1 212.285 18.093 Z" fill="var(--extra_native)" stroke="var(--bg)" stroke-width="1.6"/>
+<rect x="20" y="296" width="13" height="13" rx="2" fill="var(--extra_native)"/>
+<text x="43" y="309" fill="var(--ink)" font-size="17">Additional native code</text>
+<text x="440" y="309" text-anchor="end" fill="var(--muted)" font-size="16">2,748 B · 1.5%</text>
+<path d="M230 92 L212.285 18.093 A76 76 0 0 1 230.000 16.000 Z" fill="var(--other)" stroke="var(--bg)" stroke-width="1.6"/>
+<rect x="20" y="324" width="13" height="13" rx="2" fill="var(--other)"/>
+<text x="43" y="337" fill="var(--ink)" font-size="17">Other increments</text>
+<text x="440" y="337" text-anchor="end" fill="var(--muted)" font-size="16">6,725 B · 3.7%</text>
+<text x="230" y="190" text-anchor="middle" fill="var(--ink)" font-size="17">Total 179,612 B</text>
+</g>
+</svg>

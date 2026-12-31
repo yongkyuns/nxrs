@@ -1,0 +1,127 @@
+{
+  "blinky": {
+    "source_revision": "174ccdae15f44def8c22e7c1e16d1ea45a1e5fde",
+    "c_linked": 159476,
+    "rust_linked": 179612,
+    "c_image": 212608,
+    "rust_image": 214868,
+    "preformatted_linked": 178512,
+    "preformatted_image": 214700,
+    "additional_linked": {
+      "Thread runtime, synchronization, messaging": 5960,
+      "Formatting, Unicode, escaping": 2284,
+      "Rust std I/O": 1369,
+      "Additional native NuttX code": 2748,
+      "Allocation and containers": 886,
+      "HAL and time": 736,
+      "Logging facade": 1050,
+      "Application difference": 2000,
+      "Other Rust support and anonymous code": 2767,
+      "Merged strings and alignment": 336
+    }
+  },
+  "scaling": {
+    "source_revision": "d3dd64287afe2cfaaf6dd8308cd7a0c66ee5d3e9",
+    "cases": {
+      "c-distinct-layouts8": {
+        "text": 135440,
+        "initialized_data": 23784,
+        "linked": 159224,
+        "bss": 222560,
+        "unpadded": 212600,
+        "config_sha256": "f1d59f65e9e4a5910b27c74bab01efe8fc681acbde4b218050ea06a927818bdb",
+        "qemu_invocations": 2
+      },
+      "c-empty": {
+        "text": 133010,
+        "initialized_data": 23720,
+        "linked": 156730,
+        "bss": 222560,
+        "unpadded": 212536,
+        "config_sha256": "f1d59f65e9e4a5910b27c74bab01efe8fc681acbde4b218050ea06a927818bdb",
+        "qemu_invocations": 2
+      },
+      "c-log": {
+        "text": 133106,
+        "initialized_data": 23736,
+        "linked": 156842,
+        "bss": 222560,
+        "unpadded": 212552,
+        "config_sha256": "f1d59f65e9e4a5910b27c74bab01efe8fc681acbde4b218050ea06a927818bdb",
+        "qemu_invocations": 2
+      },
+      "c-one": {
+        "text": 135420,
+        "initialized_data": 23752,
+        "linked": 159172,
+        "bss": 222560,
+        "unpadded": 212568,
+        "config_sha256": "f1d59f65e9e4a5910b27c74bab01efe8fc681acbde4b218050ea06a927818bdb",
+        "qemu_invocations": 2
+      },
+      "c-same8": {
+        "text": 135420,
+        "initialized_data": 23752,
+        "linked": 159172,
+        "bss": 222560,
+        "unpadded": 212568,
+        "config_sha256": "f1d59f65e9e4a5910b27c74bab01efe8fc681acbde4b218050ea06a927818bdb",
+        "qemu_invocations": 2
+      },
+      "rust-distinct-layouts8": {
+        "text": 160936,
+        "initialized_data": 25160,
+        "linked": 186096,
+        "bss": 222640,
+        "unpadded": 213864,
+        "config_sha256": "53682c5f17b34472f95b7e8d5ae3bce7bbd8ca98317ce480f3f85a1c44202eb1",
+        "qemu_invocations": 2
+      },
+      "rust-distinct-tags8": {
+        "text": 157396,
+        "initialized_data": 25160,
+        "linked": 182556,
+        "bss": 222640,
+        "unpadded": 213864,
+        "config_sha256": "53682c5f17b34472f95b7e8d5ae3bce7bbd8ca98317ce480f3f85a1c44202eb1",
+        "qemu_invocations": 2
+      },
+      "rust-empty": {
+        "text": 140574,
+        "initialized_data": 24596,
+        "linked": 165170,
+        "bss": 222616,
+        "unpadded": 213316,
+        "config_sha256": "53682c5f17b34472f95b7e8d5ae3bce7bbd8ca98317ce480f3f85a1c44202eb1",
+        "qemu_invocations": 2
+      },
+      "rust-log": {
+        "text": 143690,
+        "initialized_data": 24880,
+        "linked": 168570,
+        "bss": 222624,
+        "unpadded": 213600,
+        "config_sha256": "53682c5f17b34472f95b7e8d5ae3bce7bbd8ca98317ce480f3f85a1c44202eb1",
+        "qemu_invocations": 2
+      },
+      "rust-one": {
+        "text": 151284,
+        "initialized_data": 25048,
+        "linked": 176332,
+        "bss": 222640,
+        "unpadded": 213752,
+        "config_sha256": "53682c5f17b34472f95b7e8d5ae3bce7bbd8ca98317ce480f3f85a1c44202eb1",
+        "qemu_invocations": 2
+      },
+      "rust-same8": {
+        "text": 151288,
+        "initialized_data": 25048,
+        "linked": 176336,
+        "bss": 222640,
+        "unpadded": 213752,
+        "config_sha256": "53682c5f17b34472f95b7e8d5ae3bce7bbd8ca98317ce480f3f85a1c44202eb1",
+        "qemu_invocations": 2
+      }
+    }
+  }
+}
