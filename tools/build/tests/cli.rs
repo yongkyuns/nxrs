@@ -3,7 +3,7 @@ use nxrs_build::TempDir;
 use serde_json::{json, Value};
 use std::{
     env, fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
@@ -157,6 +157,19 @@ fn editor_check_rejects_stale_metadata_features_and_can_select_host() {
         "version = 4\n[[package]]\nname = \"editor-probe\"\nversion = \"0.1.0\"\n",
     )
     .unwrap();
+    let example = root.0.join("website/examples/blinky");
+    fs::create_dir_all(example.join("src")).unwrap();
+    fs::write(
+        example.join("Cargo.toml"),
+        "[package]\nname = \"blinky\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n",
+    )
+    .unwrap();
+    fs::write(example.join("src/main.rs"), "fn main() {}\n").unwrap();
+    fs::write(
+        example.join("Cargo.lock"),
+        "version = 4\n[[package]]\nname = \"blinky\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
 
     let editor = |action: &str| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_cargo-nxrs"));
@@ -181,6 +194,20 @@ fn editor_check_rejects_stale_metadata_features_and_can_select_host() {
 
     let settings_path = root.0.join(".zed/settings.json");
     let mut settings: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+    let options = "/lsp/rust-analyzer/initialization_options";
+    let linked: Vec<PathBuf> =
+        serde_json::from_value(settings.pointer(options).unwrap()["linkedProjects"].clone()).unwrap();
+    assert_eq!(
+        linked,
+        [PathBuf::from("Cargo.toml"), PathBuf::from("website/examples/blinky/Cargo.toml")]
+    );
+    assert!(success(editor("check").output().unwrap()).contains("PASS: editor Cargo build scripts"));
+    fs::write(example.join("src/main.rs"), "fn main() { missing_function(); }\n").unwrap();
+    let error = failure(editor("check").output().unwrap());
+    assert!(error.contains("could not compile `blinky`"), "{error}");
+    fs::write(example.join("src/main.rs"), "fn main() {}\n").unwrap();
+
+    settings.pointer_mut(options).unwrap()["linkedProjects"] = json!(["Cargo.toml"]);
     let features = "/lsp/rust-analyzer/initialization_options/cargo";
     settings.pointer_mut(features).unwrap()["features"] = json!(["editor-probe/current"]);
     fs::write(&settings_path, serde_json::to_vec(&settings).unwrap()).unwrap();
