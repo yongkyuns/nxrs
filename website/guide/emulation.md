@@ -67,22 +67,11 @@ Use test profiles and overlays to choose device instances and resources. Keep mo
 
 The [Motion Tracker demo](motion-tracker.md) is an example of selecting a shallower execution environment for a long recording. Its quick scenario uses the two-core ESP32-S3 instruction emulator. Its recorded drive uses single-core NuttX SIM compiled to WebAssembly and supplies both IMU sessions and GNSS through the playback HALs. Display, touch, BLE and TLS still execute through the firmware.
 
-On the Mac, the full 35-minute 48-second recording took the following wall-clock time in Chromium in the earlier summary-only comparison.
-
-| Test configuration | Elapsed time |
-| --- | ---: |
-| ESP32-S3 instruction emulator with dashboard and simulated BLE | 9 min 42 s |
-| NuttX SIM with complete dashboard and simulated BLE | 10.43 s median of three runs |
-
-The full SIM demo processed 431,290 fusion inputs, produced 25,089 fusion outputs with zero continuity resets or queue drops, and exchanged 88 map replies over BLE/TLS. It completed the recording about 56 times faster than the previous full instruction emulator. The tests exercise a mixed set of modeled boundaries. Their elapsed playback time measures browser simulation throughput. Physical board cycle counts, interrupt deadlines, electrical timing and radio behavior require matched board measurements.
-
-See the [reproducible firmware build and playback verification](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive) for the commands and further scope.
+Choose the recorded drive for accelerated playback. The live sensor scenario exercises the CPU instruction emulator. Browser playback throughput depends on the host and the selected device models. For the matched instruction-emulator and SIM measurements, see the [recorded-drive reference](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive). Use physical boards to measure CPU time, interrupt latency and electrical or radio timing.
 
 ## Pick a fixture to start
 
-The following commands build and run the normal firmware using the same entry
-points as CI. Each runner can also execute an existing firmware image for
-debugging.
+From the NXRS checkout, run the fixture that matches your device in its documented host-tool environment. These Bash commands build and run the firmware. Each runner can also execute an existing firmware image for debugging.
 
 ```sh
 python3 tests/nuttx-std/tracker-sim/native.py --build-dir target/nuttx-sim-tracker
@@ -91,11 +80,8 @@ bash tests/nuttx-std/renode/qualify.sh drivers
 bash tests/nuttx-std/renode/qualify.sh wearables
 ```
 
-Choose the matching tool environment below before running. For QEMU, source
-`target/qemu-tools/environment.sh` in your shell. The QEMU workflow
-runs peripheral, tracker I/O and tracker connectivity jobs separately using
-one prepared tracker emulator. The Renode workflow runs the driver and
-wearable scenarios independently.
+Choose the matching tool setup below before running. For QEMU, source
+`target/qemu-tools/environment.sh` in Bash. Use the dedicated native NuttX SIM environment for the SIM runner and follow the Renode prerequisites for Nordic firmware.
 
 
 - [Run Nordic firmware in Renode](../../tests/nuttx-std/renode/README.md) to exercise native RTC interrupts, PDM, BLE H4, and the wearable application tests.

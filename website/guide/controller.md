@@ -10,7 +10,7 @@ The [Rust API reference](../api.md) links the `led` library's `Led`, `LedSet`, `
 
 ## Run the controller on your host
 
-The [controller package](../examples/controller/) is a standalone Cargo workspace inside the checkout. Its dependency on the LED capability is an ordinary relative path dependency.
+The [controller package](../examples/controller/) is a standalone Cargo workspace inside the checkout. Its dependency on the LED capability is an ordinary relative path dependency. The host commands use Bash or Zsh. For other shells, use the [environment-variable syntax in Getting Started](getting-started.md#set-environment-variables).
 
 <!-- tutorial:controller-host -->
 ```sh
@@ -30,7 +30,7 @@ stopped: off
 
 Startup validates LED index `0` and requests it off before starting the worker. With no arguments, the entry point sends `on`, `status` and `off`, waiting for each result before sending the next command. Finally, it stops and joins the owner. The `ready` and `stopped` lines describe successful off requests through the provider.
 
-`NXRS_PLATFORM=mock` selects the explicit host test binding for this command only. Keep it as a command prefix. The NuttX build below selects its LED mock through a named profile.
+`NXRS_PLATFORM=mock` selects the mock LED for this run. Use the command-scoped assignment appropriate for your shell. The NuttX build below selects its LED mock through a named profile.
 
 ## Choose a command sequence
 
@@ -324,7 +324,7 @@ The `execute` function waits after every admitted command, so a printed command 
 
 ## Build and boot on NuttX
 
-Reuse the Ubuntu x86-64 tool setup and active Python environment from [Building for NuttX](firmware.md#prepare-ubuntu). The [controller profile](../../tests/profiles/esp32s3-qemu-led-mock.toml) extends `esp32s3-qemu-mock` and selects `hal.led = "mock"`. It is a qualification configuration for this tutorial.
+In Bash on Ubuntu x86-64, reuse the target tools and active Python environment from [Building for NuttX](firmware.md#prepare-ubuntu). The [controller profile](../../tests/profiles/esp32s3-qemu-led-mock.toml) extends `esp32s3-qemu-mock` and selects `hal.led = "mock"`. That profile supplies the simulated LED used by the tutorial.
 
 <!-- tutorial:controller-build -->
 ```sh
@@ -381,7 +381,7 @@ The [behavior tests](../examples/controller/tests/behaviour.rs) inject controlle
 | Final off failure | The joined result retains the output, unknown state and shutdown error |
 | Repeated start/stop | Each lifetime starts with an off request and ends with a joined owner |
 
-The repository's [First firmware tutorial workflow](../../.github/workflows/first-firmware.yml) preserves the hello and worker exercises and adds this controller's host checks and target run. It checks the guide's source against the package, retains source/build identities and console output, and verifies repeated invocations and error exits. Host fixtures establish the specified application behavior; the QEMU run establishes integration with that exact target configuration.
+Use the [controller test runner](../README.md#tests) to repeat the host and QEMU exercises automatically.
 
 ## Adapt the application
 

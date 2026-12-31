@@ -176,11 +176,11 @@ The optional [messaging crate](../../shared/messaging/src/channel.rs) provides `
 
 The worker example can use one physical inbox because it has one small, finite producer sequence. A long-running owner may need separate capacity for stop, important commands and ordinary data. Reserving those capacities prevents ordinary traffic from consuming the slots needed for control.
 
-Receive through one logical blocking selection point rather than blocking on each receiver in turn. The architecture reference describes the pinned Crossbeam candidate for multi-queue qualification; standard-library receivers cannot be used in that selector. Existing single-inbox services remain valid and do not need a migration solely for consistency.
+Use one logical blocking selection point for multiple inputs. The [event communication reference](../../docs/concurrency-event-communication.md#dedicated-capacity-one-logical-wait-point) describes the multi-queue selector candidate and its receiver compatibility. A bounded single inbox also provides one wait point when its delivery policy meets the application requirements.
 
 A preferred selection arm does not preempt a handler already running. Bound handler work, check absolute deadlines between dispatches, and define ordinary-traffic progress under sustained important traffic. A closed channel is ready immediately: handle closure or remove an optional closed input instead of repeatedly selecting it.
 
-See [Event communication](../../docs/concurrency-event-communication.md#dedicated-capacity-one-logical-wait-point) for the dispatch model and [Event-path measurements](../../docs/std-channel-performance.md) for measured scope and remaining qualification.
+See [Event communication](../../docs/concurrency-event-communication.md#dedicated-capacity-one-logical-wait-point) for the dispatch model and [Event-path measurements](../../docs/std-channel-performance.md) for measured behavior and supported configurations.
 
 ## Bound execution and interference
 

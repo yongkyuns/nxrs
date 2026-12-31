@@ -50,7 +50,7 @@ Published benchmarks compare specific configurations. The results below answer t
 
 ### What does bounded message delivery cost?
 
-The November 17 WROOM study used an ESP32-S3 at 240 MHz on a single core, with radios and PSRAM disabled. Both implementations ran the same Rust producer/consumer workload with four producers and eight queue slots. NXRS used NuttX Rust `std::sync::mpsc::sync_channel`, and the Zephyr arm used native message queues and threads.
+The matched WROOM comparison uses an ESP32-S3 at 240 MHz on a single core, with radios and PSRAM disabled. Both implementations ran the same Rust producer/consumer workload with four producers and eight queue slots. NXRS used NuttX Rust `std::sync::mpsc::sync_channel`, and the Zephyr arm used native message queues and threads.
 
 <figure class="architecture-art architecture-art--compact">
   <img src="../../docs/assets/nxrs-message-comparison.svg" alt="The largest of three per-run p99 delivery values on WROOM. NuttX Rust std and Zephyr native queues are approximately 50 and 52 microseconds for 16-byte messages, and approximately 85 microseconds for 64-byte messages." width="800" height="480" loading="lazy">
@@ -63,7 +63,7 @@ The November 17 WROOM study used an ESP32-S3 at 240 MHz on a single core, with r
 | 64-byte stream, largest p99 | 85.438 µs | 85.313 µs |
 | Separate sustained 16-byte case | 268,505 deliveries/s | 234,835 deliveries/s |
 
-Both delivered admitted messages in per-producer order under this workload. The similar stream tails show that the Rust delivery interface can operate in the same latency range as the native queue on this setup. An earlier Pico 2 W comparison had a higher 16-byte stream p99 for std than Zephyr (81 µs versus 65 µs). The hot-path placement review on Pico is incomplete. Hardware, workload and build details affect the outcome. See the [measured results and method](../../docs/rtos-comparison.md#message-delivery-on-wroom).
+Both delivered admitted messages in per-producer order under this workload. The similar stream tails show that the Rust delivery interface can operate in the same latency range as the native queue on this setup. Repeat the comparison on your target because hardware, workload and build settings affect delivery latency. See the [measured results and method](../../docs/rtos-comparison.md#message-delivery-on-wroom).
 
 ### What does independent execution cost?
 

@@ -2,7 +2,7 @@
 
 A successful PWM configuration tells you the driver accepted the request. To observe whether edges arrive, this controller configures one output and uses a GPIO input to watch it. You’ll begin with an explicit host mock, run the same source on NuttX in QEMU, then choose the ESP32-S3 WROOM or Raspberry Pi Pico 2 W profile for a wired test.
 
-**Before you start:** run the [LED controller](controller.md) first. Target execution needs the tools in [Building for NuttX](firmware.md); the Pico additionally needs the ARM setup below. Run the commands below from the NXRS checkout.
+**Before you start:** run the [LED controller](controller.md) first. Target execution needs the tools in [Building for NuttX](firmware.md); the Pico additionally needs the ARM setup below. Run the commands from the NXRS checkout. Host examples use Bash or Zsh syntax for environment assignments; see [other shells](getting-started.md#set-environment-variables). Target build and flash steps use Bash in the Ubuntu tool environment.
 
 The [pulse controller package](../examples/pulse-controller/) is the canonical application throughout this chapter. Its `pulse` capability combines output ownership with a managed observation stream using the existing PWM, GPIO and acquisition adapters. The two board profiles sense the PWM on the same pad, so this exercise needs no external sensor or jumper.
 
@@ -24,7 +24,7 @@ off: off
 stopped: off
 ```
 
-Startup acquires the pulse session and establishes stopped output. With no arguments, the entry point sends `on`, `status` and `off`, waits for each result, and then stops and joins the owner. `NXRS_PLATFORM=mock` selects a synthetic source for that host command; leave it as a command prefix.
+Startup acquires the pulse session and establishes stopped output. With no arguments, the entry point sends `on`, `status` and `off`, waits for each result, and then stops and joins the owner. `NXRS_PLATFORM=mock` selects a synthetic source for this run. Use the assignment for your shell.
 
 Allow acquisition to run before inspecting its counters:
 
@@ -132,9 +132,9 @@ pub fn try_command(&self, command: Command) -> Result<Ticket, SubmitError> {
 }
 ```
 
-`Ok(ticket)` means the request entered the inbox. `ticket.wait()` waits for the owner and returns its completed status or device error. `Full(command)` and `Disconnected(command)` return an unadmitted command to the caller. The CLI submits sequentially, so controlled behavior tests exercise saturation instead of relying on timing guesses.
+`Ok(ticket)` means the request entered the inbox. `ticket.wait()` waits for the owner and returns its completed status or device error. `Full(command)` and `Disconnected(command)` return an unadmitted command to the caller. The CLI submits one command at a time. To exercise saturation, use the controlled inbox tests.
 
-The source makes one attempt per observation. A rejected edge increments `rejected`; skipped source sequence numbers become application `gaps`. At a snapshot, some accepted observations can still be queued or in flight, so `observed - rejected` can exceed `processed`. These counters describe delivered notifications, not missed electrical pulses. Completion tickets have one result slot, and discarded tickets cannot block the owner. Consume or discard tickets promptly: inbox capacity alone does not bound memory retained by callers.
+The source makes one admission attempt per observation. A rejected edge increments `rejected`; skipped source sequence numbers become application `gaps`. At a snapshot, some accepted observations can still be queued or in flight, so `observed - rejected` can exceed `processed`. These counters describe delivered notifications, not missed electrical pulses. Completion tickets have one result slot, and discarded tickets cannot block the owner. Consume or discard tickets promptly: inbox capacity alone does not bound memory retained by callers.
 
 ### Close admission and join
 
@@ -176,7 +176,7 @@ This checks the application, Rust threads/channels and NuttX integration using s
 
 ## Select either physical board
 
-Both hardware profiles inherit their existing peripheral configuration and choose ordinary hardware application admission. The underlying qualification profiles remain restricted to qualification packages.
+Choose the board profile that matches your hardware. Both implement the same pulse capability through native PWM and GPIO resources.
 
 On Ubuntu, add the pinned ARM Rust toolchain and GNU ARM/newlib packages before building Pico 2 W:
 
@@ -224,39 +224,39 @@ cargo nxrs build --manifest-path website/examples/pulse-controller/Cargo.toml --
 sha256sum "target/controller-$profile/nuttx/nuttx" "target/controller-$profile/nuttx/nuttx.bin"
 ```
 
-For Pico 2 W, set `profile=pico2w-pulse`. Retain the source commit, dirty diff if present, resolved profile, effective `.config`, image hashes and console transcript together. The HAL defines the shared 2048-byte worker stack in code. Native Pico 2 W qualification measured a peak of 832 of 1,824 usable bytes (54.4% free) through repeated acquisition, reconfiguration and watchdog operation. ESP32-S3 QEMU measured 1,200 of 1,824 bytes (34.2% free) with the mock input source.
+For Pico 2 W, set `profile=pico2w-pulse`. The profile inspection identifies the native endpoints and the build produces the firmware for the selected board.
 
-Install the selected image using the board's verified identity and backup/restore procedure. WROOM uses the simple-boot `nuttx.bin`. After the Pico enters BOOTSEL, pass `-t elf` to picotool because `nuttx/nuttx` has no extension:
-
-```sh
-image=target/controller-pico2w-pulse/nuttx/nuttx
-picotool load -v "$image" -t elf --ser "$chip_serial"
-picotool verify "$image" -t elf --ser "$chip_serial"
-```
-
-Use the Pico chip serial confirmed during backup. The [existing peripheral qualification](../../tests/nuttx-std/peripherals/README.md) records the native path and previous physical evidence. [Pico USB recovery](../../tests/nuttx-std/wifi/README.md#usb-recovery) describes the bootloader-entry helper. The exercise works offline over USB.
-
-### Run the serial acceptance checks
-
-Close other programs using the board's console. On the connected computer, install the serial dependency and find the actual port:
+Use a development board with its original firmware and settings backed up. Activate the Python target-tool environment from the firmware setup. The WROOM uses the simple-boot image. Enter ESP32-S3 download mode, replace `PORT` with its serial port, then flash the image from the WROOM build:
 
 ```sh
-python3 -m pip install pyserial==3.5
-python3 -m serial.tools.list_ports
+esptool.py --chip esp32s3 --port PORT write_flash 0x0 target/controller-wroom-pulse/nuttx/nuttx.bin
 ```
 
-Use the same runner with that port and the complete build directory from the selected profile. Replace `/dev/ttyACM0` with the listed port, such as `/dev/ttyUSB0`, `/dev/cu.usbmodem...` or `COM5`, and use `target/controller-pico2w-pulse` for the Pico build above:
+For Pico 2 W, enter BOOTSEL mode and replace `SERIAL` with the intended board's chip serial. The ELF has no filename extension, so specify its type:
 
 ```sh
-python3 website/tests/pulse_controller_example.py --serial-port /dev/ttyACM0 \
-  --build-dir target/controller-wroom-pulse --repeat 10
+picotool load -v -t elf target/controller-pico2w-pulse/nuttx/nuttx --ser SERIAL
+picotool verify -t elf target/controller-pico2w-pulse/nuttx/nuttx --ser SERIAL
 ```
 
-Serial mode runs against an already installed image and needs Python 3.11 or newer plus pyserial; it does not invoke Cargo or a cross compiler. The build directory can be copied from the build machine or extracted from a CI artifact. Keep its relative layout and the JSON, configuration, hash and provenance records beside `nuttx/nuttx` and `nuttx/nuttx.bin`. The runner checks the controller package, hardware pulse binding, coherent configuration and ABI receipts, and candidate image hashes before opening the port. It opens at 115200 baud with DTR and RTS disabled, synchronizes with NSH, and checks a fresh `uname` response.
+Restart the board and open its serial console at 115200 baud.
 
-The run reuses the QEMU command sequence, checks reconfiguration to 25 Hz at 50% duty, reads the current boot's reset cause, and repeats acquisition and cleanup. Each invocation must return the expected output, fault-free and consistent observation counts where requested, and the immediate `echo $?` status. The invalid command must complete cleanup and return `1`; the following invocation must reacquire successfully. A warm-up precedes the `free` and `ps` snapshots around the repeated runs. Those snapshots are retained for inspection; they are not automatic heap-leak or stack-headroom qualification. `--repeat` accepts 1–100 and defaults to 10. Add `--watchdog` to include a supervised run with a 3000 ms timeout.
+<span id="run-the-serial-acceptance-checks"></span>
 
-The runner writes a JSON result and raw console transcript to a unique serial run directory under `target/pulse-controller-tutorial/`, including on timeout, disconnect or validation failure. `--out DIR` selects a new output directory. The result records the candidate build separately from observed serial execution: matching local files and a NuttX response do not prove which image is installed on the board. Record the installation and any independent image verification alongside the report. Recover to the saved image and verify its identity and normal behavior when ending the hardware trial.
+### Observe pulses on the board
+
+At the NuttX shell, run the same sequence used on the host and in QEMU:
+
+```text
+nsh> controller on wait 300 stats off
+nsh> controller set 25 50 wait 300 stats
+nsh> echo $?
+0
+```
+
+Inspect the observation counters and check that the reported faults are `none`. The first run requests the default 25 Hz waveform and the second changes the duty cycle to 50%. Each invocation ends with stopped output. Use an oscilloscope or logic analyzer if you need to measure the actual electrical frequency, duty cycle and stop level.
+
+The [peripheral qualification reference](../../tests/nuttx-std/peripherals/README.md#pulse-controller-qualification) covers automated serial checks.
 
 ### Watchdog behavior
 
@@ -264,7 +264,7 @@ The application's `--watchdog MS` option admits 1000–60000 ms, and the selecte
 
 A retained source fault, stalled observations or watchdog error stops feeding. Normal shutdown disarms only after pulse shutdown succeeds; a retained terminal source fault deliberately leaves the watchdog armed even after cleanup completes. Watchdog arm failure can also leave hardware armed under the existing HAL contract. After an unexpected reboot, capture `controller --reset-cause` and the previous transcript before restarting the trial. Host/QEMU mocks have no watchdog or reset-cause provider and explicitly reject those options.
 
-A successful cross-build or historical native peripheral run does not qualify this integrated controller. Record each board's actual results separately. Exact electrical frequency, duty and stop level require an independent pin measurement; task-receipt statistics alone cannot establish them.
+Restore the saved firmware when you finish the board exercise.
 
 ## Check failures and source drift
 
@@ -273,29 +273,14 @@ A successful cross-build or historical native peripheral run does not qualify th
 NXRS_PLATFORM=mock cargo test --manifest-path website/examples/pulse-controller/Cargo.toml
 ```
 
-Controlled session fixtures cover full admission, dropped replies, retained faults under saturation, failed output changes, failed shutdown and repeated lifetimes. The console tests cover bounded lines. The guide runner also exercises invalid input followed by successful reacquisition:
+Controlled session fixtures cover full admission, dropped replies, retained faults under saturation, failed output changes, failed shutdown and repeated lifetimes. The console tests cover bounded lines. To run the host scenarios with [your Python executable](getting-started.md#python-and-multiline-commands), use:
 
 ```sh
 python3 website/tests/pulse_controller_example.py
 ```
 
-Add `--target` after installing the pinned QEMU tools to build and boot that same package. The runner checks these excerpts against the canonical source, validates command/output drift, parses observation statistics, requires error exit status and cleanup, and runs a detached temporary copy whose source and lockfile hashes match. Only dependency paths change in that copy, with `NXRS_SDK_ROOT` selecting the same SDK. All three firmware profiles build this package.
+Add `--target` after preparing the QEMU tools to build and boot the same package. For the connected-board checks, use the [serial runner instructions](../../tests/nuttx-std/peripherals/README.md#run-the-serial-acceptance-checks).
 
-The [First firmware workflow](../../.github/workflows/first-firmware.yml) runs host/QEMU checks and cross-builds WROOM. The [Pico workflow](../../.github/workflows/nuttx-pico2.yml) cross-builds the same package for Pico 2 W. Reports live under `target/pulse-controller-tutorial/`; CI retains build records and console evidence. Use the same runner's [serial mode](#run-the-serial-acceptance-checks) to record a connected board's results.
+<span id="recorded-board-results"></span>
 
-## Recorded board results
-
-Both boards ran 17 serial invocations on the original firmware revision
-`8e94a100`. The runs covered ten repeated acquisition lifetimes, 25 Hz at 50%
-duty, cleanup after an invalid command, reacquisition, reset-cause reporting,
-and operation with a 3-second watchdog. Each supervised run returned to the
-console without rebooting.
-
-| Board | Notifications in observation snapshots | Queue rejections | Sequence gaps | Last receipt interval |
-| --- | ---: | ---: | ---: | ---: |
-| ESP32-S3 WROOM | 122 | 0 | 0 | 40 ms |
-| Pico 2 W | 118 | 0 | 0 | 40 ms |
-
-Receipt times measure notification handling in task context. Electrical
-frequency, duty cycle and stop level require independent pin measurements.
-[Original hardware qualification](https://github.com/yongkyuns/nxrs/pull/376)
+See the [pulse HAL contract](../../hal/pulse/README.md) and [recorded board results](../../tests/nuttx-std/peripherals/README.md#integrated-controller-results) when adapting the controller to your application.

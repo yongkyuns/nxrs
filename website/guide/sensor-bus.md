@@ -8,7 +8,7 @@ image with a mock sensor in QEMU or the ESP-EMU WebAssembly emulator.
 
 The build plan needs only the [host tools](getting-started.md) and Python 3
 for inspecting the JSON. Follow the [ESP32-S3 QEMU host setup](../../docs/emulation.md#nuttx-qemu-prepare-the-host-tools)
-for Linux, Apple Silicon macOS or Windows with WSL2. The fixture supplies the
+for Linux, Apple Silicon macOS or Windows through Ubuntu in WSL2. The fixture supplies the
 register/FIFO models and simulated interrupt below the native NuttX bus
 drivers. The Rust chip drivers and IMU HAL use their ordinary firmware
 implementation and worker lifecycle. Electrical timing requires a physical
@@ -112,7 +112,7 @@ The QEMU fixture registers the emulated controller.
 
 ## Inspect the two build plans
 
-From the NXRS checkout, use a shell on Linux or macOS. Define a helper for the
+From the NXRS checkout, use Bash on Linux, Apple Silicon macOS, or Ubuntu in WSL2. Define a helper for the
 shared build command, then change only the overlay and output directory.
 
 ```sh
@@ -157,7 +157,7 @@ Bmi270Spi /dev/spi2 4000000
 
 ## Build and inspect the generated implementation
 
-After preparing the QEMU target tools, use a dedicated shell with the build
+After preparing the QEMU target tools, use the same dedicated Bash shell with the build
 environment active and the same helper to build both images.
 Run each image in the next step and keep the two output directories for comparison.
 
@@ -339,45 +339,39 @@ join and reopen.
 The ESP-EMU browser emulator executes these same ESP32-S3 flash images through
 WebAssembly (Wasm), including the NuttX kernel and Rust application. The
 [ESP-EMU UART clock repair](../../tests/browser/esp32s3-preemption/README.md#uart-repair)
-is required for the pinned emulator release. The browser test can run on Linux,
-macOS or Windows using Chromium. Build the images using the host setup above,
+is required for the pinned emulator release. Use Chromium on Linux or macOS.
+Native Windows replay is experimental, and the published demo runs directly in the browser. Build the images using the host setup above,
 or copy the `nuttx/nuttx.merged.bin` and `provider-selection.json` files from
 another computer or the QEMU CI artifacts.
 
-Install Python Playwright and Chromium. Download the WebAssembly bundle from
+Download the WebAssembly bundle from
 [ESP-EMU 1.2.0](https://github.com/espressif/esp-emulator/releases/tag/v1.2.0),
 and install Binaryen's `wasm-dis` and `wasm-as` on your PATH. From the repository
-root, point `esp_pkg` at the extracted bundle's `www/pkg` directory.
+root, locate the extracted bundle's `www/pkg` directory.
+
+Run these commands on the computer that will display the browser, using
+[your Python 3 executable](getting-started.md#python-and-multiline-commands).
+Replace `PATH_TO_ESP_EMU` with the extracted bundle's `www/pkg` directory.
 
 ```sh
 python3 -m pip install playwright==1.57.0
 python3 -m playwright install chromium
-esp_pkg=/path/to/esp-emu-1.2.0-wasm/www/pkg
-python3 tests/browser/esp32s3-preemption/patch_uart_clock.py \
-  "$esp_pkg/esp_emu_bg.wasm" target/esp-emu-s3-uart.wasm
-
-python3 "$fixture/browser.py" target/imu-i2c --sensor bmi270 --bus i2c \
-  --glue "$esp_pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
-python3 "$fixture/browser.py" target/imu-spi --sensor bmi270 --bus spi \
-  --glue "$esp_pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
-python3 "$fixture/browser.py" target/imu-lsm6dso-i2c --sensor lsm6dso --bus i2c \
-  --glue "$esp_pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
-python3 "$fixture/browser.py" target/imu-lsm6dso-spi --sensor lsm6dso --bus spi \
-  --glue "$esp_pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
+python3 tests/browser/esp32s3-preemption/patch_uart_clock.py "PATH_TO_ESP_EMU/esp_emu_bg.wasm" target/esp-emu-s3-uart.wasm
+python3 tests/nuttx-std/imu-qemu/browser.py target/imu-i2c --sensor bmi270 --bus i2c --glue "PATH_TO_ESP_EMU/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
 ```
 
-Each browser run checks the same firmware identity and shell results, and writes
-`browser-results.json` with the firmware and emulator hashes. All four images
-passed both native QEMU and Chromium on Apple Silicon macOS. On Windows, build
-in x64 WSL2 or obtain the images from CI, then run the browser test in native
-PowerShell. For example, with the UART repair already generated:
+Repeat the last command with the matching build directory, sensor and bus:
 
-```powershell
-$pkg = "C:/path/to/esp-emu-1.2.0-wasm/www/pkg"
-python tests/nuttx-std/imu-qemu/browser.py target/imu-i2c --sensor bmi270 --bus i2c --glue "$pkg/esp_emu.js" --wasm target/esp-emu-s3-uart.wasm
-```
+| Build directory | Sensor | Bus |
+| --- | --- | --- |
+| `target/imu-i2c` | `bmi270` | `i2c` |
+| `target/imu-spi` | `bmi270` | `spi` |
+| `target/imu-lsm6dso-i2c` | `lsm6dso` | `i2c` |
+| `target/imu-lsm6dso-spi` | `lsm6dso` | `spi` |
 
-Windows execution has yet to be measured on a Windows machine.
+Each run should report the sensor and bus selected in the firmware image. The
+[IMU emulation reference](../../tests/nuttx-std/imu-qemu/README.md) documents the
+runner and supported environments.
 
 ## Check the generated types without hardware
 
