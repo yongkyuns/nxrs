@@ -90,7 +90,7 @@ pub fn open() -> io::Result<Reader> {
 fn journalctl() -> Command {
     let mut command = Command::new("journalctl");
     command
-        .args(["--quiet", "--no-pager", "--local", "--boot=0"])
+        .args(["--quiet", "--no-pager", "--boot=0"])
         .stdin(Stdio::null())
         .stderr(Stdio::null());
     command
