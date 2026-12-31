@@ -117,7 +117,6 @@ use messaging::{Sender, bounded};
 use std::{
     io::{self, Write},
     process::ExitCode,
-    sync::Arc,
     thread,
     time::Duration,
 };
@@ -151,13 +150,10 @@ fn main() -> ExitCode {
     };
     let (events, inbox) = bounded(TRANSITIONS + HEARTBEATS);
     // The timer will not extend the LED worker's sender lifetime.
-    let events = Arc::new(events);
-    let timer_events = Arc::downgrade(&events);
+    let timer_events = events.downgrade();
     let mut heartbeat = match timer::periodic(HEARTBEAT, move || {
-        if let Some(sender) = timer_events.upgrade() {
-            // A missed heartbeat may be dropped if the inbox is full.
-            let _ = sender.try_send(Event::Timer);
-        }
+        // A missed heartbeat may be dropped if the inbox is full.
+        let _ = timer_events.try_send(Event::Timer);
     }) {
         Ok(timer) => timer,
         Err(error) => {
@@ -245,7 +241,7 @@ The LED worker owns the output for its lifetime, with a 4 KiB stack. After a suc
 
 The [timer HAL](../../hal/timer/README.md) owns the native timer and deferred callback. NuttX dispatches the callback using its low-priority kernel work queue, so the timer needs no dedicated application worker. The host mock uses a cancellable blocking worker.
 
-The application calls `inbox.wait(None)` once per iteration. The timer upgrades a weak reference to the LED worker’s sender for each heartbeat, so the timer cannot keep the inbox open after the worker finishes. The app logs two heartbeats, then observes inbox disconnection after the final LED transition. It cancels the timer and joins the LED worker before returning; missing heartbeats cause an error.
+The application calls `inbox.wait(None)` once per iteration. The timer publishes through a weak sender created with `events.downgrade()`. It can deliver heartbeats while the LED worker’s sender remains open, and cannot keep the inbox connected after the worker finishes. The app logs two heartbeats, then observes inbox disconnection after the final LED transition. It cancels the timer and joins the LED worker before returning; missing heartbeats cause an error.
 
 The observer uses `log::info!` for diagnostics, with the existing logging service filtering by level and formatting into bounded storage. This example sends those low-rate lines to the console. Production firmware uses [native RAM logging and telemetry](logging-telemetry.md); synchronous terminal output can block and formatting costs flash space.
 

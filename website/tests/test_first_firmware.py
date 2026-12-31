@@ -55,6 +55,8 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertIn('thread::sleep(HALF_PERIOD)', source)
         self.assertIn('timer::periodic(HEARTBEAT, move ||', source)
         self.assertIn('inbox.wait(None)', source)
+        self.assertIn('events.downgrade()', source)
+        self.assertIn('timer_events.try_send(Event::Timer)', source)
         self.assertNotIn('Instant::now()', source)
         project = Path(tempfile.gettempdir()).resolve() / 'blinky'
         self.assertEqual(block('blinky.md', 'blinky-create', 'sh').strip(), 'cargo new app/blinky')

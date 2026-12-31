@@ -3,7 +3,6 @@ use messaging::{Sender, bounded};
 use std::{
     io::{self, Write},
     process::ExitCode,
-    sync::Arc,
     thread,
     time::Duration,
 };
@@ -37,13 +36,10 @@ fn main() -> ExitCode {
     };
     let (events, inbox) = bounded(TRANSITIONS + HEARTBEATS);
     // The timer will not extend the LED worker's sender lifetime.
-    let events = Arc::new(events);
-    let timer_events = Arc::downgrade(&events);
+    let timer_events = events.downgrade();
     let mut heartbeat = match timer::periodic(HEARTBEAT, move || {
-        if let Some(sender) = timer_events.upgrade() {
-            // A missed heartbeat may be dropped if the inbox is full.
-            let _ = sender.try_send(Event::Timer);
-        }
+        // A missed heartbeat may be dropped if the inbox is full.
+        let _ = timer_events.try_send(Event::Timer);
     }) {
         Ok(timer) => timer,
         Err(error) => {
