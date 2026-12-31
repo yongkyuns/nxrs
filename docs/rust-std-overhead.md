@@ -206,7 +206,7 @@ requirements](architecture.md#embedded-execution-requirements).
 
 The [Blinky tutorial](../website/guide/blinky.md) runs one LED worker with a typed inbox and an independent timed consumer. How much of its firmware is needed by the native board and kernel, and how much does the Rust design add?
 
-A matched WROOM experiment used the same NuttX configuration, 32 KiB entry stack, 4 KiB worker stack and six-transition workload. The C control uses native USERLED, a pthread, a condition variable and a fixed queue. The Rust builds use the LED HAL and bounded messaging. All three images completed the same workload twice in ESP32-S3 QEMU.
+A matched WROOM experiment at the [recorded source revision](assets/std-overhead/wroom.json) used the same NuttX configuration, 32 KiB entry stack, 4 KiB worker stack and six-transition workload. The C control uses native USERLED, a pthread, a condition variable and a fixed queue. The Rust builds use the LED HAL and bounded messaging. All three images completed the same workload twice in ESP32-S3 QEMU.
 
 <figure class="architecture-art architecture-art--compact">
   <img src="assets/std-overhead/wroom-blinky.svg" alt="Pie chart of 179,612 linked bytes: matched C control 159,476, additional threads and messaging 5,960, formatting, logging and I/O 4,703, additional native code 2,748 and other increments 6,725." width="460" height="370" loading="lazy">

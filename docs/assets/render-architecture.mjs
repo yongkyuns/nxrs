@@ -728,14 +728,14 @@ function logDataflow(p) {
 
 function blinkyArchitecture(p) {
   return guideFigure(p, 'Blinky thread and device boundaries',
-    'The LED worker owns the LED and sends ordered typed events through a six-slot inbox to the application thread, which waits on events or its one-second deadline and logs the result. Host selection binds the LED HAL to a mock. Native profiles bind the same API to NuttX USERLED, which uses the board configuration for the specific device.', 542, `
+    'The LED worker owns the LED and sends ordered typed events through a six-slot inbox to the application thread, which waits for a queued LED event or its one-second deadline and dispatches both as typed events. Host selection binds the LED HAL to a mock. Native profiles bind the same API to NuttX USERLED, which uses the board configuration for the specific device.', 542, `
   ${panel({id:'worker',x:18,y:18,w:216,h:76,title:'LED worker',lines:['Owns LED · 4 KiB'],accent:p.blue})}
   ${panel({id:'inbox',x:286,y:18,w:216,h:76,title:'Bounded inbox',lines:['6 typed events'],accent:p.blue})}
   ${edge('worker','inbox','M234 56 H284')}
   ${edge('worker','hal','M126 94 V122')}
   ${edge('inbox','main','M394 94 V122')}
   ${panel({id:'hal',x:18,y:124,w:216,h:76,title:'LED HAL',lines:['open() · set()']})}
-  ${panel({id:'main',x:286,y:124,w:216,h:76,title:'App thread',lines:['Wait · deadline'],accent:p.blue})}
+  ${panel({id:'main',x:286,y:124,w:216,h:76,title:'App event loop',lines:['LED or timer'],accent:p.blue})}
   ${panel({id:'selection',x:18,y:230,w:216,h:76,title:'Build selection',lines:['Mock or profile'],accent:p.orange})}
   ${edge('selection','hal','M126 230 V202',true)}
   ${edge('main','logging','M394 200 V228')}
@@ -754,7 +754,7 @@ function blinkyTiming(p) {
   const start = 128, step = 66, end = start + 6 * step;
   const ticks = Array.from({length:7}, (_, i) => start + i * step);
   return guideFigure(p, 'Nominal Blinky timing',
-    'At nominal half-second intervals the worker alternates LED on and off, sending six events. The application waits between events and handles independent timer deadlines at about one and two seconds. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.', 300, `
+    'At nominal half-second intervals the worker alternates LED on and off, sending six events. The same blocking wait returns LED transitions or timer events at about one and two seconds. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.', 300, `
   ${ticks.map((x,i) => `<path d="M${x} 38 V268" stroke="${p.groupBorder}" stroke-dasharray="3 5"/><text x="${x}" y="26" text-anchor="middle" class="edge-label">${i/2} s</text>`).join('')}
   <text x="20" y="70" class="label" font-size="19">LED</text>
   <text x="115" y="55" text-anchor="end" class="edge-label">On</text>
@@ -763,11 +763,12 @@ function blinkyTiming(p) {
   <text x="20" y="130" class="label" font-size="19">LED event</text>
   <path d="M${start} 124 H${end}" stroke="${p.groupBorder}" stroke-width="2"/>
   ${ticks.slice(0,6).map(x => `<circle cx="${x}" cy="124" r="5" fill="${p.blue}"/>`).join('')}
-  <text x="20" y="190" class="label" font-size="19">Timer</text>
+  <text x="20" y="190" class="label" font-size="17">Timer event</text>
   <path d="M${start} 184 H${end}" stroke="${p.groupBorder}" stroke-width="2"/>
   ${[ticks[2],ticks[4]].map(x => `<path d="M${x} 176 l8 8 -8 8 -8 -8Z" fill="${p.orange}"/>`).join('')}
   <text x="20" y="246" class="label" font-size="19">App thread</text>
-  ${ticks.slice(0,6).map((x,i) => `<rect x="${x+8}" y="226" width="${step-16}" height="22" rx="4" fill="${p.groupBorder}"/><rect x="${x-4}" y="226" width="8" height="22" rx="2" fill="${p.blue}"/>`).join('')}
+  ${ticks.slice(0,6).map((x,i) => `<rect x="${x+12}" y="226" width="${step-20}" height="22" rx="4" fill="${p.groupBorder}"/><rect x="${x-4}" y="226" width="8" height="22" rx="2" fill="${p.blue}"/>`).join('')}
+  ${[ticks[2],ticks[4]].map(x => `<rect x="${x+4}" y="226" width="7" height="22" rx="2" fill="${p.orange}"/>`).join('')}
   <rect x="${end-4}" y="226" width="8" height="22" rx="2" fill="${p.orange}"/>
   <text x="${start}" y="279" text-anchor="start" class="edge-label">Handle event</text>
   <text x="326" y="279" text-anchor="middle" class="edge-label">Blocking waits</text>

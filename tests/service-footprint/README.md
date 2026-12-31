@@ -102,7 +102,7 @@ guarantees.
 
 ## Blinky size comparison
 
-The [Blinky tutorial](../../website/guide/blinky.md#8-measure-the-firmware-footprint) uses `blinky.c` as a matched native NuttX control. From the repository root with the documented ESP32-S3 tools active, build the Rust example into a disposable tree. Save its unpadded image and ELF size, then build the C control using the verified same configuration:
+The [Blinky tutorial](../../website/guide/blinky.md#8-measure-the-firmware-footprint) uses `blinky.c` as a matched native NuttX control. The commands below measure the selected checkout. Published byte counts apply to the [recorded source revision](../../docs/assets/std-overhead/wroom.json) and matched size-optimized builds. From the repository root with the documented ESP32-S3 tools active, build the Rust example into a disposable tree. Save its unpadded image and ELF size, then build the C control using the verified same configuration:
 
 ```sh
 cargo nxrs build --manifest-path website/examples/blinky/Cargo.toml \

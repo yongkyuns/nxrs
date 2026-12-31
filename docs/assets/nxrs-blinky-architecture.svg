@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="520" height="542" viewBox="0 0 520 542" role="img" aria-labelledby="title description">
   <title id="title">Blinky thread and device boundaries</title>
-  <desc id="description">The LED worker owns the LED and sends ordered typed events through a six-slot inbox to the application thread, which waits on events or its one-second deadline and logs the result. Host selection binds the LED HAL to a mock. Native profiles bind the same API to NuttX USERLED, which uses the board configuration for the specific device.</desc>
+  <desc id="description">The LED worker owns the LED and sends ordered typed events through a six-slot inbox to the application thread, which waits for a queued LED event or its one-second deadline and dispatches both as typed events. Host selection binds the LED HAL to a mock. Native profiles bind the same API to NuttX USERLED, which uses the board configuration for the specific device.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -49,8 +49,8 @@
   <g id="node-main" data-panel="true">
     <rect x="286" y="124" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>
     <rect x="301" y="144" width="4" height="36" rx="2" fill="var(--blue)"/>
-    <text x="394" y="156" text-anchor="middle" class="label" font-size="22">App thread</text>
-    <text x="394" y="183" text-anchor="middle" class="subtitle">Wait · deadline</text>
+    <text x="394" y="156" text-anchor="middle" class="label" font-size="22">App event loop</text>
+    <text x="394" y="183" text-anchor="middle" class="subtitle">LED or timer</text>
   </g>
   <g id="node-selection" data-panel="true">
     <rect x="18" y="230" width="216" height="76" rx="15" class="card" filter="url(#shadow)"/>

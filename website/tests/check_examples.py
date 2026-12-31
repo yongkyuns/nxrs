@@ -88,7 +88,8 @@ def blinky_sources() -> tuple[str, str]:
     minimal = block('blinky.md', 'blinky-minimal-source', 'rust')
     if minimal != (reference / 'examples/minimal.rs').read_text():
         raise ValueError('Blinky minimal tutorial differs from the checked-in application')
-    if checked != published or source != (reference / 'src/main.rs').read_text():
+    executable = (reference / 'src/main.rs').read_text().split('#[cfg(test)]', 1)[0].rstrip() + '\n'
+    if checked != published or source != executable:
         raise ValueError('Blinky tutorial differs from the checked-in application')
     return manifest, source
 
@@ -219,6 +220,10 @@ def main() -> None:
                        for p in plan['deployment']['providers']):
                 raise RuntimeError(f'Blinky: {profile} must use the native LED driver')
         report['checks'].append('cargo-new Blinky minimal and concurrent host mock, QEMU and board profile selection')
+        (blinky / 'src/main.rs').write_text((ROOT / 'website/examples/blinky/src/main.rs').read_text())
+        run(['cargo', 'test', '--locked', '--offline'], blinky,
+            dict(env, NXRS_PLATFORM='mock', NXRS_SDK_ROOT=str(ROOT)))
+        report['checks'].append('Blinky single-wait timer and disconnection tests')
 
     env = environment()
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',
