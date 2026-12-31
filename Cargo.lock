@@ -4441,6 +4441,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "timer-smp"
+version = "0.1.0"
+dependencies = [
+ "messaging",
+ "timer",
+]
+
+[[package]]
 name = "tinystr"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

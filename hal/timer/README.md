@@ -17,7 +17,7 @@ come from the owning device HAL.
 ## Providers
 
 - NuttX uses POSIX timers with `SIGEV_THREAD` and a single LPWORK kernel
-  worker. The profile requires single-core flat build, enabled POSIX timers, and
+  worker. The profile requires a flat build, enabled POSIX timers, and
   `SIG_EVTHREAD`, `SCHED_LPWORK`, `SCHED_LPNTHREADS=1` with
   `SIG_EVTHREAD_HPWORK` disabled. A product already running LPWORK reuses it.
   Each timer allocates its callback state and native timer at creation,
@@ -28,8 +28,9 @@ come from the owning device HAL.
 
 NuttX retirement first disarms the watchdog and synchronously cancels queued
 work. The configured single worker is required for the callback lifetime
-barrier. SMP admission is pending synchronization of NuttX
-`SIGEV_THREAD` notification fields between the watchdog and work queue. Rust retains callback storage through successful native deletion;
+barrier. NuttX patch 0261 synchronizes the `SIGEV_THREAD` function and value
+between the publishing context and the worker on SMP. Rust retains callback
+storage through successful native deletion;
 an uncertain retirement disables callback execution and retains storage.
 Cancellation and destruction may wait for an executing callback, so callbacks must have bounded execution and must not cancel their own timer. The retained handle is task-local
 and cannot be sent to the callback.
@@ -38,5 +39,8 @@ The Blinky tutorial exercises callback delivery and successive
 start/cancel lifetimes in WROOM QEMU. With a temporary stack-coloration
 overlay, five complete runs returned to the same task list. The shared
 LPWORK stack reserved 2,048 bytes and reached 640 of 1,776 usable bytes.
-Host tests exercise cancellation, one-shot delivery and invalid periods.
-Physical latency and stack high-water require board qualification.
+The [SMP qualification](../../tests/nuttx-std/timer-smp/README.md) exercises
+active callback cancellation across two cores, along with concurrent
+publication of native notification pairs. Host tests exercise cancellation,
+one-shot delivery and invalid periods. Physical latency and stack high-water
+require board qualification.

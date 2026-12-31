@@ -1,0 +1,6 @@
+# Qualify the shared NuttX timer work queue with distinct owner and worker CPUs.
+extends = "wroom-blinky"
+cpus = 2
+
+[kconfig.values]
+SMP = true
