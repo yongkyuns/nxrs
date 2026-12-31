@@ -17,7 +17,7 @@ libc = { version = "=0.2.191", default-features = false }
 nxrs-allocation-probe = { path = "../../allocation-probe" }
 log = "0.4"
 logging = { path = "../../../service/logging", features = ["telemetry"] }
-os = { path = "../../../os", features = ["probe"] }
+execution = { path = "../../../hal/execution", features = ["probe"] }
 syslog = { path = "../../../hal/syslog" }
 text = { path = "../../../shared/text" }
 telemetry = { path = "../../../service/telemetry" }

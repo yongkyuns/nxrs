@@ -207,12 +207,12 @@ kind = "abi"
 reason = "NuttX builtin and waitpid ABI and native credential paths; Rust owns the task lifecycle."
 
 [[bridge]]
-path = "os/src/platform/nuttx/ffi/memory.c"
+path = "hal/execution/src/platform/nuttx/ffi/memory.c"
 kind = "abi"
 reason = "NuttX kernel and user allocation and heap-membership APIs. Rust owns placement validation, initialization and lifetime."
 
 [[bridge]]
-path = "os/src/platform/nuttx/ffi/resources.c"
+path = "hal/execution/src/platform/nuttx/ffi/resources.c"
 kind = "abi"
 reason = "Optional observations of target mallinfo, caller stack coloration and extended UP scheduler runtime. Native layouts remain private; Rust owns validation and report timing. No worker, allocation hook or retained state."
 
@@ -287,12 +287,12 @@ kind = "abi"
 reason = "Default quiescence admission for drivers without a qualified barrier."
 
 [[bridge]]
-path = "os/src/platform/nuttx/ffi/chips/esp32s3/vector.c"
+path = "hal/execution/src/platform/nuttx/ffi/chips/esp32s3/vector.c"
 kind = "abi"
 reason = "ESP32-S3 Xtensa cop_ai state and context-save ABI for numerical execution."
 
 [[bridge]]
-path = "os/src/platform/nuttx/ffi/chips/unbound/vector.c"
+path = "hal/execution/src/platform/nuttx/ffi/chips/unbound/vector.c"
 kind = "abi"
 reason = "Default compute context on NuttX targets without a numerical coprocessor hook."
 

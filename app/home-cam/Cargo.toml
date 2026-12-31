@@ -6,7 +6,7 @@ edition.workspace = true
 [dependencies]
 connectivity = { path = "../../service/connectivity" }
 console = { path = "../../hal/console" }
-os = { path = "../../os" }
+execution = { path = "../../hal/execution" }
 ssh = { path = "../../shared/ssh" }
 detector = { path = "../../hal/detector" }
 enrollment = { path = "../../shared/enrollment" }

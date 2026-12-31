@@ -22,15 +22,12 @@ class DeploymentTests(unittest.TestCase):
         self.app = self.root / "app/demo/Cargo.toml"
         self.app.parent.mkdir(parents=True)
         self.app.write_text('[package]\nname="demo"\n[dependencies]\nimu={path="../../hal/imu"}\n')
-        os_capabilities = {'execution', 'time'}
-        for capability in PLATFORM.CAPABILITIES - os_capabilities:
+        for capability in PLATFORM.CAPABILITIES:
             directory = self.root / "hal" / capability
             directory.mkdir(parents=True)
             (directory / "Cargo.toml").write_text(
                 f'[package]\nname="{capability}"\n[package.metadata.nxrs]\n'
                 'platforms=["mock","linux","macos","windows","nuttx"]\n')
-        (self.root / 'os').mkdir()
-        (self.root / 'os/Cargo.toml').write_text('[package]\nname="os"\n[package.metadata.nxrs]\nplatforms=["nuttx"]\n')
         self.directory = self.root / "tests/profiles"
         self.directory.mkdir(parents=True)
         self.profile('mock', 'execution="any"\n[hal]\nimu="mock"\ngnss="mock"\n')
@@ -148,8 +145,7 @@ class DeploymentTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     PLATFORM.validate_target(profile, wrong)
 
-    def test_syslog_and_os_own_independent_native_admissions(self):
-        manifest = self.root / "os/Cargo.toml"
+    def test_native_admissions_have_independent_hal_owners(self):
         self.profile('logging', '[hal]\nsyslog="nuttx"\n')
         profile = PLATFORM.resolve('logging', self.root)
         selection = CHECK.validate(self.app, 'logging', 'nuttx', root=self.root)
@@ -157,14 +153,14 @@ class DeploymentTests(unittest.TestCase):
             {'capability': 'syslog', 'implementation': 'nuttx', 'package': 'syslog'}])
         for capability in ('syslog', 'time', 'execution'):
             lines = PLATFORM.cargo_output(profile, capability, 'nuttx', self.root)
-            provider = self.root / 'hal/syslog/Cargo.toml' if capability == 'syslog' else manifest
-            self.assertIn(f'cargo:rerun-if-changed={provider}', lines)
+            manifest = self.root / 'hal' / capability / 'Cargo.toml'
+            self.assertIn(f'cargo:rerun-if-changed={manifest}', lines)
             cfgs = [line for line in lines if line.startswith('cargo:rustc-cfg=')]
             self.assertEqual(cfgs, ['cargo:rustc-cfg=platform="nuttx"'] if capability == 'syslog' else [])
         self.profile('clock', '[hal]\ntime="nuttx"\n')
-        old = self.root / 'hal/time'
-        old.mkdir()
-        (old / 'Cargo.toml').write_bytes(manifest.read_bytes())
+        duplicate = self.root / 'shared/time'
+        duplicate.mkdir(parents=True)
+        (duplicate / 'Cargo.toml').write_bytes((self.root / 'hal/time/Cargo.toml').read_bytes())
         with self.assertRaisesRegex(ValueError, 'duplicate provider package'):
             PLATFORM.resolve('clock', self.root)
 
@@ -206,6 +202,15 @@ class DeploymentTests(unittest.TestCase):
             self.app.write_text('[package]\nname="demo"\n[dependencies]\n' + declaration + '\n')
             with self.assertRaisesRegex(ValueError, 'selects'):
                 CHECK.validate(self.app, 'mock', 'linux', root=self.root)
+
+    def test_intrinsic_storage_hal_needs_no_profile_binding(self):
+        storage = self.root / 'hal/storage'
+        storage.mkdir()
+        (storage / 'Cargo.toml').write_text('[package]\nname="storage"\n')
+        self.app.write_text('[package]\nname="demo"\n[dependencies]\n'
+                            'storage={path="../../hal/storage"}\n')
+        selection = CHECK.validate(self.app, 'mock', 'linux', root=self.root)
+        self.assertNotIn('storage', {p['capability'] for p in selection['providers']})
 
     def test_nested_app_uses_enclosing_workspace(self):
         app = self.root / 'tests/probe/rust/Cargo.toml'

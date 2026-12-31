@@ -18,7 +18,7 @@ on:
       - 'platform/**/profiles/**'
       - 'tools/build-support/**'
       - 'hal/console/**'
-      - 'os/**'
+      - 'hal/execution/**'
       - 'tests/profiles/esp32s3-camera*.toml'
       - 'tools/build-nuttx-std-app.sh'
       - 'vendor/microflow/**'
@@ -101,9 +101,9 @@ jobs:
             cat "$RUNNER_TEMP/wire-deps"
             exit 1
           fi
-          cargo test --locked -p firmware-update -p detector -p person-detection -p media-stream -p home-cam -p audio -p nxrs-std-stream -p console -p os \
+          cargo test --locked -p firmware-update -p detector -p person-detection -p media-stream -p home-cam -p audio -p nxrs-std-stream -p console -p execution \
             --features detector/pico-model,detector/person-model,nxrs-std-stream/probe
-          cargo clippy --locked -p detector -p person-detection -p media-stream -p home-cam -p audio -p nxrs-std-stream -p console -p os \
+          cargo clippy --locked -p detector -p person-detection -p media-stream -p home-cam -p audio -p nxrs-std-stream -p console -p execution \
             --all-targets --features detector/pico-model,detector/person-model,nxrs-std-stream/probe -- -D warnings
       - name: Native SDK ownership with AddressSanitizer
         run: python3 tests/detection/check_pico_asan.py

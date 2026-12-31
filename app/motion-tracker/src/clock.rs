@@ -2,7 +2,7 @@ use gnss::{aiding::TimeAid, PpsTime};
 use logging::log;
 use navigation::observations::{Measurement, Observation};
 use std::time::{Duration, Instant, UNIX_EPOCH};
-use os::clock::Control;
+use time::Control;
 
 mod controller;
 
@@ -55,9 +55,9 @@ impl GnssSource {
 pub(super) struct Clock<C>(Controller<C, 1>);
 
 pub(super) fn open() -> Option<Clock<impl Control>> {
-    let control = match os::clock::open() {
+    let control = match time::open() {
         Ok(control) => control,
-        Err(os::clock::Error::Unsupported) => return None,
+        Err(time::Error::Unsupported) => return None,
         Err(error) => {
             log::warn!("motion-tracker UTC clock unavailable: {error:?}");
             return None;
@@ -123,7 +123,7 @@ impl<C: Control> Clock<C> {
         });
     }
 
-    pub fn stop(&mut self) -> Result<(), os::clock::Error> {
+    pub fn stop(&mut self) -> Result<(), time::Error> {
         self.0.suspend()
     }
 }
@@ -181,22 +181,22 @@ mod tests {
     struct UnavailableControl;
 
     impl Control for UnavailableControl {
-        fn capabilities(&self) -> os::clock::Capabilities {
-            os::clock::Capabilities {
+        fn capabilities(&self) -> time::Capabilities {
+            time::Capabilities {
                 slew_rate_ppm: None,
             }
         }
 
-        fn set(&mut self, _: std::time::SystemTime) -> Result<(), os::clock::Error> {
-            Err(os::clock::Error::Unsupported)
+        fn set(&mut self, _: std::time::SystemTime) -> Result<(), time::Error> {
+            Err(time::Error::Unsupported)
         }
 
-        fn replace_adjustment(&mut self, _: i64) -> Result<i64, os::clock::Error> {
-            Err(os::clock::Error::Unsupported)
+        fn replace_adjustment(&mut self, _: i64) -> Result<i64, time::Error> {
+            Err(time::Error::Unsupported)
         }
 
-        fn pending_adjustment(&mut self) -> Result<i64, os::clock::Error> {
-            Err(os::clock::Error::Unsupported)
+        fn pending_adjustment(&mut self) -> Result<i64, time::Error> {
+            Err(time::Error::Unsupported)
         }
     }
 

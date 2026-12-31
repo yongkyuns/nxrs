@@ -8,7 +8,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-os = { path = "../../../os" }
+time = { path = "../../../hal/time" }
 
 [package.metadata.nxrs]
 qualification-only = true

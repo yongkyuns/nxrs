@@ -91,16 +91,13 @@ pub fn validate(root: &Path, path: &Path, profile: &Profile, os: &str) -> Result
             })?;
             let hal_package = target.strip_prefix(&hal).ok();
             if let Some(relative) = hal_package {
-                let name = relative.to_str().ok_or("invalid HAL dependency path")?;
-                if relative.components().count() != 1
-                    || (!CAPABILITIES.contains(&name) && name != "common")
-                {
+                if relative.components().count() != 1 || !target.join("Cargo.toml").is_file() {
                     return Err(format!(
                         "application dependency {alias} selects a concrete HAL implementation"
                     ));
                 }
             }
-            let native_support = target == hal.with_file_name("os") || target
+            let native_support = target
                 .strip_prefix(hal.with_file_name("shared"))
                 .ok()
                 .is_some_and(|relative| {

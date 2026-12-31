@@ -71,7 +71,7 @@ fn reply(id: u32, result: Result<Change, ControlError>) -> [u8; 7] {
     bytes[6] = match result {
         Ok(_) => 0,
         Err(ControlError::Invalid) => 1,
-        Err(ControlError::Clock(os::clock::Error::Unsupported)) => 2,
+        Err(ControlError::Clock(time::Error::Unsupported)) => 2,
         Err(ControlError::Clock(_)) => 3,
         Err(ControlError::StalePeer) => 4,
     };
@@ -170,7 +170,7 @@ impl<'a, L: Listener> WatchPeer<'a, L> {
         wall: SystemTime,
         alerts: &mut Alerts,
         storage: Option<&mut Storage>,
-        set_clock: impl FnMut(SystemTime) -> Result<(), os::clock::Error>,
+        set_clock: impl FnMut(SystemTime) -> Result<(), time::Error>,
     ) -> bool {
         self.observe(alerts);
         let ready = self.pairing.take_ready();
@@ -358,7 +358,7 @@ mod tests {
             [1, 0x80, 0x78, 0x56, 0x34, 0x12, 0]
         );
         assert_eq!(
-            reply(1, Err(ControlError::Clock(os::clock::Error::Unsupported)))[6],
+            reply(1, Err(ControlError::Clock(time::Error::Unsupported)))[6],
             2
         );
         assert_eq!(

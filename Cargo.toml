@@ -30,7 +30,6 @@ members = [
     "driver/ubx",
     "driver/sim7080",
     "driver/linux/gio",
-    "os",
     "tests/nuttx/support",
     "tests/allocation-probe",
     "tests/microduck-pil",
@@ -81,7 +80,9 @@ members = [
     "tests/rtos-bench/rust",
 ]
 default-members = [
-    "os",
+    "hal/time",
+    "hal/execution",
+    "hal/storage",
     "platform/device",
     "app/std-demo",
     "app/ao-stress",

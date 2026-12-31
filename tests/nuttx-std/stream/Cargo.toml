@@ -9,7 +9,7 @@ probe = ["detector/probe", "tls/probe"]
 [dependencies]
 connectivity = { path = "../../../service/connectivity" }
 console = { path = "../../../hal/console" }
-os = { path = "../../../os" }
+execution = { path = "../../../hal/execution" }
 enrollment = { path = "../../../shared/enrollment" }
 settings = { path = "../../../hal/settings" }
 boot = { path = "../../../hal/boot" }

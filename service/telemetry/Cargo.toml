@@ -6,11 +6,11 @@ edition.workspace = true
 [features]
 default = []
 queued-logs = ["dep:messaging"]
-persistent-logs = ["dep:os"]
+persistent-logs = ["dep:storage"]
 collector-tls = ["dep:tls", "dep:log"]
 
 [dependencies]
-os = { path = "../../os", optional = true }
+storage = { path = "../../hal/storage", optional = true }
 messaging = { path = "../../shared/messaging", features = ["channels"], optional = true }
 tls = { path = "../../shared/tls", optional = true }
 log = { version = "0.4", optional = true }

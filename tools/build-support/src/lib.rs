@@ -199,8 +199,8 @@ pub fn configure_capability() -> Result<String> {
         "CARGO_CFG_HAL_PROVIDER",
         "CARGO_CFG_PLATFORM",
         "CARGO_CFG_OS_SUPPORT",
-        "CARGO_CFG_OS_CLOCK_SLEW",
-        "CARGO_CFG_OS_CLOCK_AVAILABLE",
+        "CARGO_CFG_CLOCK_SLEW",
+        "CARGO_CFG_CLOCK_AVAILABLE",
     ] {
         if env::var_os(name).is_some() {
             return Err("Select one NXRS_PLATFORM, not hand-written platform cfg flags".into());
@@ -209,34 +209,22 @@ pub fn configure_capability() -> Result<String> {
     let directory =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("missing Cargo manifest directory")?);
     let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
-    if package == "os" {
-        println!("cargo:rustc-check-cfg=cfg(os_support, values(\"execution\", \"time\"))");
-        println!("cargo:rustc-check-cfg=cfg(os_clock_slew)");
-        println!("cargo:rustc-check-cfg=cfg(os_clock_available)");
+    if package == "time" {
+        println!("cargo:rustc-check-cfg=cfg(clock_slew)");
+        println!("cargo:rustc-check-cfg=cfg(clock_available)");
     }
     let Some((root, profile)) = selected_profile(&directory)? else {
         return Ok("none".into());
     };
-    let capabilities = profile::package_capabilities(&package)?;
-    let os = env::var("CARGO_CFG_TARGET_OS").map_err(|e| e.to_string())?;
-    let mut directives = std::collections::BTreeSet::new();
-    let mut binding = "none";
-    for capability in capabilities {
-        let selected = profile.binding(capability);
-        for line in profile.cargo_output(&root, capability, &os)? {
-            directives.insert(line);
-        }
-        if selected != "none" {
-            binding = selected;
-            if package == "os" {
-                println!("cargo:rustc-cfg=os_support=\"{capability}\"");
-            }
-        }
+    if !profile::CAPABILITIES.contains(&package.as_str()) {
+        return Err(format!("unknown capability package: {package}"));
     }
-    for line in directives {
+    let os = env::var("CARGO_CFG_TARGET_OS").map_err(|e| e.to_string())?;
+    let binding = profile.binding(&package);
+    for line in profile.cargo_output(&root, &package, &os)? {
         println!("{line}");
     }
-    let clock = package == "os" && profile.binding("time") == "nuttx";
+    let clock = package == "time" && binding == "nuttx";
     let ramlog = package == "syslog" && binding == "nuttx";
     if clock || ramlog {
         let target = env::var("TARGET").map_err(|e| e.to_string())?;
@@ -252,9 +240,7 @@ pub fn configure_capability() -> Result<String> {
     if binding == "simulation" {
         write_simulation_config(&profile, &out)?;
     }
-    if ["macos", "linux", "nuttx"].contains(&binding)
-        && (package != "os" || profile.binding("execution") == "nuttx")
-    {
+    if ["macos", "linux", "nuttx"].contains(&binding) {
         let target = env::var("TARGET").map_err(|e| e.to_string())?;
         for line in native::build(&directory, &os, &target, &out)? {
             println!("{line}")

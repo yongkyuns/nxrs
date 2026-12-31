@@ -2,10 +2,10 @@ name: Microduck controller and CoreS3 build
 
 on:
   pull_request:
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'os/**', 'hal/console/**', 'hal/ble/**', 'shared/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/esp32s3-qemu-microduck-dynamixel.toml', 'tests/profiles/esp32s3-devkit-qemu.toml', '.github/actions/esp32s3-qemu-tools/**', 'tools/install-qemu-tools.sh', 'tests/profiles/*.overlay.toml', 'platform/nuttx/esp32s3/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'shared/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/esp32s3-qemu-microduck-dynamixel.toml', 'tests/profiles/esp32s3-devkit-qemu.toml', '.github/actions/esp32s3-qemu-tools/**', 'tools/install-qemu-tools.sh', 'tests/profiles/*.overlay.toml', 'platform/nuttx/esp32s3/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   push:
     branches: [main]
-    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'os/**', 'hal/console/**', 'hal/ble/**', 'shared/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/esp32s3-qemu-microduck-dynamixel.toml', 'tests/profiles/esp32s3-devkit-qemu.toml', '.github/actions/esp32s3-qemu-tools/**', 'tools/install-qemu-tools.sh', 'tests/profiles/*.overlay.toml', 'platform/nuttx/esp32s3/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
+    paths: ['app/microduck/**', 'driver/dynamixel/**', 'driver/feetech/**', 'tools/microduck/**', 'hal/execution/**', 'hal/console/**', 'hal/ble/**', 'shared/tls/**', 'service/connectivity/**', 'tests/host/*console*', 'tests/microduck-*/**', 'tests/profiles/m5stack-cores3-microduck-*.toml', 'tests/profiles/esp32s3-qemu-microduck-dynamixel.toml', 'tests/profiles/esp32s3-devkit-qemu.toml', '.github/actions/esp32s3-qemu-tools/**', 'tools/install-qemu-tools.sh', 'tests/profiles/*.overlay.toml', 'platform/nuttx/esp32s3/cores3/**', 'tools/build/**', 'tools/build-support/**', 'upstream/**', 'external/nuttx', 'external/nuttx-apps', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/microduck.yml']
   workflow_dispatch:
 
 permissions:
@@ -53,12 +53,12 @@ jobs:
       - name: Check behavior, native values and allocation
         run: |
           cargo test --locked -p microduck -p dynamixel -p feetech
-          cargo test --locked -p os --features probe
+          cargo test --locked -p execution --features probe
           cargo test --locked --release -p microduck --features probe --test memory_qualification
           cargo test --locked --release -p nxrs-microduck-pil
           cargo test --locked -p console
-          cargo fmt --check -p feetech -p nxrs-microduck-dynamixel -p microduck -p nxrs-microduck-pil -p os -p console
-          cargo clippy --locked -p feetech -p microduck -p nxrs-microduck-pil -p os -p console --all-targets --features probe -- -D warnings
+          cargo fmt --check -p feetech -p nxrs-microduck-dynamixel -p microduck -p nxrs-microduck-pil -p execution -p console
+          cargo clippy --locked -p feetech -p microduck -p nxrs-microduck-pil -p execution -p console --all-targets --features probe -- -D warnings
           python -m unittest discover -s tests/host -p test_console_binary.py
           python -m unittest discover -s tests/host -p test_console_output.py
           python -m unittest discover -s tests/host -p test_platform_profiles.py

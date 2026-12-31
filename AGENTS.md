@@ -135,11 +135,11 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   Use Rust std for ordinary OS operations. Independent timer notifications
   belong to the timer HAL; messaging carries timer events like other events.
   New OS-specific capability implementations belong at the owning HAL/driver
-  boundary. The existing `os/` package is
-  reserved for its established OS operations and must not become a separate
-  provider layer for new capabilities. Existing profile bindings admit clock
-  control and scheduling independently. Native system logging belongs in
-  `hal/syslog`; the logging service exposes system-log access. TLS
+  boundary. System clock control and calling-thread execution support belong in `hal/time`
+  and `hal/execution`, with independent profile bindings. Mounted filesystem
+  capacity belongs in `hal/storage`; it uses the compiled target OS because a
+  standard filesystem path identifies the volume. Native system logging belongs
+  in `hal/syslog`; the logging service exposes system-log access. TLS
   and SSH remain shared protocol libraries. Media recording uses ordinary Rust files in
   `service/media-recording`, independent of a hardware binding.
   Shared Rust behavior belongs in ordinary modules outside `src/platform/`;
@@ -262,7 +262,7 @@ portability, dependency, native-boundary and lifecycle coverage. The OS/provider
   platform/provider flags or inspect platform identity. Supply explicit resource
   configuration and provider-reported capabilities instead. Use Rust's
   `target_os` only at OS module/factory boundaries; profiles enable capabilities
-  and select explicit simulation or qualification fixtures. HALs use one
+  and select explicit simulation or qualification fixtures. Profile-selected HALs use one
   internal `platform` value at their module boundary. It names the exact
   validated binding (`nuttx`, `linux`, `macos`, `windows`, `mock` or `simulation`),
   with no selector for unbound capabilities; do not collapse OS names to `hardware`.

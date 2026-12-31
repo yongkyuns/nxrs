@@ -1,6 +1,6 @@
 //! Compare equal rendered records through native and Rust formatting.
 use super::{ALLOCATOR, ITERATIONS, STACK, check_native_requests, drain, native_requests};
-use os::execution::probe::snapshot;
+use execution::probe::snapshot;
 use std::hint::black_box;
 use std::io::Read;
 use std::thread;

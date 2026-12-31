@@ -3,8 +3,8 @@
 
 mod profile;
 
+use execution::probe::{self, Heap, Snapshot};
 use microduck::{Command, Controller, Sensors, CONTROL_HZ, JOINT_COUNT, MODEL_BYTES, MODEL_MACS};
-use os::execution::probe::{self, Heap, Snapshot};
 use profile::{next_release, Timing, PERIOD};
 use std::io::{self, Write};
 use std::mem::size_of;
@@ -90,7 +90,7 @@ fn heap_report(output: &mut impl Write, phase: &str, arena: &str, heap: &Heap) -
 fn resource_report_to(
     output: &mut impl Write,
     phase: &str,
-    sample: &Result<Snapshot, os::execution::Error>,
+    sample: &Result<Snapshot, execution::Error>,
 ) -> io::Result<()> {
     match sample {
         Ok(sample) => {
@@ -115,7 +115,7 @@ fn resource_report_to(
     }
 }
 
-fn resource_report(phase: &str, sample: &Result<Snapshot, os::execution::Error>) {
+fn resource_report(phase: &str, sample: &Result<Snapshot, execution::Error>) {
     let _ = resource_report_to(&mut io::stdout().lock(), phase, sample);
 }
 
@@ -215,8 +215,8 @@ fn run(options: Options) -> Result<(), &'static str> {
 
 fn report(
     m: &Measurements,
-    before: &Result<Snapshot, os::execution::Error>,
-    after: &Result<Snapshot, os::execution::Error>,
+    before: &Result<Snapshot, execution::Error>,
+    after: &Result<Snapshot, execution::Error>,
     elapsed: Duration,
     paced: bool,
     checksum: f32,

@@ -286,9 +286,11 @@ def compiled_artifacts(records, target_artifacts):
             paths[extension[1:]] = matches[0]
         assert paths['rlib'].with_suffix('.rmeta') == paths['rmeta'], f'unpaired {name} metadata'
         return dict(record=record, **paths)
+    direct_libc = any(m['target']['name'] in ('time', 'execution', 'storage', 'syslog')
+                      for m in artifacts)
     for name in ('core', 'compiler_builtins', 'libc'):
         matches = [m for m in artifacts if m['target']['name'] == name]
-        if name == 'libc' and any(m['target']['name'] == 'os' for m in artifacts):
+        if name == 'libc' and (direct_libc or len(matches) > 1):
             # The application and std must use the same prepared source. Cargo
             # can compile it separately with or without rustc-dep-of-std.
             assert all('libc-nuttx' in m['package_id'] for m in matches), 'OS libc must use the prepared SDK copy'
@@ -339,6 +341,24 @@ def artifact_self_test():
             alias = root / 'artifact-parent-alias'
             alias.symlink_to(target.parent, target_is_directory=True)
             assert compiled_artifacts(records, alias / target.name) == (artifacts, metadata)
+        prepared = copy.deepcopy(records)
+        std = next(r for r in prepared if r['package_id'] == 'libc')
+        std.update(package_id='path+file:///sdk/libc-nuttx#libc@0.2.191',
+                   features=['rustc-dep-of-std'])
+        direct_paths = [target / ('direct-libc' + suffix) for suffix in ('.rlib', '.rmeta')]
+        for path in direct_paths:
+            path.write_bytes(path.suffix.encode())
+        direct = dict(std, features=[], filenames=list(map(str, direct_paths)))
+        prepared.append(direct)
+        qualified, _ = compiled_artifacts(prepared, target)
+        assert qualified['libc']['record'] == std and qualified['os_libc']['record'] == direct
+        direct['package_id'] = 'registry+foreign#libc@0.2.191'
+        try:
+            compiled_artifacts(prepared, target)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError('accepted a foreign direct libc')
         foreign = root / 'foreign.rmeta'
         foreign.write_bytes(b'foreign metadata')
         for failure in ('missing', 'unpaired', 'foreign', 'duplicate'):

@@ -19,7 +19,7 @@ health = { path = "../../service/health", features = ["sources"] }
 messaging = { path = "../../shared/messaging" }
 ui = { path = "../../service/ui" }
 text = { path = "../../shared/text" }
-os = { path = "../../os" }
+time = { path = "../../hal/time" }
 connectivity = { path = "../../service/connectivity", default-features = false, features = ["ble-transfer"] }
 flash = { path = "../../hal/flash" }
 recording = { path = "../../service/recording" }

@@ -34,7 +34,7 @@ def sources():
     paths += sorted(HERE.glob("*.py")) + sorted((HERE / "src").rglob("*.rs"))
     controller = ROOT / "app/motion-tracker/src/clock/controller"
     paths += sorted(controller.glob("*.rs"))
-    hal = ROOT / "os"
+    hal = ROOT / "hal/time"
     paths += [hal / "Cargo.toml"]
     paths += sorted((hal / "src").rglob("*.rs"))
     paths += sorted((hal / "src").rglob("*.c"))
@@ -67,9 +67,9 @@ def validate(out, variant):
     graph = selection["dependency_resolution"]
     if graph.get("status") != "resolved":
         raise ValueError("the target dependency graph was not resolved")
-    has_time_hal = any(p.startswith("os v") for p in graph["packages"])
+    has_time_hal = any(p.startswith("time v0.1.0") for p in graph["packages"])
     if has_time_hal != (variant == "controller"):
-        raise ValueError("os does not match the selected software variant")
+        raise ValueError("hal/time does not match the selected software variant")
     names = ["nuttx/.config", "nuttx/nuttx", "nuttx/nuttx.bin", "resolved.config",
              "abi-report.json", "provenance.txt", "nuttx-patches.json",
              "nuttx-apps-patches.json", "std-patch.json", "std-source.json",

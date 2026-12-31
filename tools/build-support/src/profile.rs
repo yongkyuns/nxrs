@@ -42,30 +42,10 @@ pub const CAPABILITIES: &[&str] = &[
     "touch",
     "button",
 ];
-/// Independent product admissions owned by the one OS support package.
-pub const OS_CAPABILITIES: &[&str] = &["execution", "time"];
-
-pub(crate) fn package_capabilities(package: &str) -> Result<Vec<&str>> {
-    if package == "os" {
-        Ok(OS_CAPABILITIES.to_vec())
-    } else if CAPABILITIES.contains(&package) && !OS_CAPABILITIES.contains(&package) {
-        Ok(vec![package])
-    } else {
-        Err(format!("unknown capability package: {package}"))
-    }
-}
-
 /// Resolve a named provider without exposing its directory layout to profiles.
 pub(crate) fn capability_directory(root: &Path, capability: &str) -> Result<PathBuf> {
     let hal = root.join("hal").join(capability);
     let shared = root.join("shared").join(capability);
-    let os = root.join("os");
-    if OS_CAPABILITIES.contains(&capability) {
-        if hal.join("Cargo.toml").is_file() || shared.join("Cargo.toml").is_file() {
-            return Err(format!("duplicate provider package: {capability}"));
-        }
-        return Ok(os);
-    }
     if shared.join("Cargo.toml").is_file() {
         if hal.join("Cargo.toml").is_file() {
             return Err(format!("duplicate provider package: {capability}"));

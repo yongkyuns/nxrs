@@ -1,7 +1,7 @@
 //! Exercise the native syslog call and the production logger on NuttX.
 use log::LevelFilter;
 use nxrs_allocation_probe::Tracking;
-use os::execution::probe::snapshot;
+use execution::probe::snapshot;
 use syslog::Priority;
 use std::alloc::System;
 use std::io::{self, Read};

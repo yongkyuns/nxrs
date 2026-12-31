@@ -313,7 +313,7 @@ descriptor ownership](nuttx-device-access.md#descriptor-ownership).
 ## RTC, watchdog and raw NOR
 
 - Use `SystemTime::now()` for OS wall time and `Instant` for elapsed time.
-  [`os::clock::open()`](../os/docs/clock.md) acquires system-clock mutation controls.
+  [`time::open()`](../hal/time/README.md) acquires system-clock mutation controls.
   Profiles select `time = "nuttx"`. Software slew requires the repaired
   `CLOCK_TIMEKEEPING` and `CLOCK_ADJTIME` configuration.
 - `rtc::open()` accesses the hardware clock directly when an application needs

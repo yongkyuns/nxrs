@@ -431,7 +431,7 @@ fn start_sensors(
     archive: Option<ArchiveConfig>,
     logs: &mut Option<crate::diagnostics::Logs>,
     quiescent: &mut bool,
-) -> Result<StartedSensors<impl os::clock::Control>, Error> {
+) -> Result<StartedSensors<impl time::Control>, Error> {
     use imu::Device as _;
     let primary = device::imu();
     let secondary = device::imu::secondary();
@@ -472,8 +472,8 @@ fn start_sensors(
                     archive.directory,
                     archive.segment_bytes,
                     archive.upload,
-                    || match os::execution::configure_current(os::execution::Priority::Background) {
-                        Ok(()) | Err(os::execution::Error::Unsupported) => Ok(()),
+                    || match execution::configure_current(execution::Priority::Background) {
+                        Ok(()) | Err(execution::Error::Unsupported) => Ok(()),
                         Err(_) => Err(io::ErrorKind::Other.into()),
                     },
                     move |stream, now, rotated| {
@@ -784,9 +784,9 @@ fn track(
         // fixed priority. Acquisition and transport have their own deadlines.
         match screen
             .as_ref()
-            .map(|_| os::execution::configure_current(os::execution::Priority::Background))
+            .map(|_| execution::configure_current(execution::Priority::Background))
         {
-            None | Some(Ok(()) | Err(os::execution::Error::Unsupported)) => {}
+            None | Some(Ok(()) | Err(execution::Error::Unsupported)) => {}
             Some(Err(error)) => {
                 log::warn!("motion-tracker display disabled; priority setup: {error:?}");
                 screen = None;

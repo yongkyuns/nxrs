@@ -22,7 +22,7 @@ connectivity = { package = "connectivity", path = "../../service/connectivity", 
 tls = { package = "tls", path = "../../shared/tls" }
 microduck = { package = "microduck", path = "../../app/microduck", features = ["probe"] }
 console = { package = "console", path = "../../hal/console" }
-os = { path = "../../os", features = ["probe"] }
+execution = { path = "../../hal/execution", features = ["probe"] }
 
 [dev-dependencies]
 nxrs-allocation-probe = { path = "../allocation-probe" }

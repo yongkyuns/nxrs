@@ -22,6 +22,9 @@
       "title": "Capability APIs",
       "packages": [
         {"package": "led", "crate": "led", "path": "hal/led", "summary": "Synchronous LED controls, supported indices, and configured acquisition."},
+        {"package": "time", "crate": "time", "path": "hal/time", "summary": "Exclusive system wall-clock mutation and gradual correction."},
+        {"package": "execution", "crate": "execution", "path": "hal/execution", "summary": "Calling-thread scheduling, memory placement and resource observations."},
+        {"package": "storage", "crate": "storage", "path": "hal/storage", "summary": "Mounted filesystem capacity through native operating-system queries."},
         {"package": "syslog", "crate": "syslog", "path": "hal/syslog", "summary": "Bounded native diagnostic publication and exclusive system-log reading."},
         {"package": "timer", "crate": "timer", "path": "hal/timer", "summary": "One-shot and periodic task-context callbacks with joined cancellation."},
         {"package": "pulse", "crate": "pulse", "path": "hal/pulse", "summary": "Configured PWM output with bounded task-context GPIO observations and joined acquisition shutdown."},
@@ -68,7 +71,6 @@
         {"package": "radio-types", "crate": "radio_types", "path": "shared/radio-types", "summary": "Supporting radio request identities and bounded payload types."},
         {"package": "peripheral", "crate": "peripheral", "path": "driver/peripheral", "summary": "Synchronous IMU, GNSS and battery contracts shared by chip drivers and consumers."},
         {"package": "tls", "crate": "tls", "path": "shared/tls", "summary": "Device TLS identity, certificates, time leases, and connection ownership."},
-        {"package": "os", "crate": "os", "path": "os", "summary": "OS clock control, scheduling and memory placement."},
         {"package": "ssh", "crate": "ssh", "path": "shared/ssh", "summary": "Selected native SSH maintenance access."}
       ]
     },
