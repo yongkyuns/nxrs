@@ -2,7 +2,7 @@
 
 To run the same application on a different board, choose an application and target, such as `cargo nxrs build motion_tracker-cores3`. NXRS resolves the profile that supplies the board, drivers and named devices. Apply an overlay when you need a variation of an existing profile, such as a different device address or pin assignment.
 
-Start by [inspecting a profile](#inspect-a-profile-before-changing-it). To edit a native NuttX setting, go to [Configure NuttX](#configure-nuttx). The [firmware walkthrough](firmware.md) uses the same selection process in QEMU.
+Run the commands from the NXRS checkout unless a step specifies an application directory. Profile inspection uses the host build tool. Use the configuration prerequisites below and the [target tool setup](firmware.md#prepare-ubuntu) when building ESP32-S3 firmware. Start by [inspecting a profile](#inspect-a-profile-before-changing-it). To edit a native NuttX setting, go to [Configure NuttX](#configure-nuttx). The [firmware walkthrough](firmware.md) uses the same selection process in QEMU.
 
 ## Application and target are separate inputs
 
@@ -142,8 +142,7 @@ probe = true
 ```
 
 ```sh
-cargo nxrs config motion_tracker-cores3 \
-  --overlay tests/profiles/motion-tracker-probe.overlay.toml
+cargo nxrs config motion_tracker-cores3 --overlay tests/profiles/motion-tracker-probe.overlay.toml
 ```
 
 Set a feature to `false` in a later overlay to remove an earlier profile
@@ -490,10 +489,10 @@ the Rust devices.
    them. For example, `CONFIG_BOARD_LATE_INITIALIZE=y` enables
    `board_late_initialize()`, where NuttX can run setup that needs I/O or
    waits. [NuttX initialization hooks](https://nuttx.apache.org/docs/latest/reference/os/board.html)
-3. Build a native NSH image first. In a clean, separate NuttX checkout with
+3. Build a native NSH image first. Use a clean, separate NuttX checkout with
    the board changes applied, the matching apps checkout at `../apps`, and
-   the board's cross compiler, Kconfig and image tools installed, run the
-   following with the actual board and configuration names. Use `-m` in
+   the board's cross compiler, Kconfig and image tools installed. In Bash,
+   run the following with the actual board and configuration names. Use `-m` in
    place of `-l` on macOS. Enable the native resource settings in
    `make menuconfig` and use `make savedefconfig` to export defaults you
    want to keep in the BSP.

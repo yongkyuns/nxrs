@@ -2,7 +2,7 @@
 
 How can a pendant or ring capture voice on demand, preserve recordings offline and sync when the user allows it? Try the same Rust product owner that runs on Nordic firmware alongside a paired phone that receives and decodes audio.
 
-The real gesture recognizer, ordered-record admission, IMA ADPCM codec, clip commit and assistant reply policy execute in WebAssembly. Choose a prerecorded synthesized command or your live microphone. Both supply ordered 16 kHz PCM blocks to the same recorder. The phone displays a waveform from the received IMA blocks. The sample command has a controlled timer reply; live microphone input defaults to recording without a scripted reply. The browser exercises the authenticated application peer contract with deterministic delivery intervals. Native BLE/TLS, microphone timing, AI recognition and hardware power states have separate qualification.
+The real gesture recognizer, ordered-record admission, IMA ADPCM codec, clip commit and assistant reply policy execute in WebAssembly. Choose a prerecorded synthesized command or your live microphone. Both supply ordered 16 kHz PCM blocks to the same recorder. The phone displays a waveform from the received IMA blocks. The sample command has a controlled timer reply; live microphone input defaults to recording without a scripted reply. The browser models the authenticated application peer with deterministic delivery intervals. For device timing, radio behavior, recognition latency and power measurements, use the relevant native firmware and companion tests on their intended hardware.
 
 ## Try the wearable
 
@@ -14,7 +14,7 @@ The real gesture recognizer, ordered-record admission, IMA ADPCM codec, clip com
 4. Disconnect during push-to-talk, congest the link or disable the assistant reply. The local capture continues and the owner reports the delivery failure or reply timeout. Clear **Sufficient battery power** or use the microphone fault control during capture to exercise retirement.
 5. Expand **Device fault and restart controls** to cancel, advance simulated time or restart the device. The previous committed clip remains readable from modeled NOR flash after fresh local consent. The phone keeps its downloaded audio across disconnect and device restart.
 
-The LED and microphone readout show the capture lifecycle. The [Renode qualification](../../tests/nuttx-std/renode/README.md#authenticated-wearable-ble) separately runs the native Nordic PDM driver and actual authenticated H4/GATT/TLS exchange. The browser supplies either sample audio or live microphone blocks and models the application peer while retaining clip validation, deadlines and local consent in the Rust owner.
+The LED and microphone readout show the capture lifecycle. The browser supplies audio blocks and models the application peer. Clip validation, deadlines and local consent stay in the Rust recorder.
 
 ## How the application is composed
 
@@ -26,7 +26,7 @@ The LED and microphone readout show the capture lifecycle. The [Renode qualifica
 | Authenticated peer, transfer and history requests | [Connectivity service](../../service/connectivity/) |
 | Button, LED, battery, microphone and raw flash | [HALs](hardware.md) selected by the profile |
 
-The application supplies its recording and command policy. Device ownership, cancellation and native resource retirement belong to the HALs. The [browser fixture](../../tests/browser/wearable-demo/) operates at the portable application and peer boundaries, using sample or microphone PCM and modeled flash. The native app runtime, scheduler and radio are qualified separately.
+The application supplies its recording and command policy. Device ownership, cancellation and native resource retirement belong to the HALs. The [browser fixture](../../tests/browser/wearable-demo/) operates at the portable application and peer boundaries, using sample or microphone PCM and modeled flash. Use [device emulation](emulation.md) to exercise the native app runtime, scheduler and radio boundary.
 
 ## Run the firmware example
 
@@ -36,10 +36,10 @@ From the NXRS root after [host setup](getting-started.md), run the actual portab
 cargo test -p voice-wearable
 ```
 
-The [NuttX SIM example](../../app/voice-wearable/README.md) runs the ordinary firmware command with a file-backed microphone, native button and LED and raw flash models. Its independent runner verifies encoded audio bytes and final sample counts. Build the Nordic reference application with:
+The [NuttX SIM example](../../app/voice-wearable/README.md) runs the ordinary firmware command with a file-backed microphone, native button and LED and raw flash models. Inspect the resulting encoded audio and sample count. Prepare the [Nordic target tools](../../tests/nuttx-std/renode/README.md) before building the reference application:
 
 ```sh
 cargo nxrs build voice_wearable-nrf5340
 ```
 
-See the [voice wearable README](../../app/voice-wearable/README.md) for the full runtime and storage contract and board qualification, or [device emulation](emulation.md) for the trade-offs between test levels.
+See the [voice wearable README](../../app/voice-wearable/README.md) for the runtime, storage contract and hardware setup, or [device emulation](emulation.md) for the trade-offs between test levels.

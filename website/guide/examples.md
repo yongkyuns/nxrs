@@ -28,7 +28,7 @@ Start with a small program if you want to learn one API. Pick a complete integra
 | Replay recorded navigation and verify stack headroom | [Motion Tracker Cortex-M33 qualification](../../tests/nuttx-std/tracker-sim/README.md#cortex-m33-stack-and-navigation-regression) | Yes, with the emulated IMU/GNSS input and ARM QEMU target |
 | Follow a working camera pipeline | [IoT camera](#iot-camera) | Parts run on the host; full capture and delivery need the relevant hardware/services |
 
-Complete the [host setup](getting-started.md) and run the commands below from the NXRS root.
+Complete the [host setup](getting-started.md) and run the commands from the NXRS root. For target builds, complete the [firmware tool setup](firmware.md#prepare-ubuntu) and use its Bash environment.
 
 ## Basic firmware
 
@@ -134,8 +134,7 @@ registers `/dev/i2c0`. The profile’s [device overlay](../../platform/nuttx/esp
 selects that bus as `sensor_bus` and configures the M135’s BMI270 at `0x68`. Both sensors use the same registered
 bus endpoint. Each sensor address is handled by the Rust driver.
 
-For a standalone NuttX smoke build, configure `esp32s3-m5-cores3:nsh` with
-the patch applied. In `make menuconfig`, enable `ESP32S3_I2C0`,
+If you are inspecting the native BSP separately, follow [native BSP setup](profiles.md#prepare-the-nuttx-bsp) for `esp32s3-m5-cores3:nsh`. In `make menuconfig`, enable `ESP32S3_I2C0`,
 `ESP32S3_I2C0_MASTER_MODE`, and `I2C_DRIVER`, and set SDA to GPIO12 and SCL
 to GPIO11. The defconfig already enables late initialization. The NXRS
 build supplies these resource settings from the profile.
@@ -173,7 +172,7 @@ cargo nxrs build dual_imu_demo-m5stack_cores3_gnss --overlay second-bmi270.toml 
 ```
 
 The resolved profile should list both addresses on `/dev/i2c0`. On a CoreS3
-development unit, enter USB download mode and replace `PORT` below with
+development unit with its firmware and settings backed up, enter USB download mode and replace `PORT` below with
 the board's serial port. This profile uses ESP32-S3 Simple Boot.
 [CoreS3 download mode](https://docs.m5stack.com/en/core/CoreS3)
 
@@ -182,9 +181,7 @@ esptool.py -c esp32s3 -p PORT write_flash -fs detect -fm dio -ff 40m 0x0000 targ
 ```
 
 Reset the board and open NSH over USB serial. With the M135 fitted,
-use `ls /dev` to check for `i2c0`, then run `dual_imu_demo`. It reports
-`DUAL_IMU PASS` after sampling both devices and checking that one keeps
-producing output while the other sensor's stream is paused. See the
+use `ls /dev` to check for `i2c0`, then run `dual_imu_demo`. Watch both sensor streams. The demo pauses one sensor and checks that the other continues, then prints `DUAL_IMU PASS`. See the
 [demo source](../../app/dual-imu-demo/src/main.rs).
 
 An app with an optional IMU can use `device::imu()` on a

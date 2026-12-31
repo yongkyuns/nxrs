@@ -1,8 +1,8 @@
 # Motion Tracker in the browser
 
-How can a portable Rust application read two sensors, draw a dashboard and export measurements over a wireless connection? Try Motion Tracker without a CoreS3. The recorded drive runs the application on single-core NuttX SIM compiled to WebAssembly, so you can replay a long drive in seconds. The live sensor scenario boots two-core NuttX firmware for an ESP32-S3 module with modeled PSRAM. Both draw the actual 320 × 240 firmware dashboard with the shared UI renderer and antialiased fonts, and exchange sensor summaries and map tiles through an authenticated, simulated Bluetooth LE link.
+How can a portable Rust application read two sensors, draw a dashboard and export measurements over a wireless connection? Try Motion Tracker without a CoreS3. The recorded drive runs the application on single-core NuttX SIM compiled to WebAssembly, for accelerated replay of a long drive. The live sensor scenario boots two-core NuttX firmware for an ESP32-S3 module with modeled PSRAM. Both draw the actual 320 × 240 firmware dashboard with the shared UI renderer and antialiased fonts, and exchange sensor summaries and map tiles through an authenticated, simulated Bluetooth LE link.
 
-Use the demo to follow the sensor, display and telemetry paths together, then see how the profile selects their underlying NuttX resources. The [device emulation guide](emulation.md) explains the differences between these execution environments. Physical sensors and radio behavior need separate board tests.
+Use the demo to follow the sensor, display and telemetry paths together, then see how the profile selects their underlying NuttX resources. The [device emulation guide](emulation.md) explains the differences between these execution environments. Physical sensor timing and radio behavior require a board.
 
 If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-cores3.md). That reference also links the iPhone pairing steps and the relay for live GNSS aiding.
 
@@ -24,11 +24,10 @@ If you have the hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-
    from 1× through 100× or select **Max**. You can change the speed as the
    firmware runs. The device clock preserves the original sensor timing.
 
-The full recording contains 213,790 IMU measurements and 3,710 GNSS fixes.
-Both IMU instances replay the same measured stream through their own sensor
+Both IMU instances replay the recorded stream through their own sensor
 sessions. GNSS initially waits 1:44 for its first fix, then has outages of
 128 and 59 seconds. You can observe how the dashboard responds as GNSS goes
-stale and recovers. The device's **MAP** view uses the qualified fused position
+stale and recovers. The device's **MAP** view uses the fused position
 and falls back to live GNSS until fusion is ready. The Paired Phone receives
 compact fused-position updates at a target of 10 Hz of device time and plots
 them alongside raw GNSS fixes. Slow connections may skip updates. Arrows show direction of travel from consecutive positions.
@@ -138,11 +137,10 @@ selects two emulated cores and the NuttX device bindings. The
 modeled board resources and attaches the NuttX H4 lower half to `/dev/ttyS2`.
 For the interactive image, it launches the tracker before entering NuttShell.
 The result is a merged ESP32-S3 flash image containing the application,
-NuttX and board setup. The published image retains its [recorded source revision](../examples/motion-tracker/README.md).
-See [Building for NuttX](firmware.md).
+NuttX and board setup. See [Building for NuttX](firmware.md) for the target tools.
 
-From the NXRS checkout, use the existing ESP32-S3 build and supply the two
-qualification sources that register the modeled devices and start the dashboard.
+From the NXRS checkout in the ESP32-S3 Bash tool environment, supply the two
+fixture sources that register the modeled devices and start the dashboard.
 
 ```sh
 NXRS_TARGET_C_FLAGS=-DTRACKER_DEMO_AUTOSTART \
@@ -161,9 +159,7 @@ executes the Xtensa instructions and ROM boot path. NuttX starts CPU 1 and
 owns scheduling, timers, interrupts, threads, and device access. The
 browser worker advances the emulated machine in bounded batches and yields
 between them so it can service the peripherals and post frames to the page.
-The two active CPUs belong to the emulated ESP32-S3. The separate
-[preemption witness](../../tests/browser/esp32s3-preemption/README.md)
-checks timer and inter-core interruption of a non-yielding firmware task.
+The two active CPUs belong to the emulated ESP32-S3. For CPU interrupt and scheduling coverage, see the [preemption test](../../tests/browser/esp32s3-preemption/README.md).
 
 ### Run the recorded drive in NuttX SIM
 
@@ -177,14 +173,11 @@ rapidly while retaining the sample timing. The driver path still uses the native
 I²C, SPI, touch and settings interfaces. The Bluetooth host exchanges H4 packets
 through a native RAM UART.
 
-The [SIM build and verification](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive)
-describe the experimental WebAssembly target. The qualification processed
-431,290 fusion inputs and reported zero continuity resets or queue drops. CPU-specific instructions, multicore preemption and
-physical device timing require the corresponding QEMU or board test.
+Follow the [SIM build](../../tests/browser/tracker-demo/README.md#build-the-recorded-drive) to run this WebAssembly target locally. Use a CPU emulator for multicore and CPU-specific behavior, and physical boards for device timing.
 
 ### Move a contact through NuttX
 
-The browser translates pointer contacts into the modeled NuttX input device. The normal touch HAL and shared UI process that event to change the dashboard. The firmware renders its own pixels. See the [tracker simulation fixture](../../tests/nuttx-std/tracker-sim/README.md) for device models and input/output verification.
+The browser translates pointer contacts into the modeled NuttX input device. The normal touch HAL and shared UI process that event to change the dashboard. The firmware renders its own pixels. See the [tracker simulation fixture](../../tests/nuttx-std/tracker-sim/README.md) for the device model interfaces.
 
 ### Pair and exchange data
 
@@ -206,11 +199,4 @@ the assets at the same origin and loads them when the demo opens. The browser
 needs a secure origin such as HTTPS or loopback.
 [Web Cryptography API](https://w3c.github.io/webcrypto/)
 
-The quick demo [Chromium verifier](../../tests/browser/tracker-demo/verify.mjs) drives
-real pointer actions. It checks the firmware-rendered selection indicators,
-initiates pairing from the firmware, and requires advancing authenticated IMU
-and GNSS samples with both cores active. It checks that a requested mock map
-tile reaches the firmware display and telemetry advances afterward. It also submits an NSH command while
-telemetry is live and checks the firmware's reply. It repeats the flow after
-restarting the firmware and verifies that a corrupted QR key yields zero samples. The
-verification uses Chromium and a Node static server. The [SIM verifier](../../tests/browser/tracker-demo/sim/verify.py) exercises real pointer actions, pairing, playback speed changes, map exchange, native display output and complete recorded sensor counts. Both browser workloads use the local firmware and map assets without an external relay.
+To exercise the rebuilt demo's pairing, sensor export, map exchange and restart paths automatically, use the [browser test instructions](../../tests/browser/tracker-demo/README.md) for the selected image.

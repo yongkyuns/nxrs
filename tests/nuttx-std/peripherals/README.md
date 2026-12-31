@@ -131,3 +131,46 @@ followed completed writes.
 
 The separate GPIO output-to-input jumper checks and the ADC reference-voltage
 check remain pending physical wiring.
+
+
+## Pulse controller qualification
+
+Follow the [PWM controller tutorial](../../../website/guide/pulse-controller.md) to build and install the application. Keep the source revision, resolved configuration, image identity and console transcript with each board run. The [pulse HAL reference](../../../hal/pulse/README.md#provider-boundary) records its worker stack measurements.
+
+### Run the serial acceptance checks
+
+Close other programs using the board's console. From the NXRS checkout on the connected computer, install the serial dependency and find the actual port. Use [your Python command](../../../website/guide/getting-started.md#python-and-multiline-commands):
+
+```sh
+python3 -m pip install pyserial==3.5
+python3 -m serial.tools.list_ports
+```
+
+Use the controller runner with that port and the complete build directory from the selected profile. Replace `/dev/ttyACM0` with the listed port, such as `/dev/ttyUSB0`, `/dev/cu.usbmodem...` or `COM5`, and use `target/controller-pico2w-pulse` for the Pico build:
+
+```sh
+python3 website/tests/pulse_controller_example.py --serial-port /dev/ttyACM0 --build-dir target/controller-wroom-pulse --repeat 10
+```
+
+Serial mode runs against an already installed image and needs Python 3.11 or newer plus pyserial; it does not invoke Cargo or a cross compiler. The build directory can be copied from the build machine or extracted from a CI artifact. Keep its relative layout and the JSON, configuration, hash and provenance records beside `nuttx/nuttx` and `nuttx/nuttx.bin`. The runner checks the controller package, hardware pulse binding, coherent configuration and ABI receipts, and candidate image hashes before opening the port. It opens at 115200 baud with DTR and RTS disabled, synchronizes with NSH, and checks a fresh `uname` response.
+
+The run reuses the QEMU command sequence, checks reconfiguration to 25 Hz at 50% duty, reads the current boot's reset cause, and repeats acquisition and cleanup. Each invocation must return the expected output, fault-free and consistent observation counts where requested, and the immediate `echo $?` status. The invalid command must complete cleanup and return `1`; the following invocation must reacquire successfully. A warm-up precedes the `free` and `ps` snapshots around the repeated runs. Those snapshots are retained for inspection; they are not automatic heap-leak or stack-headroom qualification. `--repeat` accepts 1–100 and defaults to 10. Add `--watchdog` to include a supervised run with a 3000 ms timeout.
+
+The runner writes a JSON result and raw console transcript to a unique serial run directory under `target/pulse-controller-tutorial/`, including on timeout, disconnect or validation failure. `--out DIR` selects a new output directory. The result records the candidate build separately from observed serial execution: matching local files and a NuttX response do not prove which image is installed on the board. Record the installation and any independent image verification alongside the report. Recover to the saved image and verify its identity and normal behavior when ending the hardware trial.
+
+### Integrated controller results
+
+Both boards ran 17 serial invocations on the original firmware revision
+`8e94a100`. The runs covered ten repeated acquisition lifetimes, 25 Hz at 50%
+duty, cleanup after an invalid command, reacquisition, reset-cause reporting,
+and operation with a 3-second watchdog. Each supervised run returned to the
+console without rebooting.
+
+| Board | Notifications in observation snapshots | Queue rejections | Sequence gaps | Last receipt interval |
+| --- | ---: | ---: | ---: | ---: |
+| ESP32-S3 WROOM | 122 | 0 | 0 | 40 ms |
+| Pico 2 W | 118 | 0 | 0 | 40 ms |
+
+Receipt times measure notification handling in task context. Electrical
+frequency, duty cycle and stop level require independent pin measurements.
+[Original hardware qualification](https://github.com/yongkyuns/nxrs/pull/376)

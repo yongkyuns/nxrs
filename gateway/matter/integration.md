@@ -224,8 +224,8 @@ RTSP and bridge credentials belong on the gateway host.
 | What you see | What to check |
 | --- | --- |
 | The phone cannot discover or pair the bridge | Confirm a live commissioning window, the chosen interface, and IPv6 and multicast discovery on the LAN. Keep the state of a previously paired bridge. |
-| The camera tile opens but the image stays blank | Check that the source has an advancing feed and that the app can reach the IPv4 ICE address over UDP. Google Home pairing showed both tiles and occupancy in the lab. Its Camera tile offered no playback control. |
+| The camera tile opens but the image stays blank | Check that the source has an advancing feed and that the app can reach the IPv4 ICE address over UDP. Check [controller compatibility](README.md#iphone-compatibility-on-the-lan) if the app lacks a playback control. |
 | Home Assistant is reachable remotely but video stalls | Provide both a route to Home Assistant for signaling and a routed VPN path to the advertised ICE address for media. Commission on the LAN. [Routed playback qualification](../tests/matter/README.md#playback-across-a-routed-vpn). |
 | Video works but occupancy is unavailable | Check the detection subscription and observation freshness. With the detector available, verify that an occupied room transitions to clear and a lost source transitions to unavailable. |
-| A snapshot request fails in Home Assistant | The tested stock width-only request sent a zero height. For an independent controller, specify both dimensions. |
+| A snapshot request fails in Home Assistant | For an independent controller, specify both width and height. See [snapshot compatibility](../tests/matter/README.md#matter-jpeg-snapshots) for client-specific limits. |
 | Closing the app leaves a session open | Check that the app closes its receiver and signals `EndSession` for Matter or deletes its WHEP session. Repeat open and close, then test a disconnect and reconnect. |

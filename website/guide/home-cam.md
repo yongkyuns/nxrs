@@ -6,9 +6,7 @@ an emulated ESP32-S3. The camera input is a short recorded raw clip and the
 receiver is a firmware task connected through the NuttX TCP loopback interface.
 The browser displays JPEGs that the receiver actually obtained.
 
-The example covers the camera-to-stream contract. Physical camera timing, Wi-Fi,
-mutual TLS, inference and gateway publication have their own
-[hardware qualification](../../tests/nuttx-std/camera-pil/README.md).
+The example covers the camera-to-stream contract. Use the [physical camera setup](../../app/home-cam/README.md) for live camera input, connectivity, TLS, inference and gateway publication.
 
 ## Try the camera
 
@@ -23,10 +21,7 @@ mutual TLS, inference and gateway publication have their own
 
 <!-- home-cam-demo -->
 
-The clip repeats as capture progresses. The preview uses the complete recorded
-image without the picture marker used in frame-identity qualification. The displayed mean measures received JPEG bytes, and each
-sequence identifies a published image. Browser playback timing includes the
-emulator and UART preview path, so use the native measurements for throughput.
+The clip repeats as capture progresses. The displayed mean is the size of received JPEGs, and each sequence identifies a published image. Browser playback includes the emulator and UART preview transport. Measure throughput on the target when choosing a camera configuration.
 
 ## Follow the profile into the firmware
 
@@ -40,7 +35,7 @@ emulator and UART preview path, so use the native measurements for throughput.
 
 </details>
 
-The [ESP32-S3 qualification profile](../../tests/profiles/esp32s3-qemu-camera-pil.toml)
+The [ESP32-S3 demo profile](../../tests/profiles/esp32s3-qemu-camera-pil.toml)
 selects a small software JPEG camera configuration. These values determine the
 camera HAL's generated stream budget.
 
@@ -62,7 +57,7 @@ The build combines the profile's settings with the native board defconfig,
 runs `olddefconfig`, and checks the effective configuration. `NET_TCP` and
 `NET_LOOPBACK` provide the actual socket path used by the sender and receiver.
 The profile admits the mock camera capability, and the explicit
-[qualification program](../../tests/nuttx-std/camera-pil/qemu/src/main.rs)
+[demo program](../../tests/nuttx-std/camera-pil/qemu/src/main.rs)
 constructs its recorded source below `LiveCamera` at the camera HAL contract.
 
 ### Capture and encode
@@ -142,7 +137,7 @@ for signing, enrollment, trusted time and updates.
 
 Install the [NuttX firmware tools](firmware.md) and FFmpeg, then follow the
 [reproduction instructions](../examples/home-cam/README.md). Prepare the compact
-recording and build the ESP32-S3 fixture from the checkout:
+recording and build the ESP32-S3 fixture from the checkout using Bash in the target-tool environment. Replace the example recording path with your file:
 
 ```sh
 NXRS_PIL_RECORDING=/path/to/recording.bin \
@@ -153,10 +148,4 @@ python3 tests/browser/home-cam-demo/verify_native.py \
   target/home-cam-browser target/home-cam-browser-native --recording /path/to/recording.bin
 ```
 
-The native verifier boots the same flash image for all three quality choices,
-requires 40 ordered JPEGs per run, compares the top eight image rows with the
-raw recording, and checks the firmware's successful shutdown.
-The browser test runs the published image, decodes the received JPEGs, compares
-mean frame sizes and exercises stopping. The asset manifest records the firmware
-revision and hashes. For physical results, see the recorded-video
-[CoreS3 and Pico 2 W qualification](../../tests/nuttx-std/camera-pil/README.md).
+Use the console and received images to inspect the output. The [demo build instructions](../examples/home-cam/README.md) explain how to use the rebuilt image in the browser. The [camera verification reference](../../tests/nuttx-std/camera-pil/README.md) records the test scenarios and physical measurements.

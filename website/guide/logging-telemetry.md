@@ -161,7 +161,7 @@ In [Motion Tracker](motion-tracker.md), the application injects capture publishe
 its sensor callbacks. Its existing communications worker reads sensor records and native log
 chunks when admitted. Use `--collector-logs` to export both record types over the authenticated
 IP route. The [gateway log contract](../../app/motion-tracker/README.md#full-rate-gateway-logs)
-documents the selected profile, frames, resource budgets and emulator/physical qualification.
+describes the selected profile, frame format and resource budgets.
 
 For a new application, use the [telemetry API](../../service/telemetry/README.md) and [service
 ownership rules](../../docs/architecture.md#service-boundaries-and-footprint). Define the

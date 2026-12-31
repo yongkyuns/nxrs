@@ -2,7 +2,7 @@
 
 How can a wearable keep its display responsive while sensors and a phone supply new data? Try the actual NXRS smartwatch display and a paired phone that receives committed health summaries, sends notifications and acknowledges their dismissal.
 
-The browser runs the portable Rust display, gesture, health and recording code in WebAssembly. The 240 × 240 display uses the same shared UI renderer and antialiased fonts as the firmware. Recorded wrist acceleration, optical blood volume pulse and skin temperature are aligned on the watch clock. The browser replays 25 Hz acceleration and pulse samples and supplies a temperature observation once a second. The phone consumes the actual encoded health records. This tests application behavior at the device and authenticated peer boundaries. Nordic peripheral timing, Bluetooth and TLS execution, and health accuracy require their respective native tests.
+The browser runs the portable Rust display, gesture, health and recording code in WebAssembly. The 240 × 240 display uses the same shared UI renderer and antialiased fonts as the firmware. Recorded wrist acceleration, optical blood volume pulse and skin temperature are aligned on the watch clock. The browser replays 25 Hz acceleration and pulse samples and supplies a temperature observation once a second. The phone consumes the actual encoded health records. The demo runs the application at the device and authenticated peer boundaries using simulated devices and transport. Physical sensor accuracy, radio behavior and power consumption require hardware.
 
 ## Try the watch
 
@@ -14,7 +14,7 @@ The browser runs the portable Rust display, gesture, health and recording code i
 4. Advance a minute with health data available. Open **Activity** and tap the watch's **View History** area. Grant sync on the watch, then select **Request history** on the phone. Read the received timestamp, steps, pulse and temperature in the phone's table. Missing fields stay absent. Disconnect and reconnect, then request history before and after granting access again. Previously received records remain on the phone.
 5. Use **Restart device** to reopen modeled NOR flash in a fresh WebAssembly instance. The watch recovers its committed summaries and the phone keeps its received archive. **Pause simulation** freezes the device and scenario clock for inspection.
 
-The three one-minute excerpts are from the same participant in [GalaxyPPG](https://doi.org/10.5281/zenodo.14635823) (Park, Zheng and Lee, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). They loop with an explicit acquisition discontinuity. Pulse estimates are computed from the recorded optical signal and can disappear when the signal becomes irregular. The source does not include wrist gyroscope data; the health estimator uses the recorded acceleration. The [Renode tests](../../tests/nuttx-std/renode/README.md#authenticated-wearable-ble) separately exercise the native Nordic device paths and authenticated BLE/TLS exchange. Physical sensor accuracy and sleep current remain separate measurements.
+The three one-minute excerpts are from the same participant in [GalaxyPPG](https://doi.org/10.5281/zenodo.14635823) (Park, Zheng and Lee, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The excerpts loop with an explicit acquisition discontinuity. Pulse estimates come from the recorded optical signal and can disappear when it becomes irregular. The health estimator uses the recorded acceleration.
 
 ## How the application is composed
 
@@ -31,16 +31,16 @@ The hardware profile selects actual devices and their resources. The application
 
 ## Run the firmware example
 
-From the NXRS root after [host setup](getting-started.md), run the host scenario to verify actual rendered pixels, gestures and recovery.
+From the NXRS root after [host setup](getting-started.md), run the host scenario to exercise rendered pixels, gestures and recovery.
 
 ```sh
 cargo test -p nxrs-native-integration --test smartwatch --release
 ```
 
-To run the ordinary NuttX application with native LCD, touch and sensor models, follow the [SIM commands and expected results](../../app/smartwatch/README.md#run-the-watch-on-native-nuttx-sim) in the source repository. The Nordic reference build is:
+To run the ordinary NuttX application with native LCD, touch and sensor models, follow the [SIM commands and expected results](../../app/smartwatch/README.md#run-the-watch-on-native-nuttx-sim) in the source repository. With the [Nordic target tools](../../tests/nuttx-std/renode/README.md) prepared, build the reference firmware:
 
 ```sh
 cargo nxrs build smartwatch-nrf5340
 ```
 
-The [watch README](../../app/smartwatch/README.md) describes the selected hardware, native tests and remaining physical qualification. See [device emulation](emulation.md) to choose an execution level for your own app.
+The [watch README](../../app/smartwatch/README.md) describes hardware setup, device behavior and platform support. See [device emulation](emulation.md) to choose an execution level for your own app.

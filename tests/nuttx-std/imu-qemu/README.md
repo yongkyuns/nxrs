@@ -63,3 +63,12 @@ images with the browser ESP-EMU WebAssembly emulator. The existing ESP32-S3
 QEMU workflow retains each combination's build record, console, and flash image
 for reuse in the browser. Physical GPIO signaling, controller transfers, and
 interrupt latency use the [separate hardware qualification](../imu-qualification/README.md).
+
+
+## Browser and host qualification
+
+All four sensor/bus combinations passed native QEMU and Chromium on Apple
+Silicon macOS in the tutorial's original campaign. The browser runner saves
+`browser-results.json` with the image and emulator hashes. Windows builds use
+x86-64 WSL2 (or an existing CI build); native Windows browser execution remains
+unmeasured. See the [browser replay instructions](../../../website/guide/sensor-bus.md#run-the-images-in-a-browser).

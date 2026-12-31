@@ -49,7 +49,7 @@ cargo run -p nxrs-std-udp -- pass
 
 They exercise camera replay, file recording, and standard-library UDP. Their [camera](../../hal/camera/README.md), [storage](../../service/media-recording/README.md), and [UDP qualification](../../tests/nuttx-std/udp/README.md) references describe the assertions and limits. A feature enabling software I/O is separate from a profile admitting hardware acquisition.
 
-When changing architectural boundaries, run the audit and its regression suite with Python 3.11 or newer.
+When changing architectural boundaries, run the audit and its regression suite with [Python 3.11 or newer](getting-started.md#python-and-multiline-commands).
 
 ```sh
 python3 tools/check-architecture.py
@@ -80,7 +80,7 @@ Use synchronization or controlled injected failures to reach these states. A sle
 
 Start with the [ESP32-S3 QEMU walkthrough](firmware.md) to check the firmware image and shell entry with a small program. Use the [NuttX simulator guide](../../docs/emulation.md#nuttx-sim) when you need its host-native or browser kernel fixtures. For a Nordic target, see the [Renode qualification](../../tests/nuttx-std/renode/README.md). For other emulated targets, choose the matching [QEMU qualification](../../docs/emulation.md#nuttx-qemu).
 
-The first-firmware runner checks source creation, a host run, a target boot, a greeting edit, and the worker extension. Each step names the image and checks the application output and exit status. For your own application, begin with an equally small witness before adding the full device workload.
+Begin with a small target test that checks startup, application output and exit status. Add device workloads once the entry path works. The [first-firmware runner](../README.md#tests) provides an automated example of that progression.
 
 Follow the owning fixture's boot and restart procedure. A tutorial command designed to run repeatedly in one NSH boot does not establish that every Rust workload, target, or qualification image supports the same restart pattern.
 

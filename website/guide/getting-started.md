@@ -40,7 +40,7 @@ This installs `cargo-nxrs` in Cargo's bin directory (normally `~/.cargo/bin`). I
 
 ## Set environment variables
 
-Some examples select an implementation for one command using an environment variable. Use the syntax for your shell. Replace `mock` and `cargo run` with the environment value and command shown in the guide.
+Some examples select an implementation for one command using an environment variable. Choose the syntax for your shell, then substitute the value and command from the guide.
 
 | Shell | Select the mock provider and run a Cargo application |
 | --- | --- |
@@ -50,6 +50,18 @@ Some examples select an implementation for one command using an environment vari
 | PowerShell | `$env:NXRS_PLATFORM = 'mock'; cargo run`, then `Remove-Item Env:NXRS_PLATFORM` |
 
 The Command Prompt command runs in a child shell. PowerShell sets the variable in the current session, so clear it after running the example before building with a different provider.
+
+### Python and multiline commands
+
+Host scripts require Python 3.11 or newer. Use `python3` on Linux and macOS,
+`py -3` with the Windows Python launcher, or `python` in an activated Python
+environment. Substitute that executable in the examples as needed.
+
+The backslash at the end of a line in a Bash example continues the command.
+For other shells, enter the same arguments on one line. Firmware setup
+commands that use Bash functions, environment scripts or Ubuntu packages run
+in the specified target-tool environment. On Windows, use WSL2 when a guide
+requires that Linux environment.
 
 ## Create and run your application
 

@@ -96,7 +96,7 @@ Continue with [Choose an interface](overview.md#interfaces-and-apis), [Services 
 
 A logger needs to keep sampling when a file write or socket call is slow. Choose the file or socket API first, then decide which part of the application may wait and how much data it may buffer. The examples below let you try both I/O paths on your computer.
 
-Run the host commands from the NXRS checkout. On NuttX, select a profile with the required drivers and OS facilities, then configure the interface or mount the filesystem before starting application I/O.
+Run the host commands from the NXRS checkout. The target examples use Bash in the documented firmware-tool environment. For Python commands on other shells, see [Getting Started](getting-started.md#python-and-multiline-commands). On NuttX, select a profile with the required drivers and OS facilities, then configure the interface or mount the filesystem before starting application I/O.
 
 See the [Rust API reference](../api.md) for `media_recording::recording` and the related service contracts.
 
@@ -180,11 +180,7 @@ python3 tests/nuttx-std/ssh/run.py \
   --tmpfs --case pty
 ```
 
-The harness connects Wi-Fi, provisions the empty lab filesystem over the local
-console, starts Dropbear, checks a real OpenSSH terminal, and shuts down the
-server and Wi-Fi. Look for `pty_rust_stdio_threads_resize_interrupt_rekey_channel_limits: passed`
-and `complete_local_shutdown: passed`. The `--tmpfs` run uses disposable
-credentials and does not test persistence across reboot.
+The harness starts the lab server, opens an OpenSSH terminal and stops both SSH and Wi-Fi when finished. A successful run returns status zero. The `--tmpfs` option uses disposable credentials in RAM. See the [SSH test reference](../../tests/nuttx-std/ssh/README.md#what-the-automated-cases-establish) for the individual terminal checks.
 
 <span id="networking-and-storage-open-the-terminal-yourself"></span>
 
@@ -220,7 +216,7 @@ or portable SSH API. The lab fixture starts and joins the native server and
 keeps Wi-Fi available until shutdown completes.
 
 See the [Dropbear integration reference](../../docs/dropbear-ssh.md) for the
-supported profile, lifecycle, and remaining qualification.
+supported profile, lifecycle and device setup.
 
 <span id="networking-and-storage-files-and-storage"></span>
 

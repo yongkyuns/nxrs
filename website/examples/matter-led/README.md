@@ -22,7 +22,7 @@ On Debian or Ubuntu, install `build-essential`, `pkg-config`,
 service is running.
 macOS uses its built-in Bonjour service.
 
-Run these commands from the root of the Nxrs checkout.
+Run these commands in Bash or Zsh from the root of the NXRS checkout. Use the [host shell guidance](../../guide/getting-started.md#set-environment-variables) to translate the environment assignment when using another Unix shell.
 
 ```sh
 rustup toolchain install 1.98.1 --profile minimal
