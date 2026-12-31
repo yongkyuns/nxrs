@@ -163,6 +163,10 @@ jobs:
           cargo test --locked -p connectivity --all-features
           cargo test --locked -p logging --lib wire::tests
           cargo test --locked -p cellular -p ssh --lib
+      - name: Native host timer dispatcher
+        env:
+          NXRS_PLATFORM: ${{ matrix.platform }}
+        run: cargo test --locked -p timer --lib
       - name: Tracker settings failure allocation and policy controls
         run: python -m unittest discover -s tests/host -p test_tracker_settings.py -v
       - name: Build frontend and support
