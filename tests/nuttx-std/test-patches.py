@@ -44,6 +44,41 @@ def function_definition(text, signature):
 
 
 class PatchSeriesTests(unittest.TestCase):
+    def test_sig_thread_notification_pair_is_coherent(self):
+        path = "sched/signal/sig_notification.c"
+        revision = json.loads((ROOT / "upstream/nuttx/release.json").read_text())["revision"]
+        original = subprocess.check_output(
+            ["git", "-C", str(ROOT / "external/nuttx"), "show", f"{revision}:{path}"],
+            text=True,
+        )
+        source = self.base / path
+        source.parent.mkdir(parents=True)
+        source.write_text(original)
+        patch = ROOT / "upstream/nuttx/patches/0261-signal-synchronize-thread-notification.patch"
+        subprocess.run(["patch", "-p1", "-i", str(patch)], cwd=self.base,
+                       check=True, capture_output=True)
+        for fixed, text in ((False, original), (True, source.read_text())):
+            with self.subTest(fixed=fixed):
+                worker = function_definition(text, "static void nxsig_notification_worker(")
+                writer = function_definition(text, "else if (event->sigev_notify & SIGEV_THREAD)")
+                body = writer[writer.index("{"):]
+                assignment = "work->value = event->sigev_value;"
+                self.assertEqual(body.count(assignment), 1)
+                body = body.replace(assignment, assignment + "\n      test_midpoint();")
+                (self.base / "notification-model.h").write_text(
+                    worker + "\nstatic int notify(struct sigwork_s *work, "
+                    "struct sigevent *event)\n" + body + "\n")
+                binary = self.base / "sig-thread-notification"
+                subprocess.run([
+                    "cc", "-std=c11", "-pthread", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-function", "-I", str(self.base),
+                    str(ROOT / "tests/nuttx-std/sig-thread-notification.c"),
+                    "-o", str(binary),
+                ], check=True)
+                result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 0 if fixed else 1, result.stderr)
+                self.assertIn(f"mismatches={0 if fixed else 1}", result.stdout)
+
     def mtd_partition_model(self):
         mtd = "include/nuttx/mtd/mtd.h"
         ioctl = "include/nuttx/fs/ioctl.h"

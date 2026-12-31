@@ -1,0 +1,12 @@
+[package]
+name = "timer-smp"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+timer = { path = "../../../hal/timer" }
+messaging = { path = "../../../shared/messaging" }
+
+[package.metadata.nxrs.firmware]
+command = "timer_smp"

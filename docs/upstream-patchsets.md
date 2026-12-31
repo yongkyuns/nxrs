@@ -129,6 +129,7 @@ and retired investigation tools are not silently renumbered.
 | TUN interface-down readiness | 0164 | Wake the existing TUN poll waiter on administrative down and report hangup to a waiter that registers after down |
 | Xtensa Wi-Fi scan completion | 0165 | Retire unused scan semaphore signals before the next scan starts |
 | Xtensa Boolean registers | 0178 | Preserve floating-point comparison results across task preemption and userspace context restore |
+| SIGEV_THREAD notifications | 0261 | Publish and snapshot callback/value pairs under one IRQ-safe spinlock; release it before dispatching callbacks or submitting work |
 
 The ESP32-S3 shared wireless and SPI master changes are native NuttX fixes,
 including on boards with different pin mappings. See the [CoreS3 native

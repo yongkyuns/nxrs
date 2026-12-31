@@ -43,6 +43,7 @@ members = [
     "tests/browser-threads",
     "tests/browser/wearable-demo",
     "tests/nuttx-std/resources",
+    "tests/nuttx-std/timer-smp",
     "tests/nuttx-std/device-composition/imu",
     "tests/nuttx-std/device-composition/gnss",
     "tests/nuttx-std/imu-protected/runtime",

@@ -11,9 +11,8 @@
 
 #if !defined(CONFIG_BUILD_FLAT) || !defined(CONFIG_SIG_EVTHREAD) || \
     !defined(CONFIG_SCHED_LPWORK) || defined(CONFIG_SIG_EVTHREAD_HPWORK) || \
-    CONFIG_SCHED_LPNTHREADS != 1 || defined(CONFIG_DISABLE_POSIX_TIMERS) || \
-    defined(CONFIG_SMP)
-#  error "Timer HAL requires single-core flat POSIX timers and one LPWORK callback worker"
+    CONFIG_SCHED_LPNTHREADS != 1 || defined(CONFIG_DISABLE_POSIX_TIMERS)
+#  error "Timer HAL requires flat POSIX timers and one LPWORK callback worker"
 #endif
 
 _Static_assert(sizeof(union sigval) == sizeof(void *),

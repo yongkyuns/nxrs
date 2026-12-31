@@ -108,6 +108,15 @@ class SourceWorkflowTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == 'posix', 'target console requires Unix PTYs')
 class ConsoleTests(unittest.TestCase):
+    def test_timer_smp_requires_distinct_cores_and_callbacks(self):
+        expected = 'TIMER_SMP PASS rounds=16 owner=0 callback=1 notifications=20000'
+        validate_response(f'timer_smp\n{expected} callbacks=16 mismatches=0 wrong_cpu=0\nnsh>', 'timer_smp', expected)
+        for line in (expected + ' callbacks=2 mismatches=0 wrong_cpu=0',
+                     expected + ' callbacks=16 mismatches=1 wrong_cpu=0',
+                     expected.replace('callback=1', 'callback=0') + ' callbacks=16 mismatches=0 wrong_cpu=0'):
+            with self.assertRaises(ValueError):
+                validate_response(f'timer_smp\n{line}\nnsh>', 'timer_smp', expected)
+
     def test_exact_output_and_shell_status(self):
         validate_response(' hello\r\nHello from NXRS\r\nnsh>', 'hello', 'Hello from NXRS')
         validate_response(' echo $?\r\n0\r\nnsh>', 'echo $?', '0')
