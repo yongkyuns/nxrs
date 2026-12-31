@@ -1,12 +1,12 @@
 //! A RobotIo adapter for exercising servo buses in QEMU.
 use super::tty::{Serial, IMU_ID};
+use dynamixel::{
+    write_xl330_positions, FeedbackRead, JointFeedback, FEEDBACK_ADDRESS, FEEDBACK_BYTES,
+};
 use half::f16;
 use microduck::{
     control_tick, Command, Controller, JointState, JointTargets, RobotIo, Sensors, TickError,
     CONTROL_HZ, JOINT_COUNT,
-};
-use dynamixel::{
-    write_xl330_positions, FeedbackRead, JointFeedback, FEEDBACK_ADDRESS, FEEDBACK_BYTES,
 };
 use std::{
     f32::consts::{PI, TAU},
@@ -205,9 +205,8 @@ pub(super) fn run(
         )));
     }
     let bus = if feetech {
-        let group = |ids| {
-            feetech::Group::new(ids).map_err(|error| TickError::Read(Error::Feetech(error)))
-        };
+        let group =
+            |ids| feetech::Group::new(ids).map_err(|error| TickError::Read(Error::Feetech(error)));
         Bus::Feetech {
             feedback: group(&DEVICE_IDS)?,
             goals: group(&JOINT_IDS)?,
