@@ -140,7 +140,7 @@ def validate_blinky_output(output: str, expected: str) -> None:
     lines = output.strip().splitlines()
     transitions = [i for i, line in enumerate(lines) if line != timer]
     if ([lines[i] for i in transitions] != [line for line in expected.splitlines() if line != timer]
-            or lines.count(timer) < 2
+            or lines.count(timer) != expected.splitlines().count(timer)
             or not any(line == timer for line in lines[transitions[0] + 1:transitions[-1]])):
         raise ValueError(f'Blinky: unexpected event output {lines!r}')
 
@@ -216,14 +216,15 @@ def main() -> None:
                 raise RuntimeError(f'Blinky: unexpected build selection for {profile}')
             if tag == 'blinky-build' and Path(plan['output']) != blinky.resolve() / BLINKY_BUILD_DIR:
                 raise RuntimeError('Blinky: build output differs from the illustrated QEMU path')
-            if not any(p['capability'] == 'led' and p['implementation'] == 'nuttx'
-                       for p in plan['deployment']['providers']):
-                raise RuntimeError(f'Blinky: {profile} must use the native LED driver')
+            for capability in ('led', 'timer'):
+                if not any(p['capability'] == capability and p['implementation'] == 'nuttx'
+                           for p in plan['deployment']['providers']):
+                    raise RuntimeError(f'Blinky: {profile} must use the native {capability} provider')
         report['checks'].append('cargo-new Blinky minimal and concurrent host mock, QEMU and board profile selection')
         (blinky / 'src/main.rs').write_text((ROOT / 'website/examples/blinky/src/main.rs').read_text())
         run(['cargo', 'test', '--locked', '--offline'], blinky,
             dict(env, NXRS_PLATFORM='mock', NXRS_SDK_ROOT=str(ROOT)))
-        report['checks'].append('Blinky single-wait timer and disconnection tests')
+        report['checks'].append('Blinky native timer event and disconnection test')
 
     env = environment()
     run(['cargo', 'test', '--locked', '--offline', '--manifest-path',

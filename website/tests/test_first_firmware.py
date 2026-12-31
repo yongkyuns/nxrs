@@ -52,14 +52,16 @@ class SourceWorkflowTests(unittest.TestCase):
     def test_blinky_tutorial_source_and_commands(self):
         manifest, source = blinky_sources()
         self.assertNotIn('metadata', tomllib.loads(manifest)['package'])
-        self.assertIn('thread::sleep(HALF_PERIOD)', source)
+        self.assertIn('while let Ok(event) = inbox.wait(None)', source)
+        self.assertIn('PeriodicTimer::start(HEARTBEAT)', source)
+        self.assertNotIn('Instant::now()', source)
         project = Path(tempfile.gettempdir()).resolve() / 'blinky'
         self.assertEqual(block('blinky.md', 'blinky-create', 'sh').strip(), 'cargo new app/blinky')
         self.assertEqual(tomllib.loads(manifest)['dependencies']['led'],
                          {'path': '../../hal/led'})
         self.assertEqual(command('blinky.md', 'blinky-create', project), ['cargo', 'new', str(project)])
         self.assertEqual(command('blinky.md', 'blinky-add-led', project), ['cargo', 'add', 'led'])
-        self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'messaging', 'logging', 'log@0.4'])
+        self.assertEqual(command('blinky.md', 'blinky-add', project), ['cargo', 'add', 'messaging', 'logging', 'log@0.4', 'os'])
         self.assertEqual(block('blinky.md', 'blinky-minimal-output', 'text').splitlines(),
                          ['LED on', 'LED off'])
         self.assertEqual(command('blinky.md', 'blinky-host', project), ['NXRS_PLATFORM=mock', 'cargo', 'run'])

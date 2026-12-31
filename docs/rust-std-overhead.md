@@ -204,7 +204,7 @@ requirements](architecture.md#embedded-execution-requirements).
 
 ## WROOM Blinky footprint
 
-The [Blinky tutorial](../website/guide/blinky.md) runs one LED worker with a typed inbox and an independent timed consumer. How much of its firmware is needed by the native board and kernel, and how much does the Rust design add?
+The Blinky implementation measured here ran one LED worker with a typed inbox and a timed consumer. The current [Blinky tutorial](../website/guide/blinky.md) uses a native periodic timer producer. The measurements below characterize the recorded implementation and its fixed Rust cost.
 
 A matched WROOM experiment at the [recorded source revision](assets/std-overhead/wroom.json) used the same NuttX configuration, 32 KiB entry stack, 4 KiB worker stack and six-transition workload. The C control uses native USERLED, a pthread, a condition variable and a fixed queue. The Rust builds use the LED HAL and bounded messaging. All three images completed the same workload twice in ESP32-S3 QEMU.
 

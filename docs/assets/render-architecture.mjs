@@ -727,34 +727,28 @@ function logDataflow(p) {
 }
 
 function blinkyArchitecture(p) {
-  return guideFigure(p, 'Blinky thread and device boundaries',
-    'The LED worker owns the LED and sends ordered typed events through a six-slot inbox to the application thread, which waits for a queued LED event or its one-second deadline and dispatches both as typed events. Host selection binds the LED HAL to a mock. Native profiles bind the same API to NuttX USERLED, which uses the board configuration for the specific device.', 542, `
-  ${panel({id:'worker',x:18,y:18,w:216,h:76,title:'LED worker',lines:['Owns LED · 4 KiB'],accent:p.blue})}
-  ${panel({id:'inbox',x:286,y:18,w:216,h:76,title:'Bounded inbox',lines:['6 typed events'],accent:p.blue})}
-  ${edge('worker','inbox','M234 56 H284')}
-  ${edge('worker','hal','M126 94 V122')}
-  ${edge('inbox','main','M394 94 V122')}
-  ${panel({id:'hal',x:18,y:124,w:216,h:76,title:'LED HAL',lines:['open() · set()']})}
-  ${panel({id:'main',x:286,y:124,w:216,h:76,title:'App event loop',lines:['LED or timer'],accent:p.blue})}
-  ${panel({id:'selection',x:18,y:230,w:216,h:76,title:'Build selection',lines:['Mock or profile'],accent:p.orange})}
-  ${edge('selection','hal','M126 230 V202',true)}
-  ${edge('main','logging','M394 200 V228')}
-  ${panel({id:'logging',x:286,y:230,w:216,h:76,title:'Logging service',lines:['Terminal sink']})}
-  ${edge('hal','mock','M234 162 H260 V326 H126 V344')}
-  ${edge('hal','native','M234 162 H260 V326 H394 V344')}
-  ${panel({id:'mock',x:18,y:346,w:216,h:96,title:'Host mock',lines:['Simulated LED','Native OS']})}
-  ${panel({id:'native',x:286,y:346,w:216,h:96,title:'NuttX USERLED',lines:['/dev/userleds','Board Kconfig + driver']})}
-  ${edge('native','device','M394 442 V468')}
-  ${card({id:'device',x:254,y:470,w:248,h:56,title:'QEMU / WROOM · Pico · CoreS3',size:16})}
-  ${label(18,329,'Selected path','start')}
-`, 17, 520);
+  return guideFigure(p, 'Blinky event producers and application wait',
+    'An LED worker owns the LED capability. A timer producer waits on a native periodic timer. Both send typed events to one bounded inbox, and the application thread blocks on that inbox and logs each event. The target profile selects the native LED and timer implementations.', 480, `
+  ${panel({id:'led',x:22,y:18,w:248,h:76,title:'LED HAL',lines:['Host mock / USERLED']})}
+  ${panel({id:'native-timer',x:370,y:18,w:248,h:76,title:'OS timer',lines:['Native periodic timer']})}
+  ${panel({id:'worker',x:22,y:132,w:248,h:76,title:'LED worker',lines:['Owns LED · 4 KiB'],accent:p.blue})}
+  ${panel({id:'timer',x:370,y:132,w:248,h:76,title:'Timer producer',lines:['Waits on timer · 4 KiB'],accent:p.orange})}
+  ${edge('worker','led','M146 132 V96')}
+  ${edge('native-timer','timer','M494 94 V130')}
+  ${panel({id:'inbox',x:196,y:248,w:248,h:76,title:'Bounded inbox',lines:['8 typed events'],accent:p.blue})}
+  ${edge('worker','inbox','M146 208 V286 H194')}
+  ${edge('timer','inbox','M494 208 V286 H446')}
+  ${panel({id:'main',x:196,y:360,w:248,h:76,title:'App event loop',lines:['inbox.wait(None)'],accent:p.blue})}
+  ${edge('inbox','main','M320 324 V358')}
+  ${label(320,462,'Logs each LED or timer event')}
+`, 17, 640);
 }
 
 function blinkyTiming(p) {
   const start = 128, step = 66, end = start + 6 * step;
   const ticks = Array.from({length:7}, (_, i) => start + i * step);
   return guideFigure(p, 'Nominal Blinky timing',
-    'At nominal half-second intervals the worker alternates LED on and off, sending six events. The same blocking wait returns LED transitions or timer events at about one and two seconds. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.', 300, `
+    'At nominal half-second intervals the worker alternates LED on and off, sending six events. An independent native periodic timer generates events at about one and two seconds; both producers wake the same blocking inbox. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.', 300, `
   ${ticks.map((x,i) => `<path d="M${x} 38 V268" stroke="${p.groupBorder}" stroke-dasharray="3 5"/><text x="${x}" y="26" text-anchor="middle" class="edge-label">${i/2} s</text>`).join('')}
   <text x="20" y="70" class="label" font-size="19">LED</text>
   <text x="115" y="55" text-anchor="end" class="edge-label">On</text>
