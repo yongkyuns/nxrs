@@ -97,17 +97,17 @@ The [sensor-bus tutorial](website/guide/sensor-bus.md) also demonstrates how dif
 
 ## Tests and evaluations
 
-NXRS maintains host and target tests, firmware emulation, and physical measurements of performance and memory. The [performance guide](website/guide/performance.md) explains how to interpret the results, including the [matched RTOS comparisons](docs/rtos-comparison.md).
+NXRS maintains host and target tests, firmware emulation, and physical measurements of performance and memory. The [performance guide](website/guide/performance.md) explains the resource model, and [Measure firmware resources](website/guide/measure.md) covers the analysis tools. See the [matched RTOS comparisons](docs/rtos-comparison.md) for measurements.
 
 ## Documentation and examples
 
 | Resource | What you can find |
 | --- | --- |
 | 🧭 [Architecture](website/guide/overview.md) | Why Rust std and NuttX, portable interfaces and component ownership |
-| 🚀 [Getting started](website/guide/getting-started.md) | First application, tools and firmware tutorial |
-| 🛠️ [Configure and build](website/guide/profiles.md) | Profiles, overlays, hardware selection and build tools |
+| 🚀 [Tutorials](website/guide/getting-started.md) | Learn with a first application and firmware examples |
+| 🛠️ [How-to guides](website/guide/profiles.md) | Configure, build, test and measure firmware |
 | 📚 [Rust API](https://yongkyuns.github.io/nxrs/api/) | Published interfaces and reusable components |
-| 📖 [Engineering reference](docs/README.md) | Implementation contracts and target integration |
+| 📖 [Technical reference](https://yongkyuns.github.io/nxrs/reference/) | Configuration, target support, implementation contracts and measurements |
 | 🧪 [Testing and troubleshooting](website/guide/testing.md) | Test levels, qualification and common failures |
 | ▶️ [All examples](website/guide/examples.md) | Small learning programs and complete applications |
 

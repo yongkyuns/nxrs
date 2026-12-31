@@ -21,10 +21,9 @@
   <div class="header-inner">
     <a class="brand" href="{{ url() }}" aria-label="NXRS home"><img src="{{ logo }}" alt="nxrs" width="96" height="32"></a>
     <nav class="top-nav" aria-label="Main navigation">
-      {% for target, label in [('guide/getting-started/', 'Getting started'), ('guide/overview/', 'Architecture'), ('guide/examples/', 'Examples'), ('reference/', 'Reference')] %}
+      {% for target, label in [('guide/getting-started/', 'Tutorials'), ('guide/profiles/', 'How-to guides'), ('guide/overview/', 'Architecture'), ('reference/', 'Reference'), ('guide/examples/', 'Examples')] %}
       <a href="{{ url(target) }}"{% if route == target %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
-      {% if has_api %}<a href="{{ url('api/') }}"{% if kind == 'api-index' %} aria-current="page"{% endif %}>Rust API</a>{% endif %}
       <a href="{{ config.repository }}">GitHub ↗</a>
     </nav>
     <button class="search-open utility" type="button" aria-haspopup="dialog" aria-controls="search-dialog">Search <kbd>/</kbd></button>
@@ -47,12 +46,12 @@
   </section>
 
   <section id="how-it-works" class="project-section" aria-labelledby="approach-title">
-    <h2 id="approach-title">Develop, configure, qualify</h2>
-    <p class="section-intro">Follow the application’s dependencies from its Rust entry point to the RTOS and connected devices.</p>
-    <div class="path-grid path-grid--three">
-      <a href="{{ url('guide/overview/') }}"><strong><span class="task-icon" aria-hidden="true">🧭</span>Write portable Rust</strong><p>Use ordinary Rust APIs, reusable services and hardware capability interfaces.</p></a>
-      <a href="{{ url('guide/profiles/') }}"><strong><span class="task-icon" aria-hidden="true">🛠️</span>Compose the hardware</strong><p>Profiles select drivers, native configuration, named devices and resources.</p></a>
-      <a href="{{ url('guide/testing/') }}"><strong><span class="task-icon" aria-hidden="true">🧪</span>Validate the behavior</strong><p>Exercise the application on a host, in firmware emulation and on physical hardware.</p></a>
+    <h2 id="approach-title">Documentation</h2>
+    <div class="path-grid path-grid--four">
+      <a href="{{ url('guide/getting-started/') }}"><strong>Tutorials</strong><p>Learn by building and running small Rust applications.</p></a>
+      <a href="{{ url('guide/profiles/') }}"><strong>How-to guides</strong><p>Configure a target, add devices, test and measure firmware.</p></a>
+      <a href="{{ url('guide/overview/') }}"><strong>Architecture</strong><p>Understand portable Rust, component boundaries and the runtime.</p></a>
+      <a href="{{ url('reference/') }}"><strong>Reference</strong><p>Look up API contracts, target settings and engineering results.</p></a>
     </div>
   </section>
 
@@ -98,21 +97,24 @@
 {% elif kind == 'not-found' %}
 <main id="main" class="not-found" tabindex="-1"><p class="eyebrow">404</p><h1>Page not found</h1><p>This page may have moved or been removed.</p><p><a href="{{ url('guide/getting-started/') }}">Getting started</a> · <a href="{{ url('reference/') }}">Engineering reference</a></p></main>
 {% else %}
-{% set current = namespace(section='Engineering reference', entry='reference/', previous='', next='') %}
-{% if kind == 'api-index' %}{% set current.section = 'Rust API reference' %}{% set current.entry = 'api/' %}{% endif %}
+{% set current = namespace(section='Reference', entry='reference/', previous='', next='') %}
 {% for section in config.sections %}
   {% for key in section.pages %}
     {% if route == 'guide/' ~ key ~ '/' %}
       {% set current.section = section.title %}
-      {% set current.entry = 'guide/' ~ section.pages[0] ~ '/' %}
+      {% set current.entry = 'reference/' if section.title == 'Reference' else 'guide/' ~ section.pages[0] ~ '/' %}
+      {% if section.title == 'Tutorials' %}
+        {% if not loop.first %}{% set current.previous = 'guide/' ~ section.pages[loop.index0 - 1] ~ '/' %}{% endif %}
+        {% if not loop.last %}{% set current.next = 'guide/' ~ section.pages[loop.index0 + 1] ~ '/' %}{% endif %}
+      {% endif %}
     {% endif %}
   {% endfor %}
-{% endfor %}
-{% for item in guides %}
-  {% if route == item.route %}
-    {% if not loop.first %}{% set current.previous = guides[loop.index0 - 1].route %}{% endif %}
-    {% if not loop.last %}{% set current.next = guides[loop.index0 + 1].route %}{% endif %}
-  {% endif %}
+  {% for group in reference_groups if group.get('section', 'Reference') == section.title %}
+    {% if group.entries | selectattr('route', 'equalto', route) | list %}
+      {% set current.section = section.title %}
+      {% set current.entry = 'reference/' if section.title == 'Reference' else 'guide/' ~ section.pages[0] ~ '/' %}
+    {% endif %}
+  {% endfor %}
 {% endfor %}
 <div class="docs-layout">
   <button id="menu-toggle" class="utility mobile-menu" aria-controls="sidebar" aria-expanded="false" type="button">Documentation navigation</button>
@@ -121,49 +123,47 @@
       {% for section in config.sections %}
       <details class="nav-group"{% if current.section == section.title %} open{% endif %}>
         <summary class="nav-heading">{{ section.title }}</summary>
+        {% if section.title == 'Reference' %}
+        <a href="{{ url('reference/') }}"{% if kind == 'reference-index' %} aria-current="page"{% endif %}>Reference index</a>
+        {% if has_api %}<a href="{{ url('api/') }}"{% if kind == 'api-index' %} aria-current="page"{% endif %}>Rust API reference</a>{% endif %}
+        {% endif %}
         {% for key in section.pages %}{% for item in guides if item.route == 'guide/' ~ key ~ '/' %}
         <a href="{{ url(item.route) }}"{% if route == item.route %} aria-current="page"{% endif %}>{{ item.title }}</a>
         {% endfor %}{% endfor %}
-      </details>
-      {% endfor %}
-      {% if has_api %}<details class="nav-group"{% if kind == 'api-index' %} open{% endif %}><summary class="nav-heading">Rust APIs</summary><a href="{{ url('api/') }}"{% if kind == 'api-index' %} aria-current="page"{% endif %}>Rust API reference</a></details>{% endif %}
-      <details class="nav-group"{% if kind in ('reference', 'reference-index') %} open{% endif %}><summary class="nav-heading">Engineering reference</summary>
-        <a href="{{ url('reference/') }}"{% if kind == 'reference-index' %} aria-current="page"{% endif %}>Reference index</a>
-        {% for group in reference_groups %}
+        {% for group in reference_groups if group.get('section', 'Reference') == section.title %}
         <details class="reference-nav-group"{% if group.entries | selectattr('route', 'equalto', route) | list %} open{% endif %}>
           <summary>{{ group.title }}</summary>
           {% for item in group.entries %}<a href="{{ url(item.route) }}"{% if route == item.route %} aria-current="page"{% endif %}>{{ item.title }}</a>{% endfor %}
         </details>
         {% endfor %}
-        {% if remaining_references %}
+        {% if section.title == 'Reference' and remaining_references %}
         <details class="reference-nav-group"{% if remaining_references | selectattr('route', 'equalto', route) | list %} open{% endif %}>
           <summary>Additional notes</summary>
           {% for item in remaining_references %}<a href="{{ url(item.route) }}"{% if route == item.route %} aria-current="page"{% endif %}>{{ item.title }}</a>{% endfor %}
         </details>
         {% endif %}
       </details>
+      {% endfor %}
     </nav>
   </aside>
   <main id="main" class="document" tabindex="-1">
     <div class="page-meta">
-      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="{{ url() }}">Home</a><span aria-hidden="true">/</span><a href="{{ url(current.entry) }}">{{ current.section }}</a>{% if kind not in ['reference-index', 'api-index'] and not (route == current.entry and title == current.section) %}<span aria-hidden="true">/</span><span aria-current="page">{{ title }}</span>{% endif %}</nav>
+      <nav class="breadcrumb" aria-label="Breadcrumb"><a href="{{ url() }}">Home</a><span aria-hidden="true">/</span><a href="{{ url(current.entry) }}">{{ current.section }}</a>{% if kind != 'reference-index' and not (route == current.entry and title == current.section) %}<span aria-hidden="true">/</span><span aria-current="page">{{ title }}</span>{% endif %}</nav>
     </div>
     {% if kind == 'reference-index' %}
-    <article class="prose"><h1>Engineering reference</h1><p class="intro">Find where an interface belongs, what a target supports, or which measurements apply to your workload.</p><p>Use this reference when implementing or reviewing a component, checking target configuration or reproducing a measurement. The <a href="{{ url('guide/overview/') }}">architecture guide</a> introduces the component hierarchy and portable application interfaces.{% if has_api %} Look up public types and functions in the <a href="{{ url('api/') }}">Rust API reference</a>.{% endif %}</p>
-      <table><thead><tr><th>Your question</th><th>Start here</th></tr></thead><tbody>
-        <tr><td><span class="task-icon" aria-hidden="true">🧭</span>Where should my code belong?</td><td><a href="{{ url('reference/architecture/') }}">Architecture and ownership</a></td></tr>
-        <tr><td><span class="task-icon" aria-hidden="true">🛠️</span>Which settings and tools produced my image?</td><td><a href="{{ url('guide/profiles/#build-workflow-read-the-build-output') }}">Read the build output</a></td></tr>
-        <tr><td><span class="task-icon" aria-hidden="true">📊</span>How do delivery, RAM and deadlines compare?</td><td><a href="{{ url('guide/design-tradeoffs/') }}">RTOS performance comparisons</a> · <a href="{{ url('reference/rtos-comparison/') }}">Same-board measurements</a></td></tr>
-        <tr><td><span class="task-icon" aria-hidden="true">🧪</span>Will my application fit and meet its timing budget?</td><td><a href="{{ url('guide/performance/') }}">Performance and memory</a></td></tr>
-        <tr><td><span class="task-icon" aria-hidden="true">📋</span>What has actually been exercised?</td><td><a href="{{ url('guide/status/') }}">Current status and validation</a></td></tr>
-      </tbody></table>
+    <article class="prose"><h1>Technical reference</h1><p class="intro">Look up API contracts, target support, build settings and measured firmware characteristics.</p>
+      <div class="reference-list">
+        {% if has_api %}<a href="{{ url('api/') }}"><strong>Rust API reference</strong><span>Public types, functions, traits and crate features.</span></a>{% endif %}
+        <a href="{{ url('guide/status/') }}"><strong>Current status</strong><span>Target support and validation boundaries.</span></a>
+        <a href="{{ url('guide/design-tradeoffs/') }}"><strong>RTOS performance comparisons</strong><span>Matched measurements of message delivery, RAM and deadlines.</span></a>
+      </div>
       <nav aria-label="Reference topics">
         <ul class="reference-topics">
-          {% for group in reference_groups %}<li><a href="#reference-group-{{ loop.index }}">{{ group.title }}</a></li>{% endfor %}
+          {% for group in reference_groups if group.get('section', 'Reference') == 'Reference' %}<li><a href="#{{ group.anchor }}">{{ group.title }}</a></li>{% endfor %}
         </ul>
       </nav>
-      {% for group in reference_groups %}
-      <section class="reference-category"><h2 id="reference-group-{{ loop.index }}">{{ group.title }}</h2>{% if group.description is defined %}<p>{{ group.description }}</p>{% endif %}{% if group.get('archive') %}<details><summary>Browse archived reports</summary>{% endif %}<div class="reference-list">
+      {% for group in reference_groups if group.get('section', 'Reference') == 'Reference' %}
+      <section class="reference-category">{% for fragment in group.get('legacy_fragments', []) %}<span id="{{ fragment }}"></span>{% endfor %}<h2 id="{{ group.anchor }}">{{ group.title }}</h2>{% if group.description is defined %}<p>{{ group.description }}</p>{% endif %}{% if group.get('archive') %}<details><summary>Browse archived reports</summary>{% endif %}<div class="reference-list">
         {% for item in group.entries %}
         <a href="{{ url(item.route) }}"><strong>{{ item.title }}</strong><span>{{ config.get('reference_descriptions', {}).get(item.source.removeprefix('docs/'), item.source) }}</span></a>
         {% endfor %}
@@ -174,7 +174,7 @@
       </div></section>{% endif %}
     </article>
     {% else %}
-      {% if kind == 'reference' and related_guide %}<p class="reference-note">Start with <a href="{{ url(related_guide.route) }}">{{ related_guide.title }}</a> for a practical introduction.</p>{% endif %}
+      {% if kind == 'reference' and related_guide %}<p class="reference-note">Start with <a href="{{ url(related_guide.route) }}">{{ related_guide.title }}</a> for the related guide.</p>{% endif %}
       {% set heading, heading_end, body = content.partition('</h1>') %}
       {% set sections = toc | selectattr('level', 'equalto', 2) | list %}
       <article class="prose">
@@ -186,9 +186,9 @@
       </article>
       <div class="page-footer"><a class="source-link" href="{{ source_url }}">Page source ↗</a><a href="{{ config.repository }}/issues/new">Report a documentation problem ↗</a></div>
       {% if kind == 'guide' and (current.previous or current.next) %}
-      <nav class="page-navigation" aria-label="Guide pagination">
-        {% for item in guides if item.route == current.previous %}<a href="{{ url(item.route) }}" rel="prev"><span>Previous guide</span>{{ item.title }}</a>{% endfor %}
-        {% for item in guides if item.route == current.next %}<a href="{{ url(item.route) }}" rel="next"><span>Next guide</span>{{ item.title }} →</a>{% endfor %}
+      <nav class="page-navigation" aria-label="Tutorial pagination">
+        {% for item in guides if item.route == current.previous %}<a href="{{ url(item.route) }}" rel="prev"><span>Previous tutorial</span>{{ item.title }}</a>{% endfor %}
+        {% for item in guides if item.route == current.next %}<a href="{{ url(item.route) }}" rel="next"><span>Next tutorial</span>{{ item.title }} →</a>{% endfor %}
       </nav>
       {% endif %}
     {% endif %}
@@ -197,6 +197,6 @@
 </div>
 {% endif %}
 <footer class="footer"><a href="{{ url() }}">NXRS</a><p>An independent open-source firmware project.</p><a href="{{ config.repository }}/blob/{{ revision }}/LICENSE">MIT license</a></footer>
-<dialog id="search-dialog" aria-labelledby="search-title"><div class="search-heading"><h2 id="search-title">Search this site</h2><button class="utility" id="search-close" type="button" aria-label="Close search">Close <kbd>Esc</kbd></button></div><label for="search-input">Search guides, API libraries and engineering references</label><input id="search-input" type="search" autocomplete="off" placeholder="Try “profiles”, “shutdown”, or “memory”…"><p id="search-status" role="status">Type to search.</p><ol id="search-results"></ol></dialog>
+<dialog id="search-dialog" aria-labelledby="search-title"><div class="search-heading"><h2 id="search-title">Search this site</h2><button class="utility" id="search-close" type="button" aria-label="Close search">Close <kbd>Esc</kbd></button></div><label for="search-input">Search tutorials, how-to guides, architecture and reference</label><input id="search-input" type="search" autocomplete="off" placeholder="Try “profiles”, “shutdown”, or “memory”…"><p id="search-status" role="status">Type to search.</p><ol id="search-results"></ol></dialog>
 </body>
 </html>

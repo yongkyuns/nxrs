@@ -2,7 +2,7 @@
 
 Firmware must fit within the target's flash and RAM, sustain its required data rates, and complete time-critical operations within their deadlines. On a microcontroller, the available memory, processor speed and peripheral bandwidth shape application design.
 
-This guide explains how to estimate these costs before selecting hardware or adding features, and how to verify the resulting firmware. It uses a hypothetical data logger that reads a sensor at 100 Hz as a running example. The logger must process each sample within 20 ms of data readiness without losing samples.
+This guide explains how to estimate these costs before selecting hardware or adding features. It uses a hypothetical data logger that reads a sensor at 100 Hz as a running example. The logger must process each sample within 20 ms of data readiness without losing samples.
 
 <span id="define-the-workload-and-budget"></span>
 <span id="existing-evaluations"></span>
@@ -74,31 +74,11 @@ Keep time-critical acquisition independent of blocking storage or communications
 
 The [services and concurrency guide](services.md#bound-execution-and-interference) explains the design of independent workers and bounded communication. A synchronous application can use the same latency and memory estimates for its control loop.
 
-<span id="run-a-small-host-experiment"></span>
+<span id="verify-the-budget-on-the-target"></span>
+
 <span id="compare-equivalent-configurations"></span>
 <span id="record-the-results"></span>
+<span id="run-a-small-host-experiment"></span>
 <span id="use-a-short-result-format"></span>
 
-## Verify the budget on the target
-
-Build the intended firmware with its production capabilities and optimization settings. Use a normal workload at the required rates, then repeat with the expected concurrent traffic, bursts and recovery paths. Host tests can exercise application logic. Physical CPU cycles, interrupt latency, bus timing and resource use require measurements on the target board.
-
-From the NXRS checkout, open the [Memory Explorer](../../tools/memory-explorer/README.md) with the following command.
-
-```sh
-cargo run -p nxrs-memory-explorer --features gui --
-```
-
-Open the final ELF and its matching linker map, when available, to inspect linked sections and memory region budgets. For runtime analysis, [enable NuttX diagnostics and record a trace](../../docs/nuttx-memory-qualification.md#diagnostic-builds) of scheduling, interrupts and allocator calls. Collect heap and stack measurements separately. The viewer also imports [addressed memory snapshots](../../docs/nuttx-memory-qualification.md#inspect-addressed-snapshots) from supported debugger targets. Diagnostic recording uses additional memory and CPU time. Check achieved data rates and deadlines with the production firmware as well.
-
-Use the measured results to identify which resource requires a design change.
-
-| Observation | Investigate and act on |
-| --- | --- |
-| Flash capacity exceeded | Inspect retained code and dependencies. Remove unused functionality or reduce duplicate specializations. |
-| RAM is exhausted at runtime | Identify allocation owners and stack high-water marks. Adjust measured reservations and reusable storage. |
-| CPU usage exceeds the estimate | Attribute time to tasks and interrupts. Inspect transfers, repeated polling, unnecessary copies, allocation and wake-ups. |
-| Deadlines are missed despite spare CPU | Examine blocked operations, interrupt-to-task latency, priority and contention, and time spent waiting in queues. |
-| Samples disappear during export | Compare offered and completed sample counts, queue occupancy and output throughput. Change delivery or processing capacity without concealing loss. |
-
-Compare builds with the same input rates, effective configuration, clocks and measurement boundaries. A latency percentile or maximum observed during a run characterizes that workload. A worst-case guarantee requires a bound covering the permitted workload and interference. Repeat the relevant timing, memory and correctness measurements after changing the design. The target results establish whether the application meets its rate, latency and memory requirements under the tested operating conditions.
+Use [Measure firmware resources](measure.md) to inspect the linked image, capture runtime measurements and verify these estimates on your target.

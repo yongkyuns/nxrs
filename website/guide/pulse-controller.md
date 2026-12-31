@@ -266,7 +266,9 @@ A retained source fault, stalled observations or watchdog error stops feeding. N
 
 Restore the saved firmware when you finish the board exercise.
 
-## Check failures and source drift
+<span id="check-failures-and-source-drift"></span>
+
+## Exercise failure and shutdown paths
 
 <!-- tutorial:controller-test -->
 ```sh

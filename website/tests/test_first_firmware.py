@@ -42,7 +42,7 @@ class SourceWorkflowTests(unittest.TestCase):
 
     def test_full_worker_matches_tested_source(self):
         reference = (ROOT / 'website/examples/basic-firmware/examples/worker.rs').read_text()
-        self.assertEqual(block('services.md', 'worker-source', 'rust').strip(),
+        self.assertEqual(block('worker.md', 'worker-source', 'rust').strip(),
                          reference.split('#[cfg(test)]')[0].strip())
         cases = phases()
         self.assertEqual([name for name, _, _ in cases], ['hello', 'edited', 'worker'])

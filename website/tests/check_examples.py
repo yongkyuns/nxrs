@@ -158,7 +158,7 @@ def phases() -> list[tuple[str, str, str]]:
     return [
         ('hello', block('getting-started.md', 'source', 'rust'), 'Hello from NXRS'),
         ('edited', block('firmware.md', 'modified-source', 'rust'), 'Hello again from NXRS'),
-        ('worker', block('services.md', 'worker-source', 'rust'), 'Processed total: 6'),
+        ('worker', block('worker.md', 'worker-source', 'rust'), 'Processed total: 6'),
     ]
 
 

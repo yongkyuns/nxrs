@@ -190,7 +190,7 @@ the configuration report does not infer that budget by parsing Rust source.
 ## NuttX configuration
 
 Use `cargo nxrs config event_demo-cores3` to edit the native
-configuration for a selected build. The [configuration guide](../website/guide/profiles.md#configure-nuttx)
+configuration for a selected build. The [configuration guide](../website/guide/configure-nuttx.md)
 documents prerequisites, native group browsing, search and dependency navigation,
 review, source ownership, repeat saves, and failure recovery. `config check`,
 `config show`, and `config explain CONFIG_SYMBOL` use the same native

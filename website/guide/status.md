@@ -1,22 +1,12 @@
 # Current status
 
-Before choosing NXRS for a product, check the exact behavior your design depends on. Availability in a profile, a host test, and a run on a physical board are different kinds of evidence. This page tells you what is implemented and links to the tests and limits for each target or component.
+This reference lists NXRS target families and their current support boundaries. Profile availability, successful compilation, emulated execution and physical board tests provide different evidence. The linked test records identify the tested configurations.
 
-## Available components
-
-| Area | What is available | Where to begin |
-| --- | --- | --- |
-| Application authoring | Ordinary Cargo packages, handwritten entry points, host execution, and external-workspace builds | [First application](getting-started.md#create-a-source-project) |
-| Target integration | NuttX source builds, maintained Rust integration, native preparation, linking, and artifact checks | [Firmware tutorial](firmware.md) |
-| Concurrency | Standard-library threads and synchronization, bounded messaging helpers, and explicit owner lifetimes | [Services](services.md) |
-| Device access | Capability contracts, native providers, resource adapters, chip drivers, and named composition for supported device families | [Drivers and HALs](hardware.md) |
-| Configuration | Native board defaults, product profiles, Cargo feature selection, ordered overlays and strict effective Kconfig checks | [Profiles](profiles.md) |
-| Software I/O | Standard Rust file and socket APIs, plus optional camera replay and queued recording | [Networking and storage](standard-library.md#networking-and-storage) |
-| Development tooling | Profile inspection, build records, host tests, selected target tests, and prepared Zed configuration | [Testing and debugging](testing.md) |
+<span id="available-components"></span>
 
 ## Completed validation
 
-Use the [test index](../../tests/README.md) to locate the relevant host, ABI, emulator and hardware checks. The [performance guide](performance.md) links measured delivery, resource and application results. These are tied to the tested image and environment; qualify the actual workload before making a deployment claim.
+Use the [test index](../../tests/README.md) to locate the relevant host, ABI, emulator and hardware checks. The [RTOS comparison](design-tradeoffs.md) and [Rust std footprint study](../../docs/rust-std-overhead.md) describe measured timing and resource costs. These are tied to the tested image and environment; qualify the actual workload before making a deployment claim.
 
 ## Target configuration
 
@@ -35,15 +25,9 @@ Run `cargo nxrs platforms` in the NXRS checkout to list the platform families. T
 
 The ESP32-S3 and ARM QEMU profiles are explicit qualification inputs, separate from board-family defaults. Browser threading is a separate execution path from a stock `wasm32-unknown-unknown` build; blocking firmware entry points do not run on the browser UI thread. See [Browser threads](../../docs/emulation.md#browser-threads).
 
-## Evaluate NXRS for a product
+<span id="evaluate-nxrs-for-a-product"></span>
 
-1. Run a small source application on the host and selected target.
-2. List the APIs, devices, and lifecycle behavior the application requires.
-3. Check each capability's provider and profile support, then exercise its actual device path.
-4. Measure memory, scheduling, throughput, and failure recovery with the intended workload.
-5. Keep the selected source revision, configuration, toolchain, image, and test records together.
-
-This makes the missing work concrete: a new provider, BSP resource registration, an API gap, a runtime correction, or additional testing. The [architecture guide](overview.md) explains where each belongs.
+For application evaluation and target verification, use [Testing and troubleshooting](testing.md) and [Measure firmware resources](measure.md).
 
 ## Ongoing work
 

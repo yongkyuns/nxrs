@@ -1,8 +1,8 @@
 # Switch an IMU from I²C to SPI
 
 Suppose a board revision moves the same BMI270 inertial sensor from I²C to SPI.
-How does NXRS select the new Rust implementation without changing the application?
-In this tutorial, build the same acquisition program with four combinations of
+The application can use the same capability API while the profile selects a different driver and bus implementation.
+Build the same acquisition program with four combinations of
 sensor and bus, inspect the generated types and dependencies, and run each
 image with a mock sensor in QEMU or the ESP-EMU WebAssembly emulator.
 

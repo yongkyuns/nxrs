@@ -1,6 +1,6 @@
 # Voice wearable in the browser
 
-How can a pendant or ring capture voice on demand, preserve recordings offline and sync when the user allows it? Try the same Rust product owner that runs on Nordic firmware alongside a paired phone that receives and decodes audio.
+Explore voice recording, offline storage and synchronization with a paired phone. The browser runs the same portable Rust application logic used by the Nordic firmware, including the audio record and transfer path.
 
 The real gesture recognizer, ordered-record admission, IMA ADPCM codec, clip commit and assistant reply policy execute in WebAssembly. Choose a prerecorded synthesized command or your live microphone. Both supply ordered 16 kHz PCM blocks to the same recorder. The phone displays a waveform from the received IMA blocks. The sample command has a controlled timer reply; live microphone input defaults to recording without a scripted reply. The browser models the authenticated application peer with deterministic delivery intervals. For device timing, radio behavior, recognition latency and power measurements, use the relevant native firmware and companion tests on their intended hardware.
 

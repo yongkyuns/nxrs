@@ -26,11 +26,11 @@ class ContentTests(unittest.TestCase):
         self.assertEqual(len(guides), len(set(guides)))
         self.assertTrue(all(section['title'] and section['pages'] for section in self.config['sections']))
         self.assertEqual(Counter(grouped), Counter(guides))
-        self.assertEqual(self.config['sections'][0]['pages'],
+        self.assertEqual([section['title'] for section in self.config['sections']],
+                         ['Tutorials', 'How-to guides', 'Architecture', 'Reference', 'Examples'])
+        self.assertEqual(self.config['sections'][0]['pages'][:3],
                          ['getting-started', 'firmware', 'blinky'])
-        self.assertEqual(self.config['sections'][1]['pages'],
-                         ['overview', 'hardware', 'services'])
-        self.assertIn('design-tradeoffs', next(section['pages'] for section in self.config['sections'] if section['title'] == 'Test and debug'))
+        self.assertEqual(self.config['sections'][3]['pages'], ['status', 'design-tradeoffs'])
         self.assertEqual(grouped, guides)
 
     def test_all_guide_sources_have_navigation(self):
@@ -63,7 +63,7 @@ class ContentTests(unittest.TestCase):
         self.assertEqual(normalize(match.group(1)), normalize(source))
 
     def test_worker_excerpt_matches_implementation(self):
-        guide = (ROOT / 'website/guide/services.md').read_text()
+        guide = (ROOT / 'website/guide/worker.md').read_text()
         source = (ROOT / 'website/examples/basic-firmware/examples/worker.rs').read_text()
         match = re.search(r'```rust\n(.*?)\n```', guide, re.S)
         self.assertIsNotNone(match)
@@ -91,7 +91,12 @@ class ContentTests(unittest.TestCase):
         pages = [name for group in self.config['reference_groups'] for name in group['pages']]
         self.assertEqual(len(pages), len(set(pages)))
         sources = self.config.get('reference_sources', {})
-        self.assertLessEqual(sources.keys(), set(pages))
+        expected = {path.relative_to(ROOT / "docs").as_posix()
+                    for path in (ROOT / "docs").rglob("*.md")} | sources.keys()
+        self.assertEqual(set(pages), expected)
+        self.assertTrue(all(group.get('section', 'Reference') in
+                            {section['title'] for section in self.config['sections']}
+                            for group in self.config['reference_groups']))
         for name in pages:
             self.assertTrue(self.config['reference_descriptions'].get(name), name)
         for name in self.config['reference_descriptions']:

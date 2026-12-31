@@ -137,6 +137,6 @@ requires that Linux environment.
 
 ## Next steps
 
-Continue to [Building for NuttX](firmware.md) with your `hello` package, then add hardware access in [Blinky](blinky.md). Read the [architecture overview](overview.md) for the component hierarchy or run the [worker example](services.md#run-the-worker-in-your-application) to explore concurrency.
+Continue to [Building for NuttX](firmware.md) with your `hello` package, then add hardware access in [Blinky](blinky.md). Read the [architecture overview](overview.md) for the component hierarchy or run the [worker example](worker.md#run-the-worker-in-your-application) to explore concurrency.
 
 If a command fails, use [Testing and troubleshooting](testing.md). The [examples](examples.md) and [Rust API reference](../api.md) help when you are ready to choose a capability.
