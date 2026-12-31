@@ -2,15 +2,15 @@ From: nxrs contributors
 Subject: [PATCH] esp32s3: serialize shared RNG sampling across CPUs
 
 The cycle counter is CPU-local. Use an IRQ-safe lock around each SMP
-esp_random() word. Preserve the vendor wait unless a shared, fixed RTC clock
-proves enough time has elapsed since the last sample. Fall back to the full
-wait for the first call, close calls and unsuitable clocks. Use a static
+esp_random() word. With fixed clocks, retain the previous sample's cycle count
+only on the same core. First use, a different core, and unsuitable clock
+configurations start the full wait on the current core. Use a static
 PHY mutex so first-use initialization cannot split RF power and sampling
 across two mutexes.
 
 --- a/components/esp_hw_support/hw_random.c
 +++ b/components/esp_hw_support/hw_random.c
-@@ -21,6 +21,48 @@
+@@ -21,6 +21,22 @@
  #endif
  
  #include "hal/rtc_timer_hal.h"
@@ -19,76 +19,38 @@ across two mutexes.
 +#include <nuttx/spinlock.h>
 +static DRAM_ATTR spinlock_t s_random_lock = SP_UNLOCKED;
 +
-+/* The non-adjustable RTC counter is already used by the vendor's entropy
-+ * mixer. For the internal slow RC source, use a deliberately conservative
-+ * 1 MHz upper bound (rated approximately 136 kHz). A delta of N counter
-+ * ticks proves at least N-1 periods have elapsed. Never infer elapsed time
-+ * from a wall-clock timestamp or the other CPU's CCOUNT.
-+ * Restrict the shortcut to the fixed-clock, internal RTC configuration.
++/* With fixed clocks and no automatic sleep, CCOUNT on the same CPU counts
++ * elapsed cycles. Remember only the CPU of the last globally serialized
++ * sample: using either CPU's older, independent timestamp would be unsafe.
 + */
-+#if defined(CONFIG_RTC_CLK_SRC_INT_RC) && CONFIG_RTC_CLK_SRC_INT_RC && \
-+    !defined(CONFIG_PM) && !defined(CONFIG_ESPRESSIF_AUTO_SLEEP) && \
-+    !defined(CONFIG_ESP32S3_AUTO_SLEEP)
-+#include "soc/rtc_cntl_reg.h"
-+#define RNG_SHARED_RTC_CLOCK 1
-+#define RNG_RTC_MAX_HZ 1000000U
-+static DRAM_ATTR uint64_t s_random_last_rtc;
-+static DRAM_ATTR bool s_random_rtc_valid;
-+
-+static inline __attribute__((always_inline)) bool random_rtc_snapshot(uint64_t *ticks)
-+{
-+    if (REG_GET_FIELD(RTC_CNTL_CLK_CONF_REG, RTC_CNTL_ANA_CLK_RTC_SEL) != 0) {
-+        return false;
-+    }
-+
-+    /* The RTC snapshot registers are shared. Reject a backward or torn
-+     * observation (including a low-word rollover during a concurrent read)
-+     * instead of using it to shorten the wait.
-+     */
-+    uint64_t first = rtc_timer_hal_get_cycle_count(0);
-+    uint64_t second = rtc_timer_hal_get_cycle_count(0);
-+    if (second < first || second - first > 2 ||
-+        REG_GET_FIELD(RTC_CNTL_CLK_CONF_REG, RTC_CNTL_ANA_CLK_RTC_SEL) != 0) {
-+        return false;
-+    }
-+    *ticks = second;
-+    return true;
-+}
++#if defined(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) && !defined(CONFIG_PM) && \
++    !defined(CONFIG_ESPRESSIF_AUTO_SLEEP) && !defined(CONFIG_ESP32S3_AUTO_SLEEP)
++#define RNG_REUSE_CCOUNT 1
++static DRAM_ATTR int s_random_last_core = -1;
++static DRAM_ATTR uint32_t s_random_last_ccount;
 +#endif
 +#endif
  
  #if SOC_RNG_CLOCK_IS_INDEPENDENT
  #include "hal/lp_clkrst_ll.h"
-@@ -80,9 +122,35 @@
+@@ -80,9 +96,24 @@
       * the number of cycles spent on frequency switching will certainly be more
       * than the number of cycles we need to wait here.
       */
 -    uint32_t cpu_to_apb_freq_ratio = esp_clk_cpu_freq() / esp_clk_apb_freq();
--
 +    uint32_t cpu_freq = esp_clk_cpu_freq();
 +    uint32_t apb_freq = esp_clk_apb_freq();
 +    uint32_t cpu_to_apb_freq_ratio = cpu_freq / apb_freq;
-+
+ 
 +#if defined(__NuttX__) && CONFIG_IDF_TARGET_ESP32S3 && defined(CONFIG_SMP)
-+    /* CCOUNT is CPU-local. Serialize SDK sampler calls and
-+     * start the vendor wait on the CPU that owns this sample. */
 +    irqstate_t flags = spin_lock_irqsave_notrace(&s_random_lock);
 +    uint32_t last_ccount = esp_cpu_get_cycle_count();
-+#ifdef RNG_SHARED_RTC_CLOCK
-+    uint64_t now_rtc;
-+    /* The admitted ESP32-S3 radio profiles use the fixed 80 MHz APB.
-+     * 1778 APB periods at 80 MHz require 22.225 us. Even at the
-+     * conservative 1 MHz RTC bound, 24 ticks prove at least 23 us.
-+     * If the witness is absent or too short, keep the original full wait.
-+     */
-+    const uint32_t min_ticks =
-+        (APB_CYCLE_WAIT_NUM + 80000000U / RNG_RTC_MAX_HZ - 1U) /
-+        (80000000U / RNG_RTC_MAX_HZ) + 1U;
-+    if (apb_freq == 80000000U && s_random_rtc_valid &&
-+        random_rtc_snapshot(&now_rtc) &&
-+        now_rtc >= s_random_last_rtc &&
-+        now_rtc - s_random_last_rtc >= min_ticks) {
-+        last_ccount -= cpu_to_apb_freq_ratio * APB_CYCLE_WAIT_NUM;
++#ifdef RNG_REUSE_CCOUNT
++    int core = esp_cpu_get_core_id();
++    bool fixed_clock = apb_freq == 80000000U &&
++                       cpu_freq == CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1000000U;
++    if (fixed_clock && core == s_random_last_core) {
++        last_ccount = s_random_last_ccount;
 +    }
 +#endif
 +#else
@@ -97,18 +59,22 @@ across two mutexes.
      uint32_t ccount;
      uint32_t result = 0;
      for (size_t i = 0; i < sizeof(result); i++) {
-@@ -95,8 +163,20 @@
+@@ -95,8 +126,24 @@
          result ^= (current_rtc_timer_counter << (i * 8));
  #endif
      }
 +    result ^= REG_READ(WDEV_RND_REG);
 +#if defined(__NuttX__) && CONFIG_IDF_TARGET_ESP32S3 && defined(CONFIG_SMP)
-+#ifdef RNG_SHARED_RTC_CLOCK
-+    /* Timestamp after the final RNG register read, while still serialized.
-+     * Never reuse an old timestamp if the clock is unsuitable.
++#ifdef RNG_REUSE_CCOUNT
++    /* Record after the final RNG read, while the global lock still excludes
++     * the other CPU. Unsigned CCOUNT subtraction handles wrap conservatively.
 +     */
-+    s_random_rtc_valid = apb_freq == 80000000U &&
-+                         random_rtc_snapshot(&s_random_last_rtc);
++    if (fixed_clock) {
++        s_random_last_ccount = esp_cpu_get_cycle_count();
++        s_random_last_core = core;
++    } else {
++        s_random_last_core = -1;
++    }
 +#endif
 +    spin_unlock_irqrestore_notrace(&s_random_lock, flags);
 +#else
