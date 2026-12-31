@@ -22,7 +22,7 @@ class SourceWorkflowTests(unittest.TestCase):
     def test_create_command_is_cargo_new_not_binary_copy(self):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory).resolve() / 'hello'
-            args = command('first-application.md', 'create', project)
+            args = command('getting-started.md', 'create', project)
             self.assertEqual(args, ['cargo', 'new', str(project)])
             with patch('check_examples.run') as invoke:
                 project.mkdir()
@@ -36,7 +36,7 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertEqual(manifest['package']['name'], 'hello')
         self.assertNotIn('metadata', manifest['package'])
         self.assertNotIn('bin', manifest)
-        self.assertEqual(block('first-application.md', 'source', 'rust').strip(),
+        self.assertEqual(block('getting-started.md', 'source', 'rust').strip(),
                          (reference / 'src/main.rs').read_text().strip())
         self.assertFalse(manifest.get('dependencies'))
 
@@ -88,7 +88,7 @@ class SourceWorkflowTests(unittest.TestCase):
         args = command('firmware.md', 'build', project)
         self.assertEqual(args, ['cargo', 'nxrs', 'build', '--target', 'esp32s3_qemu_mock'])
         self.assertNotIn('--dry-run', args)
-        self.assertEqual(command('first-application.md', 'host', project),
+        self.assertEqual(command('getting-started.md', 'host', project),
                          ['cargo', 'run'])
 
     def test_setup_and_launch_are_explicit(self):

@@ -6,11 +6,12 @@ your task.
 
 | Start here | What you need |
 | --- | --- |
-| 🧭 [User guide](../website/guide/start-here.md) | Application tutorials and architectural concepts |
+| 🚀 [Getting started](../website/guide/getting-started.md) | First application and development tools |
+| 🧭 [Architecture overview](../website/guide/overview.md) | Portable interfaces and component hierarchy |
 | 🛠️ [Configure and build](../website/guide/profiles.md) | Target selection, profiles and overlays |
 | 📚 [Rust API catalog](../website/api.md) | Public types, interfaces and methods |
 | 🧪 [Testing and qualification](../website/guide/testing.md) | Test environments, troubleshooting and measurement |
-| 📊 [Execution models and tradeoffs](../website/guide/design-tradeoffs.md) | Deployment choices and measured RTOS comparisons |
+| 📊 [RTOS performance comparisons](../website/guide/design-tradeoffs.md) | Measured latency, memory and deadline comparisons |
 
 <span id="framework-and-development"></span>
 

@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://yongkyuns.github.io/nxrs/">Website</a> ·
   <a href="https://yongkyuns.github.io/nxrs/guide/getting-started/">Getting started</a> ·
-  <a href="https://yongkyuns.github.io/nxrs/guide/start-here/">User guide</a> ·
+  <a href="https://yongkyuns.github.io/nxrs/guide/overview/">Architecture</a> ·
   <a href="https://yongkyuns.github.io/nxrs/guide/examples/">Examples</a> ·
   <a href="https://yongkyuns.github.io/nxrs/api/">Rust API</a>
 </p>
@@ -22,12 +22,12 @@ Develop embedded applications with Rust’s standard library and Cargo. Compose 
 
 ## Why this project?
 
-- **Familiar Rust development.** Use `std` for threads, synchronization, storage, networking and other standard operations.
+- **Familiar Rust development.** Use familiar `std` APIs and Cargo to carry Rust development practices from a computer to firmware.
 - **Portable applications.** Profiles and overlays select hardware resources and platform-specific implementations. Applications use typed capability interfaces.
-- **Predictable execution.** Design around explicit ownership, event-driven communication, bounded storage and measured timing budgets.
+- **Predictable execution.** Use explicit ownership, bounded storage and measured timing budgets. Event-driven messaging is available for independent workers.
 - **Reusable test environments.** Exercise application behavior with host tests, device models and target firmware emulation.
 
-Learn more in the [architecture overview](website/guide/overview.md) and [execution models and tradeoffs](website/guide/design-tradeoffs.md).
+Learn more in the [architecture overview](website/guide/overview.md) and [RTOS performance comparisons](website/guide/design-tradeoffs.md).
 
 ## Getting started
 
@@ -47,7 +47,7 @@ cd ../hello
 cargo run
 ```
 
-Cargo prints `Hello, world!`. The [🚀 first application guide](website/guide/first-application.md) explains the source package and firmware entry settings.
+Cargo prints `Hello, world!`. The [Getting started](website/guide/getting-started.md#create-a-source-project) explains the source package.
 
 ## Building firmware
 
@@ -69,7 +69,7 @@ The [firmware tutorial](website/guide/firmware.md) shows how to boot and run the
 
 An ordinary Rust application composes capabilities and services. HALs own device acquisition and lifetimes, while reusable drivers implement device protocols. The selected operating system supplies scheduling and native resources. Board profiles select hardware at build time.
 
-Current embedded board targets use [Apache NuttX](https://nuttx.apache.org/) as their RTOS. Host targets use their native operating systems.
+Current embedded board targets use [Apache NuttX](https://nuttx.apache.org/) for its POSIX-oriented interfaces, scheduler, networking and drivers. Rust std supplies the familiar Rust API above those facilities. Host targets use their native operating systems.
 
 ## Supported platforms
 
@@ -103,7 +103,8 @@ NXRS maintains host and target tests, firmware emulation, and physical measureme
 
 | Resource | What you can find |
 | --- | --- |
-| 🧭 [User guide](website/guide/start-here.md) | Tutorials, architectural concepts and development tasks |
+| 🧭 [Architecture](website/guide/overview.md) | Why Rust std and NuttX, portable interfaces and component ownership |
+| 🚀 [Getting started](website/guide/getting-started.md) | First application, tools and firmware tutorial |
 | 🛠️ [Configure and build](website/guide/profiles.md) | Profiles, overlays, hardware selection and build tools |
 | 📚 [Rust API](https://yongkyuns.github.io/nxrs/api/) | Published interfaces and reusable components |
 | 📖 [Engineering reference](docs/README.md) | Implementation contracts and target integration |

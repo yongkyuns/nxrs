@@ -70,7 +70,7 @@ def api_navigation(content: str, relative: str) -> str:
     navigation = (f'<nav class="nxrs-api-nav" aria-label="NXRS documentation">'
                   f'<a href="{api_home}"><img src="{mark}" alt="" width="20" height="20">'
                   'NXRS API reference</a>'
-                  f'<a href="{site_home}guide/start-here/">User guide</a></nav>')
+                  f'<a href="{site_home}guide/getting-started/">User guide</a></nav>')
     content, count = re.subn(r'(<(?:main|section)\b[^>]*\bid="main-content"[^>]*>)',
                              lambda match: match[0] + navigation, content, count=1)
     if not count:

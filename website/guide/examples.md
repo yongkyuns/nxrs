@@ -32,7 +32,7 @@ Complete the [host setup](getting-started.md) and run the commands from the NXRS
 
 ## Basic firmware
 
-The [basic-firmware package](../examples/basic-firmware/) has a normal Rust entry point and an independent Cargo workspace. It is the starting point for [Your first application](first-application.md).
+The [basic-firmware package](../examples/basic-firmware/) has a normal Rust entry point and an independent Cargo workspace. It is the starting point for [Your first application](getting-started.md#create-a-source-project).
 
 ```sh
 cargo run --manifest-path website/examples/basic-firmware/Cargo.toml

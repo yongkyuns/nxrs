@@ -4,9 +4,9 @@ Introduce NXRS as an independent, general-purpose development environment for po
 
 ## Main learning path
 
-Start with host setup, a minimal Cargo application, and a NuttX build. Develop the general topics independently: standard-library APIs, services and concurrency, hardware access, networking/storage, profiles, and tests.
+Start with host setup and a minimal Cargo application on one page. Follow with the NuttX build and then hardware access. Develop the general topics independently: standard-library APIs, services and concurrency, hardware access, networking/storage, profiles, and tests.
 
-Give readers two ways through the material: a continuous learning path and a task map for returning users. Explain the design choices and API boundaries before asking the reader to compose several components. Keep the build workflow separate from the first target tutorial: one explains how inputs become artifacts, while the other takes a particular program through a working build and boot. Group architecture explanations together, then follow them with task guides and tested examples. When comparing execution models, describe their interfaces and resource tradeoffs, link primary documentation, and keep measured conclusions within the tested workload and target.
+Give readers a continuous learning path and use the persistent navigation and search for returning users. Explain the architecture once in the architecture section; tutorials link the relevant concepts as they are used. Compare measured execution behavior under testing and performance. Keep the build workflow separate from the first target tutorial: one explains how inputs become artifacts, while the other takes a particular program through a working build and boot. Group architecture explanations together, then follow them with task guides and tested examples. When comparing execution models, describe their interfaces and resource tradeoffs, link primary documentation, and keep measured conclusions within the tested workload and target.
 
 Domain-specific applications belong under Examples or application-specific reference notes. They may illustrate a general concept, but a reader should not need to understand sensor fusion, a camera pipeline, or any other product to learn the framework.
 
