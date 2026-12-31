@@ -1,10 +1,10 @@
 # Getting started
 
-Set up your computer to run a small Rust program with Cargo. You’ll need Git, Rust, and a native linker. The host steps work on Linux, macOS, and Windows. The optional NuttX walkthrough uses Ubuntu 24.04 on x86-64 to build and boot the same program in QEMU.
+<span id="getting-started-guide-index"></span>
+<span id="getting-started-get-started"></span>
+<span id="choose-your-starting-point"></span>
 
-## Choose your starting point
-
-If you’re new to NXRS, install the host tools below and continue to your first application. If your application already runs on the host, go to [Building for NuttX](firmware.md). For an existing firmware project, use the [task index](start-here.md#choose-your-next-task) to find configuration, testing, and example guides.
+Set up NXRS and run your first Rust application on your computer using ordinary Cargo. You can complete this page on Linux, macOS or Windows. The next tutorial builds the same program for a microcontroller in QEMU, and Blinky introduces hardware access and concurrency.
 
 ## Install the host tools
 
@@ -25,7 +25,7 @@ cd nxrs
 
 The shallow clone keeps the first download small. Omit `--depth 1` if you need the full repository history.
 
-The checkout selects the Rust and Cargo version specified in [rust-toolchain.toml](../../rust-toolchain.toml) through rustup. Run `rustup show` to check the active version. The repository’s [Cargo.lock](../../Cargo.lock) records the resolved Rust dependencies. CI and firmware builds check the lockfile with `--locked`. The next guide creates your program in an unused sibling directory, `../hello`. Initialize the NuttX submodules later, during target setup.
+The checkout selects the Rust and Cargo version specified in [rust-toolchain.toml](../../rust-toolchain.toml) through rustup. Run `rustup show` to check the active version. The repository’s [Cargo.lock](../../Cargo.lock) records the resolved Rust dependencies. CI and firmware builds check the lockfile with `--locked`. The next step creates your program in an unused sibling directory. Initialize the NuttX submodules later, during target setup.
 
 ## Install the build command
 
@@ -36,7 +36,66 @@ From the NXRS checkout, install the Cargo subcommand once:
 cargo install --path tools/build --locked
 ```
 
-This installs `cargo-nxrs` in Cargo's bin directory (normally `~/.cargo/bin`). It uses this checkout as its SDK, so keep the checkout and rerun the installation after updating it. Run `cargo nxrs targets` from any application directory to list the available targets. For repository development, `cargo firmware` is available in the SDK checkout. The [build reference](../../docs/build-system.md#external-applications-and-package-boundaries) describes SDK selection and checkout aliases.
+This installs `cargo-nxrs` in Cargo's bin directory (normally `~/.cargo/bin`). It uses this checkout as its SDK, so keep the checkout and rerun the installation after updating it. Run `cargo nxrs targets` from any application directory to list the available targets. The [build reference](../../docs/build-system.md#external-applications-and-package-boundaries) describes SDK selection and checkout aliases.
+
+<span id="first-application"></span>
+<span id="first-application-your-first-application"></span>
+<span id="first-application-create-a-source-project"></span>
+<span id="create-and-run-your-application"></span>
+
+## Create a source project
+
+From the NXRS checkout, choose an unused sibling directory for the new Cargo package.
+
+<!-- tutorial:create -->
+```sh
+cargo new ../hello
+```
+
+The command creates `Cargo.toml` and `src/main.rs`. Replace `../hello/src/main.rs` with this program:
+
+<!-- tutorial:source -->
+```rust
+fn main() {
+    println!("Hello from NXRS");
+}
+```
+
+<span id="first-application-build-and-run-on-the-host"></span>
+
+## Build and run on the host
+
+Enter the new application directory and build it with ordinary Cargo.
+
+```sh
+cd ../hello
+```
+
+<!-- tutorial:host -->
+```sh
+cargo run
+```
+
+Expected application output:
+
+```text
+Hello from NXRS
+```
+
+Cargo uses your host Rust toolchain and creates `Cargo.lock` automatically. Commit the source, manifest, and lockfile in your application’s repository.
+
+<span id="first-application-understand-the-files-you-own"></span>
+
+## Understand the files you own
+
+| File | What you change as the application grows |
+| --- | --- |
+| `src/main.rs` | Startup, component construction, error handling, and shutdown |
+| Other Rust modules under `src/` | Application-specific behavior and tests |
+| `Cargo.toml` | Package name, dependencies and features |
+| `Cargo.lock` | The resolved dependency versions used for reproducible builds |
+
+Your application is an independent Cargo package and can live in its own repository. The SDK workspace also supports application packages under `app/`. [Blinky](blinky.md) uses that workspace when you add local hardware capability crates with `cargo add`.
 
 ## Set environment variables
 
@@ -63,21 +122,21 @@ commands that use Bash functions, environment scripts or Ubuntu packages run
 in the specified target-tool environment. On Windows, use WSL2 when a guide
 requires that Linux environment.
 
-## Create and run your application
+<span id="first-application-build-the-same-project-for-nuttx"></span>
+<span id="first-application-add-firmware-metadata"></span>
+<span id="first-application-add-a-device"></span>
+<span id="first-application-add-a-worker"></span>
+<span id="getting-started-choose-your-next-task"></span>
+<span id="getting-started-understand-the-design"></span>
+<span id="getting-started-develop-firmware"></span>
+<span id="getting-started-test-and-evaluate"></span>
+<span id="getting-started-terms-you-will-encounter"></span>
+<span id="getting-started-find-a-reference"></span>
+<span id="where-to-look-when-a-step-fails"></span>
+<span id="further-examples"></span>
 
-Follow [Your first application](first-application.md) to create your own Cargo package. Then add a worker on the host or [build it for NuttX](firmware.md) and run `hello` at the `nsh>` prompt in QEMU.
+## Next steps
 
-## Where to look when a step fails
+Continue to [Building for NuttX](firmware.md) with your `hello` package, then add hardware access in [Blinky](blinky.md). Read the [architecture overview](overview.md) for the component hierarchy or run the [worker example](services.md#run-the-worker-in-your-application) to explore concurrency.
 
-Keep the first failing command and its output. [Troubleshooting](testing.md#troubleshooting) walks through setup, build, and boot errors in order.
-
-## Further examples
-
-After the walkthrough, `std-demo` provides separate examples of collections, channels, synchronization, and deadlines:
-
-```sh
-cargo run -p std-demo -- --list
-cargo run -p std-demo -- --case channels
-```
-
-See [Standard-library APIs](standard-library.md) for more recipes.
+If a command fails, use [Testing and troubleshooting](testing.md). The [examples](examples.md) and [Rust API reference](../api.md) help when you are ready to choose a capability.

@@ -27,15 +27,16 @@ class ContentTests(unittest.TestCase):
         self.assertTrue(all(section['title'] and section['pages'] for section in self.config['sections']))
         self.assertEqual(Counter(grouped), Counter(guides))
         self.assertEqual(self.config['sections'][0]['pages'],
-                         ['start-here', 'getting-started', 'first-application', 'firmware', 'blinky'])
+                         ['getting-started', 'firmware', 'blinky'])
         self.assertEqual(self.config['sections'][1]['pages'],
-                         ['overview', 'design-tradeoffs', 'hardware', 'services'])
+                         ['overview', 'hardware', 'services'])
+        self.assertIn('design-tradeoffs', next(section['pages'] for section in self.config['sections'] if section['title'] == 'Test and debug'))
         self.assertEqual(grouped, guides)
 
     def test_all_guide_sources_have_navigation(self):
         sources = {path.stem for path in (ROOT / 'website/guide').glob('*.md')}
         self.assertEqual(sources, {key for key, _, _ in self.config['guides']})
-        self.assertTrue({'overview', 'start-here', 'status', 'examples', 'standard-library'} <= sources)
+        self.assertTrue({'overview', 'getting-started', 'status', 'examples', 'standard-library'} <= sources)
 
     def test_reading_path_links_exist(self):
         md = MarkdownIt('commonmark')
@@ -55,7 +56,7 @@ class ContentTests(unittest.TestCase):
                     self.assertTrue(target.exists(), (source, href))
 
     def test_application_excerpt_matches_implementation(self):
-        guide = (ROOT / 'website/guide/first-application.md').read_text()
+        guide = (ROOT / 'website/guide/getting-started.md').read_text()
         source = (ROOT / 'website/examples/basic-firmware/src/main.rs').read_text()
         match = re.search(r'```rust\n(.*?)\n```', guide, re.S)
         self.assertIsNotNone(match)
@@ -72,7 +73,7 @@ class ContentTests(unittest.TestCase):
         self.assertIn('drop(sender);', source)
 
     def test_default_guide_is_domain_neutral(self):
-        for name in ('start-here', 'getting-started', 'first-application', 'overview',
+        for name in ('getting-started', 'overview',
                      'standard-library', 'services', 'hardware', 'profiles', 'firmware'):
             text = (ROOT / 'website/guide' / f'{name}.md').read_text()
             if name == 'overview':

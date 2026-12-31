@@ -4,6 +4,8 @@ A controller can deliver every message and still miss its deadline. A firmware i
 
 This guide shows how to set those budgets, choose measuring points, and read NXRS results in context. The published measurements cover specific hardware, software builds, and workloads. Use a matching experiment to qualify your own application.
 
+For an overview of how NXRS performance and resource use compare to other execution models, see [RTOS performance comparisons](design-tradeoffs.md).
+
 ## Existing evaluations
 
 Choose the question first. Each report states its tested setup, assumptions and measurement boundaries before presenting results. Evidence links retain the firmware identities, workload and recorded runs.

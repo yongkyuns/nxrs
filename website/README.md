@@ -106,7 +106,7 @@ Link to `api.md` when directing readers to the Rust API catalog. Maintain its pa
 
 Add a guide to `site.json` and exactly one section. Add curated references to `reference_groups` and describe them in `reference_descriptions`. Register a reference owned outside `docs/` in `reference_sources`, using its repository path as the key and its path under `reference/` as the value. Ensure the Website workflow watches the source. Remaining references appear under Additional engineering notes. Mark historical groups with `"archive": true` to collapse their lists and limit search to their titles and descriptions. Keep current explanations at established routes, and preserve original reports under `docs/history/` or in a linked exact Git revision. Preserve old URL fragments when a heading is renamed.
 
-The guide order also defines previous/next navigation across sections. A `reference_guides` entry connects an engineering reference to its practical introduction without duplicating its source. Keep the guide index's task map and homepage reading paths aligned with that organization.
+The guide order also defines previous/next navigation across sections. A `reference_guides` entry connects an engineering reference to its practical introduction without duplicating its source. Keep the homepage reading paths and section navigation aligned with that organization.
 
 The Motion Tracker guide opens a same-origin iframe when a reader starts the demo. The IMU and Home Cam guides embed their controls and load firmware only when the reader runs it. The website builders package each recorded firmware image and reuse the IMU emulator for Home Cam. These three guides permit same-origin frames. Other pages use `frame-src 'none'`.
 

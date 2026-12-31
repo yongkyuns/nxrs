@@ -23,9 +23,9 @@ class ApiSiteTests(unittest.TestCase):
         api_fixtures.make_api_fixture(self.root, self.artifact)
         config_path = self.root / 'website/site.json'
         config = json.loads(config_path.read_text())
-        config['guides'].append(['start-here', 'Guide index', 'Fixture'])
+        config['guides'].append(['getting-started', 'Getting started', 'Fixture'])
         config_path.write_text(json.dumps(config))
-        (self.root / 'website/guide/start-here.md').write_text('# Guide index\n')
+        (self.root / 'website/guide/getting-started.md').write_text('# Getting started\n')
         (self.root / 'website/api.md').write_text('# Rust API reference\n\n<!-- api-catalog -->\n\n## Scope\n\nFixture.\n')
         for name in ['api-catalog.html', 'static/rust-api.css']:
             shutil.copyfile(Path(__file__).parents[1] / name, self.root / 'website' / name)
@@ -46,11 +46,11 @@ class ApiSiteTests(unittest.TestCase):
                 self.assertIn('nxrs-demo', catalog)
                 self.assertIn('A fixture capability.', catalog)
                 for name, home, guide in [
-                    ('demo/index.html', '../index.html', '../../guide/start-here/'),
-                    ('src/demo/lib.rs.html', '../../index.html', '../../../guide/start-here/'),
+                    ('demo/index.html', '../index.html', '../../guide/getting-started/'),
+                    ('src/demo/lib.rs.html', '../../index.html', '../../../guide/getting-started/'),
                 ]:
                     content = (self.out / 'api' / name).read_text()
-                    mark = guide.removesuffix('guide/start-here/') + 'assets/docs/assets/nxrs-mark.svg'
+                    mark = guide.removesuffix('guide/getting-started/') + 'assets/docs/assets/nxrs-mark.svg'
                     self.assertIn(f'href="{home}"><img src="{mark}" alt="" width="20" height="20">NXRS API reference</a>', content)
                     self.assertIn(f'<link rel="icon" type="image/svg+xml" href="{mark}">', content)
                     self.assertNotIn('href="rustdoc.svg"', content)

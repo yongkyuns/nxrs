@@ -6,7 +6,7 @@ Before choosing NXRS for a product, check the exact behavior your design depends
 
 | Area | What is available | Where to begin |
 | --- | --- | --- |
-| Application authoring | Ordinary Cargo packages, handwritten entry points, host execution, and external-workspace builds | [First application](first-application.md) |
+| Application authoring | Ordinary Cargo packages, handwritten entry points, host execution, and external-workspace builds | [First application](getting-started.md#create-a-source-project) |
 | Target integration | NuttX source builds, maintained Rust integration, native preparation, linking, and artifact checks | [Firmware tutorial](firmware.md) |
 | Concurrency | Standard-library threads and synchronization, bounded messaging helpers, and explicit owner lifetimes | [Services](services.md) |
 | Device access | Capability contracts, native providers, resource adapters, chip drivers, and named composition for supported device families | [Drivers and HALs](hardware.md) |

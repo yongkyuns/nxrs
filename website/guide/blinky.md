@@ -2,11 +2,11 @@
 
 Start with a single LED, then turn it into a small event-driven firmware application. Run it on your computer and in QEMU without hardware, then use the same concurrent program on an ESP32-S3 or Pico 2 W. The exercise shows how NXRS keeps application behavior independent of the selected device and operating system.
 
-**Before you start:** [install the host tools and Cargo subcommand](getting-started.md). For the embedded steps, prepare the [target tools on Ubuntu](firmware.md#prepare-ubuntu). You can complete the host and QEMU exercises without a board.
+**Before you start:** complete [Getting started](getting-started.md). For the embedded steps, follow [Building for NuttX](firmware.md) to prepare the target tools. You can run the host and QEMU exercises without a board.
 
 ## 1. Create your Cargo package
 
-From the NXRS checkout, create an application under `app/`.
+Return to the NXRS checkout and create a separate application under `app/`. This lets Cargo find the SDK capability crates as local workspace packages.
 
 <!-- tutorial:blinky-create -->
 ```sh
@@ -247,7 +247,7 @@ USERLED_LOWER = true
 ESP32S3_DEVKIT_FREENOVE_USERLED = true
 ```
 
-The build resolver discovers the LED HAL from the Cargo dependencies. The profile selects its common NuttX provider and enables the native board's USERLED driver. The application never needs to know the GPIO number, device path or board model. The other board profiles use the same HAL provider and different native device configuration.
+The LED dependency stays the same. These settings select the NuttX LED provider and enable the native board’s USERLED driver. See [platform configuration](overview.md#platform-configuration) for how Cargo and profiles cooperate.
 
 Build the concurrent program:
 

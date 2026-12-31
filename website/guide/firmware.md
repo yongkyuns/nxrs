@@ -1,6 +1,6 @@
 # Building for NuttX
 
-Build the `hello` package from [Your first application](first-application.md) and run it at the NuttX shell prompt. Then change the greeting, rebuild, and check that QEMU boots the new image.
+Build the `hello` package from [Getting started](getting-started.md#create-a-source-project) and run it at the NuttX shell prompt. Then change the greeting, rebuild, and check that QEMU boots the new image.
 
 The walkthrough uses Ubuntu 24.04 on x86-64 and emulates an ESP32-S3 in QEMU. It needs no physical board. If you finished the host tutorial on another computer, bring the source, manifest, and lockfile to Ubuntu. The instructions below assume `hello` is beside the NXRS checkout.
 
@@ -42,7 +42,7 @@ cd ../hello
 cargo nxrs build --target esp32s3_qemu_mock
 ```
 
-This uses the application’s `Cargo.lock` and compiles the `hello` binary, Rust standard-library integration, and NuttX. If you skipped the host build, run `cargo generate-lockfile` first. The profile supplies the board and operating-system configuration; it does not add hardware dependencies to this standard-library-only application.
+This uses the application’s `Cargo.lock` and compiles the `hello` binary, Rust standard-library integration, and NuttX. If you skipped the host build, run `cargo generate-lockfile` first. The profile supplies the board and operating-system configuration. The same application uses the Rust standard library. See [how profiles and Cargo work together](overview.md#platform-configuration).
 
 The output directory in your application is:
 
@@ -76,7 +76,7 @@ nsh> echo $?
 0
 ```
 
-`hello` is the shell command NXRS derives from the binary name. Run it again to check that the program returns to the shell. Exit QEMU with **Ctrl+A, then X**; this returns to your host Bash shell. `-snapshot` keeps emulator writes out of the built flash image. Networking is disabled for this example.
+NXRS derives the shell command `hello` from the binary name. By default the firmware entry uses priority 100 and a 32 KiB stack. See [application entry metadata](../../docs/build-system.md#configuration-and-ownership) to configure those values. Run it again to check that the program returns to the shell. Exit QEMU with **Ctrl+A, then X**; this returns to your host Bash shell. `-snapshot` keeps emulator writes out of the built flash image. Networking is disabled for this example.
 
 ## Edit, rebuild, and run again
 
@@ -103,17 +103,12 @@ Hello again from NXRS
 
 Exit the previous emulator before rebuilding and boot a new process afterward. Rebuilding a file does not replace the firmware already executing in QEMU. Normal builds reuse compatible compilation output; this source edit should not need `--clean`.
 
-## What this walkthrough establishes
+<span id="what-this-walkthrough-establishes"></span>
+<span id="add-ordinary-rust-concurrency"></span>
 
-The run checks that the toolchain builds the image and NuttX can start the selected application. The new greeting confirms that QEMU loaded the rebuilt image.
+## Next step
 
-This profile uses test bindings and disables networking. To move to a board, choose its [profile and bindings](profiles.md#inspect-a-profile-before-changing-it), follow its boot and flashing procedure, and [test the peripherals on that board](testing.md#build-and-run-firmware).
-
-## Add ordinary Rust concurrency
-
-[Blinky](blinky.md) introduces a device HAL and typed events. If you want to focus on concurrency first, [Services and concurrency](services.md#run-the-worker-in-your-application) supplies a bounded worker for the same source project. Replace `src/main.rs` with that code, then use the same host, target-build, and QEMU commands. The shell command remains `hello`; its output becomes `Processed total: 6` after the worker has been joined.
-
-Then [Build a controller](controller.md) uses a separate source package with the existing LED capability. Reuse the tool setup from this chapter; its explicit LED mock profile supplies the additional binding, and its NuttX command is `controller`.
+You now have the same source running on your computer and on an embedded operating system. Continue with [Blinky](blinky.md) to add a profile-selected hardware capability. To explore independent workers, see [Services and concurrency](services.md#run-the-worker-in-your-application).
 
 ## Common setup problems
 

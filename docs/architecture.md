@@ -24,6 +24,17 @@ profile. The existing `[hal]` bindings independently admit the OS clock, schedul
 Each service, HAL and driver boundary should correspond to behavior or resources
 that its callers can use independently.
 
+Applications and services use ordinary Rust APIs for standard operations and
+portable capability contracts for devices. Native operating-system operations
+belong in the owning platform provider or OS adapter. Cargo packages and
+profiles supply the build-time selection.
+
+Event-driven communication is a reusable design pattern. Applications may
+use synchronous functions, standard Rust concurrency or the bounded
+`messaging` crate according to their execution needs. Hardware acquisition
+providers still own readiness, timing and lifecycle under their capability
+contracts.
+
 The normative HAL/resource ownership rules are in
 [hal-platform-architecture.md](hal-platform-architecture.md). Physical NuttX
 device access, including the Rust `std` boundary and private device-control
@@ -426,6 +437,8 @@ model identity and licenses are beside the weights. See
 reproduction steps, sample accuracy, physical FPS and remaining limitations.
 
 ## Event-driven service communication
+
+Use this pattern when an application or service needs to exchange events between owners.
 
 Connect producers to typed, bounded endpoints injected at composition. One owner serializes
 mutable state and handles each event to completion. Keep acquisition and hardware readiness in

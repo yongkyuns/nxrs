@@ -1,62 +1,51 @@
 # Architecture overview
 
-NXRS applications are ordinary Rust programs using the resources of their selected operating system. A controller may write a file through Rust `std::fs`, switch an output through a portable capability, and start independent workers through `std::thread`. The boundaries determine which code can move to a different board and which resources need target-specific setup.
+NXRS provides a development environment for portable, modular Rust firmware. The central goal is to keep reusable application code independent of the operating system and board, while giving developers the familiar programming model and tools they use on a computer.
 
-This chapter explains the application, operating-system and hardware contracts, and follows representative operations from Rust to the device. Profiles select concrete bindings at build time. Runtime behavior and resource ownership remain explicit in Rust.
-
-<figure class="architecture-art">
-  <a href="../../docs/assets/nxrs-architecture.svg" aria-label="View architecture diagram at full size"><img src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral adapters use the target operating system." width="800" height="650" loading="lazy"></a>
-  <figcaption>Profiles select device bindings and native configuration. Solid arrows show possible runtime calls through standard Rust APIs and device interfaces.</figcaption>
-</figure>
-
+<span id="why-nxrs"></span>
 <span id="why-nxrs-why-nxrs"></span>
-<span id="why-nxrs-why-nuttx"></span>
-<span id="why-nxrs-ordinary-rust-concurrency"></span>
 <span id="why-nxrs-reusable-components-and-configuration"></span>
 <span id="why-nxrs-keep-the-application-in-control"></span>
 
-## Why NXRS?
+## Portable Rust development
 
-NXRS keeps reusable behavior in Rust and delegates scheduling, native interfaces and hardware support to the selected platform. Profiles choose supported hardware while the application owns startup, policy and shutdown.
+Application developers write ordinary Rust programs and use Cargo to manage packages, dependencies and features. The same file, socket, thread and memory APIs used in Rust software on Linux or another host are available where the firmware target supports them. Existing Rust knowledge and many portable libraries carry over to firmware development. This reduces the need to learn a separate set of OS-specific application APIs for each target.
 
-<span id="why-nxrs-design-choices-and-their-costs"></span>
-
-### Design choices and their costs
-
-| Choice | Consequence |
-| --- | --- |
-| Standard Rust APIs | Reuse host software where supported; check target ABI and resources |
-| Cargo and profiles | Share application code across supported configurations; qualify each hardware binding |
-| Explicit workers and bounded messages | Trace ownership, progress and overload; budget stacks and queue storage |
-| Private native bindings | Localize ABI changes; test callback lifetime and native cleanup |
-
-NXRS requires enough memory for the selected target configuration and workload. [Execution models and tradeoffs](design-tradeoffs.md) compares the approach with native RTOS development and cooperative Rust tasks, including measured timing and memory costs. [Current status](status.md) identifies tested environments.
-
-<span id="why-nxrs-what-portability-promises"></span>
+NXRS organizes code into a hierarchy of application logic, reusable services, hardware capability interfaces and device drivers. Applications own product policy and compose capabilities. Native operating-system calls and board configuration belong below the portable application and service interfaces.
 
 ### What portability promises
 
-An application depends on a typed capability contract. A selected profile supplies a supported implementation, and an absent optional device reports unavailable. Mock and simulation profiles are explicit. See [Required and optional devices](profiles.md#required-and-optional-devices).
+<span id="why-nxrs-what-portability-promises"></span>
 
-## NuttX and Rust std
+The application depends on standard Rust APIs and typed capability contracts. A profile selects concrete implementations and resources for the chosen target. For example, the same LED API can control an onboard GPIO on one board or a simulated LED on a host. A capability may be absent or unavailable, in which case its API returns a typed error. Hardware availability and resource limits remain specific to each target.
 
-Current embedded board targets use [Apache NuttX](https://nuttx.apache.org/) as their real-time operating system. NXRS is maintained independently of the Apache NuttX project. Host targets use their native operating systems.
+<span id="why-nxrs-why-nuttx"></span>
 
-NuttX provides the C library, POSIX interfaces, scheduler, and board support.
-Rust `std` compiled for NuttX exposes familiar Rust APIs above that foundation.
-For calls that need the OS, Rust uses the `libc` crate’s declarations for the
-target’s C functions, types, and constants. NuttX supplies the implementations.
-For instance, NuttX implements POSIX `open` in its virtual filesystem (VFS).
+## Why NuttX and Rust std
 
-Some device controls need a native binding, such as setting a UART baud rate or
-issuing an I²C transaction. The owning HAL or resource adapter keeps that
-binding private. Applications can use Rust’s regular file, socket, and thread
-APIs directly. The [Rust std reference](../../docs/nuttx-std.md) explains how
-the SDK checks compatibility with NuttX.
+<span id="nuttx-and-rust-std"></span>
 
-The kernel remains responsible for scheduling OS threads, blocking on native readiness, and providing synchronization and memory facilities. Rust ownership makes resource lifetimes explicit in the application. The implementation must still account for allocations, stack reservations, blocking locks, and error paths. Which standard-library functions are available depends on the selected NuttX configuration and qualified target ABI.
+NXRS is developed independently. Current embedded board targets use [Apache NuttX](https://nuttx.apache.org/) as their real-time operating system (RTOS). NuttX brings Portable Operating System Interface (POSIX) APIs to microcontrollers, enabling a standard-library port to use familiar operating-system facilities. It provides scheduling, synchronization, a C library, a virtual filesystem, networking and native peripheral drivers on supported boards.
+
+Rust `std` uses these facilities through the target's C library bindings. The Rust `libc` crate supplies the declarations for native calls and NuttX provides the implementations. Ordinary operations such as opening files, using sockets or spawning threads remain standard Rust calls. A capability HAL or resource adapter owns native operations such as setting a UART baud rate or issuing an I²C transaction. NXRS supplies the Rust target integration and validated build configuration for the selected board. Host builds use the operating system of the computer.
+
+The [Rust std integration reference](../../docs/nuttx-std.md) describes the supported interfaces and how they reach NuttX.
+
+<span id="design-choices-and-their-costs"></span>
+<span id="why-nxrs-design-choices-and-their-costs"></span>
+
+## Embedded hardware constraints
+
+The hardware determines the resources available to the firmware. Firmware needs explicit budgets for flash, RAM, thread stacks, CPU time, bus bandwidth, interrupts and power. An operation that is inexpensive on a computer can become significant on a target with a small heap, limited memory bandwidth or shared peripherals. A library that compiles on the host may depend on facilities that are unavailable in an embedded profile.
+
+Design within the target’s resource and timing limits, choose bounded storage for time-sensitive paths, and measure the deployed configuration. [Performance and memory](performance.md) explains budgeting and measurement, and [RTOS performance comparisons](design-tradeoffs.md) presents matched results.
 
 ## Components and responsibilities
+
+<figure class="architecture-art">
+  <img src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral adapters use the target operating system." width="800" height="650" loading="lazy">
+  <figcaption>Profiles select device bindings and native configuration. The application and reusable services call standard Rust APIs and capability interfaces. Native providers, drivers and the operating system connect them to hardware.</figcaption>
+</figure>
 
 | Component | Responsibility | Example of a decision it owns |
 | --- | --- | --- |
@@ -68,9 +57,9 @@ The kernel remains responsible for scheduling OS threads, blocking on native rea
 | Platform profile | Select hardware bindings and build configuration | Board, devices, buses, aliases and supported pin choices |
 | Board support package (BSP) | Initialize and register native hardware resources | Controller startup and the device node it exposes |
 
-The arrows show possible runtime calls. Applications and services use portable capability interfaces. A sensor HAL calls the device contract supplied by the catalogue and owns acquisition and the native resource lifetime. A reusable chip protocol consumes bus traits. Cargo selects the concrete implementation through the profile and catalogue.
+A sensor HAL calls the device contract supplied by the catalogue and owns acquisition and the native resource lifetime. Reusable chip protocols consume bus traits. The NXRS build resolver selects the implementation from the profile and catalogue, and Cargo builds it.
 
-Use the layers that the operation needs. A file write or socket exchange can use `std` directly. An application can use a capability directly when it is the natural owner. Extract a service when the behavior has a useful interface, lifecycle or reuse boundary.
+Use the layers that the operation needs. Applications and services can use `std` directly for files, sockets and threads. An app can own a hardware capability directly or compose a reusable service over it. Extract a service when behavior has an independent interface, lifecycle or reuse boundary. Device drivers stay independent of application and service policy.
 
 A synchronous output can be a small object. Streaming acquisition may need a session with its own worker and cancellation path. [Interfaces and APIs](overview.md#interfaces-and-apis) shows both kinds of capability.
 
@@ -158,19 +147,19 @@ the same interface with a simulated LED.
 
 `std::thread::Builder` starts a worker through the native pthread interface. NuttX schedules it; `join()` waits for its result. The worker owner sets its explicit stack budget and defines how work, cancellation and completion are delivered. [Services and concurrency](services.md) demonstrates a bounded worker.
 
+<span id="why-nxrs-ordinary-rust-concurrency"></span>
+
 ## Concurrency
 
-Applications have handwritten `main()` functions. An active component can own a thread, mutable state, and a bounded inbox. It waits for events, handles them synchronously, and supports explicit shutdown. Components that do not need independent execution remain ordinary objects or functions.
+Applications start through ordinary handwritten `main()` functions. Developers choose the execution pattern that suits their workload, from synchronous control loops to independent Rust threads. NXRS provides reusable libraries that applications can select individually.
 
-The application creates and connects owners explicitly. Streaming HALs can reuse `shared/acquisition` for worker lifetimes and readiness. Each HAL decides how samples are delivered, what happens under load and when its device can be reopened.
+For event-driven firmware, the optional [messaging crate](../../shared/messaging/) provides bounded, typed message channels. A component can own its mutable state and use a blocking inbox to process events as they arrive. This pattern separates independent work, gives each queue a finite capacity and makes overload and shutdown behavior explicit. Synchronous operations remain useful when their timing and ownership fit the caller.
 
-Queue admission, completed work and externally committed results are separate events: successful enqueueing alone does not prove a command ran or a record reached durable storage. Each interface specifies the guarantee its caller needs.
-
-[Services and concurrency](services.md) explains this with a small command-processing example. The [event communication reference](../../docs/concurrency-event-communication.md) records delivery and lifecycle conventions.
+The application constructs and connects its components. Streaming HALs own device readiness, acquisition and cancellation. Components that communicate concurrently should define who owns their state, what successful admission means and how resources are retired. The [Services and concurrency](services.md) guide develops the event-driven pattern, and the [event communication reference](../../docs/concurrency-event-communication.md) describes its requirements for device and service implementations.
 
 ## Platform configuration
 
-Profiles and overlays select implementations, device instances, resources, and logical names at build time. This borrows the declarative configuration approach of device trees while retaining NuttX's BSP and native configuration.
+Cargo remains the Rust package and dependency manager. NXRS adds a target profile to select implementations, configured device instances, resources and logical names at build time. Overlays adjust a profile for another hardware variant or fixture. The native BSP and its configuration retain responsibility for board initialization and resource registration.
 
 At runtime, an application can use `settings::Store` for persistent settings. Home-cam saves Wi-Fi settings and gateway enrollment this way; the product profile selects the backing store.
 
@@ -189,7 +178,7 @@ Use the ownership table above to select a Rust API. For development commands, se
 
 ### The device shell and application console
 
-The introductory firmware registers `hello` as a NuttX shell command through `[package.metadata.nxrs.firmware]`. After booting the image, type `hello` at `nsh>`; application output returns to that console. The command name, selected Rust binary, entry-task priority and entry stack are build metadata. See [Building for NuttX](firmware.md#boot-qemu) for the complete interaction.
+The introductory firmware derives the NuttX shell command `hello` from the selected Cargo binary. Optional `[package.metadata.nxrs.firmware]` settings override the command and entry defaults. After booting the image, type `hello` at `nsh>`; application output returns to that console. The command name, selected Rust binary, entry-task priority and entry stack are build metadata. See [Building for NuttX](firmware.md#boot-qemu) for the complete interaction.
 
 An application's argument parsing can use `std::env::args`, and ordinary diagnostics can use `println!` or `eprintln!`. The [standard-library demo](../../app/std-demo/src/main.rs) shows a real command parser with `--list`, `--case` and an exit result. Keep the accepted command syntax, error output and exit behavior useful to both a person and a test harness.
 
@@ -205,7 +194,7 @@ These are current entry points, not a universal HAL template. The [Rust API refe
 
 | Rust library | Public contract or operation | Availability and meaning |
 | --- | --- | --- |
-| `messaging` | `bounded`, `Sender`, `Inbox::wait` | Default `channels` feature supplies a task-context wrapper around standard bounded channels |
+| `messaging` | `bounded`, `Sender`, `Inbox::wait` | Default `channels` feature supplies bounded task-context messaging |
 | Rust `std::net` | `UdpSocket` and `TcpStream` | Ordinary socket I/O |
 | `media_recording` | `Storage` | Frame-record acceptance and flush contract; ordinary files can still use std directly |
 | `media_recording` | `recording::FileRecorder::create_new` | Explicit `recording` feature; queued directory recording with bounded buffers |
@@ -272,4 +261,4 @@ The [source ownership reference](../../docs/architecture.md) and [HAL architectu
 
 ## Developing and testing
 
-Begin with [host setup](getting-started.md), then build the same application model for [NuttX](firmware.md). Use [Testing and debugging](testing.md) to choose the host, emulator or physical test that covers your next change.
+Start with [Getting started](getting-started.md), then build the same source for [NuttX](firmware.md). Use [Testing and debugging](testing.md) to choose the host, emulator or physical test that covers your next change.

@@ -2,13 +2,13 @@
 
 When an operation can wait for input, a file, or a device, putting it in the application's main loop can delay everything else. A worker lets that operation make progress independently, with a bounded inbox to define how much queued work it can accept. Synchronous operations can stay with their caller.
 
-Start with one owner for the state and add a worker where independent progress matters. The example below follows one command from admission through handling and shows how to join the worker at shutdown.
+An event-driven worker is an optional design pattern for independent progress. NXRS provides bounded messaging as a reusable crate, and applications can also use ordinary Rust functions, objects or threads. Start with one owner for the state and add a worker where independent progress matters. The example below follows one command from admission through handling and shows how to join the worker at shutdown.
 
-Extend [your first application](first-application.md) with a worker and a bounded channel. To run it in QEMU, complete [Building for NuttX](firmware.md) first. Look up existing service and messaging contracts in the [Rust API reference](../api.md).
+Extend [your first application](getting-started.md#create-a-source-project) with a worker and a bounded channel. To run it in QEMU, complete [Building for NuttX](firmware.md) first. Look up existing service and messaging contracts in the [Rust API reference](../api.md).
 
 ## Start with ownership
 
-Keep mutable state with the code that updates it. When a component needs independent execution, give it one event loop and send typed commands to that loop. The application constructs the components, connects them, and controls startup and shutdown.
+Keep mutable state with the code that updates it. When a component needs independent execution and accepts events from other components, a worker with a bounded inbox provides one way to own and process them. The application constructs the components, connects them, and controls startup and shutdown.
 
 The camera and Wi-Fi HALs own their device lifecycle and can be polled from the app. A HAL can also own a worker for device readiness and blocking reads. Extract a service when reusable policy or a protocol has an independent contract. A parser or calculation can stay an ordinary function.
 
@@ -52,7 +52,7 @@ The owner handles one event at a time. Calls within a handler remain synchronous
 
 ## Run the worker in your application
 
-Replace `../hello/src/main.rs` from [Your first application](first-application.md) with this complete program:
+Replace `../hello/src/main.rs` from [Your first application](getting-started.md#create-a-source-project) with this complete program:
 
 <!-- tutorial:worker-source -->
 ```rust
@@ -336,7 +336,7 @@ Use these existing programs and contracts as small building blocks:
 
 | Next step | Runnable or maintained source |
 | --- | --- |
-| Start a source project and run it | [Your first application](first-application.md) |
+| Start a source project and run it | [Your first application](getting-started.md#create-a-source-project) |
 | Follow commands from admission through output and joined shutdown | [Build a controller](controller.md) |
 | Add a worker, bounded messages and explicit join | [Services and concurrency](services.md#run-the-worker-in-your-application) |
 | Practice ownership, deadlines and synchronization | [Standard-library APIs](standard-library.md) |

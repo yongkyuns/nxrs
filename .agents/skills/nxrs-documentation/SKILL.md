@@ -20,7 +20,7 @@ Use repository-root paths below as the source map:
 
 | Need | Read or edit |
 | --- | --- |
-| Learning path and returning-user task map | `website/guide/`, especially `start-here.md` and `first-application.md` |
+| Learning path and returning-user navigation | `website/guide/`, especially `getting-started.md`, `firmware.md` and `blinky.md` |
 | Page titles, order, and reference groups | `website/site.json` |
 | Editorial and build conventions | `website/EDITORIAL.md`, `website/README.md` |
 | API catalog and build configuration | `website/api.md`, `website/api.json`, owning crates |

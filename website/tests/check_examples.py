@@ -63,8 +63,8 @@ def install_frontend(directory: Path, env: dict[str, str]) -> dict[str, str]:
 def create_project(project: Path, env: dict[str, str]) -> None:
     if project.exists():
         raise FileExistsError(f'refusing to overwrite {project}')
-    run(command('first-application.md', 'create', project), ROOT, env)
-    (project / 'src/main.rs').write_text(block('first-application.md', 'source', 'rust'))
+    run(command('getting-started.md', 'create', project), ROOT, env)
+    (project / 'src/main.rs').write_text(block('getting-started.md', 'source', 'rust'))
 
 
 def blinky_sources() -> tuple[str, str]:
@@ -156,7 +156,7 @@ def run_blinky_host(project: Path, env: dict[str, str]) -> str:
 
 def phases() -> list[tuple[str, str, str]]:
     return [
-        ('hello', block('first-application.md', 'source', 'rust'), 'Hello from NXRS'),
+        ('hello', block('getting-started.md', 'source', 'rust'), 'Hello from NXRS'),
         ('edited', block('firmware.md', 'modified-source', 'rust'), 'Hello again from NXRS'),
         ('worker', block('services.md', 'worker-source', 'rust'), 'Processed total: 6'),
     ]
@@ -174,7 +174,7 @@ def main() -> None:
         original_lock = None
         for name, source, expected in phases():
             (project / 'src/main.rs').write_text(source)
-            output = run(command('first-application.md', 'host', project), project, env)
+            output = run(command('getting-started.md', 'host', project), project, env)
             if output.strip() != expected:
                 raise RuntimeError(f'{name}: unexpected application output')
             if original_lock is None:

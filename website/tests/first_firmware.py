@@ -195,7 +195,7 @@ def main() -> None:
             for name, source, expected in phases():
                 (project / 'src/main.rs').write_text(source)
                 (REPORT / f'{name}.rs').write_text(source)
-                output = run(command('first-application.md', 'host', project), project, env)
+                output = run(command('getting-started.md', 'host', project), project, env)
                 if output.strip() != expected:
                     raise RuntimeError(f'{name}: unexpected host output')
                 args = command('firmware.md', 'build', project)
