@@ -77,11 +77,11 @@ The two lines appear about half a second apart, then the program returns to the 
 
 ## 4. Add event-driven concurrency
 
-The next version keeps three blinks in a worker thread. The application thread receives the LED transitions through a bounded inbox and independently reports a one-second timer. This is a useful pattern for firmware that needs to do other work while a peripheral owner waits.
+The next version keeps three blinks in a worker thread. The application thread handles LED transitions and a one-second timer as typed events from the same logical blocking wait. This is a useful pattern for firmware that needs to do other work while a peripheral owner waits.
 
 <figure class="architecture-art architecture-art--compact">
-  <img src="../../docs/assets/nxrs-blinky-architecture.svg" alt="The Blinky worker owns the LED HAL and sends typed transitions through a six-slot inbox to the application thread, which also handles deadlines and logs. The selected binding reaches either a host mock or the native NuttX USERLED device." width="520" height="542" loading="lazy">
-  <figcaption>The two threads share a typed channel. The native profile also supplies the board Kconfig.</figcaption>
+  <img src="../../docs/assets/nxrs-blinky-architecture.svg" alt="The Blinky worker owns the LED HAL and sends typed transitions through a six-slot inbox. The application thread waits for an LED transition or timer deadline and dispatches both through one event loop. The selected binding reaches either a host mock or the native NuttX USERLED device." width="520" height="542" loading="lazy">
+  <figcaption>The application waits for a queued LED event or a timer deadline, then dispatches either as a typed event. The OS supplies the timed wait.</figcaption>
 </figure>
 
 Add the bounded messaging library, logging service and Rust `log` facade.
@@ -112,7 +112,7 @@ Replace `src/main.rs` with the concurrent version.
 <!-- tutorial:blinky-source -->
 ```rust
 use led::{DeviceError, Led};
-use messaging::{bounded, Sender};
+use messaging::{bounded, Inbox, Sender};
 use std::{
     io::{self, Write},
     process::ExitCode,
@@ -128,6 +128,7 @@ const TRANSITIONS: usize = 6;
 #[derive(Clone, Copy)]
 enum Event {
     LedChanged(bool),
+    Timer,
 }
 
 fn main() -> ExitCode {
@@ -149,17 +150,14 @@ fn main() -> ExitCode {
     };
 
     let mut deadline = Instant::now() + HEARTBEAT;
-    loop {
-        let now = Instant::now();
-        if now >= deadline {
-            log::info!("Timer");
-            deadline = now + HEARTBEAT;
-        }
-        match inbox.wait(Some(deadline.saturating_duration_since(now))) {
-            Ok(Event::LedChanged(true)) => log::info!("LED on"),
-            Ok(Event::LedChanged(false)) => log::info!("LED off"),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
+    while let Some(event) = wait_event(&inbox, deadline) {
+        match event {
+            Event::LedChanged(true) => log::info!("LED on"),
+            Event::LedChanged(false) => log::info!("LED off"),
+            Event::Timer => {
+                log::info!("Timer");
+                deadline = Instant::now() + HEARTBEAT;
+            }
         }
     }
 
@@ -173,6 +171,18 @@ fn main() -> ExitCode {
             log::error!("Worker panicked");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn wait_event(inbox: &Inbox<Event>, deadline: Instant) -> Option<Event> {
+    let now = Instant::now();
+    if now >= deadline {
+        return Some(Event::Timer);
+    }
+    match inbox.wait(Some(deadline - now)) {
+        Ok(event) => Some(event),
+        Err(RecvTimeoutError::Timeout) => Some(Event::Timer),
+        Err(RecvTimeoutError::Disconnected) => None,
     }
 }
 
@@ -203,11 +213,13 @@ fn blink_sequence(leds: &mut impl Led, events: &Sender<Event>) -> Result<(), Dev
 The worker owns the LED for its entire lifetime, with an explicit 4 KiB stack. It sends a `LedChanged(bool)` event after each successful write. Six slots reserve space for all six transitions in this finite example, so the worker can complete even when the consumer briefly falls behind. A closed receiver causes the worker to request LED off and return. The application joins the worker and reports its result.
 
 <figure class="architecture-art architecture-art--compact">
-  <img src="../../docs/assets/nxrs-blinky-timing.svg" alt="An illustrative three-second timeline showing six LED transitions at half-second intervals, independent timer deadlines at one and two seconds, and the application waiting on its inbox between wakeups." width="560" height="300" loading="lazy">
-  <figcaption>Nominal timing. Each event can wake the waiting application; the deadline can also wake it without an event. Scheduling and I/O introduce timing variation.</figcaption>
+  <img src="../../docs/assets/nxrs-blinky-timing.svg" alt="An illustrative three-second timeline showing six LED transitions at half-second intervals, timer events at one and two seconds, and the application waiting on its inbox between wakeups." width="560" height="300" loading="lazy">
+  <figcaption>Nominal timing. An LED transition or timer expiry wakes the same blocking wait. Scheduling and I/O introduce timing variation.</figcaption>
 </figure>
 
-The application uses `Inbox::wait(Some(...))` as a single wait point for messages, disconnection and its next deadline. A timer is handled in task context using ordinary blocking waits. The two threads remain blocked between their respective wakeups. On the target, the OS supplies scheduling and hardware-backed timing. The timer and a transition can appear in either order when their deadlines coincide. The heartbeat schedules its next interval from the time it is handled. Phase-locked sampling requires a different timing contract.
+The `while let` loop calls `wait_event` at the top of each iteration. It returns `LedChanged` when the inbox receives a transition and `Timer` when the one-second deadline expires. If the deadline has already passed, the timer is handled before accepting another queued transition. A disconnected inbox ends the loop after queued transitions are drained.
+
+`Inbox::wait(Some(...))` blocks until a message, disconnection or the remaining deadline. The OS supplies the timed wait. Mapping its timeout to `Event::Timer` keeps the two input types in one event loop without requiring a timer thread or another queue. The next heartbeat is scheduled after the timer handler completes. This allows queued transitions to make progress even when console logging is slow. A phase-locked timer would advance from the previous deadline and define how to handle missed intervals.
 
 The observer uses `log::info!` for diagnostics, with the existing logging service filtering by level and formatting into bounded storage. This example sends those low-rate lines to the console. Production firmware uses [native RAM logging and telemetry](logging-telemetry.md); synchronous terminal output can block and formatting costs flash space.
 
@@ -229,7 +241,7 @@ NXRS_PLATFORM=mock cargo run
 [INFO blinky] LED off
 ```
 
-The program takes about three seconds and joins the worker before returning. The six transition messages must remain in order; timer output can be interleaved. Commit your application and the updated workspace `Cargo.lock`.
+The program takes about three seconds and joins the worker before returning. The six transition messages remain in order while timer events can appear between them. A final timer event may appear if its deadline coincides with worker shutdown. Commit your application and the updated workspace `Cargo.lock`.
 
 ## 5. Build and run the firmware
 

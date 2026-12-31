@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="560" height="300" viewBox="0 0 560 300" role="img" aria-labelledby="title description">
   <title id="title">Nominal Blinky timing</title>
-  <desc id="description">At nominal half-second intervals the worker alternates LED on and off, sending six events. The application waits between events and handles independent timer deadlines at about one and two seconds. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.</desc>
+  <desc id="description">At nominal half-second intervals the worker alternates LED on and off, sending six events. The same blocking wait returns LED transitions or timer events at about one and two seconds. The worker ends after the last off interval and the application joins. This is a conceptual timeline, not a timing measurement.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -33,11 +33,12 @@
   <text x="20" y="130" class="label" font-size="19">LED event</text>
   <path d="M128 124 H524" stroke="var(--groupBorder)" stroke-width="2"/>
   <circle cx="128" cy="124" r="5" fill="var(--blue)"/><circle cx="194" cy="124" r="5" fill="var(--blue)"/><circle cx="260" cy="124" r="5" fill="var(--blue)"/><circle cx="326" cy="124" r="5" fill="var(--blue)"/><circle cx="392" cy="124" r="5" fill="var(--blue)"/><circle cx="458" cy="124" r="5" fill="var(--blue)"/>
-  <text x="20" y="190" class="label" font-size="19">Timer</text>
+  <text x="20" y="190" class="label" font-size="17">Timer event</text>
   <path d="M128 184 H524" stroke="var(--groupBorder)" stroke-width="2"/>
   <path d="M260 176 l8 8 -8 8 -8 -8Z" fill="var(--orange)"/><path d="M392 176 l8 8 -8 8 -8 -8Z" fill="var(--orange)"/>
   <text x="20" y="246" class="label" font-size="19">App thread</text>
-  <rect x="136" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="124" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="202" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="190" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="268" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="256" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="334" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="322" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="400" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="388" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="466" y="226" width="50" height="22" rx="4" fill="var(--groupBorder)"/><rect x="454" y="226" width="8" height="22" rx="2" fill="var(--blue)"/>
+  <rect x="140" y="226" width="46" height="22" rx="4" fill="var(--groupBorder)"/><rect x="124" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="206" y="226" width="46" height="22" rx="4" fill="var(--groupBorder)"/><rect x="190" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="272" y="226" width="46" height="22" rx="4" fill="var(--groupBorder)"/><rect x="256" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="338" y="226" width="46" height="22" rx="4" fill="var(--groupBorder)"/><rect x="322" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="404" y="226" width="46" height="22" rx="4" fill="var(--groupBorder)"/><rect x="388" y="226" width="8" height="22" rx="2" fill="var(--blue)"/><rect x="470" y="226" width="46" height="22" rx="4" fill="var(--groupBorder)"/><rect x="454" y="226" width="8" height="22" rx="2" fill="var(--blue)"/>
+  <rect x="264" y="226" width="7" height="22" rx="2" fill="var(--orange)"/><rect x="396" y="226" width="7" height="22" rx="2" fill="var(--orange)"/>
   <rect x="520" y="226" width="8" height="22" rx="2" fill="var(--orange)"/>
   <text x="128" y="279" text-anchor="start" class="edge-label">Handle event</text>
   <text x="326" y="279" text-anchor="middle" class="edge-label">Blocking waits</text>
