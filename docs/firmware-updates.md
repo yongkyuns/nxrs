@@ -256,6 +256,13 @@ forward swap did not interrupt installation: `1.0.3` confirmed and video resumed
 Keep the USB diagnostics connected throughout a physical qualification to capture
 reset causes and trial outcomes.
 
+The recorded-camera fixture exposed a separate failure when a USB diagnostic
+reader was closed during a forward swap. A read-only drain resumed its stalled
+startup without a chip reset, and the trial confirmed. Synchronous fixture
+console writes could exhaust the trial deadline before camera initialization.
+The [camera PIL fixture](../tests/nuttx-std/camera-pil/README.md) now reports its
+startup result from task context and bounds each console diagnostic write.
+
 ### Motion Tracker BLE delivery
 
 The iPhone opens a new authenticated notification-capable BLE stream and

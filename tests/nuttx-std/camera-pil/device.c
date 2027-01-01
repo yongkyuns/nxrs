@@ -3,6 +3,10 @@
  * owns the replay timeline and lends immutable frames directly to the codec. */
 #include <nuttx/config.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <unistd.h>
 #include <inttypes.h>
 #include <malloc.h>
 #include <stdio.h>
@@ -34,6 +38,75 @@ static uint8_t frame_indices[MAX_FRAMES];
 static const uint8_t *cache;
 static uint32_t clip_width, clip_height;
 static uint32_t cache_heap_bytes;
+static int clip_result = -EINPROGRESS;
+static int report_fd = -1;
+static bool report_partial;
+
+/* The fixture runs with an unattended USB console during network FOTA.
+ * Ordinary blocking stdio can fill the native UART ring and stall startup or
+ * camera acquisition. Keep one task-context diagnostic descriptor, limit a
+ * record to 20 ms, and preserve line framing after a short write.
+ */
+static uint64_t report_ms(void)
+{
+  struct timespec now;
+  if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) return UINT64_MAX;
+  return (uint64_t)now.tv_sec * 1000u + now.tv_nsec / 1000000u;
+}
+
+static void pil_report(const char *format, ...)
+{
+  char line[640];
+  va_list args;
+  if (report_fd < 0)
+    {
+      report_fd = open("/dev/console", O_WRONLY | O_NONBLOCK);
+      if (report_fd < 0) return;
+    }
+
+  va_start(args, format);
+  int length = vsnprintf(line, sizeof(line), format, args);
+  va_end(args);
+  if (length <= 0 || (size_t)length >= sizeof(line)) return;
+
+  /* A previous incomplete line can never be concatenated with a new
+   * measurement.  Its reader will discard an incomplete measurement.
+   */
+  if (report_partial)
+    {
+      if (write(report_fd, "\n", 1) != 1) return;
+      report_partial = false;
+    }
+
+  size_t sent = 0;
+  uint64_t started = report_ms();
+  if (started == UINT64_MAX) return;
+  uint64_t deadline = started + 20;
+  do
+    {
+      ssize_t count = write(report_fd, line + sent, (size_t)length - sent);
+      if (count > 0)
+        {
+          sent += count;
+        }
+      else if (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK &&
+               errno != EBUSY && errno != EINTR)
+        {
+          break;
+        }
+      else
+        {
+          /* The console's native nonblocking write uses try-lock admission.
+           * Poll registration can block behind an ordinary console writer.
+           */
+          usleep(1000);
+        }
+    }
+  while (sent < (size_t)length && report_ms() < deadline);
+
+  report_partial = sent != 0 && sent < (size_t)length;
+}
+
 
 static int load_clip(void);
 #ifndef CONFIG_ARCH_CHIP_RP23XX
@@ -50,10 +123,15 @@ int pil_clip(const uint8_t **frames, const uint8_t **indices,
 #ifdef CONFIG_ARCH_CHIP_RP23XX
   if (cache == NULL)
     {
-      int ret = load_clip();
-      if (ret < 0) return ret;
+      clip_result = load_clip();
     }
 #endif
+  /* Board initialization may run before task-context console writes are
+   * safe. Report its result only when the application opens the source.
+   */
+  pil_report("PIL_LOAD status=%d frames=%" PRIu32 " cache_heap_bytes=%" PRIu32 "\n",
+             clip_result, frame_count, cache_heap_bytes);
+  if (clip_result < 0) return clip_result;
   if (width != clip_width || height != clip_height) return -EINVAL;
   if (cache == NULL || !frame_count) return -EIO;
   *frames = cache;
@@ -72,7 +150,7 @@ uint64_t pil_epoch(uint64_t epoch_ms)
   struct timespec stamp;
   clock_gettime(CLOCK_MONOTONIC, &stamp);
   uint64_t epoch_us = (uint64_t)stamp.tv_sec * 1000000u + stamp.tv_nsec / 1000u;
-  printf("PIL_BEGIN epoch_us=%" PRIu64 " epoch_ms=%" PRIu64 " frames=%" PRIu32 " fps=%u\n",
+  pil_report("PIL_BEGIN epoch_us=%" PRIu64 " epoch_ms=%" PRIu64 " frames=%" PRIu32 " fps=%u\n",
          epoch_us, epoch_ms, frame_count, FPS);
   return epoch_us;
 }
@@ -84,7 +162,7 @@ void pil_metrics(uint64_t epoch_us, uint64_t epoch_ms, uint64_t scheduled,
   uint64_t times[3], cores[3];
   if (nxrs_stream_metrics_cores(heap, times, cores) == 0)
     {
-      printf("PIL_METRICS epoch_us=%" PRIu64 " epoch_ms=%" PRIu64
+      pil_report("PIL_METRICS epoch_us=%" PRIu64 " epoch_ms=%" PRIu64
              " wall_us=%" PRIu64 " cpu_count=%" PRIu64 " idle0_us=%" PRIu64 " idle1_us=%" PRIu64
              " user_used=%" PRIu32 " kernel_used=%" PRIu32
              " user_free=%" PRIu32 " user_largest=%" PRIu32
@@ -190,9 +268,6 @@ error:
 void __wrap_board_late_initialize(void)
 {
   __real_board_late_initialize();
-  printf("PIL_LOAD begin\n");
-  int ret = load_clip();
-  printf("PIL_LOAD status=%d frames=%" PRIu32 " cache_heap_bytes=%" PRIu32 "\n",
-         ret, frame_count, cache_heap_bytes);
+  clip_result = load_clip();
 }
 #endif
