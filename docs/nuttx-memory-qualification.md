@@ -243,7 +243,7 @@ full-rate Protobuf sequences.
 | Wi-Fi messages | 9 × 32 | 7 |
 | Wi-Fi management frames | 9 × 128 | 8 |
 | Wi-Fi association objects | 10 × 512 | 9 |
-| Wi-Fi receive buffers | 8 × 1,712 | 7 |
+| Wi-Fi receive buffers | 8 × 1,712 | 8 |
 | WPA small crypto objects | 2 × 32 | 1 |
 | WPA cipher contexts | 3 × 288 | 2 |
 | WPA retained key-slot table | 1 × 704 | 1 |
@@ -271,28 +271,42 @@ recovered through the existing native paths.
 A Bluetooth controller packet failure can stall export. The BLE progress
 deadline retires that session and permits a new authenticated connection.
 NuttX reserves a TX queue and an aligned stack and starts one TX worker per
-configured connection slot during Bluetooth host initialization. CoreS3
-reserves one 4,096-byte stack. A worker retains its link reference until
-Disconnection Complete, clears its queue and parks for the next connection.
+configured connection slot during Bluetooth host initialization. A worker
+retains its link reference until Disconnection Complete, clears its queue
+and parks for the next connection.
 A blocked credit wait is woken on disconnection even when another link owns
 all outstanding credits. Idle links do not hold a controller credit. This
 keeps the existing worker count during export and moves task creation into
-startup. On the matched production CoreS3 build, static DRAM data plus
-BSS grows by 4,128 bytes, including the stack reservation. This replaces
-the per-connection 248-byte task control block and 4,096-byte heap stack
-requests with one startup task control block.
+startup.
 
-Two CoreS3 diagnostic runs each completed three WPA2/DHCP reconnects and
-two orderly BLE disconnect/reconnect cycles. One also injected a controller
-packet failure and verified automatic reauthentication. Each measured
-operating window (seconds 20–200) recorded 2,302 heap requests, all from
-the diagnostic fixture, with no omitted sites. Free SRAM and PSRAM were
-identical at the window endpoints (73,000 and 8,100,272 bytes). The normal
-run delivered 19,849 samples per IMU at 99.5 Hz with no sequence gaps;
-the fault run delivered 16,522 contiguous samples per IMU after recovery.
-The intentional failure interrupts the original export session. Native
-task snapshots in the normal run show the same task ID and static stack
-address throughout, with a peak of 944 bytes of 3,840 usable stack bytes.
+The CoreS3 Motion Tracker profile reserves 1,536 bytes for each of the
+HCI command and connection TX workers and 2,304 bytes for the Bluetooth
+controller task. These reservations recover 6,912 bytes of internal RAM
+relative to three 4,096-byte stacks. The connection worker's static stack
+reduces linked DRAM data plus BSS by 2,560 bytes in the matched production
+build. The HCI and controller stacks account for the other 4,352 bytes
+of native heap demand.
+
+The reduced-stack diagnostic build enables stack coloration and the
+256-byte scheduler stack guard. Current measured stack use and conservative
+headroom, including the largest prior physical peaks, are shown below.
+
+| Native task | Reserved | Usable | Guarded peak | Largest observed peak | Headroom at largest peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BT HCI TX | 1,536 | 1,272 | 912 | 912 | 28.3% |
+| BT connection TX | 1,536 | 1,280 | 912 | 944 | 26.2% |
+| Bluetooth controller | 2,304 | 2,048 | 1,184 | 1,424 | 30.5% |
+
+The final CoreS3 guarded run completed three WPA2/DHCP reconnects, one
+injected BLE controller packet failure with automatic reauthentication,
+and two orderly BLE reconnects. The three healthy sessions delivered
+16,331 contiguous samples per IMU at 99.5 Hz with zero fusion continuity
+resets. No stack guard asserted. The measured operating window (seconds
+20–200) recorded 2,488 heap requests, all from the diagnostic fixture,
+with no omitted sites. Free SRAM and PSRAM were identical at the window
+endpoints (74,824 and 8,100,272 bytes). The physical restart qualification
+also checks the native BLE workers against its existing 15% minimum stack
+headroom.
 
 Out-of-class diagnostic requests were rejected by the actual active Wi-Fi
 and Bluetooth allocation callbacks. No pool path falls back to the shared

@@ -53,7 +53,8 @@ def check(directory):
         if name not in stacks or (capacity - peak) / capacity < stacks[name]["headroom"]:
             stacks[name] = {"capacity": capacity, "peak": peak, "headroom": (capacity - peak) / capacity}
     for name in ("tracker-restart", "telemetry-store", "tracker-comms", "fusion-service",
-                 "imu-acquire", "gnss-acquire", "touch"):
+                 "imu-acquire", "gnss-acquire", "touch", "BT_HCI_Tx",
+                 "BT_Conn_Tx", "btController"):
         assert stacks[name]["headroom"] >= 0.15, (name, stacks[name])
 
     return {

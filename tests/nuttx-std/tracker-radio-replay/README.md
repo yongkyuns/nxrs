@@ -69,7 +69,8 @@ recording should span all three reconnects. A persistent run leaves the RAMLOG
 reader with the storage owner, samples live heap and task stack peaks, and lists
 the journal files after shutdown. Require contiguous archive and phone sample
 sequences, durable receipts after each reconnect, bounded rotation and stable
-heap usage. The 15% minimum stack headroom also applies.
+heap usage. The 15% minimum stack headroom also applies to the native BLE
+workers and controller.
 
 Use `300 persistent-restarts` to run four complete application lifetimes on
 the same boot with the ordinary production diagnostics settings, with one 12-second Wi-Fi outage beginning at 20 seconds in
