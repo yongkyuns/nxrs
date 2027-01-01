@@ -23,7 +23,11 @@ With the previous driver, the capture-only fixture delivered 6.26 FPS at
 12.5 sensor edges/s. Continuous capture delivered 12.53 FPS with no
 superseded frames in the same fixture. The signed Home Cam product with the
 PICO detector enabled reached 25.04 captured FPS in a 60-second run; the Mac
-decoded 12.98 FPS. Capture cadence and client delivery cadence are distinct.
+decoded 12.98 FPS. An instrumented product counted 961 physical VSYNC edges
+and 961 DMA EOFs, with 960 valid JPEGs after discarding the initial fragment,
+zero invalid frames and zero DMA faults. The measured worst EOF interrupt
+work was 114,661 cycles (0.48 ms at 240 MHz), and no per-frame rearm is needed.
+Capture cadence and client delivery cadence are distinct.
 
 The common NuttX sensor adapter in the camera HAL registers the selected
 driver with the native video subsystem. The BSP selects and initializes the
