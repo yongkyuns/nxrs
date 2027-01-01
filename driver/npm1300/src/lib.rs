@@ -42,7 +42,7 @@ pub struct InputStatus {
 }
 
 impl InputStatus {
-    /// Input is present without a reported voltage fault.
+    /// Input is present without a reported voltage fault, even during suspend.
     pub fn good(self) -> bool {
         self.present && !self.overvoltage && !self.undervoltage
     }
@@ -126,7 +126,8 @@ impl<I: I2c> Gauge for Npm1300<I> {
     fn status(&mut self) -> Result<Status, Self::Error> {
         let input = self.input_status()?;
         Ok(Status {
-            external_power: input.good(),
+            // USB suspend disconnects VBUS from the system supply (VSYS).
+            external_power: input.good() && !input.suspended,
             // Nordic documents the battery-detection field as unavailable.
             // The charger can cycle even when the battery is disconnected.
             battery: BatteryPresence::Unknown,
@@ -177,23 +178,24 @@ mod tests {
 
     #[test]
     fn input_and_charger_are_independent_of_unavailable_cell_detection() {
-        for (input, charger, fault, expected, good) in [
-            (0, 0, 0, Charger::Idle, false),
-            (1, 0x04, 0, Charger::Charging, true),
-            (3, 0x08, 0, Charger::Charging, true),
-            (1, 0x10, 0, Charger::Charging, true),
-            (1, 0x03, 0, Charger::Complete, true),
-            (5, 0x02, 0, Charger::Complete, false),
-            (9, 0x40, 0, Charger::Idle, false),
-            (0x11, 0x80, 0, Charger::Idle, true),
-            (1, 0x04, 0x20, Charger::Charging, true),
-            (1, 0x0c, 0, Charger::Unknown, true),
-            (1, 0x20, 0, Charger::Idle, true),
+        for (input, charger, fault, expected, good, external_power) in [
+            (0, 0, 0, Charger::Idle, false, false),
+            (1, 0x04, 0, Charger::Charging, true, true),
+            (3, 0x08, 0, Charger::Charging, true, true),
+            (1, 0x10, 0, Charger::Charging, true, true),
+            (1, 0x03, 0, Charger::Complete, true, true),
+            (5, 0x02, 0, Charger::Complete, false, false),
+            (9, 0x40, 0, Charger::Idle, false, false),
+            (0x11, 0x80, 0, Charger::Idle, true, false),
+            (1, 0x04, 0x20, Charger::Charging, true, true),
+            (1, 0x0c, 0, Charger::Unknown, true, true),
+            (1, 0x20, 0, Charger::Idle, true, true),
         ] {
             let mut device = gauge(input, charger, fault);
             let power = device.power_status().unwrap();
             assert_eq!(power.charger, expected);
             assert_eq!(power.input.good(), good);
+            assert_eq!(power.input.present, input & 1 != 0);
             assert_eq!(power.input.limited, input & 2 != 0);
             assert_eq!(power.input.suspended, input & 16 != 0);
             assert_eq!(power.charge_error, fault);
@@ -203,7 +205,7 @@ mod tests {
             assert_eq!(
                 device.status().unwrap(),
                 Status {
-                    external_power: good,
+                    external_power,
                     battery: BatteryPresence::Unknown
                 }
             );

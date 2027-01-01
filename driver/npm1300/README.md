@@ -8,6 +8,10 @@ separate register observations. A bus failure returns the underlying error.
 Latched charger errors are independent of the current charger phase and remain
 available until another owner clears them.
 
+USB input can remain present during suspend, when it is disconnected from
+the system supply. The battery snapshot reports external power as unavailable
+until suspend ends.
+
 The chip does not report reliable battery presence. Its charger-complete
 flag can cycle even with a disconnected cell. The shared battery contract
 therefore explicitly reports unknown presence and gives no percentage;
