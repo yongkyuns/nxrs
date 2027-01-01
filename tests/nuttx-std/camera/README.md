@@ -58,6 +58,22 @@ The saved sensor JPEG fully decoded as 320×240 and was visually inspected. The
 runner checks exact framing and checksum; it does not replace a real JPEG codec.
 Wi-Fi streaming qualification is separate: see [`../stream`](../stream).
 
+## Measure frame cadence
+
+Build the CamS3 capture fixture with the same profile wiring as Home Cam:
+
+```sh
+cargo nxrs build --manifest-path tests/nuttx-std/camera/Cargo.toml \
+  --profile cams3-5mp-capture --out target/camera-device
+```
+
+After loading the fixture, run `nxrs_std_camera --jpeg --benchmark` in NSH.
+It captures 120 frames at JPEG quality 81 using latest-ready acquisition,
+without per-frame console output. The summary reports elapsed source
+timestamp time, minimum and maximum frame intervals and superseded
+frames. Calculate FPS from the 119 intervals, not the total number of
+samples. It does not measure physical VSYNC or network delivery.
+
 ## Scope
 
 This fixture qualifies raw/JPEG acquisition, not MJPEG streaming. Each raw frame is

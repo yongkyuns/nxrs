@@ -74,6 +74,13 @@ This account has administrative access through one interactive NuttX shell.
 See [the Dropbear scope](../../docs/dropbear-ssh.md#ownership-and-supported-scope)
 for what the shell supports.
 
+## Person detection
+
+Home Cam sets the person-detection service’s minimum published box score
+to 0.766 for localized detection. This favors fewer nuisance detections, with lower recall for
+some people. See the [detector operating-point comparison](../../docs/camera-performance.md#comparison-at-a-common-false-positive-budget).
+The detector HAL retains its caller-selected threshold.
+
 ## Streaming API
 
 `LiveCamera::new` retains the caller-polled plaintext development path.

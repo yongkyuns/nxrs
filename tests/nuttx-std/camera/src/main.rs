@@ -9,16 +9,32 @@ const FORMAT: Format = Format {
 };
 const FRAME_BYTES: usize = 320 * 240 * 2;
 
-fn capture(mut camera: impl Camera, format: Format, dump: bool) -> Result<(), DeviceError> {
+fn capture(
+    mut camera: impl Camera,
+    format: Format,
+    dump: bool,
+    benchmark: bool,
+) -> Result<(), DeviceError> {
+    if benchmark {
+        camera.set_frame_selection(camera::FrameSelection::LatestReady)?;
+        if format.pixels == PixelFormat::Jpeg {
+            camera.set_jpeg_quality(camera::JpegQuality::new(81)?)?;
+        }
+    }
     let mut buffer = vec![0; FRAME_BYTES];
     let origin = Instant::now();
-    for cycle in 0..3 {
+    let (cycles, frames) = if benchmark { (1, 120) } else { (3, 3) };
+    for cycle in 0..cycles {
         if camera.start(format)? != format {
             let _ = camera.stop();
             return Err(DeviceError::InvalidData);
         }
         let result = (|| {
-            for sequence in 0..3 {
+            let mut first = 0;
+            let mut last = 0;
+            let mut min_interval = u64::MAX;
+            let mut max_interval = 0;
+            for sequence in 0..frames {
                 let deadline = Instant::now() + Duration::from_secs(3);
                 loop {
                     let started = Instant::now();
@@ -48,12 +64,30 @@ fn capture(mut camera: impl Camera, format: Format, dump: bool) -> Result<(), De
                         {
                             return Err(DeviceError::InvalidData);
                         }
-                        let checksum = bytes.iter().fold(2166136261u32, |value, byte| {
-                            (value ^ u32::from(*byte)).wrapping_mul(16777619)
-                        });
-                        println!("NXRS_CAMERA_FRAME cycle={cycle} sequence={sequence} bytes={} checksum={checksum:08x}", frame.len);
-                        if dump && cycle == 0 && sequence == 2 {
-                            dump_frame(bytes)?;
+                        if benchmark {
+                            let timestamp = frame.timestamp_ms;
+                            if sequence == 0 {
+                                first = timestamp;
+                            } else {
+                                let interval = timestamp
+                                    .checked_sub(last)
+                                    .filter(|interval| *interval > 0)
+                                    .ok_or(DeviceError::InvalidData)?;
+                                min_interval = min_interval.min(interval);
+                                max_interval = max_interval.max(interval);
+                            }
+                            last = timestamp;
+                        } else {
+                            let checksum = bytes.iter().fold(2166136261u32, |value, byte| {
+                                (value ^ u32::from(*byte)).wrapping_mul(16777619)
+                            });
+                            println!(
+                                "NXRS_CAMERA_FRAME cycle={cycle} sequence={sequence} bytes={} checksum={checksum:08x}",
+                                frame.len
+                            );
+                            if dump && cycle == 0 && sequence == 2 {
+                                dump_frame(bytes)?;
+                            }
                         }
                         break;
                     }
@@ -63,13 +97,23 @@ fn capture(mut camera: impl Camera, format: Format, dump: bool) -> Result<(), De
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }
+            if benchmark {
+                println!(
+                    "NXRS_CAMERA_RATE frames={frames} elapsed_ms={} min_interval_ms={min_interval} max_interval_ms={max_interval} superseded={:?}",
+                    last.checked_sub(first).ok_or(DeviceError::InvalidData)?,
+                    camera.superseded_frames()
+                );
+            }
             Ok(())
         })();
         let stopped = camera.stop();
         result?;
         stopped?;
     }
-    println!("NXRS_CAMERA_PASS cycles=3 frames=9 stopped=1");
+    println!(
+        "NXRS_CAMERA_PASS cycles={cycles} frames={} stopped=1",
+        cycles * frames
+    );
     Ok(())
 }
 
@@ -90,22 +134,28 @@ fn dump_frame(bytes: &[u8]) -> Result<(), DeviceError> {
 #[cfg(target_os = "nuttx")]
 fn main() {
     let mut dump = false;
+    let mut benchmark = false;
     let mut format = FORMAT;
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
             "--dump" => dump = true,
+            "--benchmark" => benchmark = true,
             "--jpeg" => format.pixels = PixelFormat::Jpeg,
             _ => {
-                eprintln!("usage: camera_test [--jpeg] [--dump]");
+                eprintln!("usage: camera_test [--jpeg] [--dump | --benchmark]");
                 std::process::exit(2);
             }
         }
+    }
+    if dump && benchmark {
+        eprintln!("--dump and --benchmark are mutually exclusive");
+        std::process::exit(2);
     }
     let device = device::camera::primary_camera();
     assert!(core::ptr::eq(device, device::camera::camera()));
     let result = device.open().and_then(|camera| {
         assert!(matches!(camera::open(), Err(DeviceError::Busy)));
-        capture(camera, format, dump)
+        capture(camera, format, dump, benchmark)
     });
     if let Err(error) = result {
         eprintln!("NXRS_CAMERA_FAIL error={error:?}");

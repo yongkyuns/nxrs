@@ -53,6 +53,11 @@ fn stale_results_and_large_sampling_gaps_cannot_confirm_person_presence() {
 fn rejects_bad_scores_configuration_and_clock_metadata() {
     assert!(Score::new(1001).is_err());
     assert!(Monitor::new(Policy {
+        minimum_box_permille: 1001,
+        ..Policy::default()
+    })
+    .is_err());
+    assert!(Monitor::new(Policy {
         confirmation_samples: 0,
         ..Policy::default()
     })
@@ -96,4 +101,43 @@ fn localized_empty_output_clears_even_when_rejected_scores_remain_in_hysteresis_
         "Raw model scores remain available unchanged"
     );
     assert_eq!(m.unavailable(), Some(Event::Unavailable));
+}
+
+#[test]
+fn localized_policy_filters_boxes_before_presence_and_publication() {
+    let mut m = Monitor::with_capabilities(
+        Policy {
+            minimum_box_permille: 766,
+            ..Policy::default()
+        },
+        detector::Capabilities::localized(224, 224),
+    )
+    .unwrap();
+    let bounds = detector::Bounds {
+        left: 100,
+        top: 100,
+        right: 900,
+        bottom: 900,
+    };
+    for (sequence, score) in [(1, 766), (2, 766), (3, 765), (4, 765)] {
+        let mut o = observation(sequence, sequence * 750, 900);
+        o.objects.boxes[0] = Some(detector::Detection {
+            score: Score::new(700).unwrap(),
+            bounds,
+        });
+        o.objects.boxes[1] = Some(detector::Detection {
+            score: Score::new(score).unwrap(),
+            bounds,
+        });
+        o.objects.truncated = true;
+        m.observe(o, sequence * 750 + 600).unwrap();
+        let accepted = m.latest().unwrap();
+        assert_eq!(accepted.objects.len(), usize::from(score >= 766));
+        assert!(accepted.objects.truncated);
+        assert_eq!(accepted.score.permille(), 900);
+        if sequence == 2 {
+            assert_eq!(m.presence(), Presence::Person);
+        }
+    }
+    assert_eq!(m.presence(), Presence::Clear);
 }

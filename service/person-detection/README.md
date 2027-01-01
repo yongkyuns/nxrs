@@ -89,6 +89,9 @@ and explicit stop may wait; capture poll/admission do not wait for the worker.
 - Localized providers confirm presence from accepted objects: two observations
   with boxes enter `Person`; two empty observations enter `Clear`. Rejected raw
   peaks remain diagnostic scores and cannot preserve an old positive state.
+  The optional product minimum box score filters accepted objects before
+  publication and presence confirmation. The truncation flag still describes
+  the detector output before that filtering.
   Presence-only providers use entry score 500/1000 and leave score 300/1000,
   with two confirming observations; middle-band scores preserve their state.
   Scores are model outputs, not calibrated intrusion probabilities.
