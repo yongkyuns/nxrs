@@ -17,6 +17,9 @@ APPLICATOR = ROOT / "tools/apply-nuttx-patches.py"
 SOURCE = "components/mbedtls/port/esp_mem.c"
 INTR_SOURCE = "components/esp_hw_support/intr_alloc.c"
 INTR_PATCH = ROOT / "upstream/esp-hal-3rdparty/patches/0002-intr-alloc-pair-capability-allocators.patch"
+IPC_SOURCE = "nuttx/src/components/esp_system/esp_ipc.c"
+IPC_BOOT_PATCH = PATCH.parent / "0011-ipc-run-local-callbacks-during-boot.patch"
+IPC_WAIT_PATCH = PATCH.parent / "0015-ipc-preserve-synchronous-acknowledgement.patch"
 WPA_FIXTURE = ROOT / "tests/host/fixtures/esp-wpa-aes"
 WPA_PREIMAGES = {
     "aes.h": "078b9b925089a7bc8ce08408f60b2017acd5fa82f5241eedae133ef4a85c5261",
@@ -171,6 +174,16 @@ def source_preimage(patch_text, target=SOURCE, *, expected_lines=42, preimage=""
     return "\n".join(original) + "\n"
 
 
+def extend_preimage(root, relative, earlier, later):
+    """Extend sparse fixture context using a subsequent patch's preimage."""
+    path = root / relative
+    command = ["git", "apply", "--include=" + relative]
+    subprocess.run([*command, str(earlier)], cwd=root, check=True, capture_output=True)
+    path.write_text(source_preimage(later.read_text(), relative, expected_lines=None,
+                                    preimage=path.read_text()))
+    subprocess.run([*command, "-R", str(earlier)], cwd=root, check=True, capture_output=True)
+
+
 @unittest.skipUnless(shutil.which("cc") and shutil.which("nm"),
                      "native C compiler and symbol inspector required")
 class EspMbedtlsAllocatorTests(unittest.TestCase):
@@ -218,13 +231,18 @@ class EspMbedtlsAllocatorTests(unittest.TestCase):
             originals.append(path)
         for name in ("0009-c23-static-atomic-initializers.patch",
                      "0010-gpio-pair-isr-table-allocator.patch",
-                     "0011-ipc-run-local-callbacks-during-boot.patch"):
+                     "0011-ipc-run-local-callbacks-during-boot.patch",
+                     "0013-wpa-association-object-pools.patch"):
             patch = (patch_dir / name).read_text()
             for relative in re.findall(r"^\+\+\+ b/(.+)$", patch, re.MULTILINE):
                 path = self.source_root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(source_preimage(patch, relative, expected_lines=None))
                 originals.append(path)
+        extend_preimage(self.source_root, IPC_SOURCE, IPC_BOOT_PATCH, IPC_WAIT_PATCH)
+        extend_preimage(self.source_root, "nuttx/esp32s3/include/sdkconfig.h",
+                        patch_dir / "0006-esp32s3-inherit-watchdog-user-handoff.patch",
+                        patch_dir / "0014-nuttx-esp32s3-timer-stack-size.patch")
         self.original_sources = {path: path.read_bytes() for path in originals}
         for name, contents in STUBS.items():
             path = self.root / "include" / name
@@ -364,6 +382,45 @@ class EspMbedtlsAllocatorTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual({path: (hal / path).read_bytes() for path in patched}, patched)
         self.assertEqual(json.loads(record.read_text()), evidence)
+
+
+@unittest.skipUnless(shutil.which("cc"), "native C compiler required")
+class EspIpcWaitTests(unittest.TestCase):
+    def test_interrupted_waits_preserve_request_and_acknowledgement(self):
+        with tempfile.TemporaryDirectory(prefix="esp-ipc-wait-") as tmp:
+            root = Path(tmp)
+            path = root / IPC_SOURCE
+            path.parent.mkdir(parents=True)
+            # The new patch carries the complete pinned worker and sender
+            # functions after the existing boot-local patch, as diff context.
+            before = source_preimage(IPC_WAIT_PATCH.read_text(), IPC_SOURCE,
+                                     expected_lines=None)
+            path.write_text(before)
+            subprocess.run(["git", "apply", str(IPC_WAIT_PATCH)], cwd=root,
+                           check=True, capture_output=True)
+            fixture = Path(__file__).with_name("esp-ipc-wait.c").read_text()
+            for fixed, source in ((False, before), (True, path.read_text())):
+                routines = ""
+                for signature in ("static int ipc_task(", "static esp_err_t esp_ipc_call_and_wait("):
+                    begin = source.index(signature)
+                    end = source.index("\n}\n", begin) + 3
+                    routines += source[begin:end] + "\n"
+                unit = root / "ipc.c"
+                unit.write_text(fixture.replace("/* FUNCTIONS */", routines))
+                for cancellation in (False, True):
+                    binary = root / "ipc"
+                    command = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                               "-Wno-unused-parameter", "-Wno-unused-function"]
+                    if cancellation:
+                        command += ["-DCONFIG_CANCELLATION_POINTS=1"]
+                    subprocess.run([*command, str(unit), "-o", str(binary)], check=True,
+                                   capture_output=True)
+                    for case in ("mutex", "mutex-error", "ack", "notify", "cancel", "ordering"):
+                        with self.subTest(fixed=fixed, cancellation=cancellation, case=case):
+                            result = subprocess.run([str(binary), case], capture_output=True,
+                                                    text=True, timeout=5)
+                            expected = 0 if fixed or case == "ordering" else 1
+                            self.assertEqual(result.returncode, expected, result.stderr)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,206 @@
+Subject: [PATCH] nuttx: preserve synchronous IPC acknowledgement across signals
+
+NuttX mutex and semaphore waits can return EINTR. Ignoring those results
+allows an interrupted sender to overwrite an in-flight request or return
+while a remote callback still uses its argument. An interrupted worker
+notify wait can also execute a request without consuming its notification.
+
+Retry serialized admission on EINTR, defer cancellation while a synchronous
+request is outstanding, and use uninterruptible waits for notification and
+acknowledgement. Unexpected wait failure after publication cannot safely
+return to the caller. Preserve the start-vs-completion acknowledgement and
+boot-local paths.
+
+diff --git a/nuttx/src/components/esp_system/esp_ipc.c b/nuttx/src/components/esp_system/esp_ipc.c
+index e77121d..3c7101e 100644
+--- a/nuttx/src/components/esp_system/esp_ipc.c
++++ b/nuttx/src/components/esp_system/esp_ipc.c
+@@ -19,6 +19,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <assert.h>
++#include <errno.h>
+ #include <debug.h>
+ 
+ #include <sched/sched.h>
+@@ -89,60 +90,65 @@ static volatile bool s_ipc_initialized = false;
+ static int ipc_task(int argc, char *argv[])
+ {
+   int cpuid = this_cpu();
+   FAR struct tcb_s *tcb = this_task();
+ 
+   DEBUGASSERT((1 << cpuid) & tcb->affinity);
+ 
+   while (true)
+     {
+       /* Wait for notification to process IPC call */
+ 
+-      nxsem_wait(&s_ipc_notify[cpuid]);
++      if (nxsem_wait_uninterruptible(&s_ipc_notify[cpuid]) < 0)
++        {
++          /* The permanent IPC task must not process an unacknowledged wake. */
++
++          PANIC();
++        }
+ 
+       if (s_no_block_func_and_arg_are_ready[cpuid] && s_no_block_func[cpuid])
+         {
+           (*s_no_block_func[cpuid])(s_no_block_func_arg[cpuid]);
+           s_no_block_func_and_arg_are_ready[cpuid] = false;
+           s_no_block_func[cpuid] = NULL;
+         }
+ 
+ #if CONFIG_SMP_NCPUS > 1
+       if (s_func[cpuid])
+         {
+           /* We need to cache s_func, s_func_arg and ipc_ack variables
+            * locally because they can be changed by a subsequent IPC call.
+            */
+ 
+           esp_ipc_func_t func = s_func[cpuid];
+           void *func_arg = s_func_arg[cpuid];
+           esp_ipc_wait_t ipc_wait = s_wait_for[cpuid];
+           s_func[cpuid] = NULL;
+ 
+           if (ipc_wait == IPC_WAIT_FOR_START)
+             {
+               nxsem_post(&s_ipc_ack[cpuid]);
+               (*func)(func_arg);
+             }
+           else if (ipc_wait == IPC_WAIT_FOR_END)
+             {
+               (*func)(func_arg);
+               nxsem_post(&s_ipc_ack[cpuid]);
+             }
+           else
+             {
+               PANIC();
+             }
+         }
+ #endif /* CONFIG_SMP_NCPUS > 1 */
+     }
+ 
+   return OK;
+ }
+ 
+ /****************************************************************************
+  * Name: esp_ipc_init_task
+  *
+  * Description:
+  *   Starts a kernel thread for IPC on a specific CPU.
+  *
+  ****************************************************************************/
+@@ -295,77 +301,110 @@ static void esp_ipc_ensure_init(void)
+ static esp_err_t esp_ipc_call_and_wait(uint32_t cpu_id, esp_ipc_func_t func,
+                                        void *arg, esp_ipc_wait_t wait_for)
+ {
+   FAR struct tcb_s *current_task;
++  int ret;
++  int cancel_state;
+ 
+   if (cpu_id >= CONFIG_SMP_NCPUS)
+     {
+       return ESP_ERR_INVALID_ARG;
+     }
+ 
+   if (!OSINIT_OS_READY())
+     {
+       if (cpu_id != (uint32_t)this_cpu())
+         {
+           return ESP_ERR_INVALID_STATE;
+         }
+ 
+       func(arg);
+       return ESP_OK;
+     }
+ 
+   esp_ipc_ensure_init();
+ 
+   if (s_ipc_task_handle[cpu_id] == NULL)
+     {
+       return ESP_ERR_INVALID_STATE;
+     }
+ 
+   current_task = this_task();
+ 
+   /* Check for recursion: if we're already the IPC task, run directly */
+ 
+   if (current_task == s_ipc_task_handle[cpu_id])
+     {
+       func(arg);
+       return ESP_OK;
+     }
+ 
++  /* A synchronous request may borrow caller storage. Defer cancellation
++   * through the acknowledgement, including when called by close().
++   */
++
++  if (task_setcancelstate(TASK_CANCEL_DISABLE, &cancel_state) < 0)
++    {
++      return ESP_FAIL;
++    }
++
+   /* Take mutex to serialize IPC calls */
+ 
+-  nxmutex_lock(&s_ipc_mutex[cpu_id]);
++  do
++    {
++      ret = nxmutex_lock(&s_ipc_mutex[cpu_id]);
++    }
++  while (ret == -EINTR);
++
++  if (ret < 0)
++    {
++      goto out;
++    }
+ 
+   s_func_arg[cpu_id] = arg;
+   s_wait_for[cpu_id] = wait_for;
+ 
+   /* s_func must be set after all other parameters.
+    * The ipc_task uses this as indicator of the IPC being prepared.
+    */
+ 
+   s_func[cpu_id] = func;
+ 
+   /* Notify the IPC task */
+ 
+   nxsem_post(&s_ipc_notify[cpu_id]);
+ 
+   /* Wait for acknowledgement */
+ 
+-  nxsem_wait(&s_ipc_ack[cpu_id]);
++  if (nxsem_wait_uninterruptible(&s_ipc_ack[cpu_id]) < 0)
++    {
++      /* Once published, the callback may own the caller's argument. Never
++       * report completion or release serialization without its acknowledgement.
++       */
++
++      PANIC();
++    }
+ 
+   nxmutex_unlock(&s_ipc_mutex[cpu_id]);
+ 
+-  return ESP_OK;
++out:
++  if (task_setcancelstate(cancel_state, NULL) < 0)
++    {
++      PANIC();
++    }
++
++  return ret < 0 ? ESP_FAIL : ESP_OK;
+ }
+ 
+ /****************************************************************************
+  * Public Functions
+  ****************************************************************************/
+ 
+ /****************************************************************************
+  * Name: esp_ipc_call
+  *
+  * Description:
+  *   Execute a callback on a given CPU.
+  *   This function will block until the target CPU's IPC task has begun
+  *   execution of the callback.
+  *
+  ****************************************************************************/

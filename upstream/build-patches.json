@@ -277,7 +277,8 @@
       "0011-ipc-run-local-callbacks-during-boot.patch",
       "0012-wpa-reuse-crypto-workspace.patch",
       "0013-wpa-association-object-pools.patch",
-      "0014-nuttx-esp32s3-timer-stack-size.patch"
+      "0014-nuttx-esp32s3-timer-stack-size.patch",
+      "0015-ipc-preserve-synchronous-acknowledgement.patch"
     ]
   }
 }
