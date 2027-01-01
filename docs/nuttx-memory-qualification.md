@@ -211,6 +211,95 @@ paired outcomes. In the viewer, **Failed calls** selects explicit failures;
 for the recording-identity requirement and nested-call accounting.
 Separate heap events retain native operation observations and used-byte samples.
 
+### CoreS3 radio allocation budgets
+
+The dual-IMU CoreS3 profile selects `ESP32S3_RADIO_BUFFER_POOLS` and reserves
+one DHCP client through `NETUTILS_DHCPC_PREALLOC_CLIENTS`. A shared fixed-slot
+primitive provides aligned native storage, bounded acquisition and release,
+and diagnostic occupancy counters. Each existing native owner controls its
+slots. ESP event, timer and DHCP objects use their reservations throughout
+their lifetimes. Wi-Fi and the Bluetooth controller may allocate unreserved
+objects during controller initialization. After the Wi-Fi station starts
+or the Bluetooth controller is enabled, their allocator callbacks reject
+unreserved requests.
+A reserved class always returns allocation failure on exhaustion. The WPA
+crypto owner reserves the retained PSA key-slot table before the first
+handshake, so its first use needs no shared heap allocation.
+
+The matched physical test runs the normal Motion Tracker pipeline with
+recorded sensor input, both cores, PSRAM, display, native BLE and three
+WPA2 reconnects with DHCP. Native allocator requests are counted between
+20 and 200 seconds, after startup. An independent Mac BLE peer verifies
+full-rate Protobuf sequences.
+
+| Native radio owner | Previous pools | Strict reservations |
+| --- | ---: | ---: |
+| Wi-Fi tasks | 93 | 0 |
+| Bluetooth controller | 0 | 0 |
+| ESP timer | 0 | 0 |
+
+| Pool | Reserved slots × bytes | Peak occupied slots |
+| --- | ---: | ---: |
+| Wi-Fi messages | 9 × 32 | 7 |
+| Wi-Fi management frames | 9 × 128 | 8 |
+| Wi-Fi association objects | 10 × 512 | 9 |
+| Wi-Fi receive buffers | 8 × 1,712 | 7 |
+| WPA small crypto objects | 2 × 32 | 1 |
+| WPA cipher contexts | 3 × 288 | 2 |
+| WPA retained key-slot table | 1 × 704 | 1 |
+| Bluetooth controller packets | 20 × 256 | 16 |
+| ESP events | 4 × 64 | 1 |
+| ESP timers | 25 × 32 | 20 |
+| DHCP client state | 1 × 608 | 1 |
+
+The table uses the largest measured peak, including startup trials.
+The receive pool retains the driver's configured dynamic RX count.
+The retained WPA key table and serialized DHCP client each have one slot.
+The Wi-Fi management-frame and association pools each had one spare slot
+at their highest observed startup occupancy. The slot storage totals
+28,672 bytes.
+
+Diagnostic builds can force the next eligible allocation through the
+ordinary exhaustion branch while leaving live ownership intact. Physical
+tests exercised every transient pool across two fault runs. An association
+or DHCP allocation failure returns `ResourceExhausted` through the Wi-Fi
+HAL after disconnect and address cleanup succeed. The owner can retry
+without replacing the session. A lost ESP event returned a connection
+timeout and the next association succeeded. The other Wi-Fi allocations
+recovered through the existing native paths.
+
+A Bluetooth controller packet failure can stall export. The BLE progress
+deadline retires that session and permits a new authenticated connection.
+NuttX reserves a TX queue and an aligned stack and starts one TX worker per
+configured connection slot during Bluetooth host initialization. CoreS3
+reserves one 4,096-byte stack. A worker retains its link reference until
+Disconnection Complete, clears its queue and parks for the next connection.
+A blocked credit wait is woken on disconnection even when another link owns
+all outstanding credits. Idle links do not hold a controller credit. This
+keeps the existing worker count during export and moves task creation into
+startup. On the matched production CoreS3 build, static DRAM data plus
+BSS grows by 4,128 bytes, including the stack reservation. This replaces
+the per-connection 248-byte task control block and 4,096-byte heap stack
+requests with one startup task control block.
+
+Two CoreS3 diagnostic runs each completed three WPA2/DHCP reconnects and
+two orderly BLE disconnect/reconnect cycles. One also injected a controller
+packet failure and verified automatic reauthentication. Each measured
+operating window (seconds 20–200) recorded 2,302 heap requests, all from
+the diagnostic fixture, with no omitted sites. Free SRAM and PSRAM were
+identical at the window endpoints (73,000 and 8,100,272 bytes). The normal
+run delivered 19,849 samples per IMU at 99.5 Hz with no sequence gaps;
+the fault run delivered 16,522 contiguous samples per IMU after recovery.
+The intentional failure interrupts the original export session. Native
+task snapshots in the normal run show the same task ID and static stack
+address throughout, with a peak of 944 bytes of 3,840 usable stack bytes.
+
+Out-of-class diagnostic requests were rejected by the actual active Wi-Fi
+and Bluetooth allocation callbacks. No pool path falls back to the shared
+heap during active radio operation. The measurements qualify the selected
+CoreS3 WPA2/BLE workload and the exercised failure paths. Allocation counters
+also observe native calls outside these callbacks.
+
 ### Capture a measured window
 
 Use `trace capture` when a short workload misses slow periodic activity such as

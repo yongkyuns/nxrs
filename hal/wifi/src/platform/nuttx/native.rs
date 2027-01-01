@@ -319,6 +319,7 @@ fn status(code: c_int) -> Result<(), Error> {
 fn io_error(error: io::Error) -> Error {
     match error.kind() {
         io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted => Error::Busy,
+        io::ErrorKind::OutOfMemory => Error::ResourceExhausted,
         io::ErrorKind::TimedOut => Error::Timeout,
         io::ErrorKind::NetworkDown | io::ErrorKind::NotFound => Error::Unavailable,
         io::ErrorKind::PermissionDenied => Error::PermissionDenied,
