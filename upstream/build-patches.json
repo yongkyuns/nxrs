@@ -231,7 +231,11 @@
       "0268-esp32s3-reuse-radio-buffers.patch",
       "0269-bluetooth-reuse-connection-tx-worker.patch",
       "0270-esp32s3-timer-task-stack-size.patch",
-      "0271-esp32s3-initialize-rtc-before-clock.patch"
+      "0271-esp32s3-initialize-rtc-before-clock.patch",
+      "0272-gpio-serialize-poll-notification.patch",
+      "0273-ft5x06-release-empty-report.patch",
+      "0274-es7210-capture-lifetime.patch",
+      "0275-esp32s3-serial-irq-owner.patch"
     ]
   },
   "mcuboot": {
@@ -273,7 +277,8 @@
       "0011-ipc-run-local-callbacks-during-boot.patch",
       "0012-wpa-reuse-crypto-workspace.patch",
       "0013-wpa-association-object-pools.patch",
-      "0014-nuttx-esp32s3-timer-stack-size.patch"
+      "0014-nuttx-esp32s3-timer-stack-size.patch",
+      "0015-ipc-preserve-synchronous-acknowledgement.patch"
     ]
   }
 }

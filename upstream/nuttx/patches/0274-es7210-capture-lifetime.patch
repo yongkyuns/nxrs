@@ -1,0 +1,397 @@
+Subject: audio/es7210: retain buffers until capture stops
+
+A receive-only ESP32-S3 I2S stop may return EAGAIN while DMA or a
+callback still owns an audio buffer. The codec ignored this result and
+reported COMPLETE, allowing the caller to release a live capture.
+The codec also discarded buffers when I2S_RECEIVE failed.
+
+Close codec admission before stop and retry until the submitter and
+completion worker retire. Preserve queues until I2S acknowledges stop,
+and defer failed submissions through the completion worker. Report one
+I/O error per session while returning each accepted buffer exactly once.
+
+diff --git a/drivers/audio/es7210.c b/drivers/audio/es7210.c
+index a4b97cf..f8ba59f 100644
+--- a/drivers/audio/es7210.c
++++ b/drivers/audio/es7210.c
+@@ -413,40 +413,40 @@ static int es7210_shutdown(FAR struct audio_lowerhalf_s *dev)
+ static void es7210_processbegin(FAR struct es7210_dev_s *priv)
+ {
+   FAR struct ap_buffer_s *apb;
++  irqstate_t flags;
++  int ret;
+ 
+-  /* Do not start a new transfer if we are no longer running.
+-   * es7210_start may call us after es7210_stop has already run
+-   * (race with the 50 ms codec stabilization sleep).
++  /* One submitter owns the pending queue, including when the audio upper
++   * half re-enters enqueuebuffer from a completion on another CPU.
+    */
+ 
+-  if (!priv->running)
++  flags = enter_critical_section();
++  if (priv->inflight)
+     {
+-      priv->inflight = false;
++      leave_critical_section(flags);
+       return;
+     }
+ 
+-  /* Submit ALL pending buffers to the I2S layer at once.  The I2S
+-   * driver queues them internally: the first buffer starts DMA,
+-   * subsequent buffers are placed on the pend queue and picked up
+-   * automatically when the previous transfer completes (in
+-   * i2s_rx_worker).  This avoids the costly I2S stop/start cycle
+-   * between every single buffer that was causing device freezes.
+-   */
+-
+-  apb = (FAR struct ap_buffer_s *)dq_remfirst(&priv->pendq);
+-  if (apb == NULL)
++  priv->inflight = true;
++  while (priv->running && !priv->paused &&
++         (apb = (FAR struct ap_buffer_s *)dq_remfirst(&priv->pendq)) != NULL)
+     {
+-      priv->inflight = false;
+-      return;
+-    }
++      leave_critical_section(flags);
++      ret = I2S_RECEIVE(priv->i2s, apb, es7210_processdone, priv, 0);
++      if (ret < 0)
++        {
++          /* A failed submission does not transfer ownership to I2S. Return
++           * the buffer through the same deferred completion path.
++           */
+ 
+-  priv->inflight = true;
++          es7210_processdone(priv->i2s, apb, priv, ret);
++        }
+ 
+-  while (apb != NULL)
+-    {
+-      I2S_RECEIVE(priv->i2s, apb, es7210_processdone, priv, 0);
+-      apb = (FAR struct ap_buffer_s *)dq_remfirst(&priv->pendq);
++      flags = enter_critical_section();
+     }
++
++  priv->inflight = false;
++  leave_critical_section(flags);
+ }
+ 
+ /****************************************************************************
+@@ -463,39 +463,29 @@ static void es7210_processdone(FAR struct i2s_dev_s *i2s,
+   DEBUGASSERT(priv && apb);
+ 
+   flags = enter_critical_section();
+-
+-  /* If we are no longer running, return buffer directly to upper half.
+-   * We cannot just put it on pendq because es7210_stop/returnbuffers
+-   * may have already run — the buffer would be leaked and nxrecorder
+-   * would hang waiting for it.
+-   */
+-
+-  if (!priv->running)
++  if (result < 0)
+     {
+-      leave_critical_section(flags);
+-
+-#ifdef CONFIG_AUDIO_MULTI_SESSION
+-      priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_DEQUEUE,
+-                      apb, -ENODATA, NULL);
+-#else
+-      priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_DEQUEUE,
+-                      apb, -ENODATA);
+-#endif
+-      return;
++      apb->nbytes = 0;
++      apb->curbyte = 0;
++      if (priv->running && priv->result == OK)
++        {
++          priv->result = result;
++        }
+     }
+ 
+-  /* Add the completed buffer to the done queue */
++  /* Even while stopping, retain completed buffers until the lower I2S
++   * driver and the codec worker have retired. Never call the upper half
++   * directly here: enqueuebuffer may hold its spinlock.
++   */
+ 
+   dq_addlast((FAR dq_entry_t *)apb, &priv->doneq);
++  if (priv->running && !priv->work_pending)
++    {
++      priv->work_pending = true;
++      work_queue(LPWORK, &priv->work, es7210_worker, priv, 1);
++    }
+ 
+   leave_critical_section(flags);
+-
+-  /* Schedule LPWORK to return buffer and start next receive.
+-   * Use 1-tick delay to prevent tight-looping when DMA completes
+-   * faster than LPWORK can yield.
+-   */
+-
+-  work_queue(LPWORK, &priv->work, es7210_worker, priv, 1);
+ }
+ 
+ /****************************************************************************
+@@ -514,8 +504,15 @@ static int es7210_start(FAR struct audio_lowerhalf_s *dev)
+ 
+   audinfo("ES7210 start\n");
+ 
++  if (priv->stopping)
++    {
++      return -EBUSY;
++    }
++
+   priv->running = true;
++  priv->paused = false;
+   priv->result  = OK;
++  priv->error_reported = false;
+ 
+   /* Reset the ES7210 hardware. A boot-time probe does not establish that
+    * the codec is still reachable when a recording is started. Do not start
+@@ -617,34 +614,51 @@ static int es7210_stop(FAR struct audio_lowerhalf_s *dev)
+ #endif
+ {
+   FAR struct es7210_dev_s *priv = (FAR struct es7210_dev_s *)dev;
++  irqstate_t flags;
++  int ret;
+ 
+   audinfo("ES7210 stop\n");
+ 
+-  priv->running  = false;
+-  priv->inflight = false;  /* prevent enqueuebuffer from skipping processbegin */
+-  work_cancel(LPWORK, &priv->work);
++  /* Close admission before stopping I2S. A submitter can still own a
++   * buffer removed from pendq and a worker can still own a completion.
++   * Let them retire and require the caller to retry, just as I2S itself
++   * does while DMA or a callback owns a buffer.
++   */
+ 
+-  /* Tell I2S layer to stop streaming so DMA won't keep running */
++  flags = enter_critical_section();
++  priv->running = false;
++  priv->stopping = true;
++  if (priv->inflight || priv->work_pending)
++    {
++      leave_critical_section(flags);
++      return -EAGAIN;
++    }
+ 
+-  I2S_IOCTL(priv->i2s, AUDIOIOC_STOP, 0);
++  leave_critical_section(flags);
+ 
+-  /* Mute and power down */
++  ret = I2S_IOCTL(priv->i2s, AUDIOIOC_STOP, 0);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  /* I2S has retired every callback. No worker can take more buffers and
++   * enqueuebuffer cannot admit them until the upper half sees COMPLETE.
++   */
+ 
+   es7210_writereg(priv, ES7210_ADC12_MUTE_REG47, ES7210_ADC_MUTE);
+   es7210_writereg(priv, ES7210_ADC34_MUTE_REG48, ES7210_ADC_MUTE);
+-
+-  /* Return any pending/done buffers */
+-
+   es7210_returnbuffers(priv);
+ 
+-  /* Notify upper half that we are done */
+-
+ #ifdef CONFIG_AUDIO_MULTI_SESSION
+   priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_COMPLETE, NULL, OK, NULL);
+ #else
+   priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_COMPLETE, NULL, OK);
+ #endif
+ 
++  flags = enter_critical_section();
++  priv->stopping = false;
++  leave_critical_section(flags);
+   return OK;
+ }
+ 
+@@ -696,6 +710,7 @@ static int es7210_resume(FAR struct audio_lowerhalf_s *dev)
+ 
+   es7210_writereg(priv, ES7210_ADC12_MUTE_REG47, ES7210_ADC_UNMUTE);
+   es7210_writereg(priv, ES7210_ADC34_MUTE_REG48, ES7210_ADC_UNMUTE);
++  es7210_processbegin(priv);
+ 
+   return OK;
+ }
+@@ -715,24 +730,16 @@ static int es7210_enqueuebuffer(FAR struct audio_lowerhalf_s *dev,
+   DEBUGASSERT(priv && apb);
+ 
+   flags = enter_critical_section();
+-  dq_addlast((FAR dq_entry_t *)apb, &priv->pendq);
+-  leave_critical_section(flags);
+-
+-  /* If we are running, submit pending buffers to the I2S layer.
+-   *
+-   * When inflight is true, the I2S driver already has active DMA and
+-   * will queue additional buffers internally (on its pend queue).
+-   * This keeps the I2S pipeline full and avoids the costly
+-   * stop → restart cycle between every buffer.
+-   *
+-   * When inflight is false, processbegin starts the first DMA transfer.
+-   */
+-
+-  if (priv->running && !priv->paused)
++  if (priv->stopping)
+     {
+-      es7210_processbegin(priv);
++      leave_critical_section(flags);
++      return -EBUSY;
+     }
+ 
++  dq_addlast((FAR dq_entry_t *)apb, &priv->pendq);
++  leave_critical_section(flags);
++
++  es7210_processbegin(priv);
+   return OK;
+ }
+ 
+@@ -827,6 +834,12 @@ static int es7210_release(FAR struct audio_lowerhalf_s *dev)
+   FAR struct es7210_dev_s *priv = (FAR struct es7210_dev_s *)dev;
+ 
+   nxmutex_lock(&priv->devlock);
++  if (priv->stopping)
++    {
++      nxmutex_unlock(&priv->devlock);
++      return -EBUSY;
++    }
++
+   priv->reserved = false;
+   nxmutex_unlock(&priv->devlock);
+ 
+@@ -844,25 +857,17 @@ static int es7210_release(FAR struct audio_lowerhalf_s *dev)
+ static void es7210_returnbuffers(FAR struct es7210_dev_s *priv)
+ {
+   FAR struct ap_buffer_s *apb;
+-  irqstate_t flags;
+-
+-  flags = enter_critical_section();
+ 
+-  while ((apb = (FAR struct ap_buffer_s *)dq_remfirst(&priv->pendq))
+-         != NULL)
+-    {
+-#ifdef CONFIG_AUDIO_MULTI_SESSION
+-      priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_DEQUEUE,
+-                      apb, -ENODATA, NULL);
+-#else
+-      priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_DEQUEUE,
+-                      apb, -ENODATA);
+-#endif
+-    }
++  /* Called only after the stop barrier. No submitter, callback, worker
++   * or enqueuebuffer can modify either queue. Avoid holding the codec
++   * critical section while calling the upper half.
++   */
+ 
+-  while ((apb = (FAR struct ap_buffer_s *)dq_remfirst(&priv->doneq))
+-         != NULL)
++  dq_cat(&priv->pendq, &priv->doneq);
++  while ((apb = (FAR struct ap_buffer_s *)dq_remfirst(&priv->doneq)) != NULL)
+     {
++      apb->nbytes = 0;
++      apb->curbyte = 0;
+ #ifdef CONFIG_AUDIO_MULTI_SESSION
+       priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_DEQUEUE,
+                       apb, -ENODATA, NULL);
+@@ -871,8 +876,6 @@ static void es7210_returnbuffers(FAR struct es7210_dev_s *priv)
+                       apb, -ENODATA);
+ #endif
+     }
+-
+-  leave_critical_section(flags);
+ }
+ 
+ /****************************************************************************
+@@ -887,35 +890,53 @@ static void es7210_worker(FAR void *arg)
+ {
+   FAR struct es7210_dev_s *priv = (FAR struct es7210_dev_s *)arg;
+   FAR struct ap_buffer_s *apb;
+-
+-  /* Return all completed buffers to upper half */
++  irqstate_t flags;
++  int result;
+ 
+   for (; ; )
+     {
+-      irqstate_t flags = enter_critical_section();
+-      apb = (FAR struct ap_buffer_s *)dq_remfirst(&priv->doneq);
+-      leave_critical_section(flags);
++      flags = enter_critical_section();
++      if (!priv->running ||
++          (apb = (FAR struct ap_buffer_s *)
++                 dq_remfirst(&priv->doneq)) == NULL)
++        {
++          priv->work_pending = false;
++          leave_critical_section(flags);
++          return;
++        }
+ 
+-      if (apb == NULL)
++      /* Report a native receive failure once per session. The upper half
++       * does not expose the dequeue status in AUDIO_MSG_DEQUEUE.
++       */
++
++      result = priv->error_reported ? OK : priv->result;
++      if (result < 0)
+         {
+-          break;
++          priv->error_reported = true;
+         }
+ 
++      leave_critical_section(flags);
++
+ #ifdef CONFIG_AUDIO_MULTI_SESSION
++      if (result < 0)
++        {
++          priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_IOERR,
++                          NULL, result, NULL);
++        }
++
+       priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_DEQUEUE,
+-                      apb, OK, NULL);
++                      apb, apb->nbytes ? OK : -ENODATA, NULL);
+ #else
++      if (result < 0)
++        {
++          priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_IOERR,
++                          NULL, result);
++        }
++
+       priv->dev.upper(priv->dev.priv, AUDIO_CALLBACK_DEQUEUE,
+-                      apb, OK);
++                      apb, apb->nbytes ? OK : -ENODATA);
+ #endif
+     }
+-
+-  /* Start next receive if still running */
+-
+-  if (priv->running && !priv->paused)
+-    {
+-      es7210_processbegin(priv);
+-    }
+ }
+ 
+ /****************************************************************************
+diff --git a/drivers/audio/es7210.h b/drivers/audio/es7210.h
+index 2470a57..14218b9 100644
+--- a/drivers/audio/es7210.h
++++ b/drivers/audio/es7210.h
+@@ -200,7 +200,10 @@ struct es7210_dev_s
+   uint8_t                  bpsamp;      /* Bits per sample (16 or 32) */
+   volatile bool            running;     /* True: Worker thread is running */
+   volatile bool            paused;      /* True: Playing is paused */
+-  volatile bool            inflight;    /* True: DMA transfer in progress */
++  bool                     inflight;    /* Submitter owns a buffer */
++  bool                     work_pending;
++  bool                     stopping;
++  bool                     error_reported;
+   bool                     mute;        /* True: Output is muted */
+   bool                     reserved;    /* True: Device is reserved */
+   volatile int             result;      /* The result of the last transfer */

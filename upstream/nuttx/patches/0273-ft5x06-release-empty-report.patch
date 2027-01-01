@@ -1,0 +1,68 @@
+Subject: [PATCH] input: release the last FT5x06 contact on an empty report
+
+A sampled touchscreen may report zero contacts after the UP event was
+missed, while the coordinate/event fields still describe the previous
+contact. Retire the last reported contact using TD_STATUS (register 0x02)
+and its saved identity. Ignore invalid point events without forgetting an
+active contact. The existing worker still rejects malformed reports with
+out-of-range TD_STATUS. Initialize single-contact state before the first
+sampling operation in either polling or interrupt mode.
+
+See FocalTech FT5x06 CTPM Application Note, Rev 0.7, register 0x02:
+https://threefivedisplays.com/wp-content/uploads/datasheets/touch_driver_datasheets/FT5x06_REV_0_7_REG.pdf
+
+--- a/drivers/input/ft5x06.c
++++ b/drivers/input/ft5x06.c
+@@ -385,17 +385,36 @@
+   event = TOUCH_POINT_GET_EVENT(touch[0]);
+   id    = TOUCH_POINT_GET_ID(touch[0]);
+ 
+-  if (event == FT5X06_INVALID)
+-    {
+-      priv->lastevent = FT5X06_INVALID;
+-      goto reset_and_drop;
++  /* TD_STATUS is the number of detected contacts.  A poll can miss the
++   * UP event while the first point still contains old contact data.
++   * When no contacts remain, release the last reported contact once.
++   */
++
++  if (raw->tdstatus == 0)
++    {
++      if (priv->lastevent != FT5X06_DOWN &&
++          priv->lastevent != FT5X06_CONTACT)
++        {
++          goto drop;
++        }
++
++      x     = priv->lastx;
++      y     = priv->lasty;
++      event = FT5X06_UP;
++      id    = priv->lastid;
++    }
++  else if (event == FT5X06_INVALID)
++    {
++      /* An invalid point does not establish that a contact ended. */
++
++      goto drop;
+     }
+ 
+   if (id == priv->lastid && event == priv->lastevent)
+     {
+       /* Same ID and event..  Is there positional data? */
+ 
+-      if (raw->tdstatus == 0 || event == FT5X06_UP)
++      if (event == FT5X06_UP)
+         {
+           /* No... no new touch data */
+ 
+@@ -711,6 +730,10 @@ int ft5x06_register(FAR struct i2c_master_s *i2c,
+   priv->i2c       = i2c;               /* Save the I2C device handle */
+   priv->frequency = config->frequency; /* Set the current I2C frequency */
+ 
++#ifdef CONFIG_FT5X06_SINGLEPOINT
++  priv->lastevent = FT5X06_INVALID;     /* No contact reported yet */
++#endif
++
+   /* Save the board configuration */
+ 
+   memcpy(&priv->config, config, sizeof(priv->config));

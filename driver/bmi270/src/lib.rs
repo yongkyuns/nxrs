@@ -306,10 +306,20 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
                 }
                 .to_reg(),
             ),
-            (0x7d, 0x06),
         ] {
             self.write_reg(register, value)?;
         }
+        let result = self.start_sampling();
+        if result.is_err() {
+            // Power may have been enabled even if the transfer reported an error.
+            // Attempt shutdown before returning the initiating failure.
+            let _ = self.stop();
+        }
+        result
+    }
+
+    fn start_sampling(&mut self) -> Result<(), Error> {
+        self.write_reg(0x7d, 0x06)?;
         let mut ready = false;
         for _ in 0..100 {
             if self.io.read_reg(0x03)? & 0xc0 == 0xc0 {
@@ -334,6 +344,7 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         ] {
             self.write_reg(register, value)?;
         }
+        let config = self.config;
         for (register, expected, mask) in [
             (0x40, config.rate.odr() as u8, 0x0f),
             (0x42, config.rate.odr() as u8, 0x0f),
@@ -406,16 +417,27 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         if reference_stopped.is_ok() {
             self.reference_enabled = false;
         }
-        self.write_reg(0x58, 0)?;
-        self.write_reg(0x53, 0x02)?;
-        self.write_reg(0x7d, 0)?;
-        if self.io.read_reg(0x7d)? & 0x0f != 0 {
-            return Err(Error::Bus);
+        // These operations independently reduce the effects of an incomplete
+        // shutdown. Attempt all of them even when a prior access failed.
+        let mut result = reference_stopped;
+        for (register, value) in [(0x58, 0), (0x53, 0x02), (0x7d, 0)] {
+            result = result.and(self.write_reg(register, value));
         }
-        if reference && self.io.read_reg(0x58)? != 0 {
-            return Err(Error::InvalidData);
+        for (register, mask, mismatch) in [
+            (0x7d, 0x0f, Error::Bus),
+            (0x58, 0xff, Error::InvalidData),
+            (0x53, 0x18, Error::InvalidData),
+        ] {
+            let verified = self.io.read_reg(register).and_then(|value| {
+                if value & mask == 0 {
+                    Ok(())
+                } else {
+                    Err(mismatch)
+                }
+            });
+            result = result.and(verified);
         }
-        reference_stopped
+        result
     }
 
     fn sensor_ticks(&mut self) -> Result<u32, Error> {
@@ -579,6 +601,7 @@ mod tests {
         cursor: usize,
         fail_data: bool,
         fail_write: Option<(u8, u8)>,
+        reject_write: Option<(u8, u8)>,
         mismatch_read: Option<(u8, u8)>,
         startup_reads: usize,
         writes: usize,
@@ -597,6 +620,7 @@ mod tests {
                 cursor: 0,
                 fail_data: false,
                 fail_write: None,
+                reject_write: None,
                 mismatch_read: None,
                 startup_reads: 0,
                 writes: 0,
@@ -621,6 +645,9 @@ mod tests {
             match operations {
                 [Operation::Write(bytes)] => {
                     self.writes += 1;
+                    if self.reject_write == Some((bytes[0], bytes[1])) {
+                        return Err(ErrorKind::Other);
+                    }
                     let reg = usize::from(bytes[0]);
                     if reg == 0x49 && bytes[1] & 0xc0 != 0 {
                         assert!(
@@ -762,6 +789,79 @@ mod tests {
             };
             assert_eq!(sensor.initialize(), Err(Error::Bus));
             assert_eq!(sensor.delay.last_wait_ns, wait_ns);
+        }
+    }
+
+    #[test]
+    fn partial_sampling_start_attempts_shutdown_and_preserves_the_error() {
+        let mut bus = Bus::new();
+        bus.registers[0] = 0xff;
+        assert_eq!(
+            Bmi270::open(&mut bus, 0x68, Delay::new()).err(),
+            Some(Error::InvalidData)
+        );
+        assert_eq!(bus.writes, 0, "an unidentified device must not be modified");
+
+        for (failed_write, ready_after, mismatch, expected) in [
+            (Some((0x7d, 0x06)), 3, None, Error::Bus),
+            (None, 100, None, Error::Timeout),
+            (Some((0x58, 0x0b)), 3, None, Error::Bus),
+            (None, 3, Some((0x43, 1)), Error::InvalidData),
+        ] {
+            let mut bus = Bus::new();
+            bus.fail_write = failed_write;
+            bus.ready_after = ready_after;
+            bus.mismatch_read = mismatch;
+            assert_eq!(
+                Bmi270::open(&mut bus, 0x68, Delay::new()).err(),
+                Some(expected)
+            );
+            assert_eq!(bus.registers[0x58], 0);
+            assert_eq!(bus.registers[0x53], 0x02);
+            assert_eq!(bus.registers[0x7d], 0);
+        }
+
+        let mut bus = Bus::new();
+        bus.mismatch_read = Some((0x43, 1));
+        bus.reject_write = Some((0x7d, 0));
+        assert_eq!(
+            Bmi270::open(&mut bus, 0x68, Delay::new()).err(),
+            Some(Error::InvalidData),
+            "rollback failure must not replace the initiating error"
+        );
+        assert_eq!(bus.registers[0x58], 0);
+        assert_eq!(bus.registers[0x53], 0x02);
+        assert_eq!(bus.registers[0x7d], 0x06);
+    }
+
+    #[test]
+    fn shutdown_attempts_each_independent_write_after_a_bus_failure() {
+        let shutdown = [(0x54, 0x02), (0x58, 0), (0x53, 0x02), (0x7d, 0)];
+        for failed in shutdown {
+            let mut sensor = Bmi270::open(Bus::new(), 0x68, Delay::new()).unwrap();
+            sensor.enable_temperature().unwrap();
+            sensor.enable_sensor_reference().unwrap();
+            sensor.io.bus.reject_write = Some(failed);
+            let before = sensor.delay.write_waits;
+            assert_eq!(sensor.stop(), Err(Error::Bus));
+            assert_eq!(sensor.delay.write_waits - before, shutdown.len());
+            for (register, stopped) in shutdown {
+                assert_eq!(
+                    sensor.io.bus.registers[register as usize] == stopped,
+                    register != failed.0,
+                    "register {register:#x}, failed write {failed:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shutdown_verifies_interrupt_disable_without_sensor_reference() {
+        for (register, mask) in [(0x53, 0x08), (0x58, 0x01)] {
+            let mut sensor = Bmi270::open(Bus::new(), 0x68, Delay::new()).unwrap();
+            sensor.io.bus.mismatch_read = Some((register, mask));
+            assert_eq!(sensor.stop(), Err(Error::InvalidData));
+            assert_eq!(sensor.io.bus.registers[0x7d], 0);
         }
     }
 

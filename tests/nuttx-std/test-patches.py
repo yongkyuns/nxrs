@@ -676,6 +676,34 @@ int main(void)
                         str(program), '-o', str(binary)], check=True, timeout=30)
         subprocess.run([str(binary)], check=True, timeout=10)
 
+    def test_gpio_poll_waiter_lifetime(self):
+        source, _, _, _ = self.fixture("nuttx", ("fs/vfs/fs_poll.c",))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        gpio = source / "drivers/ioexpander/gpio.c"
+        fixed = gpio.read_text()
+        patch = ROOT / "upstream/nuttx/patches/0272-gpio-serialize-poll-notification.patch"
+        subprocess.run(["patch", "-R", "-p1", "-i", str(patch)], cwd=source,
+                       check=True, capture_output=True)
+        notify = function_definition((source / "fs/vfs/fs_poll.c").read_text(),
+                                     "void poll_notify(")
+        template = (ROOT / "tests/nuttx-std/gpio-poll-lifetime.c").read_text()
+        for corrected, native in ((False, gpio.read_text()), (True, fixed)):
+            functions = "\n\n".join((notify, function_definition(native, "static int gpio_handler("),
+                                      function_definition(native, "static int gpio_poll(")))
+            program = self.base / "gpio-poll-lifetime.c"
+            program.write_text(template.replace("/* FUNCTIONS */", functions))
+            for timestamps in (False, True):
+                with self.subTest(corrected=corrected, timestamps=timestamps):
+                    binary = self.base / "gpio-poll-lifetime"
+                    defines = ["-DCONFIG_DEV_GPIO_EDGE_TIMESTAMP"] if timestamps else []
+                    subprocess.run(["cc", "-std=c11", "-pthread", "-Wall", "-Wextra", "-Werror",
+                                    "-Wno-unused-parameter", *defines, str(program), "-o", str(binary)],
+                                   check=True, timeout=30)
+                    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0 if corrected else 1, result.stderr)
+                    self.assertIn("protected" if corrected else "retired poll waiter", result.stdout)
+
     def test_camera_clock_drive_applies_at_probe_and_capture(self):
         source, _, _, _ = self.fixture("nuttx", (
             "arch/xtensa/src/common/espressif/esp_gpio.h",))
@@ -1140,6 +1168,72 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                                   result.stderr)
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_esp32s3_serial_irq_owner_and_usb_drain(self):
+        source = self.base / "nuttx"
+        revision = json.loads((ROOT / "upstream/nuttx/release.json").read_text())["revision"]
+        usb = "arch/xtensa/src/esp32s3/esp32s3_usbserial.c"
+        uart = "arch/xtensa/src/esp32s3/esp32s3_serial.c"
+        for path in (usb, uart):
+            filename = source / path
+            filename.parent.mkdir(parents=True, exist_ok=True)
+            filename.write_bytes(subprocess.check_output([
+                "git", "-C", str(ROOT / "external/nuttx"), "show", f"{revision}:{path}",
+            ]))
+        patches = ROOT / "upstream/nuttx/patches"
+        env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}
+        for path, patch in (
+            (uart, "0161-esp32s3-uart-detach-on-owner-cpu.patch"),
+            (usb, "0171-esp32s3-usbserial-rx-buffer.patch"),
+            (usb, "0173-esp32s3-opt-in-usbserial-tx-batching.patch"),
+        ):
+            subprocess.run(["git", "apply", "--no-index", f"--include={path}", str(patches / patch)],
+                           cwd=source, env=env, check=True, capture_output=True)
+        template = (ROOT / "tests/nuttx-std/esp32s3-serial-owner.c").read_text()
+        for fixed in (False, True):
+            if fixed:
+                subprocess.run(["git", "apply", "--no-index",
+                                str(patches / "0275-esp32s3-serial-irq-owner.patch")],
+                               cwd=source, env=env, check=True, capture_output=True)
+            for path in (usb, uart):
+                usb_serial = path == usb
+                with self.subTest(fixed=fixed, usb=usb_serial):
+                    native = (source / path).read_text()
+                    signatures = ["static int esp32s3_attach(", "static void esp32s3_detach("]
+                    if usb_serial:
+                        if fixed:
+                            signatures.insert(0, "static int esp32s3_release_irq(")
+                        signatures.extend([
+                            "static bool esp32s3_txready(", "static bool esp32s3_txempty(",
+                            "static void esp32s3_send(", "static ssize_t esp32s3_sendbuf(",
+                        ])
+                    functions = "\n\n".join(function_definition(native, sig) for sig in signatures)
+                    program = self.base / "esp32s3-serial-owner.c"
+                    binary = program.with_suffix("")
+                    program.write_text(template.replace("/* FUNCTIONS */", functions))
+                    subprocess.run([
+                        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-Wno-unused-function", "-Wno-unused-parameter",
+                        *(["-Wno-unused-variable"] if usb_serial and not fixed else []),
+                        "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                        *(["-DUSB_SERIAL"] if usb_serial else []),
+                        str(program), "-o", str(binary),
+                    ], check=True, timeout=30)
+                    cases = [
+                        ("migration", "serial attach used caller CPU instead of allocator CPU"),
+                        ("close", "serial close left its route on the allocating CPU" if usb_serial else ""),
+                    ]
+                    if usb_serial:
+                        cases.append(("endpoint", "serial drain used unrelated JTAG FIFO status"))
+                    if fixed:
+                        cases.append(("recovery", ""))
+                    for case, baseline_error in cases:
+                        result = subprocess.run([str(binary), case], capture_output=True,
+                                                text=True, timeout=10)
+                        expected = 1 if not fixed and baseline_error else 0
+                        self.assertEqual(result.returncode, expected, result.stderr)
+                        if expected:
+                            self.assertIn(baseline_error, result.stdout)
 
     def test_esp32s3_wireless_irq_owner(self):
         source, _, _, _ = self.fixture("nuttx")
@@ -2381,8 +2475,9 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         subprocess.run([str(executable)], check=True, timeout=10)
 
     def test_esp32s3_spi_and_touchscreen_lifecycle(self):
-        source, _, _, _ = self.fixture("nuttx")
+        source, _, _, _ = self.fixture("nuttx", ("drivers/input/ft5x06.h",))
         result = self.apply("nuttx", source)
+        shutil.copy2(source / "drivers/input/ft5x06.h", self.base / "ft5x06-native.h")
         self.assertEqual(result.returncode, 0, result.stderr)
         spi = (source / "arch/xtensa/src/esp32s3/esp32s3_spi.c").read_text()
         (self.base / "esp32s3-spi-checked-functions.h").write_text("\n\n".join(
@@ -2400,21 +2495,34 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                  ("static int touch_open(", "static int touch_close(",
                   "static int touch_ioctl(")),
                 ("drivers/input/ft5x06.c",
-                 ("static void ft5x06_data_worker(", "static void ft5x06_poll_timeout(")),
+                 ("static ssize_t ft5x06_sample(", "static void ft5x06_notify(",
+                  "static void ft5x06_data_worker(", "static void ft5x06_poll_timeout(",
+                  "int ft5x06_register(")),
             ),
         }
         for name, files in cases.items():
-            functions = [function_definition((source / path).read_text(), signature)
-                         for path, signatures in files for signature in signatures]
-            (self.base / f"{name}-functions.h").write_text("\n\n".join(functions))
-            binary = self.base / name
-            subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                "-I", str(self.base), str(ROOT / "tests/nuttx-std" / f"{name}.c"),
-                "-o", str(binary),
-            ], check=True, timeout=30)
-            subprocess.run([str(binary)], check=True, timeout=10)
+            touchscreen = name == "touchscreen-recovery"
+            for corrected in ((True, False) if touchscreen else (True,)):
+                with self.subTest(name=name, corrected=corrected):
+                    if not corrected:
+                        patch = ROOT / "upstream/nuttx/patches/0273-ft5x06-release-empty-report.patch"
+                        subprocess.run(["patch", "-R", "-p1", "-i", str(patch)],
+                                       cwd=source, check=True, capture_output=True)
+                    functions = [function_definition((source / path).read_text(), signature)
+                                 for path, signatures in files for signature in signatures]
+                    (self.base / f"{name}-functions.h").write_text("\n\n".join(functions))
+                    binary = self.base / name
+                    subprocess.run([
+                        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        *(["-Wno-unused-parameter"] if touchscreen else []),
+                        "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                        "-I", str(self.base), str(ROOT / "tests/nuttx-std" / f"{name}.c"),
+                        "-o", str(binary),
+                    ], check=True, timeout=30)
+                    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0 if corrected else 1, result.stderr)
+                    if not corrected:
+                        self.assertIn("zero-touch report failed to release the contact", result.stdout)
 
     def test_fake_audio_monotonic_pacing(self):
         relative = "drivers/audio/audio_fake.c"

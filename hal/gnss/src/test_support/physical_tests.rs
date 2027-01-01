@@ -27,6 +27,7 @@ enum Input {
     Invalid,
     NoFix,
     RepeatedNoFix,
+    AlternatingNoFix,
     LateSplit,
 }
 static INPUT_MODE: Mutex<Input> = Mutex::new(Input::Fix);
@@ -155,9 +156,11 @@ impl Receiver for Source {
                 emit(Err(Error::InvalidData));
                 return Ok(());
             }
-            Input::NoFix | Input::RepeatedNoFix => {
-                if input == Input::NoFix {
-                    self.epoch += 1;
+            Input::NoFix | Input::RepeatedNoFix | Input::AlternatingNoFix => {
+                match input {
+                    Input::NoFix => self.epoch += 1,
+                    Input::AlternatingNoFix => self.epoch = if self.epoch == 1 { 2 } else { 1 },
+                    _ => {}
                 }
                 emit(Ok(Report::NoFix {
                     epoch_ms: self.epoch,
@@ -355,6 +358,41 @@ fn terminal_backpressure_retains_the_device_until_join() {
     assert!(matches!(device.open(|_| Ok(())), Err(DeviceError::Busy)));
     assert_eq!(session.join(), Err(DeviceError::Io));
     device.open(|_| Ok(())).unwrap().join().unwrap();
+}
+
+#[test]
+fn alternating_old_epochs_cannot_keep_navigation_progress_alive() {
+    let _lock = SERIAL.lock().unwrap();
+    let device = instance("repeated-epochs");
+    *INPUT_MODE.lock().unwrap() = Input::AlternatingNoFix;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let mut session = device
+        .open(move |event| {
+            if let crate::Event::Failed(error) = event {
+                tx.try_send(error).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    let result = rx.recv_timeout(Duration::from_secs(3));
+    if result.is_err() {
+        session.request_stop().unwrap();
+        let _ = session.join();
+    }
+    assert_eq!(result.unwrap(), DeviceError::ReportTimeout);
+    assert_eq!(session.join(), Err(DeviceError::ReportTimeout));
+
+    // A joined reopen has no epoch history and can accept a new boot clock.
+    *INPUT_MODE.lock().unwrap() = Input::Fix;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let mut session = device
+        .open(move |event| {
+            let _ = tx.try_send(event);
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), crate::Event::Fix(fix) if fix.sequence == 1));
+    session.join().unwrap();
 }
 
 #[test]

@@ -74,15 +74,27 @@ waits for release.
 The reusable `driver/ubx` crate runs M9 protocol transactions over an injected
 byte stream. It uses `kinavis-ubx` for NAV-PVT decoding and configuration codecs.
 It checks the wire checksum and summarizes the variable-length NAV-SAT report
-one satellite at a time, using fixed storage. The HAL suppresses repeated fix and
-no-fix epochs. [kinavis-ubx](https://github.com/KINAVIS/kinavis)
+one satellite at a time, using fixed storage. The HAL tracks a single current
+receiver epoch for time, fix and no-fix reports. A position can improve from
+no fix to fix at the same epoch, and UTC can be reported once independently.
+Older reports cannot replace the current position or refresh source progress.
+
+M9 navigation epochs use GPS milliseconds of week. Established epochs advance
+within half a week, including week rollover. Before its first fix or resolved
+UTC, a cold receiver may jump from uptime to a GPS time estimate and correct
+that estimate when UTC resolves. The HAL permits that initial large forward
+jump once and the first resolved UTC correction. A backward epoch after
+establishment cannot establish a receiver reset. If navigation stops advancing,
+the existing progress timeout ends the session and a joined reopen starts with
+fresh epoch state. See the [NEO-M9N integration manual](https://content.u-blox.com/sites/default/files/NEO-M9N_Integrationmanual_UBX-19014286.pdf#page=52),
+sections 3.12.1–3.12.3. [kinavis-ubx](https://github.com/KINAVIS/kinavis)
 
 The receiver returns the verified navigation interval during configuration.
 The UART worker combines the existing aiding deadline with a source-progress
 deadline of four navigation intervals, with a one-second minimum. A new valid
 fix or no-fix report renews the window independently of sink admission. Repeated
 epochs, satellite/time-only reports and aiding traffic leave the deadline intact.
-A duplicate no-fix report for an already accepted position epoch is ignored.
+A repeated no-fix report cannot invalidate an already accepted position epoch.
 The window tolerates delayed and fragmented reports and intermittent corrupt
 frames if a new navigation epoch arrives before the progress check. At the
 deadline, the worker allows one final bounded, nonblocking read so a partial

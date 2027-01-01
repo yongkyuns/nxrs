@@ -123,12 +123,14 @@ and retired investigation tools are not silently renumbered.
 | ESP32-S3 SPI master DMA | 0186 | Share the existing bounded internal staging buffer between transmit and receive, including unaligned and in-place exchanges. Allocate, enable and release interrupts on their recorded CPU and guard completion against late interrupts. |
 | Message queue initialization | 0168 | Allocate the backing queue before publishing its inode and release it if inode reservation fails. |
 | FT5x06 poll ownership | 0132 | Start and stop polling with open consumers and bound its interval; CoreS3 registration is maintained outside the patch |
+| FT5x06 missed release | 0273 | Emit one release when a valid zero-contact report follows a press, even if its point fields are stale. |
 | GPIO edge timestamps | 0145 | Retain the generic GPIO timestamp interface; CoreS3 pin registration is maintained outside the patch |
+| GPIO poll waiter lifetime | 0272 | Serialize interrupt notification with poll setup and teardown on SMP, including configurations without edge timestamps. |
 | Software clock adjustment | 0150 | Project realtime reads and commits from the same elapsed counter; preserve fractional slew progress, query/replacement semantics, normalized residuals and public error propagation |
 | Host task debugging | 0151 | Read current native mutex owners, map ARM/Xtensa saved contexts correctly, and restore live debugger registers and selected frame after task inspection, including command errors |
 | ARMv8-M startup stacks | 0152 | Preserve the interrupt mask, install the separate interrupt stack before selecting the thread stack, and retain the existing PSP and its limit on an already-PSP entry |
 | Serial console records | 0154 | Admit a complete nonblocking write to the opted-in console transmit ring with space for newline conversion |
-| ESP32-S3 SMP UART lifecycle | 0161 | Release the IRQ registration on the CPU that allocated it so a GNSS UART can reopen after a cross-core close |
+| ESP32-S3 SMP serial lifecycle | 0161, 0275 | Use the allocator's CPU for UART and USB serial IRQ enable and release, retain failed routes for retry, and check the committed USB serial packet before declaring TX empty. |
 | TUN carrier notifications | 0163 | Hold the device mutex for carrier changes from TUN close and TUNSETCARRIER, matching the network stack’s callback locking contract |
 | TUN interface-down readiness | 0164 | Wake the existing TUN poll waiter on administrative down and report hangup to a waiter that registers after down |
 | Xtensa Wi-Fi scan completion | 0165 | Retire unused scan semaphore signals before the next scan starts |
@@ -333,6 +335,7 @@ application HAL patches target this source.
 | [0012](../upstream/esp-hal-3rdparty/patches/0012-wpa-reuse-crypto-workspace.patch) | Reuse the selected ESP32-S3 Wi-Fi crypto workspace and retained PSA key table for the vendor default calloc/free pair, preserving other configured memory modes. |
 | [0013](../upstream/esp-hal-3rdparty/patches/0013-wpa-association-object-pools.patch) | Reuse the Wi-Fi allocator pairs for WPA handshake objects and fixed slots for ESP events and timer objects. Reject exhaustion and release asynchronous objects after their existing dispatch lifetime. |
 | [0014](../upstream/esp-hal-3rdparty/patches/0014-nuttx-esp32s3-timer-stack-size.patch) | Consume the native NuttX timer task stack setting in the ESP32-S3 SDK configuration header. |
+| [0015](../upstream/esp-hal-3rdparty/patches/0015-ipc-preserve-synchronous-acknowledgement.patch) | Preserve IPC request ownership and acknowledgement when a NuttX wait is interrupted. |
 
 The mbedTLS pairing fixed by 0001 triggered the NuttX adapter's cross-heap warning and
 fallback on ESP SoftAP startup. The resulting log flood interrupted shell

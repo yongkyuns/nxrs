@@ -22,15 +22,13 @@ impl Adc {
     }
 
     /// Read one complete sample from a streaming or previously triggered ADC.
+    /// An incomplete record reports `InvalidData`.
     pub fn read(&mut self) -> io::Result<Sample> {
         // The NuttX upper half chooses the format from the buffer length.
         // A single 5-byte read yields one channel byte and a native i32.
         let mut record = [0; 5];
         if self.0.read(&mut record)? != record.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "short ADC sample",
-            ));
+            return Err(io::ErrorKind::InvalidData.into());
         }
         let [channel, a, b, c, d] = record;
         Ok(Sample {
