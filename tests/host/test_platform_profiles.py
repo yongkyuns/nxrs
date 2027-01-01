@@ -763,15 +763,17 @@ class FirmwareFrontendTests(unittest.TestCase):
         capture_config = native_settings(capture)
         product_config = native_settings(product)
         for key, value in capture_config.items():
-            if key.startswith(("ESP32S3_CAM_", "ESP32S3_I2C0_", "ESP32S3_DEVKIT_CAMS3")):
+            if key.startswith(("ESP32S3_CAM_", "ESP32S3_I2C0_", "ESP32S3_DEVKIT_RUST_CAMERA_SENSOR", "ESP32S3_DEVKIT_CAMERA_RESET_PIN")):
                 self.assertEqual(product_config.get(key), value)
         for config in (capture_config, product_config):
-            self.assert_native(config, "ESP32S3_DEVKIT_CAMS3_CAMERA=y")
+            self.assert_native(config, "ESP32S3_DEVKIT_RUST_CAMERA_SENSOR=y")
             self.assert_native(config, "ESP32S3_CAM_VSYNC_PIN=42")
             self.assert_native(config, "ESP32S3_CAM_VSYNC_FRAME_HIGH=y")
             self.assert_native(config, "ESP32S3_CAM_HREF_PIN=18")
             self.assertNotEqual(config.get("VIDEO_OV3660"), "y")
             self.assertNotEqual(config.get("ESP32S3_DEVKIT_FREENOVE_CAMERA"), "y")
+        self.assertEqual(capture["camera"]["sensor"], "mega,py260")
+        self.assertEqual(product["camera"]["sensor"], capture["camera"]["sensor"])
         self.assertNotIn("boot", capture["hal"])
         self.assertEqual(product["hal"]["boot"], "nuttx")
 

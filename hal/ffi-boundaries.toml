@@ -322,6 +322,6 @@ kind = "abi"
 reason = "No vector instructions on other NuttX chips."
 
 [[bridge]]
-path = "driver/py260/src/platform/nuttx/ffi/sensor.c"
+path = "hal/camera/src/platform/nuttx/ffi/sensor.c"
 kind = "abi"
-reason = "Native imgsensor callbacks and I2C message translation for the Rust PY260 driver."
+reason = "Common NuttX imgsensor callback and native format translation for Rust sensor drivers."

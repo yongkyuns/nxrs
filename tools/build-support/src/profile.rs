@@ -647,11 +647,42 @@ impl Profile {
         Ok(())
     }
 
+    /// A Rust sensor attached to the native V4L2 endpoint. Its binding
+    /// declares the control protocol; the BSP owns the capture controller.
+    pub(crate) fn camera_sensor(&self) -> Result<Option<(&str, &str, u32)>> {
+        let Some(selected) = self.data["camera"].get("sensor") else {
+            return Ok(None);
+        };
+        let compatible = selected.as_str().ok_or("camera.sensor must be a compatible ID")?;
+        if self.binding("camera") != "nuttx" {
+            return Err("camera.sensor requires a native NuttX video endpoint".into());
+        }
+        let package = self.catalogs.package("camera").ok_or("missing camera catalogue")?;
+        let driver = package.drivers.get(compatible)
+            .ok_or_else(|| format!("unknown Rust camera sensor {compatible}"))?;
+        let binding = self.catalogs.binding("camera", compatible, "i2c")?;
+        let implementation = binding["implementation"].as_str().ok_or("missing camera implementation")?;
+        crate::bindings::validate_implementation(implementation)?;
+        let frequencies = binding["frequencies"].as_array().ok_or("camera sensor requires an I2C frequency")?;
+        let [frequency] = frequencies.as_slice() else {
+            return Err("native camera sensor must declare one I2C control frequency".into());
+        };
+        let frequency = frequency.as_u64().and_then(|value| u32::try_from(value).ok())
+            .filter(|value| *value != 0).ok_or("invalid camera sensor I2C frequency")?;
+        Ok(Some((&driver.dependency, implementation, frequency)))
+    }
+
     /// Additive driver and resource features for this capability's physical instances.
     pub fn driver_features(&self, capability: &str) -> Result<BTreeSet<String>> {
         let mut features = BTreeSet::new();
         if self.binding(capability) != "nuttx" {
             return Ok(features);
+        }
+        if capability == "camera" {
+            if let Some((driver, _, _)) = self.camera_sensor()? {
+                features.insert(driver.to_owned());
+                features.insert("camera-sensor".to_owned());
+            }
         }
         if self.playback.is_some() && ["imu", "gnss"].contains(&capability) {
             features.insert("playback".into());
@@ -900,6 +931,7 @@ impl Profile {
             .ok_or_else(|| format!("{}: expected a table", path.display()))?;
         let hal = fields.remove("hal");
         let console = fields.remove("console");
+        let camera = fields.remove("camera");
         if let Some(cargo) = fields.remove("cargo") {
             merge_cargo(&mut self.data, &cargo, path, &mut self.origins)?;
         }
@@ -927,6 +959,15 @@ impl Profile {
                     provider,
                     path,
                 );
+            }
+        }
+        if let Some(camera) = camera {
+            if !self.data["camera"].is_object() {
+                self.data["camera"] = json!({});
+            }
+            for (field, value) in camera.as_object().ok_or("camera must be a table")? {
+                self.data["camera"][field] = value.clone();
+                overlay::replace_origin(&mut self.origins, &format!("camera.{field}"), value, path);
             }
         }
         if let Some(console) = console {
@@ -1577,6 +1618,7 @@ impl Profile {
         self.detector()?;
         self.tls_record_bytes()?;
         self.camera_stream_budget()?;
+        self.camera_sensor()?;
         if let Some(value) = self.data.get("settings") {
             let binding = self.binding("settings");
             if binding == "none" || crate::schema::validate_field("settings", value).is_err() {
@@ -2349,6 +2391,23 @@ mod tests {
         pico.data["camera"]["width"] = json!(160);
         pico.data["tls"]["worker-stack-bytes"] = json!(4096);
         assert!(pico.validate_resources().is_err());
+    }
+
+    #[test]
+    fn native_camera_sensor_selection_is_independent_of_capture_pins() {
+        let root = root();
+        let mut profile = Profile::resolve(&root, "m5stack-cams3-5mp").unwrap();
+        assert_eq!(profile.camera_sensor().unwrap(), Some(("py260", "Py260", 100000)));
+        assert_eq!(profile.driver_features("camera").unwrap(),
+            BTreeSet::from(["camera-sensor".into(), "py260".into()]));
+        let mut native = Profile::resolve(&root, "esp32s3-camera").unwrap();
+        assert!(native.camera_sensor().unwrap().is_none());
+        assert!(native.driver_features("camera").unwrap().is_empty());
+        // A sensor binding is validated independently of the native DVP route.
+        profile.data["camera"]["sensor"] = json!("unknown,sensor");
+        assert!(profile.validate_resources().is_err());
+        native.data["camera"]["sensor"] = json!("mega,py260");
+        assert_eq!(native.camera_sensor().unwrap(), Some(("py260", "Py260", 100000)));
     }
 
     #[test]

@@ -2000,6 +2000,7 @@ dependencies = [
  "execution",
  "jpeg-encoder",
  "nxrs-build-support",
+ "peripheral",
 ]
 
 [[package]]
@@ -2652,7 +2653,7 @@ name = "py260"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",
- "nxrs-build-support",
+ "peripheral",
 ]
 
 [[package]]

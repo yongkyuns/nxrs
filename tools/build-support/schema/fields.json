@@ -224,8 +224,10 @@
     "camera": {
       "type": "object",
       "description": "Camera endpoint and bounded media resources.",
+      "x-nxrs-overlay": true,
       "properties": {
         "device": {"type": "string", "description": "Registered camera device path.", "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$"},
+        "sensor": {"type": "string", "description": "Compatible ID of a Rust camera sensor registered by the BSP. Capture controller and pins are selected by native board configuration."},
         "jpeg-encoding": {"type": "string", "description": "JPEG encoding implementation.", "enum": ["native", "software", "software-vector"]},
         "dma-buffer-memory": {"type": "string", "description": "Location of the camera DMA buffers.", "enum": ["user", "internal"]},
         "dma-buffer-count": {"type": "integer", "description": "Number of camera DMA buffers.", "minimum": 1, "maximum": 3},

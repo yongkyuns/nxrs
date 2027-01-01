@@ -1,0 +1,9 @@
+version = 2
+
+[[binding]]
+compatible = "mega,py260"
+bus = "i2c"
+implementation = "Py260"
+addresses = [0x1f]
+frequencies = [100000]
+interrupt = false

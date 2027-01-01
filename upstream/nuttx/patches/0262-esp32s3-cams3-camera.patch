@@ -1,4 +1,4 @@
-Subject: [PATCH] esp32s3-devkit: register CamS3-5MP video endpoint
+Subject: [PATCH] esp32s3-devkit: register profile-selected Rust camera sensor
 
 Use the board-specific reset pin, existing capture lower half and the linked sensor driver. Registration owns the I2C reference and releases it on failure.
 
@@ -6,22 +6,21 @@ diff --git a/boards/xtensa/esp32s3/esp32s3-devkit/Kconfig b/boards/xtensa/esp32s
 index f041c88..334d5c5 100644
 --- a/boards/xtensa/esp32s3/esp32s3-devkit/Kconfig
 +++ b/boards/xtensa/esp32s3/esp32s3-devkit/Kconfig
-@@ -48,4 +48,19 @@ config ESP32S3_DEVKIT_GPIO_IRQ_RISING
+@@ -48,4 +48,18 @@ config ESP32S3_DEVKIT_GPIO_IRQ_RISING
  		Use a pull-down and rising-edge interrupt for active-high devices.
  		The default remains the stock BOOT-button pull-up and falling edge.
  
-+config ESP32S3_DEVKIT_CAMS3_CAMERA
-+	bool "M5Stack Unit CamS3-5MP camera"
++config ESP32S3_DEVKIT_RUST_CAMERA_SENSOR
++	bool "Rust camera sensor registration"
 +	depends on ESP32S3_CAM && ESP32S3_I2C0 && VIDEO_STREAM
-+	depends on ESP32S3_CAM_XCLK_FREQUENCY = 20000000
 +	depends on !ESP32S3_DEVKIT_FREENOVE_CAMERA
 +	default n
 +	help
-+	  Register the PY260 camera as /dev/video0 using the linked sensor driver.
++	  Register the selected Rust-controlled camera as /dev/video0 using the linked sensor driver.
 +
-+config ESP32S3_DEVKIT_CAMS3_RESET_PIN
-+	int "CamS3 camera reset GPIO"
-+	depends on ESP32S3_DEVKIT_CAMS3_CAMERA
++config ESP32S3_DEVKIT_CAMERA_RESET_PIN
++	int "Camera reset GPIO"
++	depends on ESP32S3_DEVKIT_RUST_CAMERA_SENSOR
 +	default 21
 +	range 0 48
 +
@@ -34,8 +33,8 @@ index d9c6f63..ce0e313 100644
  
  CSRCS = esp32s3_boot.c esp32s3_bringup.c
  
-+ifeq ($(CONFIG_ESP32S3_DEVKIT_CAMS3_CAMERA),y)
-+CSRCS += esp32s3_cams3_camera.c
++ifeq ($(CONFIG_ESP32S3_DEVKIT_RUST_CAMERA_SENSOR),y)
++CSRCS += esp32s3_rust_camera.c
 +endif
 +
  ifeq ($(CONFIG_ESP32S3_DEVKIT_FREENOVE_CAMERA),y)
@@ -49,8 +48,8 @@ index e889b17..5757707 100644
  
  int esp32s3_bringup(void);
  
-+#ifdef CONFIG_ESP32S3_DEVKIT_CAMS3_CAMERA
-+int esp32s3_cams3_camera_initialize(void);
++#ifdef CONFIG_ESP32S3_DEVKIT_RUST_CAMERA_SENSOR
++int esp32s3_rust_camera_initialize(void);
 +#endif
 +
  #ifdef CONFIG_ESP32S3_DEVKIT_FREENOVE_CAMERA
@@ -64,23 +63,23 @@ index 631deef..7bbc798 100644
      }
  #endif
  
-+#ifdef CONFIG_ESP32S3_DEVKIT_CAMS3_CAMERA
-+  ret = esp32s3_cams3_camera_initialize();
++#ifdef CONFIG_ESP32S3_DEVKIT_RUST_CAMERA_SENSOR
++  ret = esp32s3_rust_camera_initialize();
 +  if (ret < 0)
 +    {
-+      syslog(LOG_ERR, "ERROR: CamS3 camera registration: %d\n", ret);
++      syslog(LOG_ERR, "ERROR: Rust camera registration: %d\n", ret);
 +    }
 +#endif
 +
  #ifdef CONFIG_ESP32S3_DEVKIT_FREENOVE_CAMERA
    ret = esp32s3_freenove_camera_initialize();
    if (ret < 0)
-diff --git a/boards/xtensa/esp32s3/esp32s3-devkit/src/esp32s3_cams3_camera.c b/boards/xtensa/esp32s3/esp32s3-devkit/src/esp32s3_cams3_camera.c
+diff --git a/boards/xtensa/esp32s3/esp32s3-devkit/src/esp32s3_rust_camera.c b/boards/xtensa/esp32s3/esp32s3-devkit/src/esp32s3_rust_camera.c
 new file mode 100644
 index 0000000..d387095
 --- /dev/null
-+++ b/boards/xtensa/esp32s3/esp32s3-devkit/src/esp32s3_cams3_camera.c
-@@ -0,0 +1,75 @@
++++ b/boards/xtensa/esp32s3/esp32s3-devkit/src/esp32s3_rust_camera.c
+@@ -0,0 +1,77 @@
 +/* SPDX-License-Identifier: Apache-2.0 */
 +
 +#include <nuttx/config.h>
@@ -94,11 +93,11 @@ index 0000000..d387095
 +
 +/* The profile links the Rust sensor driver's NuttX adapter. */
 +
-+extern FAR struct imgsensor_s *py260_imgsensor_initialize(
++extern FAR struct imgsensor_s *camera_sensor_initialize(
 +  FAR struct i2c_master_s *bus);
-+extern void py260_imgsensor_forget(void);
++extern bool camera_sensor_forget(void);
 +
-+int esp32s3_cams3_camera_initialize(void)
++int esp32s3_rust_camera_initialize(void)
 +{
 +  static FAR struct imgsensor_s *sensors[1];
 +  FAR struct imgdata_s *data;
@@ -113,20 +112,20 @@ index 0000000..d387095
 +
 +  /* Start XCLK before releasing the active-low sensor reset. */
 +
-+  ret = esp_configgpio(CONFIG_ESP32S3_DEVKIT_CAMS3_RESET_PIN, OUTPUT);
++  ret = esp_configgpio(CONFIG_ESP32S3_DEVKIT_CAMERA_RESET_PIN, OUTPUT);
 +  if (ret < 0)
 +    {
 +      return ret;
 +    }
 +
-+  esp_gpiowrite(CONFIG_ESP32S3_DEVKIT_CAMS3_RESET_PIN, false);
++  esp_gpiowrite(CONFIG_ESP32S3_DEVKIT_CAMERA_RESET_PIN, false);
 +  ret = nxsig_usleep(10000);
 +  if (ret < 0)
 +    {
 +      return ret;
 +    }
 +
-+  esp_gpiowrite(CONFIG_ESP32S3_DEVKIT_CAMS3_RESET_PIN, true);
++  esp_gpiowrite(CONFIG_ESP32S3_DEVKIT_CAMERA_RESET_PIN, true);
 +  ret = nxsig_usleep(100000);
 +  if (ret < 0)
 +    {
@@ -139,7 +138,7 @@ index 0000000..d387095
 +      return -ENODEV;
 +    }
 +
-+  sensors[0] = py260_imgsensor_initialize(i2c);
++  sensors[0] = camera_sensor_initialize(i2c);
 +  if (sensors[0] == NULL)
 +    {
 +      esp32s3_i2cbus_uninitialize(i2c);
@@ -149,9 +148,11 @@ index 0000000..d387095
 +  ret = capture_register("/dev/video0", data, sensors, 1);
 +  if (ret < 0)
 +    {
-+      py260_imgsensor_forget();
-+      sensors[0] = NULL;
-+      esp32s3_i2cbus_uninitialize(i2c);
++      if (camera_sensor_forget())
++        {
++          sensors[0] = NULL;
++          esp32s3_i2cbus_uninitialize(i2c);
++        }
 +    }
 +
 +  return ret;

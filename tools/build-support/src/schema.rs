@@ -314,6 +314,16 @@ pub fn editor_schema(options: &Value, overlay: bool) -> Value {
             resources[field]["examples"] = json!(values);
         }
     }
+    let camera_sensors = drivers.iter()
+        .filter(|driver| driver["capability"] == "camera")
+        .filter_map(|driver| driver["compatible"].as_str())
+        .collect::<BTreeSet<_>>();
+    if !camera_sensors.is_empty() {
+        schema["properties"]["camera"]["properties"]["sensor"]["enum"] = json!(camera_sensors);
+    }
+    let drivers = drivers.iter()
+        .filter(|driver| driver["capability"] != "camera")
+        .collect::<Vec<_>>();
     let devices = &mut schema["properties"]["devices"]["additionalProperties"];
     let compatibles = drivers
         .iter()
@@ -547,7 +557,7 @@ pub fn reference(options: &Value) -> String {
             .unwrap_or_default();
         writeln!(output, "- `{key}` — {desc}").unwrap();
     }
-    output.push_str("\n## Driver bindings\n\nThe selected product catalogue determines the available drivers. The SDK catalogue declares the following combinations. Frequencies are in Hz and UART speeds are in bits per second.\n\n| Capability | Compatible | Bus | Addresses / modes | Speeds | IRQ wake |\n| --- | --- | --- | --- | --- | --- |\n");
+    output.push_str("\n## Driver bindings\n\nThe selected product catalogue determines the available drivers. The SDK catalogue declares the following combinations. Select native Rust camera sensors with `camera.sensor`; other device bindings use `devices.*.compatible`. Frequencies are in Hz and UART speeds are in bits per second.\n\n| Capability | Compatible | Bus | Addresses / modes | Speeds | IRQ wake |\n| --- | --- | --- | --- | --- | --- |\n");
     for driver in options["drivers"].as_array().unwrap() {
         let addresses = driver["addresses"]
             .as_array()

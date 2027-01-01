@@ -71,6 +71,13 @@ fn render(
         ));
     }
 
+    let sensor = if capability == "camera" {
+        profile.camera_sensor()?.map(|(driver, implementation, frequency)| {
+            format!("::camera::native_sensor_factory!(::{}::{}<::i2c::Controller>, ::i2c::Controller, {frequency});\n", driver.replace('-', "_"), implementation)
+        }).unwrap_or_default()
+    } else {
+        String::new()
+    };
     let composition = match profile.composition()? {
         Some(composition) => composition,
         // Existing native profiles can acquire their default endpoint without a
@@ -79,7 +86,7 @@ fn render(
             return Ok(Some((
                 format!("{capability}_config.rs"),
                 format!(
-                    "pub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
+                    "{sensor}pub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
                 ),
             )));
         }
@@ -102,7 +109,7 @@ fn render(
     } else {
         configuration::render_instances(&composition, profile.catalogs(), capability)?
     };
-    Ok(Some((format!("{capability}_config.rs"), source)))
+    Ok(Some((format!("{capability}_config.rs"), sensor + &source)))
 }
 
 #[derive(Serialize, Deserialize)]

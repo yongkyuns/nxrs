@@ -2,14 +2,13 @@
 name = "py260"
 version.workspace = true
 edition.workspace = true
-build = "../../tools/build-support/cargo/resource.rs"
 
 [package.metadata.nxrs]
-kind = "native-resource"
-native-link-roots = ["py260_imgsensor_initialize", "py260_imgsensor_forget"]
+bindings = ["bindings.toml"]
+
+[package.metadata.nxrs.device]
+capability = "camera"
 
 [dependencies]
 embedded-hal = "=1.0.0"
-
-[build-dependencies]
-nxrs-build-support = { path = "../../tools/build-support" }
+peripheral = { path = "../peripheral" }

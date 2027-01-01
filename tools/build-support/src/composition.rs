@@ -191,6 +191,10 @@ impl Composition {
                     ),
                 ));
             }
+            if NATIVE_CAPABILITIES.contains(&owners[0]) {
+                return Err(diagnostic(origins, &format!("devices.{id}.compatible"),
+                    "native endpoint sensors are configured through their capability settings"));
+            }
             if let Some(period) = device.navigation_period_ms {
                 if owners[0] != "gnss" || crate::schema::validate_field("devices.*.navigation-period-ms", &serde_json::json!(period)).is_err() {
                     return Err(diagnostic(
@@ -533,7 +537,8 @@ pub(crate) fn require_header(
     if imu_provider == "nuttx"
         || gnss_provider == "nuttx"
         || catalogs.packages().any(|(capability, package)| {
-            data["hal"][capability] == "nuttx" && !package.drivers.is_empty()
+            !NATIVE_CAPABILITIES.contains(&capability)
+                && data["hal"][capability] == "nuttx" && !package.drivers.is_empty()
         })
         || ["imu", "gnss", "simulation"]
             .iter()

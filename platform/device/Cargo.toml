@@ -8,6 +8,7 @@ build = "../../tools/build-support/cargo/composition.rs"
 device-capabilities = ["imu", "gnss", "battery", "ppg", "temperature", "led", "display", "touch", "button", "audio", "camera"]
 resource-features = { i2c = "i2c", spi = "spi", "gnss/gpio-interrupt" = "gnss-pps" }
 diagnostic-features = ["probe"]
+native-link-roots = { camera-sensor = ["camera_sensor_initialize", "camera_sensor_forget"] }
 
 [features]
 imu = ["dep:imu", "dep:acquisition", "dep:peripheral", "dep:messaging", "dep:delay"]
@@ -24,6 +25,7 @@ touch = ["dep:touch"]
 button = ["dep:button"]
 audio = ["dep:audio"]
 camera = ["dep:camera"]
+camera-sensor = ["camera", "camera/native-sensor", "dep:i2c"]
 # Diagnostics follow selected capabilities; weak edges never acquire another HAL.
 probe = ["imu?/probe", "gnss?/probe"]
 # Selected by a validated playback overlay, independently of the OS binding.

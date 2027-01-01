@@ -34,16 +34,30 @@ impl Selection {
     /// may declare roots; the profile never contains linker syntax.
     pub fn native_link_roots(&self) -> Result<BTreeSet<String>> {
         let mut roots = BTreeSet::new();
-        for (package, directory, _) in self.path_packages() {
+        for (package, directory, features) in self.path_packages() {
             let manifest = nxrs_build_support::profile::manifest(&directory.join("Cargo.toml"))?;
             let metadata = &manifest["package"]["metadata"]["nxrs"];
             let Some(declared) = metadata.get("native-link-roots") else {
                 continue;
             };
-            if metadata["kind"] != "native-resource" {
-                return Err(format!("{package}: native-link-roots requires a native resource"));
-            }
-            for symbol in declared.as_array().ok_or("native-link-roots must be an array")? {
+            let declarations = if let Some(table) = declared.as_object() {
+                if !metadata["device-capabilities"].is_array() {
+                    return Err(format!("{package}: feature-selected roots require a device catalogue"));
+                }
+                if table.keys().any(|feature| manifest["features"].get(feature).is_none()) {
+                    return Err(format!("{package}: native link roots name an undeclared feature"));
+                }
+                table.iter().filter(|(feature, _)| features.contains(*feature))
+                    .map(|(_, roots)| roots).collect::<Vec<_>>()
+            } else {
+                if metadata["kind"] != "native-resource" {
+                    return Err(format!("{package}: native-link-roots requires a native resource"));
+                }
+                vec![declared]
+            };
+            for symbol in declarations.into_iter().map(|roots| {
+                roots.as_array().ok_or_else(|| "native-link-roots must be an array".to_owned())
+            }).collect::<Result<Vec<_>>>()?.into_iter().flatten() {
                 let symbol = symbol.as_str().ok_or("native link root must be a symbol")?;
                 let mut characters = symbol.bytes();
                 if !characters.next().is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
@@ -144,7 +158,7 @@ pub fn resolve(build: &mut Command, profile: &Profile) -> Result<Selection> {
     let mut capability_features = resolve_capability_features(&mut trial, profile, &mut graph)?;
     capability_features.extend(resolve_camera_encoding(&mut trial, profile, &mut graph)?);
     let mut driver_features = Vec::new();
-    if composed {
+    if composed || !profile.driver_features("camera")?.is_empty() {
         for (capability, catalogue) in profile.catalogs().packages() {
             if profile.binding(capability) != "nuttx" {
                 continue;
@@ -156,6 +170,9 @@ pub fn resolve(build: &mut Command, profile: &Profile) -> Result<Selection> {
                     .filter(|(_, p)| p.consumes(catalogue))
                     .collect();
                 if packages.is_empty() {
+                    if capability == "camera" {
+                        return Err("native Rust sensor registration requires the camera device catalogue".into());
+                    }
                     continue;
                 }
                 if packages.len() != 1 {
@@ -793,5 +810,18 @@ mod tests {
         assert!(selection.native_link_roots().is_err());
         write("hal", "\"sensor_init\"");
         assert!(selection.native_link_roots().is_err());
+        std::fs::write(&manifest, r#"
+[package]
+name = "resource"
+[features]
+camera-sensor = []
+[package.metadata.nxrs]
+device-capabilities = ["camera"]
+native-link-roots = { camera-sensor = ["camera_init"] }
+"#).unwrap();
+        assert!(selection.native_link_roots().unwrap().is_empty());
+        selection.features.values_mut().next().unwrap().insert("camera-sensor".into());
+        assert_eq!(selection.native_link_roots().unwrap(), BTreeSet::from(["camera_init".to_owned()]));
+
     }
 }

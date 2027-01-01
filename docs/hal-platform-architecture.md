@@ -139,6 +139,14 @@ Choose the scope of a hardware dependency from the interface it needs.
   devices reach applications through their existing portable capability APIs.
 - Reusable peripheral protocols belong in `driver/<device>`. A board profile
   and the device catalogue bind those drivers to concrete resources.
+  For cameras with separate sensor control and image acquisition, the profile's
+  `camera.sensor` selects a compatible Rust sensor binding. The BSP separately
+  selects the native capture controller and its pins. A common NuttX sensor
+  adapter registers the sensor with V4L2, and the camera HAL opens its video
+  endpoint. Existing native camera drivers use that same endpoint contract.
+  The sensor control contract advertises its qualified fixed output mode;
+  drivers and capture controllers must support the selected electrical interface.
+
 - When a capability needs a hardware-specific ABI, isolate the calls in a
   private adapter scoped to that peripheral, chip, or board. Bind the adapter
   at build or factory time.

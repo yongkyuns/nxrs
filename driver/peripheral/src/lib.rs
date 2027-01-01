@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 
 pub mod battery;
+pub mod camera;
+
 pub mod imu;
 pub mod ppg;
 pub mod temperature;

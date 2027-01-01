@@ -29,6 +29,8 @@ impl crate::Device for Configured {
 
 /// Catalogue access to the sole configured camera; no duplicate constructor.
 pub mod construction {
+    #[cfg(all(platform = "nuttx", feature = "native-sensor"))]
+    pub use crate::platform::sensor::Slot as SensorSlot;
     #[inline]
     pub fn primary() -> &'static impl crate::Device {
         &super::PRIMARY

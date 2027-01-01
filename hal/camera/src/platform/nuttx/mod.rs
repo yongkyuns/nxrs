@@ -582,3 +582,6 @@ pub fn open() -> Result<impl crate::Camera, crate::DeviceError> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "native-sensor")]
+pub(crate) mod sensor;

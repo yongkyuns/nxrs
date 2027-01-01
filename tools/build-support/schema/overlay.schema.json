@@ -15,6 +15,69 @@
       },
       "type": "object"
     },
+    "camera": {
+      "additionalProperties": false,
+      "description": "Camera endpoint and bounded media resources.",
+      "properties": {
+        "device": {
+          "description": "Registered camera device path.",
+          "pattern": "^/dev/[A-Za-z0-9_/.-]{1,120}$",
+          "type": "string"
+        },
+        "dma-buffer-count": {
+          "description": "Number of camera DMA buffers.",
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "dma-buffer-memory": {
+          "description": "Location of the camera DMA buffers.",
+          "enum": [
+            "user",
+            "internal"
+          ],
+          "type": "string"
+        },
+        "height": {
+          "default": 240,
+          "description": "Image height in pixels.",
+          "maximum": 480,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "jpeg-buffer-bytes": {
+          "description": "Maximum encoded-frame bytes. Defaults to width × height × 2.",
+          "maximum": 614400,
+          "minimum": 1024,
+          "type": "integer"
+        },
+        "jpeg-encoding": {
+          "description": "JPEG encoding implementation.",
+          "enum": [
+            "native",
+            "software",
+            "software-vector"
+          ],
+          "type": "string"
+        },
+        "sensor": {
+          "description": "Compatible ID of a Rust camera sensor registered by the BSP. Capture controller and pins are selected by native board configuration.",
+          "enum": [
+            "mega,py260"
+          ],
+          "type": "string"
+        },
+        "width": {
+          "default": 320,
+          "description": "Image width in pixels (even).",
+          "maximum": 640,
+          "minimum": 16,
+          "multipleOf": 2,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "cargo": {
       "additionalProperties": false,
       "description": "Additive ordinary Cargo feature requests.",

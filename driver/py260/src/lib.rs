@@ -34,11 +34,15 @@ pub enum Error<E> {
 
 pub struct Py260<I> {
     bus: I,
+    revision: Option<Revision>,
 }
 
 impl<I: I2c> Py260<I> {
     pub fn new(bus: I) -> Self {
-        Self { bus }
+        Self {
+            bus,
+            revision: None,
+        }
     }
 
     fn read(&mut self, register: u16) -> Result<u8, Error<I::Error>> {
@@ -90,17 +94,30 @@ impl<I: I2c> Py260<I> {
         revision: Revision,
         mut wait_ms: impl FnMut(u32) -> Result<(), I::Error>,
     ) -> Result<(), Error<I::Error>> {
-        self.write(RESET, 0)?;
+        self.configure_qvga_inner(
+            revision,
+            |ms| wait_ms(ms).map_err(Error::Wait),
+            |error| error,
+        )
+    }
+
+    fn configure_qvga_inner<E>(
+        &mut self,
+        revision: Revision,
+        mut wait_ms: impl FnMut(u32) -> Result<(), E>,
+        mut map: impl FnMut(Error<I::Error>) -> E,
+    ) -> Result<(), E> {
+        self.write(RESET, 0).map_err(&mut map)?;
         if revision == Revision::Legacy {
-            wait_ms(100).map_err(Error::Wait)?;
+            wait_ms(100)?;
         }
-        self.write(RESET, 1)?;
-        wait_ms(1000).map_err(Error::Wait)?;
-        self.write(PIXEL_FORMAT, 1)?;
-        self.write(RESOLUTION, 1)?;
+        self.write(RESET, 1).map_err(&mut map)?;
+        wait_ms(1000)?;
+        self.write(PIXEL_FORMAT, 1).map_err(&mut map)?;
+        self.write(RESOLUTION, 1).map_err(&mut map)?;
         if revision == Revision::Current {
-            self.write(CLOCK_DIV, 2)?;
-            self.write(PLL_DIV, 1)?;
+            self.write(CLOCK_DIV, 2).map_err(&mut map)?;
+            self.write(PLL_DIV, 1).map_err(&mut map)?;
         }
         Ok(())
     }
@@ -120,7 +137,43 @@ impl<I: I2c> Py260<I> {
     }
 }
 
-#[cfg(target_os = "nuttx")]
-mod platform;
-#[cfg(any(test, target_os = "nuttx"))]
-mod session;
+impl<I: I2c> peripheral::camera::Sensor for Py260<I> {
+    const NAME: &'static str = "PY260";
+    const MODE: peripheral::camera::Mode = peripheral::camera::Mode {
+        width: 320,
+        height: 240,
+        fps: 15,
+        encoding: peripheral::camera::Encoding::Jpeg,
+        jpeg_quality: Some(81),
+    };
+
+    fn probe(&mut self) -> Result<(), peripheral::camera::Error> {
+        self.revision = None;
+        self.revision = Some(Py260::probe(self).map_err(sensor_error)?);
+        Ok(())
+    }
+
+    fn configure(
+        &mut self,
+        mut wait_ms: impl FnMut(u32) -> Result<(), peripheral::camera::Error>,
+    ) -> Result<(), peripheral::camera::Error> {
+        self.revision = None;
+        let revision = Py260::probe(self).map_err(sensor_error)?;
+        self.configure_qvga_inner(revision, &mut wait_ms, sensor_error)?;
+        self.revision = Some(revision);
+        Ok(())
+    }
+
+    fn set_jpeg_quality(&mut self, quality: u8) -> Result<(), peripheral::camera::Error> {
+        let revision = self.revision.ok_or(peripheral::camera::Error::Io)?;
+        Py260::set_jpeg_quality(self, revision, quality).map_err(sensor_error)
+    }
+}
+
+fn sensor_error<E>(error: Error<E>) -> peripheral::camera::Error {
+    match error {
+        Error::Bus(_) | Error::Wait(_) => peripheral::camera::Error::Io,
+        Error::Unsupported => peripheral::camera::Error::Unsupported,
+        Error::InvalidQuality => peripheral::camera::Error::InvalidData,
+    }
+}
