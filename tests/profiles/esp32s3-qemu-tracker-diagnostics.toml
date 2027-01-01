@@ -2,6 +2,7 @@ extends = "esp32s3-qemu-tracker-coexist"
 
 [build]
 diagnostics = true
+diagnostics-trace-bytes = 4096
 
 [kconfig.values]
 # Clear inherited settings that do not apply to this product.

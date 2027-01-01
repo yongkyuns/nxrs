@@ -116,7 +116,7 @@ jobs:
           ref: 9be33dfec980dbbaf318963bf9887f994bbef403
           path: target/tracker-cortex-m33-source
           persist-credentials: false
-      - name: Verify Cortex-M33 recorded navigation and stack headroom
+      - name: Verify Cortex-M33 recorded navigation, heap requests and stack headroom
         run: |
           set -o pipefail
           python3 tools/prepare-sensor-playback.py --source target/tracker-cortex-m33-source \

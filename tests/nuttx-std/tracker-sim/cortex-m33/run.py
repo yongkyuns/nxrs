@@ -17,6 +17,8 @@ from fusion_playback import resources, validate_recorded
 
 FATAL = re.compile(rb'Assertion failed|panicked at|PANIC|[Uu]sage [Ff]ault|[Hh]ard [Ff]ault|Stack pointer .* not within the stack|dump_tasks:')
 CPU = re.compile(r'REPLAY_CPU elapsed_us=(\d+) idle_us=(\d+) fusion_us=(\d+)')
+ALLOC = re.compile(r'^REPLAY_ALLOC begin_ms=(\d+) end_ms=(\d+) imu=(\d+) gnss=(\d+) fusion=(\d+) total=(\d+)$', re.M)
+ALLOC_EOF = re.compile(r'^REPLAY_ALLOC_EOF imu=(\d+) gnss=(\d+) fusion=(\d+) total=(\d+)$', re.M)
 
 
 def execute(args):
@@ -111,6 +113,27 @@ def cpu_load(text):
             'windows': windows, 'virtual_seconds': span/1e6}
 
 
+def allocation_requests(text, metadata):
+    rows = ALLOC.findall(text)
+    assert len(rows) == 1, 'missing or repeated native allocation observation'
+    begin, end, imu, gnss, fusion, total = map(int, rows[0])
+    duration_ms = metadata['time']['duration_us'] / 1000
+    for gap in metadata['gnss_gaps']:
+        assert begin < gap['previous_relative_us'] / 1000, 'allocation window misses outage start'
+        assert end >= gap['next_relative_us'] / 1000, 'allocation window misses GNSS recovery'
+    assert 0 <= begin <= 5_000 and begin < end and end >= duration_ms - 1000, 'incomplete allocation window'
+    assert imu + gnss + fusion <= total, 'invalid native request count'
+    assert (imu, gnss, fusion) == (0, 0, 0), 'native allocation during steady recorded navigation'
+    eof_rows = ALLOC_EOF.findall(text)
+    assert len(eof_rows) == 1, 'missing or repeated terminal source allocation observation'
+    eof_imu, eof_gnss, eof_fusion, eof_total = map(int, eof_rows[0])
+    assert eof_imu + eof_gnss + eof_fusion <= eof_total, 'invalid terminal native request count'
+    return {'begin_ms': begin, 'end_ms': end, 'imu_acquire': imu, 'gnss_acquire': gnss,
+            'fusion_service': fusion, 'all_heap_requests': total,
+            'through_eof': {'imu_acquire': eof_imu, 'gnss_acquire': eof_gnss,
+                            'fusion_service': eof_fusion, 'all_heap_requests': eof_total}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('image', 'recording', 'metadata', 'output'):
@@ -134,6 +157,7 @@ def main():
         assert 'REPLAY_SOURCE_RETIRED' in text, 'filter replacement was not exercised'
         result['resources'] = resources(text, imu_count=1, owner='motion_replay')
         result['cpu'] = cpu_load(text)
+        result['resources']['allocation_requests'] = allocation_requests(text, metadata)
         assert result['cpu']['virtual_seconds'] >= metadata['time']['duration_us']/1e6 - 1, 'incomplete guest CPU measurement'
         result['resources']['cpu_timing'] = 'guest monotonic scheduler-switch accounting'
         result.update(recording_sha256=metadata['output']['sha256'], image_sha256=hashlib.sha256(args.image.read_bytes()).hexdigest(),
