@@ -53,7 +53,7 @@ struct esp32s3_cam_s {
   struct esp32s3_dmadesc_s *dmadesc;
   bool capturing;
   bool stop_pending;
-  bool gpio_vsync, staged, copy_failed, rx_done;
+  bool gpio_vsync, jpeg_eof, staged, copy_failed, rx_done;
   uint32_t raw_eof_bytes, raw_nodes, captured_nodes, copied_nodes, staging_size;
   uint8_t *staging;
   uint8_t vsync_cnt;
