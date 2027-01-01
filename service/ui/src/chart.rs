@@ -16,7 +16,7 @@ pub struct Point<const SERIES: usize> {
 pub struct Columns {
     /// First included horizontal column.
     pub left: u16,
-    /// Last included horizontal column.
+    /// Exclusive right boundary of the damaged column interval.
     pub right: u16,
 }
 

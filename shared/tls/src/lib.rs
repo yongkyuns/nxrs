@@ -74,7 +74,7 @@ fn connection_errors_preserve_the_io_failure_kind() {
 pub enum ReadStep {
     /// Number of plaintext bytes returned by the read.
     Bytes(usize),
-    /// Read progress awaits additional transport input or readiness.
+    /// No plaintext bytes yet. Another bounded read turn may progress without ingress.
     Pending,
     /// The last socket operation actually blocked on input. The caller still
     /// owns transport fault detection and must service the TLS deadline.

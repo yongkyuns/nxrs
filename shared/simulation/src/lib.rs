@@ -154,7 +154,7 @@ pub enum Error {
 pub struct AdvanceReport {
     /// Number of generated source events.
     pub generated: usize,
-    /// Number of generated events rejected due to full source queues.
+    /// Number of oldest buffered observations evicted from full source queues.
     pub dropped: usize,
 }
 
@@ -407,7 +407,7 @@ impl EndpointLease {
         }
     }
 
-    /// Return the source's cumulative rejected-event count.
+    /// Return the cumulative count of oldest source observations evicted from the queue.
     pub fn dropped(&self) -> u64 {
         self.shared.state.lock().unwrap().dropped[source_index(self.source)]
     }

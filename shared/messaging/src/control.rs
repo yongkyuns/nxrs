@@ -23,9 +23,9 @@ pub struct RequestId(u64);
 /// Failure to admit a control request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestError {
-    /// A control operation is already active or temporarily contended.
+    /// A previous admitted request still has a retained completion.
     Busy,
-    /// The bounded control request slot is full.
+    /// The shared stream state is contended; retry the nonblocking request.
     Full,
     /// The stream owner has closed.
     Closed,
@@ -168,8 +168,8 @@ impl Gate {
         }
         result
     }
-    /// Record a rejected frame and return a full-destination result retaining the original
-    /// value.
+    /// Count an invalid frame as a stream error. If the state lock is unavailable,
+    /// return the original value with `Full` or `Closed` rather than waiting.
     pub fn rejected_frame<T>(&mut self, value: T) -> DeliveryResult<T> {
         let mut state = match self.0.state.try_lock() {
             Ok(state) => state,
