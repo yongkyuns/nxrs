@@ -7,6 +7,11 @@
 #include <nuttx/sched_note.h>
 #include <stdbool.h>
 #include <string.h>
+#if CONFIG_FS_PREALLOC_SOCKETS > 0
+#  include <nuttx/fs/fs.h>
+#  include <sys/socket.h>
+#  include <unistd.h>
+#endif
 #include "heap_requests.h"
 
 #ifndef CONFIG_MM_ALLOC_REQUEST_TRACE
@@ -67,15 +72,29 @@ void __wrap_sched_note_heap_request(void *heap, uint64_t id,
                                  oldmem, alignment);
 }
 
+static void begin_control(void)
+{
+  irqstate_t flags = enter_critical_section_notrace();
+  control_pid = nxsched_self()->pid;
+  control_requests = 0;
+  leave_critical_section_notrace(flags);
+}
+
+static uint64_t end_control(void)
+{
+  irqstate_t flags = enter_critical_section_notrace();
+  control_pid = -1;
+  uint64_t count = control_requests;
+  leave_critical_section_notrace(flags);
+  return count;
+}
+
 /* Exercise the allocator and hook with a transient native allocation from
  * each heap. A missing, inactive or filtered trace cannot pass this control. */
 static bool positive_control(struct mm_heap_s *heap)
 {
   uint64_t before = mm_alloc_requests(heap);
-  irqstate_t flags = enter_critical_section_notrace();
-  control_pid = nxsched_self()->pid;
-  control_requests = 0;
-  leave_critical_section_notrace(flags);
+  begin_control();
 
   void *allocation = mm_malloc(heap, 47);
   bool allocated = allocation != NULL;
@@ -84,12 +103,45 @@ static bool positive_control(struct mm_heap_s *heap)
       mm_free(heap, allocation);
     }
 
-  flags = enter_critical_section_notrace();
-  control_pid = -1;
-  bool seen = control_requests != 0;
-  leave_critical_section_notrace(flags);
-  return allocated && seen && mm_alloc_requests(heap) > before;
+  uint64_t count = end_control();
+  return allocated && count != 0 && mm_alloc_requests(heap) > before;
 }
+
+#if CONFIG_FS_PREALLOC_SOCKETS > 0
+/* Exhaust and reuse the fixed file pool, then exercise ordinary socket
+ * creation/close, with no allocator entries from this task. */
+static bool socket_control(void)
+{
+  struct file *files[CONFIG_FS_PREALLOC_FILES + 1];
+  unsigned int count = 0;
+  bool valid;
+
+  begin_control();
+  while (count < CONFIG_FS_PREALLOC_FILES + 1 &&
+         (files[count] = file_allocate()) != NULL)
+    {
+      count++;
+    }
+  valid = count > 0 && count <= CONFIG_FS_PREALLOC_FILES;
+  while (count > 0)
+    {
+      file_deallocate(files[--count]);
+    }
+
+  for (unsigned int i = 0; i < 4; i++)
+    {
+      int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+      if (fd < 0 || close(fd) < 0)
+        {
+          valid = false;
+          break;
+        }
+    }
+
+  uint64_t count_requests = end_control();
+  return valid && count_requests == 0;
+}
+#endif
 
 int tracker_heap_request_snapshot(void)
 {
@@ -98,6 +150,9 @@ int tracker_heap_request_snapshot(void)
       bool valid = positive_control(KRN_HEAP);
 #ifdef CONFIG_MM_KERNEL_HEAP
       valid = positive_control(USR_HEAP) && valid;
+#endif
+#if CONFIG_FS_PREALLOC_SOCKETS > 0
+      valid = socket_control() && valid;
 #endif
       if (!valid)
         {

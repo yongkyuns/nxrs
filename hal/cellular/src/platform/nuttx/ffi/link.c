@@ -42,7 +42,13 @@ int cellular_raw(int fd)
 #endif
   term.c_cc[VMIN] = 1;
   term.c_cc[VTIME] = 0;
-  return tcsetattr(fd, TCSANOW, &term);
+  if (tcsetattr(fd, TCSANOW, &term) < 0)
+    {
+      return -1;
+    }
+  /* A managed retry retains the descriptor. Discard bytes from the retired
+   * modem protocol before starting a fresh command exchange. */
+  return tcflush(fd, TCIFLUSH);
 }
 
 /* Each descriptor uses bit 0 for read and bit 1 for write. */

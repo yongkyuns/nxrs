@@ -101,8 +101,19 @@ returns each slot for reuse. A connection beyond the reserved capacity returns
 workspace per identity at 4 KiB (16,576 bytes at 8 KiB). BLE's TLS 1.2 PSK
 handshake also borrows that workspace for record-sized PSA staging within a
 single SDK step. Each step checks that scratch slots were released before another operation can reuse
-them. Smaller handshake allocations, certificate setup and renewal use
-the ordinary allocator.
+them. Owners that need allocation-free reconnects call
+`Identity::reserve_reconnect_memory` during initialization instead of
+`reserve_connection_buffers`. This reserves the same record slots and a
+private SDK buffer arena for native handshake calculations, peer certificate
+state, Rust connection contexts, BIO and write-retry storage. A pinned client
+admits 12 KiB for handshake work plus 2 KiB per simultaneous connection. A
+PSK-only owner admits 4 KiB plus 2 KiB per connection. Allocations inside this
+bounded arena can be reused across handshakes without touching the OS heap.
+If capacity is exhausted, the operation returns `Error::Capacity` and the
+connection retires. The identity releases the arena after native SDK teardown.
+Owners using only the record-slot reservation retain ordinary heap allocation
+for handshake and connection setup. Certificate enrollment and renewal have
+separate resource requirements.
 The handshake has a five-second admission deadline. Native cryptography
 and entropy reads are synchronous: qualify their execution latency or isolate
 them from capture before product admission. Drop aborts without waiting on peers.

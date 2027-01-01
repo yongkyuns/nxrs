@@ -1,13 +1,13 @@
 use crate::{
-    session::{Link, Notify, Shared},
     Error, Session, Status,
+    session::{Link, Notify, Shared},
 };
 use frames::MTU;
 use ppproto::{
-    pppos::{PPPoS, PPPoSAction},
     Config, Phase,
+    pppos::{PPPoS, PPPoSAction},
 };
-use sim7080::{reply, Reply};
+use sim7080::{Reply, reply};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::ops::Range;
@@ -73,52 +73,68 @@ fn start(apn: &str, notify: Option<Notify>) -> Result<Link, Error> {
 }
 
 fn run(context: &str, shared: &Shared, stop: File) -> Result<(), Error> {
-    let mut delay = Duration::from_secs(1);
-    loop {
-        if shared.stop.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        let mut online = false;
-        let result = attempt(context, shared, &stop, &mut online);
-        let Err(error) = result else { return result };
-        if !shared.managed() || error == Error::RecoveryRequired {
-            return result;
-        }
-        if shared.stop.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        shared.failed(error);
-        if online {
-            delay = Duration::from_secs(1);
-        }
-        let retry_at = Instant::now() + delay;
-        while !shared.stop.load(Ordering::Acquire) {
-            let remaining = retry_at.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                break;
+    // The managed session owns the physical UART until it retires. PPP loss
+    // does not require reinstalling the UART interrupt and its native state.
+    let mut uart = None;
+    let result = (|| {
+        let mut delay = Duration::from_secs(1);
+        loop {
+            if shared.stop.load(Ordering::Acquire) {
+                return Ok(());
             }
-            ffi::wait(
-                None,
-                None,
-                Some(&stop),
-                ffi::Readiness::default(),
-                remaining.as_millis().max(1) as i32,
-            )
-            .map_err(io_error)?;
+            let mut online = false;
+            let result = attempt(&mut uart, context, shared, &stop, &mut online);
+            let Err(error) = result else { return result };
+            if !shared.managed() || error == Error::RecoveryRequired {
+                return result;
+            }
+            if shared.stop.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            shared.failed(error);
+            if online {
+                delay = Duration::from_secs(1);
+            }
+            let retry_at = Instant::now() + delay;
+            while !shared.stop.load(Ordering::Acquire) {
+                let remaining = retry_at.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                ffi::wait(
+                    None,
+                    None,
+                    Some(&stop),
+                    ffi::Readiness::default(),
+                    remaining.as_millis().max(1) as i32,
+                )
+                .map_err(io_error)?;
+            }
+            if shared.stop.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            delay = (delay * 2).min(Duration::from_secs(30));
+            shared.publish(Status::Connecting);
         }
-        if shared.stop.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        delay = (delay * 2).min(Duration::from_secs(30));
-        shared.publish(Status::Connecting);
+    })();
+    if let Some(uart) = uart {
+        ffi::close_file(uart).map_err(|_| Error::RecoveryRequired)?;
     }
+    result
 }
 
-fn attempt(context: &str, shared: &Shared, stop: &File, online: &mut bool) -> Result<(), Error> {
-    let mut uart = ffi::open(env!("CELLULAR_DEVICE")).map_err(io_error)?;
-    let result = attempt_on(&mut uart, context, shared, stop, online);
-    ffi::close_file(uart).map_err(|_| Error::RecoveryRequired)?;
-    result
+fn attempt(
+    uart: &mut Option<File>,
+    context: &str,
+    shared: &Shared,
+    stop: &File,
+    online: &mut bool,
+) -> Result<(), Error> {
+    let uart = match uart {
+        Some(uart) => uart,
+        None => uart.insert(ffi::open(env!("CELLULAR_DEVICE")).map_err(io_error)?),
+    };
+    attempt_on(uart, context, shared, stop, online)
 }
 
 fn attempt_on(

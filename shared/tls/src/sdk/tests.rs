@@ -344,6 +344,30 @@ fn fallible_rust_allocations_retire_sources_and_preserve_healthy_key() {
 mod witness {
     use super::*;
     #[test]
+    fn reconnect_arena_refuses_exhaustion_and_reuses_storage() {
+        let _serial = serial();
+        let mut identity = Identity::generate(Source::new()).unwrap();
+        identity.reserve_reconnect_memory(2, true).unwrap();
+        // No Rust allocation is admitted after reservation. The native
+        // allocator also must refuse an object larger than its entire arena.
+        budget(0, || unsafe {
+            let first = tls_test_calloc(256);
+            assert!(!first.is_null());
+            assert_eq!(identity.sdk(|| {
+                assert!(tls_test_calloc(1024 * 1024).is_null());
+                0
+            }), Err(Error::Capacity));
+            tls_test_free(first);
+            let reused = tls_test_calloc(256);
+            assert_eq!(reused, first);
+            tls_test_free(reused);
+        });
+        drop(identity);
+        // The SDK's native arena must be retired before the next identity.
+        assert!(unsafe { mbedtls_memory_buffer_alloc_calloc(1, 16) }.is_null());
+    }
+
+    #[test]
     fn native_allocator_reuses_bounded_record_storage() {
         let _serial = serial();
         let identity = Identity::generate(Source::new()).unwrap();

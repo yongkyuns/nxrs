@@ -472,7 +472,7 @@ class AllocationWindowTests(unittest.TestCase):
                 allocation_delta(before, {**before, name: 4}, zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
         allocation_delta(before, {**after, 'tracker-comms': before['tracker-comms']},
                          zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
-        for name in ('imu-acquire', 'gnss-acquire', 'fusion-service', 'touch', 'motion_tracker'):
+        for name in ('imu-acquire', 'gnss-acquire', 'fusion-service', 'touch', 'motion_tracker', 'cellular'):
             with self.subTest(name=name), self.assertRaisesRegex(AssertionError, name):
                 allocation_delta(before, {**after, name: 4}, zero_workers=ALLOCATION_FREE_WORKERS)
         with self.assertRaisesRegex(AssertionError, 'backward'):

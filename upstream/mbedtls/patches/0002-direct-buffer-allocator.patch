@@ -1,0 +1,56 @@
+From: nxrs contributors
+Subject: [PATCH] Allow direct use of the bounded memory buffer allocator
+
+The SDK adapter already dispatches record buffers and native allocations.
+Expose the vendor buffer allocator directly and preserve configured compile-
+time hooks when initializing its bounded private storage.
+
+--- a/tf-psa-crypto/platform/memory_buffer_alloc.c
++++ b/tf-psa-crypto/platform/memory_buffer_alloc.c
+@@ -563,6 +563,23 @@
+ }
+ #endif /* MBEDTLS_THREADING_C */
+ 
++/* Permit an owning SDK adapter to dispatch selected allocations into this
++ * private arena without changing its existing compile-time allocator. */
++void *mbedtls_memory_buffer_alloc_calloc(size_t n, size_t size)
++{
++    return buffer_alloc_calloc(n, size);
++}
++
++void mbedtls_memory_buffer_alloc_release(void *ptr)
++{
++    buffer_alloc_free(ptr);
++}
++
++size_t mbedtls_memory_buffer_alloc_header_size(void)
++{
++    return sizeof(memory_header);
++}
++
+ void mbedtls_memory_buffer_alloc_init(unsigned char *buf, size_t len)
+ {
+     memset(&heap, 0, sizeof(buffer_alloc_ctx));
+@@ -571,7 +588,7 @@
+     mbedtls_mutex_init(&heap.mutex);
+     mbedtls_platform_set_calloc_free(buffer_alloc_calloc_mutexed,
+                                      buffer_alloc_free_mutexed);
+-#else
++#elif !defined(MBEDTLS_PLATFORM_CALLOC_MACRO)
+     mbedtls_platform_set_calloc_free(buffer_alloc_calloc, buffer_alloc_free);
+ #endif
+ 
+--- a/tf-psa-crypto/include/mbedtls/memory_buffer_alloc.h
++++ b/tf-psa-crypto/include/mbedtls/memory_buffer_alloc.h
+@@ -54,6 +54,11 @@
+  * \param len   size of the buffer
+  */
+ void mbedtls_memory_buffer_alloc_init(unsigned char *buf, size_t len);
++
++/* Direct access for an owner providing compile-time allocation callbacks. */
++void *mbedtls_memory_buffer_alloc_calloc(size_t n, size_t size);
++void mbedtls_memory_buffer_alloc_release(void *ptr);
++size_t mbedtls_memory_buffer_alloc_header_size(void);
+ 
+ /**
+  * \brief   Free the mutex for thread-safety and clear remaining memory

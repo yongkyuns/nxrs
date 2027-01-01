@@ -37,7 +37,7 @@ HEAP_SAMPLE_COUNT = 5
 REQUEST_FIELDS = ('Kmem', 'Umem', 'imu-acquire', 'gnss-acquire', 'fusion-service',
                   'motion_tracker', 'tracker-comms', 'wifi', 'cellular', 'touch',
                   'BT_HCI_Tx', 'BT_Conn_Tx', 'telemetry-store', 'other')
-ALLOCATION_FREE_WORKERS = ('imu-acquire', 'gnss-acquire', 'fusion-service', 'touch', 'motion_tracker')
+ALLOCATION_FREE_WORKERS = ('imu-acquire', 'gnss-acquire', 'fusion-service', 'touch', 'motion_tracker', 'cellular')
 ESTABLISHED_ALLOCATION_FREE_WORKERS = (*ALLOCATION_FREE_WORKERS, 'tracker-comms', 'BT_HCI_Tx', 'BT_Conn_Tx')
 HEAP_RESTARTS = 3
 COEXIST_STACK_TASKS = {
@@ -51,7 +51,8 @@ EXPORT_HEAP_FLOOR = 44 * 1024
 # Measured coexistence peaks were 25.3 KiB SRAM and 286.5 KiB PSRAM.
 # Reserve small fixed budgets for transient TLS and allocator variation.
 # The common communications stack adds 2 KiB in PSRAM after physical profiling.
-HEAP_PEAK_BUDGET = {'Kmem': 28 * 1024, 'Umem': 294 * 1024}
+# The 16 KiB arena for the BLE + collector owner is admitted up front.
+HEAP_PEAK_BUDGET = {'Kmem': 28 * 1024, 'Umem': 310 * 1024}
 # Largest observed scattered free space while running was 480 B SRAM and
 # 17,336 B PSRAM, including dial failures. Bound it independently of the
 # exact placement of temporary allocations in a recreated TLS session.

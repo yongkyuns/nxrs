@@ -342,7 +342,7 @@ fn identity_retry() {
         let slot = std::cell::OnceCell::new();
         let mut attempts = 0;
         for expected in 1..=2 {
-            let result = identity::get(&slot, 3, || {
+            let result = identity::get(&slot, 3, true, || {
                 attempts += 1;
                 Err(cause)
             });

@@ -1,0 +1,11 @@
+# Shared NuttX network object budgets for the physical tracker and its SIL.
+[kconfig.values]
+PREALLOC_MQ_MSGS = 32
+NET_TCP_PREALLOC_CONNS = 4
+NET_TCP_ALLOC_CONNS = 0
+NET_UDP_PREALLOC_CONNS = 4
+FS_PREALLOC_FILES = 64
+FS_PREALLOC_SOCKETS = 16
+# One descriptor block per task group, with a fixed admission limit.
+NFILE_DESCRIPTORS_PER_BLOCK = 32
+LIBC_OPEN_MAX = 32

@@ -34,6 +34,9 @@ impl Identity {
     pub fn reserve_connection_buffers(&mut self, _: usize) -> Result<(), Error> {
         Err(Error::Unsupported)
     }
+    pub fn reserve_reconnect_memory(&mut self, _: usize, _: bool) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
 
     pub fn request(&self, _: &str, output: &mut [u8]) -> Result<usize, Error> {
         output.fill(0);

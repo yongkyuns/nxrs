@@ -224,7 +224,8 @@
       "0261-signal-synchronize-thread-notification.patch",
       "0262-esp32s3-cams3-camera.patch",
       "0263-esp32s3-camera-active-high-jpeg.patch",
-      "0264-esp32s3-continuous-jpeg.patch"
+      "0264-esp32s3-continuous-jpeg.patch",
+      "0265-fs-preallocated-file-socket-objects.patch"
     ]
   },
   "mcuboot": {
