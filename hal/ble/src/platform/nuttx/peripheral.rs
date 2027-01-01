@@ -2,7 +2,7 @@ use crate::peripheral::{Link, Listener, Service, Wake};
 use crate::{Error, Uuid};
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -28,7 +28,13 @@ const HANDLE_MASK: u32 = 0x0fff;
 const CONNECTED: u32 = 1 << 12;
 const RETIRED: u32 = 1 << 13;
 const GENERATION: u32 = 1 << 14;
-static NOTIFY: AtomicBool = AtomicBool::new(false);
+const UNSELECTED: u8 = 0;
+const LEGACY: u8 = 1;
+const NOTIFICATIONS: u8 = 2;
+const MODE_CONFLICT: u8 = 3;
+// The HCI worker selects the wire mode once per connection. The listener
+// also reads it to service notifications from its existing owner task.
+static MODE: AtomicU8 = AtomicU8::new(UNSELECTED);
 static OPEN: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
 static OWNER: Mutex<Option<Wake>> = Mutex::new(None);
@@ -212,9 +218,9 @@ fn pop(queue: &mut VecDeque<u8>, bytes: &mut [u8]) -> usize {
 #[no_mangle]
 extern "C" fn peripheral_connection_rust(connected: bool, handle: u16) {
     // The host delivers connection callbacks in order on its HCI worker.
-    NOTIFY.store(false, Ordering::Release);
     let stamp = STAMP.load(Ordering::Relaxed);
     if connected {
+        MODE.store(UNSELECTED, Ordering::Release);
         ACKNOWLEDGED.store(0, Ordering::Relaxed);
         let generation = (stamp & !(GENERATION - 1)).wrapping_add(GENERATION);
         STAMP.store(
@@ -258,7 +264,21 @@ fn disconnect(stamp: u32) {
 
 #[no_mangle]
 extern "C" fn peripheral_notify_rust(enabled: bool) {
-    NOTIFY.store(enabled, Ordering::Release);
+    let stamp = STAMP.load(Ordering::Acquire);
+    if validate(stamp).is_err() {
+        return;
+    }
+    match (MODE.load(Ordering::Relaxed), enabled) {
+        (UNSELECTED, true) => MODE.store(NOTIFICATIONS, Ordering::Release),
+        (LEGACY, true) | (NOTIFICATIONS, false) => {
+            // Switching framing after selecting a mode cannot preserve the
+            // stream's byte offsets. Retire it and negotiate on a new link.
+            MODE.store(MODE_CONFLICT, Ordering::Release);
+            let _ =
+                STAMP.compare_exchange(stamp, stamp | RETIRED, Ordering::AcqRel, Ordering::Acquire);
+        }
+        _ => (),
+    }
     signal_ready();
 }
 
@@ -272,12 +292,14 @@ extern "C" fn peripheral_tx_ready_rust(handle: u16) {
 
 #[no_mangle]
 extern "C" fn peripheral_notifications_rust() -> bool {
-    NOTIFY.load(Ordering::Acquire)
+    MODE.load(Ordering::Acquire) == NOTIFICATIONS
+        && STAMP.load(Ordering::Acquire) & (CONNECTED | RETIRED) == CONNECTED
 }
 
 #[no_mangle]
 unsafe extern "C" fn peripheral_read_rust(destination: *mut u8, count: u8) -> i32 {
-    if count == 0 || NOTIFY.load(Ordering::Acquire) {
+    let mode = MODE.load(Ordering::Relaxed);
+    if count == 0 || mode == NOTIFICATIONS {
         return 0;
     }
     let mut data = match output(STAMP.load(Ordering::Acquire)) {
@@ -291,7 +313,11 @@ unsafe extern "C" fn peripheral_read_rust(destination: *mut u8, count: u8) -> i3
     let bytes = unsafe {
         std::slice::from_raw_parts_mut(destination, usize::from(count).min(LEGACY_CHUNK))
     };
-    pop(&mut data.queue.bytes, bytes) as i32
+    let count = pop(&mut data.queue.bytes, bytes);
+    if count != 0 && mode == UNSELECTED {
+        MODE.store(LEGACY, Ordering::Release);
+    }
+    count as i32
 }
 
 #[no_mangle]
@@ -302,11 +328,15 @@ unsafe extern "C" fn peripheral_write_rust(source: *const u8, count: u8, framed:
         return -1;
     }
     let stamp = STAMP.load(Ordering::Acquire);
+    let mode = MODE.load(Ordering::Relaxed);
+    if framed != (mode == NOTIFICATIONS) {
+        return -1;
+    }
     // SDK storage is valid for this synchronous callback only.
     let mut bytes = unsafe { std::slice::from_raw_parts(source, count) };
     let mut position = None;
     if framed {
-        if !NOTIFY.load(Ordering::Acquire) || validate(stamp).is_err() {
+        if validate(stamp).is_err() {
             return -1;
         }
         match bytes {
@@ -351,6 +381,9 @@ unsafe extern "C" fn peripheral_write_rust(source: *const u8, count: u8, framed:
         return -1;
     }
     data.queue.bytes.extend(bytes);
+    if mode == UNSELECTED {
+        MODE.store(LEGACY, Ordering::Release);
+    }
     if position.is_some() {
         data.next = data.next.wrapping_add(bytes.len() as u32);
     }
@@ -516,9 +549,16 @@ impl Listener for Peripheral {
 
     fn service(&mut self) -> io::Result<()> {
         let stamp = STAMP.load(Ordering::Acquire);
+        let mode = MODE.load(Ordering::Acquire);
+        if mode == MODE_CONFLICT && self.accepted == ((stamp & !RETIRED) | CONNECTED) {
+            // Report the conflict once, even if the central already left.
+            // An idle authenticated owner may have no more byte I/O pending.
+            self.accepted |= RETIRED;
+            return Err(io::ErrorKind::NotConnected.into());
+        }
         // Let accept() retire a failed link even if its notification
         // subscription is still enabled.
-        if stamp & (CONNECTED | RETIRED) != CONNECTED || !self.notifying() {
+        if stamp & (CONNECTED | RETIRED) != CONNECTED || mode != NOTIFICATIONS {
             return Ok(());
         }
         let Some(peer) = ffi::Peer::lookup((stamp & HANDLE_MASK) as u16) else {

@@ -83,6 +83,7 @@ pub enum Wake {
 }
 
 /// Advertise the supplied byte-stream services and notify the chosen owner.
+/// A central selects one transport per connection.
 pub fn open_services(
     legacy: Service,
     notifications: Option<Service>,
@@ -106,7 +107,9 @@ pub fn open(service: Uuid, ingress: Uuid, egress: Uuid) -> Result<impl Listener,
 }
 
 /// Advertise a notification service while retaining the original read service
-/// in the scan response. Both carry the same stream on one central connection.
+/// in the scan response. The central selects one transport per connection by
+/// subscribing to notifications or transferring bytes through the legacy service.
+/// Changing the selected transport retires the connection.
 /// Notifications prefix ciphertext with a little-endian 32-bit byte offset.
 /// The ingress accepts acknowledged writes with a leading zero byte for data
 /// and write commands with a leading one byte and the next contiguous offset

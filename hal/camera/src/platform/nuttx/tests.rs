@@ -44,6 +44,7 @@ struct Driver {
     format_error: i32,
     on_error: i32,
     off_error: i32,
+    off_busy_remaining: u32,
     close_error: i32,
 }
 
@@ -186,7 +187,13 @@ extern "C" fn camera_stream(_: i32, on: i32) -> i32 {
         state.on_error
     } else {
         state.stream_off_count += 1;
-        state.off_error
+        if state.off_busy_remaining != 0 {
+            state.off_busy_remaining -= 1;
+            assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
+            -2
+        } else {
+            state.off_error
+        }
     }
 }
 
@@ -565,15 +572,32 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         camera.stop().unwrap();
     }
 
+    // A temporary DMA retirement refusal must not terminate capture recovery.
+    {
+        let mut camera = camera();
+        start_jpeg(&mut camera);
+        driver().off_busy_remaining = 2;
+        camera.stop().unwrap();
+        assert!(camera.buffers.iter().all(Option::is_none));
+        assert_eq!(driver().stream_off_count, 3);
+        assert_eq!(driver().close_count, 1);
+        drop(camera);
+        let mut reopened = LiveCamera::acquire().unwrap();
+        reopened.start(JPEG_FORMAT).unwrap();
+        assert!(reopened.poll_frame(0, &mut [0; 8]).unwrap().is_some());
+        reopened.stop().unwrap();
+    }
+
     // Even a failed STREAMON may have started hardware; cleanup attempts OFF.
     {
         let mut camera = camera();
         driver().on_error = -6;
+        driver().off_busy_remaining = 2;
         assert_eq!(camera.start(JPEG_FORMAT), Err(DeviceError::Io));
         assert!(camera.buffers.iter().all(Option::is_none));
         let state = driver();
         assert_eq!(state.stream_on_count, 1);
-        assert_eq!(state.stream_off_count, 1);
+        assert_eq!(state.stream_off_count, 3);
         assert_eq!(state.close_count, 1);
     }
 
@@ -584,12 +608,37 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         driver().off_error = -6;
         assert_eq!(camera.stop(), Err(DeviceError::Io));
         assert!(camera.buffers.iter().all(Option::is_some));
+        assert_eq!(driver().stream_off_count, 1);
         assert_eq!(driver().close_count, 0);
         assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
         driver().off_error = 0;
         camera.stop().unwrap();
         assert!(camera.buffers.iter().all(Option::is_none));
         assert_eq!(driver().close_count, 1);
+    }
+
+    // The stop budget cannot release a live DMA buffer or admit a new owner.
+    {
+        let mut camera = camera();
+        start_jpeg(&mut camera);
+        assert!(camera.poll_frame_ref(0).unwrap().is_some());
+        driver().off_error = -2;
+        let start = Instant::now();
+        assert_eq!(camera.stop(), Err(DeviceError::Timeout));
+        assert!(start.elapsed() >= Duration::from_millis(250));
+        assert!(camera.buffers.iter().all(Option::is_some));
+        assert!(driver().stream_off_count > 1);
+        assert_eq!(driver().close_count, 0);
+        assert!(matches!(LiveCamera::acquire(), Err(DeviceError::Busy)));
+        assert_eq!(camera.next_poll_at_ms(), None);
+        assert!(camera.source_frame().is_none());
+        assert_eq!(camera.poll_frame(1, &mut [0; 8]), Err(DeviceError::Timeout));
+        driver().off_error = 0;
+        camera.stop().unwrap();
+        assert!(camera.buffers.iter().all(Option::is_none));
+        camera.start(JPEG_FORMAT).unwrap();
+        assert!(camera.poll_frame(2, &mut [0; 8]).unwrap().is_some());
+        camera.stop().unwrap();
     }
 
     // Preserve format errors and terminal close-error behavior.

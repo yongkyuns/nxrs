@@ -12,11 +12,11 @@ impl<'a> Lease<'a> {
         state
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|value| {
-                if value == 1 {
-                    io::ErrorKind::WouldBlock.into()
+                io::Error::from(if value == 1 {
+                    io::ErrorKind::WouldBlock
                 } else {
-                    io::Error::other("console state uncertain")
-                }
+                    io::ErrorKind::Other
+                })
             })?;
         Ok(Self {
             state,
@@ -99,7 +99,9 @@ mod tests {
                 },
                 Lease::acquire(&state).unwrap(),
             );
-            assert!(Lease::acquire(&state).is_err());
+            let error = Lease::acquire(&state).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+            assert!(error.get_ref().is_none());
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let _owner = owner;
                 assert!(!unwind, "owner unwind witness");
@@ -128,7 +130,9 @@ mod tests {
                 lease.mark_uncertain();
                 drop(lease);
             }
-            assert!(Lease::acquire(&state).is_err());
+            let error = Lease::acquire(&state).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::Other);
+            assert!(error.get_ref().is_none());
         }
     }
 }

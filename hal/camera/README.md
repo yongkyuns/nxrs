@@ -85,7 +85,13 @@ It validates buffer identity and length on dequeue. `Camera::poll_frame` copies
 into caller storage and requeues the buffer; `Camera::poll_frame_ref` borrows
 the dequeued buffer until the next mutable poll or successful stop. Both paths
 normalize RGB565 byte order. A short destination retains the frame for retry.
-Stop must quiesce DMA before storage is released; failures retain the storage.
+Stop must quiesce DMA before storage is released. The NuttX provider closes
+frame admission and retries a busy STREAMOFF with 1 ms blocking intervals
+for up to 250 ms. Other errors return immediately. Timeout or failure retains
+the descriptor, buffers and exclusive ownership for an explicit stop retry;
+if retirement remains unconfirmed on drop, ownership is reserved until reboot.
+The host fixture tests retry, deadline and reopening. Repeated physical CamS3
+stop and reopen under capture load remains to be measured.
 Profiles select the buffer count and memory through `camera.dma-buffer-count`
 and `camera.dma-buffer-memory`. The internal setting uses the kernel heap on
 flat NuttX targets with a separate internal SRAM heap.

@@ -77,6 +77,12 @@ fn qualify_scans(path: &str, channels: &[u8], check_modeled_values: bool) {
     const OPENS: usize = 3;
     const SCANS_PER_OPEN: usize = 32;
     assert!(channels.len() > 1, "expected at least two ADC channels");
+    if check_modeled_values {
+        // A short device read is invalid data, even if it returns no bytes.
+        let error = adc::Adc::open("/dev/null").unwrap().read().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+        assert!(error.get_ref().is_none());
+    }
     for _ in 0..OPENS {
         let mut adc = adc::Adc::open(path).unwrap();
         expect_empty(&mut adc);

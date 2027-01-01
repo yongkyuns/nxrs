@@ -333,6 +333,11 @@ jobs:
             --qemu target/tracker-qemu/qemu-system-xtensa \
             --qemu-data target/tracker-qemu \
             --gnss-readiness --wall-clock --log target/tracker-devices/gnss-jitter.log
+          python3 tests/nuttx-std/tracker-sim/run.py \
+            target/tracker-devices/nuttx/nuttx.merged.bin \
+            --qemu target/tracker-qemu/qemu-system-xtensa \
+            --qemu-data target/tracker-qemu \
+            --modem-cancel --log target/tracker-devices/modem-cancel.log
       - name: Qualify ESP32-S3 periodic clock adjustment
         run: |
           source target/qemu-tools/environment.sh

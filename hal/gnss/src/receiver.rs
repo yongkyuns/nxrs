@@ -7,9 +7,7 @@ use peripheral::gnss::{Receiver as Protocol, Report};
 
 pub(crate) struct Receiver<R> {
     pub(crate) source: R,
-    last_epoch: Option<u64>,
-    last_no_fix_epoch: Option<u64>,
-    last_time_epoch: Option<u64>,
+    freshness: Freshness,
     sequence: u64,
     last_timestamp: Option<u64>,
     pulse: crate::pps::Sync,
@@ -18,9 +16,7 @@ impl<R: Protocol> Receiver<R> {
     pub(crate) fn new(source: R) -> Self {
         Self {
             source,
-            last_epoch: None,
-            last_no_fix_epoch: None,
-            last_time_epoch: None,
+            freshness: Freshness::default(),
             sequence: 0,
             last_timestamp: None,
             pulse: crate::pps::Sync::default(),
@@ -39,19 +35,13 @@ impl<R: Protocol> Receiver<R> {
                 let report = match event {
                     Ok(Report::Fix(report)) => report,
                     Ok(Report::NoFix { epoch_ms }) => {
-                        // A second report for an already accepted fix must
-                        // not invalidate that epoch or renew source progress.
-                        if self.last_epoch != Some(epoch_ms)
-                            && self.last_no_fix_epoch != Some(epoch_ms)
-                        {
-                            self.last_no_fix_epoch = Some(epoch_ms);
+                        if self.freshness.admit::<R>(epoch_ms, Kind::NoFix) {
                             emit(Ok(Event::NoFix));
                         }
                         return;
                     }
                     Ok(Report::Time(report)) => {
-                        if self.last_time_epoch != Some(report.epoch_ms) {
-                            self.last_time_epoch = Some(report.epoch_ms);
+                        if self.freshness.admit::<R>(report.epoch_ms, Kind::Time) {
                             emit(Ok(Event::Time(TimeReport {
                                 unix_seconds: report.unix_seconds,
                                 nanoseconds: report.nanoseconds,
@@ -88,10 +78,9 @@ impl<R: Protocol> Receiver<R> {
                     }
                     Err(error) => return emit(Err(map_error(error))),
                 };
-                if self.last_epoch == Some(report.epoch_ms) {
+                if !self.freshness.admit::<R>(report.epoch_ms, Kind::Fix) {
                     return;
                 }
-                self.last_epoch = Some(report.epoch_ms);
                 self.sequence = self.sequence.saturating_add(1);
                 let capture = self
                     .pulse
@@ -127,6 +116,100 @@ impl<R: Protocol> Receiver<R> {
             })
             .map_err(map_error)
     }
+}
+
+/// One report epoch with independent position and time delivery. A position
+/// can improve from no fix to fix at the same epoch, but never regress.
+#[derive(Clone, Copy)]
+struct Epoch {
+    ms: u64,
+    position: Position,
+    time: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Position {
+    Unreported,
+    NoFix,
+    Fix,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    NoFix,
+    Fix,
+    Time,
+}
+
+#[derive(Default)]
+struct Freshness {
+    current: Option<Epoch>,
+    established: bool,
+    cold_jump: bool,
+}
+
+impl Freshness {
+    fn admit<R: Protocol>(&mut self, ms: u64, kind: Kind) -> bool {
+        let period = R::EPOCH_PERIOD_MS;
+        if period.is_some_and(|period| ms >= period) {
+            return false;
+        }
+        let next = Epoch {
+            ms,
+            position: Position::Unreported,
+            time: false,
+        };
+        let epoch = self.current.get_or_insert(next);
+        if epoch.ms != ms {
+            if !advances(epoch.ms, ms, period) {
+                // A cold receiver can change from uptime to a GNSS time
+                // estimate more than half a week ahead. Before its first
+                // valid fix or resolved UTC, admit this jump once. The
+                // first resolved UTC can also correct a provisional epoch
+                // backwards. Neither exception applies to an established
+                // stream.
+                if self.established || period.is_none() {
+                    return false;
+                }
+                if kind != Kind::Time {
+                    if self.cold_jump || ms < epoch.ms {
+                        return false;
+                    }
+                    self.cold_jump = true;
+                }
+            }
+            *epoch = next;
+        }
+        match kind {
+            Kind::NoFix if epoch.position == Position::Unreported => {
+                epoch.position = Position::NoFix;
+            }
+            Kind::Fix if epoch.position != Position::Fix => {
+                epoch.position = Position::Fix;
+                self.established = true;
+            }
+            Kind::Time if !epoch.time => {
+                epoch.time = true;
+                self.established = true;
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// Compare wrapped epochs within half a period, including week rollover.
+/// An exact half-period difference is ambiguous and cannot establish order.
+fn advances(previous: u64, ms: u64, period: Option<u64>) -> bool {
+    let Some(period) = period else {
+        return ms > previous;
+    };
+    let distance = if ms >= previous {
+        ms - previous
+    } else {
+        period - (previous - ms)
+    };
+    distance != 0 && distance < period.div_ceil(2)
 }
 
 fn constellation(value: peripheral::gnss::Constellation) -> Constellation {

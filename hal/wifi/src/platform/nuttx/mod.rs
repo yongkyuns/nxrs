@@ -9,7 +9,6 @@ use crate::{AccessPoint, Error, Security, Ssid};
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[cfg(not(test))]
 mod native;
 
 #[cfg(not(test))]

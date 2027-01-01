@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 static SENSOR_STARTUP_MIN_FPS: AtomicU32 = AtomicU32::new(0);
 
 const STARTUP_RETRIES: u8 = 2;
+const STOP_TIMEOUT: Duration = Duration::from_millis(250);
+const STOP_RETRY: Duration = Duration::from_millis(1);
 
 struct StartupCadence {
     minimum_fps: u32,
@@ -622,8 +624,30 @@ impl Camera for LiveCamera {
         }
         if let Some(file) = &self.file {
             if self.stream_may_run {
-                // Failure retains descriptor and DMA storage for explicit stop retry.
-                status(unsafe { camera_stream(file.as_raw_fd(), 0) })?;
+                // DMA abort or waiter retirement may temporarily refuse STREAMOFF.
+                // Retain the descriptor and allocations and close frame admission
+                // until native stop acknowledges that all owners have retired.
+                self.ready = None;
+                self.held = None;
+                self.next_poll_ms = None;
+                let until = Instant::now() + STOP_TIMEOUT;
+                let result = loop {
+                    let result = status(unsafe { camera_stream(file.as_raw_fd(), 0) });
+                    if result != Err(DeviceError::Busy) {
+                        break result;
+                    }
+                    let remaining = until.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        break Err(DeviceError::Timeout);
+                    }
+                    // STREAMOFF has no retirement notification. Yield to any
+                    // worker still holding native state before the next attempt.
+                    std::thread::sleep(remaining.min(STOP_RETRY));
+                };
+                if let Err(error) = result {
+                    self.fault = Some(error);
+                    return Err(error);
+                }
                 self.stream_may_run = false;
             }
         }

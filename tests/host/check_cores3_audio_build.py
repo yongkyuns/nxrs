@@ -16,7 +16,8 @@ PINS = {
 SYMBOLS = {"cores3_microphone_initialize", "es7210_initialize"}
 REQUIRED_PATCHES = ("0230-es7210-startup-errors.patch",
                     "0231-esp32s3-i2s-rx-eof-length.patch",
-                    "0232-audio-input-reservation.patch")
+                    "0232-audio-input-reservation.patch",
+                    "0274-es7210-capture-lifetime.patch")
 
 
 def configuration(text):

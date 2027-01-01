@@ -308,6 +308,8 @@ impl<R> AsMut<R> for Driver<R> {
     }
 }
 impl<R: Read + Write> peripheral::gnss::Receiver for Driver<R> {
+    const EPOCH_PERIOD_MS: Option<u64> = Some(ubx::WEEK_MS as u64);
+
     fn uart_bootstrap_baud(&self) -> Option<u32> {
         Some(38_400)
     }
