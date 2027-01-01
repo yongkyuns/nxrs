@@ -51,7 +51,7 @@ pub enum ResetCause {
     Unknown,
 }
 
-/// Version authenticated in the active MCUboot image header.
+/// Version of the authenticated running image, reported by its boot provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageVersion {
     pub major: u8,
@@ -100,8 +100,9 @@ pub trait Control {
     fn update_capacity(&mut self) -> Result<u32, DeviceError> {
         Err(DeviceError::Unsupported)
     }
-    /// Erase and stream exactly `length` bytes into the inactive image slot,
-    /// excluding boot metadata. Uses bounded scratch space and verifies writes.
+    /// Stream exactly `length` bytes to the inactive image destination,
+    /// preserving boot metadata. The provider owns the storage operations and
+    /// verifies writes using bounded scratch space.
     /// The source must end at `length`; any failure poisons this owner. This
     /// does not authenticate, activate or reboot. The same owner must request
     /// a trial after successful staging.
@@ -133,11 +134,12 @@ pub fn open() -> Result<impl Control, DeviceError> {
 
 /// Retains the exclusive boot owner after verified staging. This token can be
 /// handed to the application after transport retirement without reopening or
-/// repeating flash writes.
+/// repeating storage writes.
 pub struct Staged(platform::Controller);
 
-/// Stream an exact signed container to the inactive slot. The transport must
-/// supply a bounded reader and the target must qualify concurrent flash writes.
+/// Stream an exact signed container to the inactive image destination. The
+/// transport supplies a bounded reader; the provider qualifies concurrent
+/// storage and transport progress.
 pub fn stage(source: &mut dyn std::io::Read, length: u32) -> Result<Staged, DeviceError> {
     let mut controller = platform::open()?;
     controller.stage_update(source, length)?;

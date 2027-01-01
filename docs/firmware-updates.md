@@ -130,6 +130,21 @@ Encrypted OTA selects NuttX's encryption-capable flash driver independently of
 PSRAM and partition-table use. Ordinary unencrypted builds keep their existing
 driver selection; no extra memory or flash operation is introduced.
 
+The shared boot controller calls its provider to stage an exact `Read` stream.
+The NuttX MCUboot provider acquires the exclusive inactive `flash::Partition`
+and supplies its trailer size to the NOR staging algorithm. `hal/flash` owns
+raw NOR geometry and range validation; boot owns the payload limit, trailer
+protection, verified staging and trial admission. The MCUboot flash-area API
+retains the native partition map, alignment and encrypted-write behavior.
+
+A provider using regular files or block storage can stage with `std::fs::File`,
+`Read`, `Write`, `Seek` and `sync_all`, then use its own boot-selection and
+confirmation mechanism. Raw NOR on Linux likewise needs native MTD geometry
+and erase controls. A host file-backed test exercises the common boot admission
+and staging contract without a NOR partition. Linux boot installation is a
+future provider qualification. See [Rust File](https://doc.rust-lang.org/std/fs/struct.File.html)
+and the [Linux MTD ABI](https://github.com/torvalds/linux/blob/master/include/uapi/mtd/mtd-abi.h).
+
 `stage_update` clears the inactive slot's boot metadata and streams an exact
 length into the needed payload sectors, using two 256-byte transfer buffers.
 The staging memory is independent of firmware size and does not require PSRAM.
@@ -158,6 +173,7 @@ uncertain failures. The unencrypted `esp32s3-camera-stream-startup`
 profile adopts the inherited deadline; other profiles retain
 their existing handoff. Protected runtime control remains closed pending joined
 startup/recovery and physical quiescence qualification.
+
 The native `boot-control` fixture exercises SDK state, trial and confirmation,
 exclusive acquisition and repeated-query descriptor cleanup. A bare `trial`
 command checks rejection of unstaged activation; `trial <image-path>` stages

@@ -1,10 +1,11 @@
 use crate::{
     control::{Backend, Owner},
-    DeviceError, ImageVersion, ResetCause, State,
+    staging, DeviceError, ImageVersion, ResetCause, State,
 };
 use core::cell::Cell;
 use core::marker::PhantomData;
 use core::sync::atomic::{AtomicBool, Ordering};
+use flash::Partition;
 #[allow(unsafe_code)]
 mod ffi;
 
@@ -17,19 +18,32 @@ impl Drop for Provider {
         TAKEN.store(false, Ordering::Release);
     }
 }
+impl Provider {
+    /// Acquire the profile's inactive raw partition via the MCUboot flash map.
+    fn secondary(&self) -> Result<(ffi::Secondary, u32), DeviceError> {
+        let partition = ffi::Secondary::open()?;
+        let trailer = ffi::trailer_size(partition.geometry().program_size);
+        Ok((partition, trailer))
+    }
+}
 impl Backend for Provider {
     fn reboot(&mut self) -> Result<core::convert::Infallible, DeviceError> {
         ffi::reboot()
     }
-    type Slot = ffi::Secondary;
     fn current_version(&mut self) -> Result<ImageVersion, DeviceError> {
         ffi::current_version()
     }
-    fn secondary(&mut self) -> Result<Self::Slot, DeviceError> {
-        ffi::Secondary::open()
-    }
     fn update_capacity(&mut self) -> Result<u32, DeviceError> {
-        ffi::Secondary::open().map(|slot| slot.update_capacity())
+        let (partition, trailer) = self.secondary()?;
+        staging::payload_capacity(partition.geometry(), trailer)
+    }
+    fn stage_update(
+        &mut self,
+        source: &mut dyn std::io::Read,
+        length: u32,
+    ) -> Result<(), DeviceError> {
+        let (mut partition, trailer) = self.secondary()?;
+        staging::copy(&mut partition, trailer, source, length)
     }
     fn state(&mut self) -> Result<State, DeviceError> {
         ffi::state()

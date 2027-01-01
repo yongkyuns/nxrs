@@ -341,12 +341,15 @@ descriptor ownership](nuttx-device-access.md#descriptor-ownership).
   leave ordinary access available. Corruption of key metadata can make a record
   unidentifiable. The [NVS fault fixture](../tests/nuttx-std/persistence/README.md)
   qualifies the emulated failure and recovery paths.
-  `flash::open()` gives an exclusive Nxrs lease on a dedicated,
-  unmounted NOR partition. It uses `File` for seek, read and synchronous direct
-  programming. Geometry, erase and cache invalidation use target ioctls. The
-  partition must be separate from firmware slots, boot metadata, and other
-  consumers. Respect the reported program and erase sizes. The flash operation
-  can stall other work while the chip is busy.
+  `flash::Partition` is the shared contract for raw, unmounted NOR partitions.
+  `flash::open()` acquires the configured data partition, using `File` for seek,
+  read and synchronous direct programming. Geometry, erase and cache invalidation
+  use target ioctls. The data partition must be separate from firmware slots,
+  boot metadata and other consumers. The MCUboot provider supplies its exclusively
+  acquired inactive partition through the same `Partition` contract using the
+  native boot flash map. The boot HAL reserves the trailer and admits the trial.
+  Respect the reported program and erase sizes. A flash operation can stall
+  other work while the chip is busy.
 
 The Nordic QSPI driver holds DMA storage until matching completion, reports timeout and
 quarantines uncertain transfers. NOR programming and erasing may stall the owner; size recording

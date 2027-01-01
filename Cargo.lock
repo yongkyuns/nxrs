@@ -1938,6 +1938,7 @@ name = "boot"
 version = "0.1.0"
 dependencies = [
  "cfg-if",
+ "flash",
  "nxrs-build-support",
  "firmware-update",
 ]

@@ -13,6 +13,7 @@ nxrs-build-support = { path = "../../tools/build-support" }
 
 [dependencies]
 cfg-if = "=1.0.5"
+flash = { path = "../flash" }
 
 [dev-dependencies]
 firmware-update = { path = "../../shared/firmware-update" }

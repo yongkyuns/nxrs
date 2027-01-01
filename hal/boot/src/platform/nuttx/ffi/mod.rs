@@ -1,9 +1,9 @@
 //! Reset diagnostics and synchronous MCUboot SDK bindings. The SDK manages its
 //! native flash resources within each call. One Rust owner excludes concurrent calls.
-use crate::staging::Slot;
 use crate::{DeviceError, ImageVersion, ResetCause, State};
 use core::ffi::c_int;
 use core::ptr::NonNull;
+use flash::{Geometry, Partition};
 
 // Private pinned SDK layouts, checked by the target-header ABI witness.
 #[repr(C)]
@@ -90,12 +90,11 @@ pub(super) fn current_version() -> Result<ImageVersion, DeviceError> {
     })
 }
 
+/// The MCUboot flash map owns slot selection and native direct access. Expose
+/// its inactive area through the same raw NOR contract used by other consumers.
 pub(crate) struct Secondary {
     area: NonNull<FlashArea>,
-    size: u32,
-    capacity: u32,
-    alignment: u32,
-    erase_size: u32,
+    geometry: Geometry,
 }
 impl Secondary {
     pub(super) fn open() -> Result<Self, DeviceError> {
@@ -107,46 +106,30 @@ impl Secondary {
                 .map_err(|_| DeviceError::Unsupported)?;
             result(flash_area_open(id, &mut area))?;
             let area = NonNull::new(area.cast_mut()).ok_or(DeviceError::InvalidState)?;
-            let mut slot = Self {
-                size: area.as_ref().size,
+            let mut partition = Self {
                 area,
-                capacity: 0,
-                alignment: 0,
-                erase_size: 0,
+                geometry: Geometry {
+                    capacity: area.as_ref().size,
+                    program_size: 0,
+                    erase_size: 0,
+                },
             };
             let mut sector = Sector { offset: 0, size: 0 };
             result(flash_area_get_sector(area.as_ptr(), 0, &mut sector))?;
             let alignment = flash_area_align(area.as_ptr());
             if sector.offset != 0
                 || !sector.size.is_power_of_two()
-                || !slot.size.is_multiple_of(sector.size)
-                || alignment == 0
+                || !partition.geometry.capacity.is_multiple_of(sector.size)
                 || !alignment.is_power_of_two()
                 || alignment > 256
                 || sector.size < alignment
             {
                 return Err(DeviceError::InvalidState);
             }
-            slot.capacity = slot
-                .size
-                .checked_sub(boot_trailer_sz(alignment))
-                .ok_or(DeviceError::InvalidState)?
-                / sector.size
-                * sector.size;
-            slot.alignment = alignment;
-            slot.erase_size = sector.size;
-            Ok(slot)
+            partition.geometry.program_size = alignment;
+            partition.geometry.erase_size = sector.size;
+            Ok(partition)
         }
-    }
-    pub(super) fn update_capacity(&self) -> u32 {
-        self.capacity
-    }
-    fn checked(&self, offset: u32, length: usize) -> Result<u32, DeviceError> {
-        let length = u32::try_from(length).map_err(|_| DeviceError::Capacity)?;
-        if offset > self.capacity || length > self.capacity - offset {
-            return Err(DeviceError::Capacity);
-        }
-        Ok(length)
     }
 }
 impl Drop for Secondary {
@@ -157,74 +140,45 @@ impl Drop for Secondary {
         }
     }
 }
-impl Slot for Secondary {
-    fn capacity(&self) -> u32 {
-        self.capacity
+impl Partition for Secondary {
+    fn geometry(&self) -> Geometry {
+        self.geometry
     }
-    fn alignment(&self) -> u32 {
-        self.alignment
-    }
-    fn erase_size(&self) -> u32 {
-        self.erase_size
-    }
-    fn erase_metadata(&mut self) -> Result<(), DeviceError> {
-        // Clear the boot flags in the final sector first. The remaining trailer
-        // is outside the validated payload capacity.
-        let mut offset = self.size;
-        while offset > self.capacity {
-            offset -= self.erase_size;
-            // SAFETY: within the inactive slot, with whole-sector bounds.
-            unsafe {
-                result(flash_area_erase(
-                    self.area.as_ptr(),
-                    offset,
-                    self.erase_size,
-                ))?
-            };
+    fn read(&mut self, offset: u32, data: &mut [u8]) -> Result<(), flash::Error> {
+        let length = self.geometry.check_range(offset, data.len(), 1)?;
+        if length == 0 {
+            return Ok(());
         }
-        Ok(())
-    }
-    fn erase_sector(&mut self, offset: u32) -> Result<(), DeviceError> {
-        self.checked(offset, self.erase_size as usize)?;
-        if !offset.is_multiple_of(self.erase_size) {
-            return Err(DeviceError::InvalidInput);
-        }
-        // SAFETY: checked whole-sector range in the inactive payload area.
-        unsafe {
-            result(flash_area_erase(
-                self.area.as_ptr(),
-                offset,
-                self.erase_size,
-            ))
-        }
-    }
-    fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), DeviceError> {
-        let length = self.checked(offset, data.len())?;
-        if offset % self.alignment != 0 || length % self.alignment != 0 {
-            return Err(DeviceError::InvalidInput);
-        }
-        // SAFETY: borrowed buffer covers length; bounded aligned inactive-slot range.
-        unsafe {
-            result(flash_area_write(
-                self.area.as_ptr(),
-                offset,
-                data.as_ptr(),
-                length,
-            ))
-        }
-    }
-    fn read(&mut self, offset: u32, data: &mut [u8]) -> Result<(), DeviceError> {
-        let length = self.checked(offset, data.len())?;
         // SAFETY: exclusive borrowed output covers the checked inactive-slot range.
-        unsafe {
-            result(flash_area_read(
-                self.area.as_ptr(),
-                offset,
-                data.as_mut_ptr(),
-                length,
-            ))
-        }
+        flash_result(unsafe {
+            flash_area_read(self.area.as_ptr(), offset, data.as_mut_ptr(), length)
+        })
     }
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), flash::Error> {
+        let length = self
+            .geometry
+            .check_range(offset, data.len(), self.geometry.program_size)?;
+        if length == 0 {
+            return Ok(());
+        }
+        // SAFETY: borrowed buffer covers the checked aligned inactive-slot range.
+        flash_result(unsafe { flash_area_write(self.area.as_ptr(), offset, data.as_ptr(), length) })
+    }
+    fn erase(&mut self, offset: u32, length: u32) -> Result<(), flash::Error> {
+        let length =
+            self.geometry
+                .check_range(offset, length as usize, self.geometry.erase_size)?;
+        if length == 0 {
+            return Ok(());
+        }
+        // SAFETY: checked whole-sector range within the inactive slot.
+        flash_result(unsafe { flash_area_erase(self.area.as_ptr(), offset, length) })
+    }
+}
+
+pub(super) fn trailer_size(alignment: u32) -> u32 {
+    // SAFETY: the partition provider has validated the MCUboot program alignment.
+    unsafe { boot_trailer_sz(alignment) }
 }
 
 // Public MCUboot enum values, checked against target headers by the SDK witness.
@@ -249,9 +203,12 @@ pub(super) fn confirm() -> Result<(), DeviceError> {
     result(unsafe { boot_set_confirmed_multi(0) })
 }
 fn result(value: c_int) -> Result<(), DeviceError> {
+    flash_result(value).map_err(crate::staging::flash_error)
+}
+fn flash_result(value: c_int) -> Result<(), flash::Error> {
     if value == 0 {
         Ok(())
     } else {
-        Err(DeviceError::Io)
+        Err(flash::Error::Io)
     }
 }

@@ -68,13 +68,7 @@ impl NorPartition {
         if !self.cache_valid {
             return Err(Error::Io);
         }
-        if offset > self.geometry.capacity || length > (self.geometry.capacity - offset) as usize {
-            return Err(Error::OutOfBounds);
-        }
-        if !offset.is_multiple_of(unit) || !length.is_multiple_of(unit as usize) {
-            return Err(Error::Unaligned);
-        }
-        Ok(())
+        self.geometry.check_range(offset, length, unit).map(|_| ())
     }
 
     fn seek(&mut self, offset: u32) -> Result<(), Error> {
