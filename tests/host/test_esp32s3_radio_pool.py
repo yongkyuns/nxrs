@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 HEADER = "include/nuttx/mm/fixed_pool.h"
-PATCH = ROOT / "upstream/nuttx/patches/0267-esp32s3-reuse-radio-buffers.patch"
+PATCH = ROOT / "upstream/nuttx/patches/0268-esp32s3-reuse-radio-buffers.patch"
 
 
 class RadioPoolTests(unittest.TestCase):
