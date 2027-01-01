@@ -46,7 +46,13 @@ python3 tools/check-architecture.py
 python3 -m unittest discover -s tests/host -p 'test_architecture.py'
 ```
 
+<aside class="doc-callout doc-callout--caution" role="note">
+
+**<span class="task-icon" aria-hidden="true">⚠️</span>Check workspace test requirements**
+
 Avoid replacing the default host command with `cargo test --workspace` without reading the target fixtures' requirements. The workspace also contains firmware packages with native SDK or selected-profile prerequisites.
+
+</aside>
 
 ## Test component behavior
 

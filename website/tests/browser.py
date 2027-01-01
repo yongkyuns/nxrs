@@ -695,10 +695,11 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             page = context.new_page()
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(url, wait_until='networkidle')
-            expect(page.locator('h1')).to_have_text('Embedded firmware in Rust')
+            expect(page.locator('h1')).to_have_text('Develop modular firmware in Rust.')
             expect(page.locator('.lead')).to_contain_text('experimental')
             assert page.locator('body').inner_text().lower().count('experimental') == 1
             expect(page.locator('.project-message').get_by_role('link', name='Get started')).to_have_attribute('href', prefix + 'guide/getting-started/')
+            expect(page.locator('.project-message a')).to_have_count(1)
             expect(page.get_by_role('link', name='Current target support')).to_be_visible()
             expect(page.locator('#examples .path-grid a')).to_have_count(4)
             expect(page.locator('.project-cover')).to_have_js_property('complete', True)
@@ -725,9 +726,15 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('#search-dialog')).to_be_visible()
             for query, title in (('configure NuttX', 'Configure NuttX'),
                                  ('install Rust', 'Getting started'),
-                                 ('logging and telemetry', 'Logging and telemetry')):
+                                 ('logging and telemetry', 'Logging and telemetry'),
+                                 ('rust std overhead', 'What Rust std costs on NuttX'),
+                                 ('sync_channel', 'Bounded Rust channels on NuttX')):
                 page.locator('#search-input').fill(query)
                 expect(page.locator('#search-results a').first.locator('strong')).to_have_text(title)
+            page.locator('#search-input').fill('create a source project')
+            expect(page.locator('#search-results a').first).to_have_attribute('href', prefix + 'guide/getting-started/#create-a-source-project')
+            page.locator('#search-input').fill('led::Led')
+            expect(page.locator('#api-symbol-search')).to_have_attribute('href', re.compile(r'/api/led/index\.html\?search=led%3A%3ALed$'))
             page.keyboard.press('Escape')
             expect(page.locator('#search-dialog')).not_to_be_visible()
             expect(page.locator('.search-open')).to_be_focused()
@@ -738,11 +745,11 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page).to_have_url(url + 'guide/getting-started/')
             expect(page.locator('h1')).to_have_text('Getting started')
             expect(page.locator('#sidebar .nav-group')).to_have_count(5)
-            expect(page.locator('#sidebar .nav-heading').first).to_have_text('Tutorials')
+            expect(page.locator('#sidebar .nav-heading').first).to_have_accessible_name('Tutorials')
             expect(page.locator('#sidebar details[open]')).to_have_count(1)
-            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_text('Tutorials')
+            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_accessible_name('Tutorials')
             architecture = page.locator('#sidebar .nav-group').nth(2)
-            expect(architecture.locator('summary')).to_have_text('Architecture')
+            expect(architecture.locator('summary')).to_have_accessible_name('Architecture')
             architecture.locator('summary').focus()
             page.keyboard.press('Enter')
             expect(architecture).to_have_attribute('open', '')
@@ -752,7 +759,7 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(architecture.locator('summary')).to_be_focused()
             expect(page.locator('#create-a-source-project')).to_be_visible()
             expect(page.locator('#build-and-run-on-the-host')).to_be_visible()
-            expect(page.locator('.source-link')).to_have_attribute('href', re.compile(r'/website/guide/getting-started[.]md$'))
+            assert page.locator('.page-footer, .footer').count() == 0
             for item in guides:
                 expect(page.locator(f'#sidebar a[href="{item["url"]}"]')).to_have_count(1)
             expect(page.locator('#sidebar a[aria-current="page"]')).to_have_text('Getting started')
@@ -766,16 +773,16 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             click_sidebar_link(page, 'RTOS performance comparisons')
             expect(page.locator('h1')).to_have_text('RTOS performance comparisons')
             expect(page.locator('#sidebar a[aria-current="page"]')).to_have_text('RTOS performance comparisons')
-            expect(page.locator('.prose table').first).to_contain_text('FreeRTOS')
-            expect(page.locator('.prose table').first).to_contain_text('Zephyr')
-            expect(page.locator('.prose table').first).to_contain_text('Embassy')
+            comparison = page.get_by_role('region', name='Compare development models')
+            for environment in ('FreeRTOS', 'Zephyr', 'Embassy'):
+                expect(comparison).to_contain_text(environment)
             expect(page.locator('.toc a')).to_have_count(page.locator('.prose h2').count())
             page.screenshot(path=str(output / 'execution-models.png'), full_page=True)
             expect(page.locator('.breadcrumb')).to_contain_text('Reference')
             report['checks'].append('architecture navigation and RTOS comparisons under Reference')
             click_sidebar_link(page, 'Current status')
             expect(page.locator('h1')).to_have_text('Current status')
-            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_text('Reference')
+            expect(page.locator('#sidebar details[open] .nav-heading')).to_have_accessible_name('Reference')
             expect(page.locator('#completed-validation')).to_be_visible()
             assert page.locator('.page-navigation a[rel="next"]').count() == 0
             main_nav.get_by_role('link', name='Examples', exact=True).click()
@@ -820,6 +827,17 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('h1')).to_contain_text('Getting started')
             expect(page.locator('.prose')).to_contain_text('cargo new ../hello')
             assert page.locator('.copy-code').count() > 0
+            code_block = page.locator('.code-block').first
+            copy_button = code_block.locator('.copy-code')
+            page.mouse.move(0, 0)
+            expect(copy_button).to_have_css('opacity', '0')
+            height = code_block.bounding_box()['height']
+            code_block.hover()
+            expect(copy_button).to_have_css('opacity', '1')
+            assert code_block.bounding_box()['height'] == height
+            page.mouse.move(0, 0)
+            copy_button.focus()
+            expect(copy_button).to_have_css('opacity', '1')
             page.screenshot(path=str(output / 'guide-desktop.png'), full_page=True)
             expect(page.locator('.prose pre').filter(has_text='cargo new ../hello')).to_be_visible()
             expect(page.locator('.prose pre').filter(has_text='Hello from NXRS').first).to_be_visible()
@@ -1031,15 +1049,19 @@ def run(site: Path, prefix: str, output: Path) -> dict:
                     assert frame.get_attribute('data-src') == prefix + 'demos/wearable/?app=' + app
                 else:
                     assert page.locator('iframe').count() == 0
-                for label in ('Tutorials', 'How-to guides', 'Architecture', 'Examples', 'Reference', 'GitHub ↗'):
-                    expect(main_nav.get_by_role('link', name=label, exact=True)).to_be_visible()
+                expect(page.locator('#menu-toggle')).to_be_visible()
+                assert page.locator('.header').evaluate('(header) => header.getBoundingClientRect().height <= 70')
+                expect(main_nav).not_to_be_visible()
                 if route == 'guide/design-tradeoffs/':
                     table = page.get_by_role('region', name='Compare development models')
                     expect(table).to_be_visible()
-                    assert table.evaluate('(e) => e.scrollWidth > e.clientWidth')
-                    table.focus()
-                    page.keyboard.press('ArrowRight')
-                    expect(table).not_to_have_js_property("scrollLeft", 0)
+                    assert table.evaluate('(e) => e.scrollWidth <= e.clientWidth + 1')
+                    expect(table.locator('td[data-label="Hardware and configuration"]').first).to_be_visible()
+                    numeric = page.locator('.prose table').first
+                    if numeric.evaluate('(e) => e.scrollWidth > e.clientWidth + 1'):
+                        numeric.focus()
+                        page.keyboard.press('ArrowRight')
+                        expect(numeric).not_to_have_js_property('scrollLeft', 0)
                 if route == 'reference/rtos-comparison/':
                     mobile_figure = page.locator('.prose figure')
                     mobile_figure.scroll_into_view_if_needed()
@@ -1074,7 +1096,11 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('#menu-toggle')).to_have_attribute('aria-expanded', 'false')
             page.goto(url, wait_until='networkidle')
             page.screenshot(path=str(output / 'home-mobile.png'), full_page=True)
-            report['checks'].append(f'mobile layout without page overflow on {len(routes)} routes; visible primary links, menu, Escape and navigation')
+            page.locator('#menu-toggle').click()
+            for label in ('Tutorials', 'How-to guides', 'Architecture', 'Examples', 'Reference', 'GitHub ↗'):
+                expect(main_nav.get_by_role('link', name=label, exact=True)).to_be_visible()
+            page.keyboard.press('Escape')
+            report['checks'].append(f'mobile layout without page overflow on {len(routes)} routes; compact header, menu, Escape and navigation')
 
             page.goto(url + 'api/led/trait.Led.html', wait_until='networkidle')
             width = page.evaluate('({viewport: innerWidth, document: document.documentElement.scrollWidth})')
@@ -1093,6 +1119,19 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             api_nav.get_by_role('link', name='User guide', exact=True).click()
             expect(page).to_have_url(url + 'guide/getting-started/')
             report['checks'].append('generated API mobile layout and return to the guide')
+
+            touch = browser.new_context(viewport={'width': 320, 'height': 844}, has_touch=True, is_mobile=True)
+            phone = touch.new_page()
+            phone.goto(url + 'guide/firmware/', wait_until='networkidle')
+            first_block = phone.locator('.code-block').first
+            touch_copy = first_block.get_by_role('button', name='Copy code', exact=True)
+            expect(touch_copy).to_have_css('opacity', '1')
+            code_bounds = first_block.locator('pre').bounding_box()
+            button_bounds = touch_copy.bounding_box()
+            assert code_bounds['x'] + code_bounds['width'] <= button_bounds['x'], (code_bounds, button_bounds)
+            assert button_bounds['width'] >= 44 and button_bounds['height'] >= 44
+            touch.close()
+            report['checks'].append('touch copy button remains accessible beside code without obscuring text')
 
             no_js = browser.new_context(java_script_enabled=False, viewport={'width': 390, 'height': 844})
             no_js.on('request', observe_request)

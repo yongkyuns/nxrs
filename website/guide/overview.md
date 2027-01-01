@@ -42,9 +42,9 @@ Design within the target’s resource and timing limits, choose bounded storage 
 
 ## Components and responsibilities
 
-<figure class="architecture-art">
-  <img src="../../docs/assets/nxrs-architecture.svg" alt="Platform profiles configure reusable Rust firmware. Ordinary Rust APIs and peripheral adapters use the target operating system." width="800" height="650" loading="lazy">
-  <figcaption>Profiles select device bindings and native configuration. The application and reusable services call standard Rust APIs and capability interfaces. Native providers, drivers and the operating system connect them to hardware.</figcaption>
+<figure class="architecture-art architecture-art--compact">
+  <img src="../../docs/assets/nxrs-architecture.svg" alt="Build-time profiles select firmware. Runtime paths branch from applications to services, HALs and Rust std. Native device controls and standard APIs reach the operating system." width="500" height="654" loading="lazy">
+  <figcaption>The dashed arrow shows build-time selection. Solid arrows show possible runtime calls. An application can use a HAL, Rust std or a reusable service directly. <a href="../../docs/assets/nxrs-architecture.svg">Open full-size SVG</a>.</figcaption>
 </figure>
 
 | Component | Responsibility | Example of a decision it owns |
@@ -59,7 +59,13 @@ Design within the target’s resource and timing limits, choose bounded storage 
 
 A sensor HAL calls the device contract supplied by the catalogue and owns acquisition and the native resource lifetime. Reusable chip protocols consume bus traits. The NXRS build resolver selects the implementation from the profile and catalogue, and Cargo builds it.
 
-Use the layers that the operation needs. Applications and services can use `std` directly for files, sockets and threads. An app can own a hardware capability directly or compose a reusable service over it. Extract a service when behavior has an independent interface, lifecycle or reuse boundary. Device drivers stay independent of application and service policy.
+<aside class="doc-callout" role="note">
+
+**<span class="task-icon" aria-hidden="true">💡</span>Use the layers that the operation needs**
+
+Applications and services can use `std` directly for files, sockets and threads. An app can own a hardware capability directly or compose a reusable service over it. Extract a service when behavior has an independent interface, lifecycle or reuse boundary. Device drivers stay independent of application and service policy.
+
+</aside>
 
 A synchronous output can be a small object. Streaming acquisition may need a session with its own worker and cancellation path. [Drivers and HALs](hardware.md) explains both forms.
 

@@ -4,6 +4,8 @@ A firmware design can deliver a message quickly and still use too much memory to
 
 The first comparison runs the same Rust message workload on NuttX std and Zephyr native queues on a physical ESP32-S3 WROOM. A separate service fixture examines Rust threads and Embassy’s cooperative tasks. Each section defines its workload and scope before the results. Use the relevant fixture to reason about your design and [measure the application itself](../website/guide/performance.md) when the workload differs.
 
+The November 17, 2026 message-delivery study used the pinned Rust `sync_channel` implementation. Current NXRS `messaging` uses a dedicated bounded FIFO built on std synchronization. See the [channel study](std-channel-performance.md) and [current inbox contract](concurrency-event-communication.md#typed-endpoints-without-a-global-event-graph) when applying these historical results to a new product build.
+
 <a id="workload-and-fairness"></a>
 <a id="which-implementations-are-compared"></a>
 <a id="test-setup"></a>

@@ -4,7 +4,22 @@
 <span id="getting-started-get-started"></span>
 <span id="choose-your-starting-point"></span>
 
-Set up NXRS and run your first Rust application on your computer using ordinary Cargo. You can complete this page on Linux, macOS or Windows. The next tutorial builds the same program for a microcontroller in QEMU, and Blinky introduces hardware access and concurrency.
+Start with a Rust program that runs on your computer. In the next tutorial, you will build the same source for NuttX and run it in QEMU without a physical board. Blinky then adds a hardware capability and concurrency.
+
+## Choose your development environment
+
+| Goal | Environment |
+| --- | --- |
+| Run the host application | Linux, macOS or Windows with Rust and Cargo |
+| Build and run the ESP32-S3 firmware tutorial | Ubuntu 24.04 on x86-64 with the [target tools](firmware.md#prepare-ubuntu) |
+
+<aside class="doc-callout" role="note">
+
+**<span class="task-icon" aria-hidden="true">💡</span>Host versus firmware setup**
+
+If your computer uses a different operating system or architecture, you can complete the host example there and take the application source and lockfile to the tested Ubuntu environment for the firmware walkthrough.
+
+</aside>
 
 ## Install the host tools
 
@@ -26,17 +41,6 @@ cd nxrs
 The shallow clone keeps the first download small. Omit `--depth 1` if you need the full repository history.
 
 The checkout selects the Rust and Cargo version specified in [rust-toolchain.toml](../../rust-toolchain.toml) through rustup. Run `rustup show` to check the active version. The repository’s [Cargo.lock](../../Cargo.lock) records the resolved Rust dependencies. CI and firmware builds check the lockfile with `--locked`. The next step creates your program in an unused sibling directory. Initialize the NuttX submodules later, during target setup.
-
-## Install the build command
-
-From the NXRS checkout, install the Cargo subcommand once:
-
-<!-- tutorial:install -->
-```sh
-cargo install --path tools/build --locked
-```
-
-This installs `cargo-nxrs` in Cargo's bin directory (normally `~/.cargo/bin`). It uses this checkout as its SDK, so keep the checkout and rerun the installation after updating it. Run `cargo nxrs targets` from any application directory to list the available targets. The [build reference](../../docs/build-system.md#external-applications-and-package-boundaries) describes SDK selection and checkout aliases.
 
 <span id="first-application"></span>
 <span id="first-application-your-first-application"></span>
@@ -96,6 +100,17 @@ Cargo uses your host Rust toolchain and creates `Cargo.lock` automatically. Comm
 | `Cargo.lock` | The resolved dependency versions used for reproducible builds |
 
 Your application is an independent Cargo package and can live in its own repository. The SDK workspace also supports application packages under `app/`. [Blinky](blinky.md) uses that workspace when you add local hardware capability crates with `cargo add`.
+
+## Install the build command
+
+The host example is complete. When you are ready to build firmware, return to the NXRS checkout (`cd ../nxrs` from the `hello` directory) in the tested target environment, and install the Cargo subcommand once:
+
+<!-- tutorial:install -->
+```sh
+cargo install --path tools/build --locked
+```
+
+This installs `cargo-nxrs` in Cargo's bin directory (normally `~/.cargo/bin`). Keep the SDK checkout and rerun the installation after updating it. Run `cargo nxrs targets` to list available targets. The [build reference](../../docs/build-system.md#external-applications-and-package-boundaries) explains how the subcommand finds your SDK.
 
 ## Set environment variables
 

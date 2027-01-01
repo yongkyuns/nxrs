@@ -1,40 +1,10 @@
 # Rust std memory and image size
 
-Firmware code size and runtime RAM use can grow at different rates. Shared code may link once; each worker needs a stack and often an inbox. This page compares measured worker, queue and application costs.
+Firmware code size and runtime RAM use grow at different rates. Shared code may link once, while each independent worker needs a stack and often an inbox. The physical WROOM worker study found that twenty 4 KiB stack requests accounted for roughly 91% of thread-only heap growth. The separate native C control shows that matching usable stack capacity still leaves queue-management and kernel-configuration costs. The older packet fixture measures a different question: how much additional linked code a matched Rust application retains.
+
+Use the worker results to size stacks and queues, and the image results to decide whether to inspect retained code. Each study has its own setup and measurement boundary.
 
 Start with [Rust std costs on NuttX](rust-std-overhead.md) for examples and interpretation by API, including how NXRS addresses the measured costs.
-
-## Current firmware budget reports
-
-CI saves `footprint.json` for the headless, TLS upload and BLE/cellular tracker
-builds. Reports compare linked flash, image size and static RAM against their
-limits, including when a limit is exceeded. Hashes identify the actual firmware
-and build inputs; missing files are listed. Keep the reports with the build's
-configuration and `provider-selection.json`.
-
-Heap use, task stacks, latency and individual library costs still need separate
-measurements: [#443](https://github.com/yongkyuns/nxrs/issues/443) and
-[#524](https://github.com/yongkyuns/nxrs/issues/524). To check an upload test build:
-
-```sh
-PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-upload-sim \
-  --linked-flash 802816 --image 901120 --static-ram 104448 \
-  --report target/tracker-upload-sim/footprint.json
-```
-
-Matched builds after #619 retain Rust `std`, PICO and fusion.
-
-| Build | Linked flash before / after | Static RAM before / after |
-| --- | ---: | ---: |
-| Tracker QEMU coexistence | 1,508,879 / 1,500,215 B | 142,204 / 142,204 B |
-| Home Cam WROOM signed production | 1,789,821 / 1,748,569 B | 178,812 / 178,804 B |
-
-Two reusable RGB scanlines reduce JPEG detector workspace from 230,400 B to
-3,840 B at 320×240. Fusion shares covariance conditioning across factor
-capacities. Typed errors retain causes until reporting. Tracker SIL passed a
-four-minute outage replay with both estimators, three PPP/TLS reconnects and
-zero dropped inputs or resets. Home Cam host SIL delivered 10.15 FPS with no
-missing frames within three TLS sessions.
 
 <a id="matched-work-not-just-matching-names"></a>
 
@@ -151,6 +121,38 @@ For image size, inspect retained symbols and their callers before removing APIs.
 
 - Review native queue pool capacity and descriptor bookkeeping against admission, saturation and lifecycle requirements. Stack reductions require handler, fault and teardown coverage beyond the observed NuttX 720-byte and Zephyr 372-byte worker high water. Zero-worker images retain application and queue reservations.
 - Identify retained optional code in the final symbol map, change one component and compare linked sections and binary span under matched behavior checks.
+
+## Current firmware budget reports
+
+CI saves `footprint.json` for the headless, TLS upload and BLE/cellular tracker
+builds. Reports compare linked flash, image size and static RAM against their
+limits, including when a limit is exceeded. Hashes identify the actual firmware
+and build inputs; missing files are listed. Keep the reports with the build's
+configuration and `provider-selection.json`.
+
+Heap use, task stacks, latency and individual library costs still need separate
+measurements: [#443](https://github.com/yongkyuns/nxrs/issues/443) and
+[#524](https://github.com/yongkyuns/nxrs/issues/524). To check an upload test build:
+
+```sh
+PYTHONPATH=tests python3 -m rtos_harness.footprint_budget target/tracker-upload-sim \
+  --linked-flash 802816 --image 901120 --static-ram 104448 \
+  --report target/tracker-upload-sim/footprint.json
+```
+
+A separate matched product-build check after [#619](https://github.com/yongkyuns/nxrs/pull/619) retained Rust `std`, PICO and fusion. These values are the recorded build comparison, separate from the physical worker and packet studies above.
+
+| Build | Linked flash before / after | Static RAM before / after |
+| --- | ---: | ---: |
+| Tracker QEMU coexistence | 1,508,879 / 1,500,215 B | 142,204 / 142,204 B |
+| Home Cam WROOM signed production | 1,789,821 / 1,748,569 B | 178,812 / 178,804 B |
+
+Two reusable RGB scanlines reduce JPEG detector workspace from 230,400 B to
+3,840 B at 320×240. Fusion shares covariance conditioning across factor
+capacities. Typed errors retain causes until reporting. Tracker SIL passed a
+four-minute outage replay with both estimators, three PPP/TLS reconnects and
+zero dropped inputs or resets. Home Cam host SIL delivered 10.15 FPS with no
+missing frames within three TLS sessions.
 
 ## Evidence and reproduction
 

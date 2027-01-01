@@ -35,13 +35,20 @@ do not create a competing architectural authority.
 
 ## 2. Build a useful learning sequence
 
-Read [natural writing](references/natural-writing.md). Choose a main page purpose using Diátaxis:
+Read [natural writing](references/natural-writing.md). Use [Diátaxis](https://diataxis.fr/)
+to organize content around the reader's immediate need. Choose a main page purpose:
 tutorial (develop a skill), how-to (complete a task), reference (look up facts),
 or explanation (understand a mechanism). Keep architecture concepts in Architecture,
 measurement procedures in How-to, and measured results with their owning references. Open with the reader’s problem
 or next goal, why it matters, and what they need to know to follow the approach.
 Bring scope and limitations forward when they affect the reader’s decision. Explain
 each concept where it first becomes useful.
+
+Use the [Google developer documentation style guide](https://developers.google.com/style)
+for editorial consistency and [Google Technical Writing](https://developers.google.com/tech-writing)
+for audience-aware planning and revision. Use clear, active sentences, precise
+terms, descriptive headings, and steps in dependency order. Define unfamiliar
+terms in context. Apply the project's own established editorial conventions first.
 
 Apply [plain language](../../../AGENTS.md#plain-language) to prose, headings,
 diagrams, UI labels and new names. Use exact existing identifiers when citing them.

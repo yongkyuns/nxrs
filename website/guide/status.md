@@ -14,14 +14,23 @@ Rust `std` integration uses maintained patches and target-specific build support
 
 Run `cargo nxrs platforms` in the NXRS checkout to list the platform families. The table summarizes each family’s role. For a board you plan to use, check its [profile and bindings](profiles.md#inspect-a-profile-before-changing-it) and the relevant test evidence above.
 
-| Family | Intended environment | Boundary to check |
+<aside class="doc-callout" role="note">
+
+**<span class="task-icon" aria-hidden="true">💡</span>Qualification scope**
+
+These are representative starting points. The evidence links identify the measured revisions and configurations; they do not establish that every peripheral on a board is qualified.
+
+</aside>
+
+| Target and starting profile | Documented evidence | First run and limits |
 | --- | --- | --- |
-| `linux`, `macos`, `windows` | Native host development and implemented host providers | OS-specific capability availability and prerequisites |
-| `wroom` | ESP32-S3 WROOM/Freenove NuttX products | The selected product, peripherals, memory, and boot configuration |
-| `cores3` | M5Stack CoreS3 NuttX | Check the selected peripherals, wiring and [on-board tests](../../docs/m5stack-cores3.md). |
-| `pico2w` | Pico 2 W / RP2350 NuttX | Check the selected radio, sensor and [firmware tests](../../tests/README.md). |
-| `nrf5340`, `nrf52840` | Nordic NuttX | Cross-link and emulator fixtures exist; physical radio, sensors and power require device qualification. |
-| `web` | Emscripten thread qualification | Worker/thread setup; hardware HALs remain unbound |
+| `linux`, `macos`, `windows` | Host and portable contract tests | [First host program](getting-started.md). Check OS-specific capability availability. |
+| ESP32-S3 QEMU, `esp32s3_qemu_mock` | Target build and emulated NuttX execution | [First firmware](firmware.md). The profile selects modeled devices. |
+| WROOM, `wroom_blinky` | Target link and QEMU LED execution; [physical RTOS study](../../docs/rtos-comparison.md#message-delivery-on-wroom), November 17, 2026 | [WROOM Blinky](blinky.md#6-run-the-same-image-on-wroom-1). Physical LED observation remains outstanding; camera evidence uses separate profiles. |
+| CoreS3, `m5stack_cores3_blinky` | Target build; previously observed red charge indicator ([LED qualification](../../hal/led/README.md#tests-and-evidence-limits)) | [CoreS3 Blinky](blinky.md#cores3-physical-led). For dual IMU/GNSS, use the [M135 tracker setup](../../docs/m5stack-cores3.md). The current LED binding still needs a physical rerun. |
+| Pico 2 W, `pico2w_blinky` | Target link and [physical scheduler, messaging and timer characterization](../../tests/rtos-characterization/PHYSICAL-RESULTS.md) | [Pico 2 W Blinky](blinky.md#pico-2-w). Physical visible blinking remains outstanding. |
+| Nordic, `nrf5340-dk-smartwatch`, `nrf52840-dk` | Target cross-builds and [Renode qualification](../../tests/nuttx-std/renode/qualify.sh) | Physical radio, sensors and power still need qualification. |
+| Browser, `web` | [Emscripten thread qualification](../../docs/emulation.md#browser-threads) and separate interactive examples | [Try firmware in the browser](examples.md). Native hardware HALs remain unbound for browser threading. |
 
 The ESP32-S3 and ARM QEMU profiles are explicit qualification inputs, separate from board-family defaults. Browser threading is a separate execution path from a stock `wasm32-unknown-unknown` build; blocking firmware entry points do not run on the browser UI thread. See [Browser threads](../../docs/emulation.md#browser-threads).
 

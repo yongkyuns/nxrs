@@ -14,7 +14,7 @@ sudo apt-get update
 sudo apt-get install -y build-essential git curl xz-utils unzip patch cmake ninja-build pkg-config python3 python3-venv bison flex gperf kconfig-frontends genromfs libncurses-dev zlib1g-dev libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
 ```
 
-Rust and the Cargo subcommand must already be installed as described in [Getting started](getting-started.md). Initialize the pinned native sources and a Python environment:
+Install Rust and the [Cargo subcommand](getting-started.md#install-the-build-command) in this Ubuntu environment if you have not done so. Initialize the pinned native sources and a Python environment:
 
 <!-- tutorial:prepare -->
 ```sh
@@ -27,7 +27,13 @@ bash tools/install-qemu-tools.sh
 
 The [Python constraints](../../tools/build/nuttx/python-constraints.txt) select the tested package versions. The installer downloads checksum-verified **development tools**: the Xtensa compiler, Rust toolchain/source bundle, and QEMU. Your application and NuttX firmware are compiled from source in the next step. The tools stay under `target/qemu-tools`; they do not replace your global Rust installation.
 
+<aside class="doc-callout doc-callout--caution" role="note">
+
+**<span class="task-icon" aria-hidden="true">⚠️</span>Keep host and target tools separate**
+
 The build frontend discovers this local tool bundle. Do not source its `environment.sh` in your main development shell: it also selects an Xtensa-capable compiler. The QEMU command below uses a subshell so those settings cannot leak into later host builds.
+
+</aside>
 
 ## Build your source
 

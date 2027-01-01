@@ -4,12 +4,25 @@ The applications below demonstrate how the same portable Rust interfaces can sup
 
 ## Interactive applications
 
-| Application | What you can explore |
-| --- | --- |
-| [Motion Tracker](motion-tracker.md) | Sensor acquisition, a touchscreen, recorded navigation and paired BLE export |
-| [Home Cam](home-cam.md) | Camera capture, JPEG encoding and video streaming |
-| [Smartwatch](smartwatch.md) | Health readings, touch gestures, alarms and paired notifications |
-| [Voice wearable](voice-wearable.md) | Recording, offline storage and paired voice transfer |
+<div class="example-index">
+
+- [<span class="task-icon" aria-hidden="true">📍</span>**Motion Tracker**](motion-tracker.md)
+
+  Sensor acquisition, a touchscreen, recorded navigation and paired BLE export.
+
+- [<span class="task-icon" aria-hidden="true">📷</span>**Home Cam**](home-cam.md)
+
+  Camera capture, JPEG encoding and video streaming.
+
+- [<span class="task-icon" aria-hidden="true">⌚</span>**Smartwatch**](smartwatch.md)
+
+  Health readings, touch gestures, alarms and paired notifications.
+
+- [<span class="task-icon" aria-hidden="true">🎙️</span>**Voice wearable**](voice-wearable.md)
+
+  Recording, offline storage and paired voice transfer.
+
+</div>
 
 For physical Motion Tracker hardware, follow the [CoreS3 and M135 setup](../../docs/m5stack-cores3.md). [Device emulation and simulation](emulation.md) explains the modeled boundaries in these demos.
 
