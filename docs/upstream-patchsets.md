@@ -335,6 +335,7 @@ application HAL patches target this source.
 | [0012](../upstream/esp-hal-3rdparty/patches/0012-wpa-reuse-crypto-workspace.patch) | Reuse the selected ESP32-S3 Wi-Fi crypto workspace and retained PSA key table for the vendor default calloc/free pair, preserving other configured memory modes. |
 | [0013](../upstream/esp-hal-3rdparty/patches/0013-wpa-association-object-pools.patch) | Reuse the Wi-Fi allocator pairs for WPA handshake objects and fixed slots for ESP events and timer objects. Reject exhaustion and release asynchronous objects after their existing dispatch lifetime. |
 | [0014](../upstream/esp-hal-3rdparty/patches/0014-nuttx-esp32s3-timer-stack-size.patch) | Consume the native NuttX timer task stack setting in the ESP32-S3 SDK configuration header. |
+| [0015](../upstream/esp-hal-3rdparty/patches/0015-ipc-preserve-synchronous-acknowledgement.patch) | Preserve IPC request ownership and acknowledgement when a NuttX wait is interrupted. |
 
 The mbedTLS pairing fixed by 0001 triggered the NuttX adapter's cross-heap warning and
 fallback on ESP SoftAP startup. The resulting log flood interrupted shell
