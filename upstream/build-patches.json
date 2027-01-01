@@ -229,7 +229,8 @@
       "0266-workqueue-irq-lock-order.patch",
       "0267-xtensa-defer-interrupt-batch.patch",
       "0268-esp32s3-reuse-radio-buffers.patch",
-      "0269-bluetooth-reuse-connection-tx-worker.patch"
+      "0269-bluetooth-reuse-connection-tx-worker.patch",
+      "0270-esp32s3-timer-task-stack-size.patch"
     ]
   },
   "mcuboot": {
@@ -270,7 +271,8 @@
       "0010-gpio-pair-isr-table-allocator.patch",
       "0011-ipc-run-local-callbacks-during-boot.patch",
       "0012-wpa-reuse-crypto-workspace.patch",
-      "0013-wpa-association-object-pools.patch"
+      "0013-wpa-association-object-pools.patch",
+      "0014-nuttx-esp32s3-timer-stack-size.patch"
     ]
   }
 }

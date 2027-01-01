@@ -54,7 +54,7 @@ def check(directory):
             stacks[name] = {"capacity": capacity, "peak": peak, "headroom": (capacity - peak) / capacity}
     for name in ("tracker-restart", "telemetry-store", "tracker-comms", "fusion-service",
                  "imu-acquire", "gnss-acquire", "touch", "BT_HCI_Tx",
-                 "BT_Conn_Tx", "btController"):
+                 "BT_Conn_Tx", "btController", "esp_timer", "hpwork", "lpwork"):
         assert stacks[name]["headroom"] >= 0.15, (name, stacks[name])
 
     return {

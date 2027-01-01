@@ -308,6 +308,33 @@ endpoints (74,824 and 8,100,272 bytes). The physical restart qualification
 also checks the native BLE workers against its existing 15% minimum stack
 headroom.
 
+The native ESP32-S3 timer stack is selected through Kconfig
+(`ESP_TIMER_TASK_STACK_SIZE`). The CoreS3 Motion Tracker profile and the
+tracker coexistence SIL profile also select smaller native work-queue
+stacks. The SDK adds 512 bytes of libc stack allowance to the timer
+setting. The native kernel stack reservations recover a further
+4,096 bytes of SRAM.
+
+| Native task | Previous reservation | Current reservation | Usable | Live guarded peak | Headroom |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ESP timer | 4,608 | 2,560 | 2,288 | 992 | 56.6% |
+| Low-priority work queue | 4,096 | 2,560 | 2,288 | 1,408 | 38.5% |
+| High-priority work queue | 2,048 | 1,536 | 1,256 | 848 | 32.5% |
+
+The physical guarded test used both real IMUs, GNSS, display, BLE and
+WPA2/DHCP on both cores. It passed one injected BLE controller failure,
+two orderly BLE reconnects and three WPA2 reconnects. The healthy
+sessions delivered 101.5 Hz and 100.5 Hz IMU streams and 2 Hz GNSS
+with contiguous sequences. No stack guard asserted. The 20–200-second
+window recorded no product heap requests and no fusion continuity
+resets. The device was stationary, and the SD card was unavailable.
+The recorded GNSS-outage SIL run also passed with three PPP/TLS
+reconnects, no dropped estimator inputs, and zero product-worker heap
+requests during playback. HPWORK used 816 of 1,264 bytes and LPWORK
+used 1,296 of 2,280 bytes. Kernel and user heap use after teardown
+matched their warmed values. The physical restart qualification includes
+the SDK timer and kernel work queues in its 15% stack headroom check.
+
 Out-of-class diagnostic requests were rejected by the actual active Wi-Fi
 and Bluetooth allocation callbacks. No pool path falls back to the shared
 heap during active radio operation. The measurements qualify the selected

@@ -1,0 +1,19 @@
+diff --git a/arch/xtensa/src/esp32s3/Kconfig b/arch/xtensa/src/esp32s3/Kconfig
+index f03cbd1..a5c2d57 100644
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -953,6 +953,14 @@ config ESP32S3_RT_TIMER
+ 		selects the common ESPRESSIF_HR_TIMER configuration.
+ 
+ 
++config ESP_TIMER_TASK_STACK_SIZE
++	int "Espressif timer callback task stack size"
++	default 4096
++	range 2048 65536
++	---help---
++		Stack size requested by the Espressif SDK timer callback task.
++		The SDK adds its libc stack allowance to this value.
++
+ config ESP32S3_WCL
+ 	bool "World Controller"
+ 	default n

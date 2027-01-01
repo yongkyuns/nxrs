@@ -286,6 +286,9 @@ mod physical {
                                             | "BT_HCI_Tx"
                                             | "BT_Conn_Tx"
                                             | "btController"
+                                            | "esp_timer"
+                                            | "hpwork"
+                                            | "lpwork"
                                     ) || persistent
                                     {
                                         if let Ok(stack) =
