@@ -87,7 +87,7 @@ read that would block from pending internal work. `ReadStep::AwaitInput` provide
 Callers still wake for socket faults, their own deadlines and cancellation.
 An enrolled TCP server accepts up to the configured record size per application
 `Write`. Product profiles select `[tls] record-bytes`. The default is 4 KiB and
-the CoreS3 camera selects 8 KiB. A pinned client, pairing connection or constrained
+the CoreS3 and CamS3 cameras select 8 KiB. A pinned client, pairing connection or constrained
 stream retains the 1 KiB limit.
 The connection reserves its retry buffer on admission and retains the prefix
 unchanged across `WouldBlock`. Callers advance by the returned byte count.
@@ -118,7 +118,10 @@ uses forward AES for encryption and decryption; the admitted cipher suites are
 unchanged. The previous linked ESP32-S3 symbols attribute 7,424 bytes of static
 RAM to the tables these SDK options omit. The remaining lookup table stays in RAM.
 With three small-record connections these savings total 16,640 bytes before
-allocator bookkeeping and link layout effects. Short writes and table rotations can change
+allocator bookkeeping and link layout effects. A product can select
+`[tls] large-gcm-table = true` to accelerate GCM multiplication at a cost of
+3,840 bytes per active GCM context. CamS3 selects this option; the compact table
+remains the default. Short writes and table rotations can change
 throughput and latency; host interoperability checks do not qualify physical
 performance, maximum concurrent heap use or recovery on the target.
 

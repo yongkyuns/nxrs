@@ -3,3 +3,7 @@ name = "m5stack-cams3-5mp"
 extends = "esp32s3-camera-stream-startup"
 overlays = ["profiles/dvp.overlay.toml", "profiles/py260.overlay.toml"]
 image-class = "f661323e-2e06-4c9b-ae98-66ffe4e0123d"
+
+[tls]
+record-bytes = 8192
+large-gcm-table = true

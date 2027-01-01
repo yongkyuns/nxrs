@@ -1578,6 +1578,10 @@ impl Profile {
         crate::schema::validate_field("tls", value)?;
         Ok(value["record-bytes"].as_u64().unwrap() as usize)
     }
+    /// Select the higher-throughput GCM table for a product with sufficient memory.
+    pub fn tls_large_gcm_table(&self) -> bool {
+        self.data["tls"]["large-gcm-table"].as_bool().unwrap_or(false)
+    }
     /// Resolution and bounded encoded-frame capacity selected by the camera profile.
     pub fn camera_stream_budget(&self) -> Result<(usize, usize, usize)> {
         let camera = &self.data["camera"];
@@ -2443,6 +2447,13 @@ mod tests {
         assert_eq!(camera.tls_record_bytes().unwrap(), 8192);
         assert_eq!(fixture.tls_record_bytes().unwrap(), 8192);
         assert_eq!(tracker.tls_record_bytes().unwrap(), 4096);
+        let mut cams3 = Profile::resolve(&root, "m5stack-cams3-5mp").unwrap();
+        assert_eq!(cams3.tls_record_bytes().unwrap(), 8192);
+        assert!(cams3.tls_large_gcm_table());
+        assert!(!camera.tls_large_gcm_table());
+        assert!(!tracker.tls_large_gcm_table());
+        cams3.data["tls"]["large-gcm-table"] = json!("true");
+        assert!(cams3.validate_resources().is_err());
         assert!(camera.cargo_output(&root, "tls", "nuttx").unwrap()
             .contains(&"cargo:rustc-env=TLS_RECORD_BYTES=8192".to_owned()));
         camera.data["tls"]["record-bytes"] = json!(16384);

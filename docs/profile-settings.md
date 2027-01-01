@@ -179,6 +179,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `target` | string | Rust target triple used for firmware compilation. |
 | `target-os` | array of string | Permitted target operating systems. |
 | `tls` | object. Required fields record-bytes | TLS memory budget. |
+| `tls.large-gcm-table` | boolean. Default false | Use the faster GCM multiplication table, with 3840 additional bytes per active GCM context. |
 | `tls.record-bytes` | integer. Allowed 4096, 8192. Default 4096 | TLS record capacity in bytes. |
 | `touch` | object. Required fields device | Touch input endpoint. |
 | `touch.device` | string | Registered NuttX device path. |

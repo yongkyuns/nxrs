@@ -68,11 +68,19 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
     let mut compiler = env::var("CC").unwrap_or("cc".into());
     let mut archiver = env::var("AR").unwrap_or("ar".into());
     let mut flags = nxrs_build_support::split_flags(&env::var("CFLAGS").unwrap_or_default())?;
-    let record_bytes = nxrs_build_support::selected_profile(here)?
+    let profile = nxrs_build_support::selected_profile(here)?;
+    let record_bytes = profile
+        .as_ref()
         .map(|(_, profile)| profile.tls_record_bytes())
         .transpose()?
         .unwrap_or(4096);
     flags.push(format!("-DNXRS_TLS_RECORD_BYTES={record_bytes}"));
+    if profile
+        .as_ref()
+        .is_some_and(|(_, profile)| profile.tls_large_gcm_table())
+    {
+        flags.push("-DMBEDTLS_GCM_LARGE_TABLE".into());
+    }
     flags.extend(["-ffunction-sections".into(), "-fdata-sections".into()]);
     if env::var_os("CARGO_FEATURE_PAIRING").is_some() {
         flags.push("-DNXRS_TLS_PAIRING".into());

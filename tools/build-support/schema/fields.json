@@ -368,7 +368,8 @@
       "type": "object",
       "description": "TLS memory budget.",
       "properties": {
-        "record-bytes": {"type": "integer", "description": "TLS record capacity in bytes.", "enum": [4096, 8192], "default": 4096}
+        "record-bytes": {"type": "integer", "description": "TLS record capacity in bytes.", "enum": [4096, 8192], "default": 4096},
+        "large-gcm-table": {"type": "boolean", "description": "Use the faster GCM multiplication table, with 3840 additional bytes per active GCM context.", "default": false}
       },
       "additionalProperties": false,
       "required": ["record-bytes"]
