@@ -598,9 +598,9 @@ NuttX scheduling and device-read timing still affect when tasks observe samples.
 
 ### GNSS outage with BLE and PPP/TLS in QEMU
 
-The coexistence workflow also builds the normal tracker with the recorded
-device overlay. It selects the inclusive 1330–1570 s window of the
-Covered-parking urban drive recording. Both IMU workers consume the same
+The coexistence workflow also builds the normal tracker in the diagnostic
+profile with the recorded device overlay. It selects the inclusive 1330–1570 s
+window of the Covered-parking urban drive recording. Both IMU workers consume the same
 23,881 measured samples at approximately 99.5 Hz, and the GNSS worker consumes
 364 measured fixes at 2 Hz outside the recorded 59-second outage. The original
 capture clock and missing fixes are preserved. No reference estimates are
@@ -610,11 +610,42 @@ used to initialize the filter.
 establishes collector TLS over the emulated modem. Playback uses float v3
 records because the recorded devices have no calibrated integer count scale.
 The peer limits ciphertext delivery to 8 kB/s. It checks every exported sequence, timestamp and measurement against the
-prepared binary. A source-clock deadline initiates a PPP loss before, during,
+prepared binary. The backlog deadline measures the age of the oldest pending
+recorded sample, preserving the gap between actual GNSS fixes. A source-clock
+deadline initiates a PPP loss before, during,
 and after the GNSS outage, with a forced TCP dial timeout during the outage.
 Both IMUs must continue exporting while redial is refused. During GNSS loss,
 the phone and collector must observe stale GNSS; the filter must continue
 advancing both inertial poses and recover usable estimates when fixes return.
+
+The diagnostic run uses the native heap-request hook and the existing resource
+observer to record SRAM and PSRAM requests, including allocations immediately
+released and failures. The fixture verifies a transient allocation on each
+heap before accepting measurements. QEMU and CoreS3 profiles share the network
+resource overlay, including 32 NuttX message nodes, fixed file and socket object
+pools, and bounded descriptor and TCP/UDP connection counts. The TLS identity
+reserves a handshake arena before its first connection. The cellular session
+retains its UART across PPP retries. The test checks socket creation, closure
+and file pool exhaustion without shared heap requests before starting playback.
+It requires zero native heap requests from communications, the cellular owner,
+acquisition, fusion, touch, the tracker app and native BLE transmit tasks
+throughout connected replay, including all three PPP/TLS reconnects. It also
+reports the TLS arena peak and requires that all SDK arena allocations retire.
+The counters are independent of the RAM trace buffer. Wi-Fi is disabled in
+this ESP32-S3 QEMU hardware model. The Wi-Fi HAL's mock-provider fault tests
+cover its portable state machine, and physical radio qualification covers WPA2
+association and native driver behavior.
+
+In this replay, the 16 KiB TLS arena peaked at 9,872 bytes including allocation
+headers. Its live allocation count in bytes returned to zero on identity
+retirement. All guarded workers made zero shared-heap requests throughout
+connected playback. Across the three reconnects, SRAM and PSRAM heap use
+remained at 23,984 and 304,592 bytes respectively at every resource sample.
+After shutdown both heaps returned to their warm-up usage and block counts.
+Both IMUs exported at about 99.5 Hz and GNSS at 2 Hz when fixes were available,
+without missed export sequences or estimator continuity resets. These results
+exercise the bounded pools at the replay's offered load. The native BLE
+overload paths and physical radio drivers require separate qualification.
 
 The BLE measurement ends nine seconds (two capture stall budgets) before
 the recorded EOF, when normal playback source retirement closes the export
@@ -627,14 +658,16 @@ and stack headroom floors used by the other coexistence scenarios apply.
 ```sh
 python3 tools/prepare-sensor-playback.py --source /path/to/imu_gnss_fusion \
   --window 1330 1570 --output target/tracker-fusion-input/outage.bin
-cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
-  --overlay target/tracker-fusion-input/outage.toml --features probe \
+EXTRALINKCMDS='--wrap=sched_note_heap_request' cargo nxrs build motion_tracker-esp32s3_qemu_tracker_diagnostics \
+  --overlay target/tracker-fusion-input/outage.toml \
+  --overlay tests/profiles/motion-tracker-probe.overlay.toml \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+  --target-c-source tests/nuttx-std/tracker-sim/heap_requests.c \
   --out target/tracker-fusion-sim
 python3 tests/nuttx-std/tracker-sim/fusion_coexist.py \
   target/tracker-fusion-sim/nuttx/nuttx.merged.bin \
-  --recording target/tracker-fusion-input/outage.bin \
+  --recording target/tracker-fusion-input/outage.bin --allocation-check \
   --qemu /path/to/patched/qemu-system-xtensa \
   --network-qemu /path/to/qemu-system-xtensa \
   --log target/tracker-fusion-sim/coexist.log
@@ -789,8 +822,19 @@ The default profile uses the corrected board wiring.
 
 The test checks all input counts and initialized navigation before, during and
 after the 59-second outage, the existing stack headroom floor, and native
-faults. The fixture waits for both final recorded sequences to reach the
-estimator before causing a terminal IMU failure. This checks filter replacement
+faults. Its diagnostic profile also requires zero native heap allocation and
+reallocation requests from `imu-acquire`, `gnss-acquire` and `fusion-service`
+from the first observation of both sources until one second before recorded
+EOF. The final drain and source retirement requests are reported separately. A
+native allocation followed immediately by release verifies the counter and
+request hook before the window begins. The hook counts requests by calling
+task before trace filtering, independent of trace-buffer capacity. The report
+also records all native heap requests, including the test console and stack
+monitor, which remain active during this window. This scope covers recorded
+acquisition, alignment, fusion, GNSS outage and recovery on the target; actual
+radio and display workloads retain their separate qualifications. The fixture
+waits for both final recorded sequences to reach the estimator before causing
+a terminal IMU failure. This checks filter replacement
 and estimate retirement on the same worker stack. It measures guest idle and fusion task time at scheduler switches
 using the monotonic timer, because the model's performance clock returned
 zero. The corrected run completed all 24,245 inputs without reset or loss.

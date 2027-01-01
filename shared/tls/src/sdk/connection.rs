@@ -51,7 +51,7 @@ fn timed(identity: &Identity, epoch: i64, action: impl FnOnce() -> c_int) -> Res
 fn verify(
     identity: &Identity,
     epoch: i64,
-    restart: Option<Opaque>,
+    restart: Option<Opaque<'static>>,
     progress: &mut impl FnMut() -> Result<(), Error>,
     mut operation: impl FnMut(*mut c_void) -> c_int,
 ) -> Result<(), Error> {
@@ -78,7 +78,7 @@ fn verify(
     }
 }
 
-fn bytes(owner: &Opaque, view: View) -> Result<&[u8], Error> {
+fn bytes<'a>(owner: &'a Opaque<'_>, view: View) -> Result<&'a [u8], Error> {
     let mut size = 0;
     // SAFETY: each caller pairs a parsed/initialized SDK owner with its getter.
     // The SDK keeps these read-only buffers until the owning context is freed.
@@ -109,7 +109,7 @@ fn sha256(identity: &Identity, input: &[u8]) -> Result<[u8; 32], Error> {
     Ok(fingerprint)
 }
 
-fn uri(owner: &Opaque, expected: &str) -> Result<(), Error> {
+fn uri(owner: &Opaque<'_>, expected: &str) -> Result<(), Error> {
     // SAFETY: the parsed certificate owns this list and all its buffers until
     // owner is retired; no native view escapes this synchronous comparison.
     let mut entry = unsafe { tls_crt_sans(owner.pointer()) };
@@ -140,10 +140,10 @@ fn uri(owner: &Opaque, expected: &str) -> Result<(), Error> {
 }
 
 struct Roots {
-    own: Opaque,
-    issuer: Opaque,
-    peer: Opaque,
-    crl: Opaque,
+    own: Opaque<'static>,
+    issuer: Opaque<'static>,
+    peer: Opaque<'static>,
+    crl: Opaque<'static>,
 }
 impl Roots {
     fn parse(
@@ -358,7 +358,7 @@ impl Roots {
 /// borrows the certificate owners and PSA key, so it is declared first and
 /// retires before those owners.
 pub(super) struct Enrollment {
-    config: Opaque,
+    config: Opaque<'static>,
     roots: Roots,
 }
 impl Enrollment {
@@ -465,7 +465,7 @@ impl<T: Stream> Socket<T> {
     }
 }
 unsafe extern "C" fn send<T: Stream>(context: *mut c_void, input: *const u8, size: usize) -> c_int {
-    // SAFETY: BIO borrows this stable owned box only while the SSL context lives;
+    // SAFETY: BIO borrows this stable owned storage only while the SSL context lives;
     // SDK-provided input is readable for size bytes. There is no async callback.
     let socket = unsafe { &*context.cast::<Socket<T>>() };
     if socket.read_probe.get() != ReadProbe::Inactive {
@@ -538,23 +538,21 @@ unsafe extern "C" fn recv<T: Stream>(context: *mut c_void, output: *mut u8, size
     }
 }
 
-enum Peer {
+enum Peer<'a> {
     #[cfg(feature = "pairing")]
-    Paired {
-        config: Opaque,
-    },
+    Paired { config: Opaque<'a> },
 
     Enrolled {
         enrollment: Rc<Enrollment>,
         time: TimeLease,
     },
     Pinned {
-        config: Opaque,
+        config: Opaque<'a>,
         sha256: [u8; 32],
     },
 }
-impl Peer {
-    fn config(&self) -> &Opaque {
+impl Peer<'_> {
+    fn config(&self) -> &Opaque<'_> {
         match self {
             Self::Enrolled { enrollment, .. } => &enrollment.config,
             Self::Pinned { config, .. } => config,
@@ -573,14 +571,62 @@ impl Peer {
     }
 }
 
+// Stable owned storage for the synchronous BIO callback. The identity's
+// reserved arena is borrowed for the entire connection lifetime.
+struct Owned<'a, T> {
+    allocation: record::Allocation<'a>,
+    _value: PhantomData<T>,
+}
+impl<'a, T> Owned<'a, T> {
+    fn new(memory: &'a record::Memory, value: T) -> Result<Self, Error> {
+        let allocation = memory.allocate(Layout::new::<T>())?;
+        // SAFETY: exclusive aligned storage for T, initialized exactly once.
+        unsafe { allocation.pointer().cast::<T>().write(value) };
+        Ok(Self {
+            allocation,
+            _value: PhantomData,
+        })
+    }
+}
+impl<T> std::ops::Deref for Owned<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        unsafe { &*self.allocation.pointer().cast::<T>() }
+    }
+}
+impl<T> std::ops::DerefMut for Owned<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        unsafe { &mut *self.allocation.pointer().cast::<T>() }
+    }
+}
+impl<T> Drop for Owned<'_, T> {
+    fn drop(&mut self) {
+        // SAFETY: drop the live value before recycling its storage.
+        unsafe { self.allocation.pointer().cast::<T>().drop_in_place() };
+    }
+}
+
+struct Bytes<'a>(record::Allocation<'a>);
+impl std::ops::Deref for Bytes<'_> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.0.pointer(), self.0.len()) }
+    }
+}
+impl std::ops::DerefMut for Bytes<'_> {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        unsafe { std::slice::from_raw_parts_mut(self.0.pointer(), self.0.len()) }
+    }
+}
+
 /// One nonblocking enrolled server or exact-pin bootstrap client connection.
 /// Native crypto execution is synchronous; callers must qualify its CPU/source
 /// latency before placing it on a camera capture thread. No worker is implied.
 pub struct Connection<'a, T: Stream = TcpStream> {
-    ssl: Opaque,
-    peer: Peer,
-    socket: Box<Socket<T>>,
-    pending: Box<[u8]>,
+    ssl: Opaque<'a>,
+    peer: Peer<'a>,
+    socket: Owned<'a, Socket<T>>,
+    pending: Bytes<'a>,
     pending_size: usize,
     identity: &'a Identity,
     until: Instant,
@@ -633,7 +679,8 @@ impl Identity {
             return Err(Error::InvalidInput);
         }
         let config = unsafe {
-            Opaque::new(
+            Opaque::new_in(
+                Some(&self.record),
                 tls_config_size(),
                 tls_config_align(),
                 mbedtls_ssl_config_init,
@@ -693,7 +740,8 @@ impl Identity {
         let until = Instant::now() + lifetime;
         // SAFETY: actual SDK configuration layout and matching constructor/free.
         let config = unsafe {
-            Opaque::new(
+            Opaque::new_in(
+                Some(&self.record),
                 tls_config_size(),
                 tls_config_align(),
                 mbedtls_ssl_config_init,
@@ -729,7 +777,7 @@ impl Identity {
     fn connection<'a, T: Stream>(
         &'a self,
         mut stream: T,
-        peer: Peer,
+        peer: Peer<'a>,
         until: Instant,
     ) -> Result<Connection<'a, T>, Error> {
         let (lower, _, now) = peer.sample()?;
@@ -742,33 +790,36 @@ impl Identity {
         #[cfg(not(feature = "pairing"))]
         let handshake = HANDSHAKE;
         stream.prepare().map_err(|_| Error::Io)?;
-        let record_limit = stream
-            .record_write_limit()
-            .min(if matches!(peer, Peer::Enrolled { .. }) {
-                RECORD
-            } else {
-                1024
-            });
+        let record_limit =
+            stream
+                .record_write_limit()
+                .min(if matches!(peer, Peer::Enrolled { .. }) {
+                    RECORD
+                } else {
+                    1024
+                });
         if record_limit == 0 {
             return Err(Error::InvalidInput);
         }
-        let mut pending = Vec::new();
-        pending
-            .try_reserve_exact(record_limit)
-            .map_err(|_| Error::Capacity)?;
-        pending.resize(record_limit, 0);
-        let pending = pending.into_boxed_slice();
-        let socket = try_boxed(Socket {
-            stream: RefCell::new(Some(stream)),
-            until: Cell::new(until.min(now + handshake)),
-            last: Cell::new(now),
-            calls: Cell::new(0),
-            bytes: Cell::new(0),
-            fault: Cell::new(false),
-            read_probe: Cell::new(ReadProbe::Inactive),
-        })?;
+        let pending = Bytes(
+            self.record
+                .allocate(Layout::array::<u8>(record_limit).map_err(|_| Error::Capacity)?)?,
+        );
+        let socket = Owned::new(
+            &self.record,
+            Socket {
+                stream: RefCell::new(Some(stream)),
+                until: Cell::new(until.min(now + handshake)),
+                last: Cell::new(now),
+                calls: Cell::new(0),
+                bytes: Cell::new(0),
+                fault: Cell::new(false),
+                read_probe: Cell::new(ReadProbe::Inactive),
+            },
+        )?;
         let ssl = unsafe {
-            Opaque::new(
+            Opaque::new_in(
+                Some(&self.record),
                 tls_ssl_size(),
                 tls_ssl_align(),
                 mbedtls_ssl_init,
@@ -779,7 +830,7 @@ impl Identity {
             let _setup = self.record.setup()?;
             self.sdk(|| unsafe { mbedtls_ssl_setup(ssl.pointer(), peer.config().pointer()) })?;
         }
-        // SAFETY: the box remains stable until BIO is detached and SSL freed.
+        // SAFETY: the owned storage remains stable until BIO is detached and SSL freed.
         unsafe {
             mbedtls_ssl_set_bio(
                 ssl.pointer(),
@@ -1200,12 +1251,15 @@ mod pairing_tests {
             budget(0, || identity.reserve_connection_buffers(2)),
             Err(Error::Capacity)
         );
-        identity.reserve_connection_buffers(2).unwrap();
+        identity.reserve_reconnect_memory(2, false).unwrap();
         let key = identity.pairing_key().unwrap();
-        for matches in [true, false] {
-            let queues = Rc::new(RefCell::new([VecDeque::new(), VecDeque::new()]));
-            let mut server = identity
-                .accept_pairing(
+        for matches in [true, false, true] {
+            let queues = Rc::new(RefCell::new([
+                VecDeque::with_capacity(20),
+                VecDeque::with_capacity(20),
+            ]));
+            let mut server = budget(0, || {
+                identity.accept_pairing(
                     End {
                         side: 0,
                         read_cap: 20,
@@ -1214,13 +1268,14 @@ mod pairing_tests {
                     },
                     &key,
                 )
-                .unwrap();
+            })
+            .unwrap();
             let mut client_key = key;
             if !matches {
                 client_key[0] ^= 1;
             }
-            let mut client = identity
-                .pairing(
+            let mut client = budget(0, || {
+                identity.pairing(
                     End {
                         side: 1,
                         read_cap: 20,
@@ -1230,7 +1285,8 @@ mod pairing_tests {
                     &client_key,
                     unsafe { tls_client_endpoint() },
                 )
-                .unwrap();
+            })
+            .unwrap();
             assert!(matches!(
                 identity.accept_pairing(
                     End {
@@ -1249,7 +1305,7 @@ mod pairing_tests {
             let mut checked_idle = false;
             let mut checked_budget = false;
             for _ in 0..8192 {
-                match (server.poll(), client.poll()) {
+                match budget(0, || (server.poll(), client.poll())) {
                     (Err(Error::Authentication), _) | (_, Err(Error::Authentication)) => {
                         rejected = true;
                         break;

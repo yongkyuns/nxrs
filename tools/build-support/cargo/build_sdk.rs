@@ -1,5 +1,5 @@
 //! Build the pinned TLS SDK against the same private ABI/configuration headers.
-use nxrs_build_support::{archive, find_program, hash, native, output, read_json, Result};
+use nxrs_build_support::{Result, archive, find_program, hash, native, output, read_json};
 use std::{env, fs, path::Path, process::Command};
 
 pub(crate) fn nuttx_headers(include: &Path) -> Result<()> {
@@ -22,7 +22,10 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
     let archive_hash = pin["sha256"].as_str().ok_or("invalid TLS source hash")?;
     let archive = env::var_os("NXRS_TLS_ARCHIVE")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| root.join("target").join(format!("mbedtls-{version}.tar.bz2")));
+        .unwrap_or_else(|| {
+            root.join("target")
+                .join(format!("mbedtls-{version}.tar.bz2"))
+        });
     if !archive.is_file()
         || archive.metadata().map_err(|e| e.to_string())?.len()
             != pin["size"].as_u64().ok_or("invalid TLS source size")?
@@ -34,10 +37,16 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let source = out.join(format!("mbedtls-{version}"));
     let directory = out.join("sdk");
-    let patch = root.join("upstream/mbedtls/patches/0001-bound-tls13-key-share-export.patch");
-    println!("cargo:rerun-if-changed={}", patch.display());
+    let patches = [
+        root.join("upstream/mbedtls/patches/0001-bound-tls13-key-share-export.patch"),
+        root.join("upstream/mbedtls/patches/0002-direct-buffer-allocator.patch"),
+    ];
     let receipt = out.join("sdk-source.input");
-    let identity = format!("{archive_hash}\n{}\n", hash(&patch)?);
+    let mut identity = format!("{archive_hash}\n");
+    for patch in &patches {
+        println!("cargo:rerun-if-changed={}", patch.display());
+        identity.push_str(&format!("{}\n", hash(patch)?));
+    }
     if !source.join("CMakeLists.txt").is_file()
         || fs::read_to_string(&receipt).ok().as_deref() != Some(identity.as_str())
     {
@@ -47,20 +56,22 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
         nxrs_build_support::remove_dir(&directory)?;
         archive::bzip2(&archive, &source)?;
         let ceiling = out.canonicalize().map_err(|e| e.to_string())?;
-        for args in [
-            &["--check", "--whitespace=error"][..],
-            &["--whitespace=error"],
-        ] {
-            output(
-                Command::new("git")
-                    .current_dir(&source)
-                    .env("GIT_CEILING_DIRECTORIES", &ceiling)
-                    .env_remove("GIT_DIR")
-                    .env_remove("GIT_WORK_TREE")
-                    .args(["-c", "core.autocrlf=false", "apply"])
-                    .args(args)
-                    .stdin(fs::File::open(&patch).map_err(|e| e.to_string())?),
-            )?;
+        for patch in &patches {
+            for args in [
+                &["--check", "--whitespace=error"][..],
+                &["--whitespace=error"],
+            ] {
+                output(
+                    Command::new("git")
+                        .current_dir(&source)
+                        .env("GIT_CEILING_DIRECTORIES", &ceiling)
+                        .env_remove("GIT_DIR")
+                        .env_remove("GIT_WORK_TREE")
+                        .args(["-c", "core.autocrlf=false", "apply"])
+                        .args(args)
+                        .stdin(fs::File::open(patch).map_err(|e| e.to_string())?),
+                )?;
+            }
         }
         fs::write(&receipt, &identity).map_err(|e| e.to_string())?;
     }
@@ -77,28 +88,49 @@ pub fn build(here: &Path, out: &Path, target: &str) -> Result<()> {
     if env::var_os("CARGO_FEATURE_PAIRING").is_some() {
         flags.push("-DNXRS_TLS_PAIRING".into());
     }
+    if env::var_os("CARGO_FEATURE_PROBE").is_some() {
+        flags.push("-DNXRS_TLS_PROBE".into());
+    }
     let mut cross = vec![];
     if target.contains("nuttx") {
         let (cc, ar, cpu) = if target == "thumbv7em-nuttx-eabihf" {
             (
                 "arm-none-eabi-gcc",
                 "arm-none-eabi-ar",
-                vec!["-mcpu=cortex-m4", "-mthumb", "-mfpu=fpv4-sp-d16", "-mfloat-abi=hard"],
+                vec![
+                    "-mcpu=cortex-m4",
+                    "-mthumb",
+                    "-mfpu=fpv4-sp-d16",
+                    "-mfloat-abi=hard",
+                ],
             )
         } else if target.starts_with("thumbv8m.main-") {
             (
                 "arm-none-eabi-gcc",
                 "arm-none-eabi-ar",
                 if target.ends_with("eabihf") {
-                    vec!["-mcpu=cortex-m33", "-mthumb", "-mfpu=fpv5-sp-d16", "-mfloat-abi=hard"]
+                    vec![
+                        "-mcpu=cortex-m33",
+                        "-mthumb",
+                        "-mfpu=fpv5-sp-d16",
+                        "-mfloat-abi=hard",
+                    ]
                 } else {
                     vec!["-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=soft"]
                 },
             )
         } else if target.starts_with("xtensa-esp32s3-") {
-            ("xtensa-esp32s3-elf-gcc", "xtensa-esp32s3-elf-ar", vec!["-mlongcalls"])
+            (
+                "xtensa-esp32s3-elf-gcc",
+                "xtensa-esp32s3-elf-ar",
+                vec!["-mlongcalls"],
+            )
         } else if target == "aarch64-nuttx-sim-darwin" {
-            ("cc", "ar", vec!["-arch", "arm64", "-U__APPLE__", "-fvisibility=hidden"])
+            (
+                "cc",
+                "ar",
+                vec!["-arch", "arm64", "-U__APPLE__", "-fvisibility=hidden"],
+            )
         } else if target == "wasm32-nuttx-sim" {
             ("emcc", "emar", vec![])
         } else {

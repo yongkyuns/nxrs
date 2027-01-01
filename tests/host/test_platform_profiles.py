@@ -133,6 +133,16 @@ class FirmwareFrontendTests(unittest.TestCase):
             timeout=60,
         )
 
+    def test_tracker_sil_reuses_physical_network_budgets(self):
+        overlay = PLATFORMS / "nuttx/esp32s3/cores3/profiles/tracker-network-resources.overlay.toml"
+        expected = {key: str(value) for key, value in
+                    tomllib.loads(overlay.read_text())["kconfig"]["values"].items()}
+        for name in ("m5stack-cores3-dual-imu", "m5stack-cores3-stamp-catm",
+                     "esp32s3-qemu-tracker-coexist", "esp32s3-qemu-tracker-diagnostics"):
+            with self.subTest(profile=name):
+                actual = native_settings(PLATFORM_CONFIG.resolve(name))
+                self.assertEqual({key: actual[key] for key in expected}, expected)
+
     def test_emulator_profiles_reuse_native_device_composition(self):
         physical = "esp32s3-devkit-imu-qualification"
         emulated = "esp32s3-devkit-imu-qemu"

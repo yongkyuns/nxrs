@@ -14,7 +14,8 @@ import tempfile
 
 from coexist import (
     CELLULAR_INTERVAL_S, COLLECTOR, EXPORT_RETENTION_MS, CATCH_UP_MS,
-    EXPORT_BURST_RECORDS, INTERVAL_MS, Scenario,
+    EXPORT_BURST_RECORDS, INTERVAL_MS, HEAP_SAMPLE_COUNT, Scenario,
+    ESTABLISHED_ALLOCATION_FREE_WORKERS,
     authenticated_link, start_stack_monitor, stop_stack_monitor, tracker_exit,
     validate_active_heaps, validate_tracker_heap_cycles,
 )
@@ -93,7 +94,13 @@ class Export:
                 [*snapshot['imu'], snapshot['gnss']], self.latest, strict=True)):
             if source['state'] != 'live' or exported is None:
                 continue
-            lag = max(0, source['received_ms'] - exported[1])
+            rows = self.recording.rows[index]
+            if exported[0] >= len(rows):
+                continue
+            # Sequence numbers are one-based. Measure the age of the first pending
+            # recorded sample, including when the previous fix preceded a GNSS outage.
+            pending_ms = (self.capture + rows[exported[0]][0]) // 1000
+            lag = max(0, source['received_ms'] - pending_ms)
             assert lag <= limit, f'source {index}: BLE lag {lag} ms exceeds {limit}'
             self.max_lag[index] = max(self.max_lag[index], lag)
 
@@ -206,24 +213,32 @@ class FusionScenario(Scenario):
     async def exercise(self, guest, panel, phone, args):
         await guest.wait_text(b'nsh>')
         before = await self.joined_heap(guest, 'before')
+        allocation_before = await self.allocation_sample(panel, 'before-playback')
         previous_key, warm = await self.warmup(guest, panel, phone)
+        if allocation_before is not None:
+            allocation_warm = await self.allocation_sample(panel, 'warmup-joined')
+            self.allocation_window('warmup-lifetime', allocation_before, allocation_warm)
         frames = math.ceil(self.recording.duration / (INTERVAL_MS * 1000)) + 20
         offset, capture, _, connection, stream, disconnected, number = await self.start_lifetime(
             guest, panel, phone, frames, previous_key)
         export = Export(self.recording, capture)
         start, end = self.recording.outage
+        allocation_start = await self.allocation_sample(panel, 'playback-connected')
+        if allocation_before is not None:
+            self.allocation_window('playback-startup', allocation_warm, allocation_start)
 
         def source_time():
             sample = guest.samples[-1]['imu'][0]
             return sample.get('timestamp_us', capture) - capture
 
+        phases = (
+            ('before-outage', start - 20_000_000, (0, 1, 2), False),
+            ('during-outage', start + 8_000_000, (0, 1), True),
+            ('after-outage', end + 10_000_000, (0, 1, 2), False),
+        )
+
         async def reconnects():
             nonlocal number
-            phases = (
-                ('before-outage', start - 20_000_000, (0, 1, 2), False),
-                ('during-outage', start + 8_000_000, (0, 1), True),
-                ('after-outage', end + 10_000_000, (0, 1, 2), False),
-            )
             for label, deadline, sources, tcp_timeout in phases:
                 await wait_until(lambda: source_time() >= deadline and all(export.latest),
                                  f'{label} source progress', timeout=args.timeout)
@@ -255,6 +270,27 @@ class FusionScenario(Scenario):
         export.lag(guest.samples[-1], CATCH_UP_MS)
         assert stream.out_of_order > 0, 'no BLE packet loss was exercised'
         self.resources['export'] = result
+        if allocation_start is not None:
+            allocation_end = await self.allocation_sample(panel, 'playback-export-complete')
+            self.allocation_window('playback-through-outage-and-reconnects', allocation_start,
+                                   allocation_end, zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
+            capacity = await panel.memory.word('TLS_RECONNECT_ARENA_BYTES')
+            peak = await panel.memory.word('TLS_RECONNECT_ARENA_PEAK')
+            assert 0 < peak <= capacity, f'invalid TLS arena usage {peak}/{capacity}'
+            live = await panel.memory.word('TLS_RECONNECT_ARENA_LIVE')
+            self.resources['tls_reconnect_arena'] = {'bytes': capacity, 'peak': peak, 'live': live}
+            print(f'TLS reconnect arena: peak {peak}/{capacity} bytes', flush=True)
+            # Each reconnect ends with an authenticated collector and continued BLE export.
+            # Check all connected time between these explicitly observed recovery windows.
+            snapshots = self.resources['allocations']['snapshots']
+            connected = allocation_start
+            for label, *_ in phases:
+                before_loss = snapshots[f'{label}-before-{HEAP_SAMPLE_COUNT - 1}']
+                self.allocation_window(f'connected-until-{label}', connected, before_loss,
+                                       zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
+                connected = snapshots[f'{label}-recovered-1-0']
+            self.allocation_window('connected-until-complete', connected, allocation_end,
+                                   zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
         result['capture'] = await self.disconnect_export(guest, connection, self.recording.capacity)
         guest.ble_link.notification_rate = 0
         await guest.wait_text(b'\nnsh>', offset, args.timeout)
@@ -271,6 +307,12 @@ class FusionScenario(Scenario):
         self.stack_peaks(guest, offset, 'playback')
         await stop_stack_monitor(guest)
         joined = await self.joined_heap(guest, 'playback')
+        if allocation_start is not None:
+            live = await panel.memory.word('TLS_RECONNECT_ARENA_LIVE')
+            assert live == 0, f'TLS arena retained {live} bytes after the identity retired'
+            self.resources['tls_reconnect_arena']['retired_live'] = live
+            allocation_joined = await self.allocation_sample(panel, 'playback-joined')
+            self.allocation_window('playback-retirement', allocation_end, allocation_joined)
         validate_tracker_heap_cycles(before, warm, [joined])
         active = self.resources['active']
         validate_active_heaps(active['before-outage-recovered-1'], [
@@ -284,6 +326,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image', type=Path)
     parser.add_argument('--recording', type=Path, required=True)
+    parser.add_argument('--allocation-check', action='store_true',
+                        help='require diagnostic native allocation counters')
     parser.add_argument('--qemu', required=True)
     parser.add_argument('--qemu-data')
     parser.add_argument('--network-qemu', required=True)
@@ -292,6 +336,8 @@ def main():
     parser.add_argument('--log', type=Path, required=True)
     args = parser.parse_args()
     args.wall_clock = True
+    if args.allocation_check:
+        args.memory_symbols = ('TLS_RECONNECT_ARENA_BYTES', 'TLS_RECONNECT_ARENA_PEAK', 'TLS_RECONNECT_ARENA_LIVE')
     metadata = json.loads(args.recording.with_suffix('.json').read_text())
     receipt = json.loads((args.image.parent.parent / 'resolved-profile.json').read_text())
     recording = Recording(metadata, args.recording)
@@ -301,6 +347,7 @@ def main():
         with collector(directory, close_first=False, idle_timeout=15) as (server, pin), network(
                 directory, args.network_qemu, server.server_address[1]) as ethernet, args.log.open('wb') as log:
             scenario = FusionScenario(server, pin, ethernet, recording, receipt)
+            scenario.require_allocations = args.allocation_check
             try:
                 asyncio.run(run(args, log, scenario.exercise, scenario.attach))
             finally:

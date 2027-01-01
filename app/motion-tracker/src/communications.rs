@@ -554,7 +554,8 @@ fn serve(
     let connections = usize::from(config.allow_ble)
         + usize::from(collector.is_some())
         + usize::from(config.relays.map.is_some() || config.relays.time.is_some());
-    let tls = || identity::get(&identity, connections, tls::open);
+    let pinned = collector.is_some() || config.relays.map.is_some() || config.relays.time.is_some();
+    let tls = || identity::get(&identity, connections, pinned, tls::open);
     let mut route_status = [None; 2];
     let mut reported_failure = false;
 

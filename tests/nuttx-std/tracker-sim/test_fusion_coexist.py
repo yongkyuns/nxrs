@@ -3,6 +3,7 @@ import hashlib
 from pathlib import Path
 import struct
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 from fusion_coexist import Export, Recording
@@ -40,6 +41,22 @@ class PlaybackExportTests(unittest.TestCase):
                       (2, 2, 1010, None, imu), (2, 3, 1020, None, imu)])
         self.assertTrue(export.complete())
         self.assertEqual(export.count, [3, 3, 1])
+
+    def test_lag_measures_pending_fix_age_across_recorded_outage(self):
+        recording = SimpleNamespace(rows=([], [], [(0,), (59_000_000,), (65_000_000,)]))
+        export = Export(recording, 1_000_000)
+        export.latest[2] = (1, 1000)
+        snapshot = {'imu': [{'state': 'stale'}] * 2,
+                    'gnss': {'state': 'live', 'received_ms': 60_000}}
+        # The fresh dashboard fix may arrive before its matching BLE batch.
+        export.lag(snapshot)
+        self.assertEqual(export.max_lag[2], 0)
+        # A real pending fix is too old if the following fix has already arrived.
+        snapshot['gnss']['received_ms'] = 66_000
+        with self.assertRaises(AssertionError):
+            export.lag(snapshot)
+        export.latest[2] = (2, 60_000)
+        export.lag(snapshot)
 
 
 if __name__ == '__main__':

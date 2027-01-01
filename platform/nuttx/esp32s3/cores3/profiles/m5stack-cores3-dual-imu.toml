@@ -1,6 +1,6 @@
 # CoreS3 with M135, both CPUs, PSRAM, display and concurrent BLE/Wi-Fi.
 extends = "m5stack-cores3-gnss"
-overlays = ["dual-imu-battery.overlay.toml"]
+overlays = ["dual-imu-battery.overlay.toml", "tracker-network-resources.overlay.toml"]
 cpus = 2
 iram-layout = "platform/nuttx/esp32s3/linker/esp32s3-navigation-numerics.ld"
 hal = { wifi = "nuttx", display = "nuttx", touch = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx", battery = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx", console = "nuttx", syslog = "nuttx", time = "nuttx" }
@@ -173,14 +173,12 @@ SCHED_LPWORKSTACKSIZE = 4096
 IOB_NBUFFERS = 40
 IOB_BUFSIZE = 400
 IOB_NCHAINS = 32
-NET_TCP_PREALLOC_CONNS = 4
 # Let the shared BLE/TLS task enqueue TCP writes without waiting for ACKs.
 NET_TCP_WRITE_BUFFERS = true
 NET_TCP_NWRBCHAINS = 8
 NET_TCP_ALLOC_WRBCHAINS = 0
 NET_SEND_BUFSIZE = 4096
 NET_MAX_SEND_BUFSIZE = 4096
-NET_UDP_PREALLOC_CONNS = 4
 ESPRESSIF_WIFI_STATIC_RX_BUFFER_NUM = 4
 ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM = 8
 ESPRESSIF_WIFI_DYNAMIC_TX_BUFFER_NUM = 8
@@ -196,7 +194,6 @@ NETUTILS_DHCPC_BOOTP_FLAGS = "0x8000"
 BLUETOOTH_MAX_CONN = 1
 BLUETOOTH_MAXSCANDATA = 64
 BLUETOOTH_MAXSCANRESULT = 32
-PREALLOC_MQ_MSGS = 32
 
 # Clear inherited settings that do not apply to this product.
 DEBUG_ASSERTIONS = "default"

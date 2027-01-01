@@ -619,11 +619,12 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/target/qemu-venv/bin:$PATH"
           python3 tools/prepare-sensor-playback.py --source target/playback-source \
             --window 1330 1570 --output target/tracker-fusion-input/outage.bin
-          cargo nxrs build motion_tracker-esp32s3_qemu_tracker_coexist \
+          EXTRALINKCMDS='--wrap=sched_note_heap_request' cargo nxrs build motion_tracker-esp32s3_qemu_tracker_diagnostics \
             --overlay target/tracker-fusion-input/outage.toml \
             --overlay tests/profiles/motion-tracker-probe.overlay.toml \
             --target-c-source tests/nuttx-std/tracker-sim/devices.c \
             --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
+            --target-c-source tests/nuttx-std/tracker-sim/heap_requests.c \
             --out target/tracker-fusion-sim 2>&1 | tee target/tracker-fusion-build.log
           python3 tests/nuttx-std/tracker-sim/check_windowed_stack.py target/tracker-fusion-sim/nuttx/nuttx
           target/tracker-peer/bin/python -m unittest discover -s tests/nuttx-std/tracker-sim -p test_fusion_coexist.py
@@ -632,7 +633,7 @@ jobs:
             --recording target/tracker-fusion-input/outage.bin \
             --qemu target/tracker-qemu/qemu-system-xtensa --qemu-data target/tracker-qemu \
             --network-qemu target/tracker-qemu/qemu-system-xtensa \
-            --timeout 360 --log target/tracker-fusion-sim/coexist.log
+            --allocation-check --timeout 360 --log target/tracker-fusion-sim/coexist.log
       - name: Verify cellular GNSS aiding and cached prediction with BLE and collector TLS
         shell: bash
         run: |
