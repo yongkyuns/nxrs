@@ -407,6 +407,8 @@ class FirmwareFrontendTests(unittest.TestCase):
                 # The Pico 2 W LED is on the CYW43439 radio, so native board
                 # bring-up deliberately retains the Wi-Fi binding.
                 expected["pico2w-blinky"] = {"led": "nuttx", "timer": "nuttx", "wifi": "nuttx"}
+                expected["m5stack-cams3-5mp"] = expected["esp32s3-camera-stream-startup"]
+                expected["cams3-5mp-capture"] = expected["esp32s3-camera"]
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
                 self.assertNotIn("hal-features", data)
@@ -755,6 +757,26 @@ class FirmwareFrontendTests(unittest.TestCase):
         for feature in ('ESP32S3_SPIRAM_USER_HEAP', 'MM_KERNEL_HEAP', 'SCHED_LPWORK'):
             self.assert_native(config, 'CONFIG_' + feature + '=y')
 
+    def test_cams3_capture_and_product_share_sensor_wiring(self):
+        capture = PLATFORM_CONFIG.resolve("cams3-5mp-capture")
+        product = PLATFORM_CONFIG.resolve("m5stack-cams3-5mp")
+        capture_config = native_settings(capture)
+        product_config = native_settings(product)
+        for key, value in capture_config.items():
+            if key.startswith(("ESP32S3_CAM_", "ESP32S3_I2C0_", "ESP32S3_DEVKIT_RUST_CAMERA_SENSOR", "ESP32S3_DEVKIT_CAMERA_RESET_PIN")):
+                self.assertEqual(product_config.get(key), value)
+        for config in (capture_config, product_config):
+            self.assert_native(config, "ESP32S3_DEVKIT_RUST_CAMERA_SENSOR=y")
+            self.assert_native(config, "ESP32S3_CAM_VSYNC_PIN=42")
+            self.assert_native(config, "ESP32S3_CAM_VSYNC_FRAME_HIGH=y")
+            self.assert_native(config, "ESP32S3_CAM_HREF_PIN=18")
+            self.assertNotEqual(config.get("VIDEO_OV3660"), "y")
+            self.assertNotEqual(config.get("ESP32S3_DEVKIT_FREENOVE_CAMERA"), "y")
+        self.assertEqual(capture["camera"]["sensor"], "mega,py260")
+        self.assertEqual(product["camera"]["sensor"], capture["camera"]["sensor"])
+        self.assertNotIn("boot", capture["hal"])
+        self.assertEqual(product["hal"]["boot"], "nuttx")
+
     def test_stream_profile_preserves_camera_wiring_and_enables_only_station_radio(self):
         base = PLATFORM_CONFIG.resolve('esp32s3-camera')
         data = tomllib.loads((WROOM / 'esp32s3-camera-stream.toml').read_text())
@@ -791,7 +813,7 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(apps, sorted(FIRMWARE_APPS))
 
         platforms = self.cargo_firmware("--list-platforms").stdout.splitlines()
-        self.assertEqual(platforms, ["cores3", "linux", "macos", "nrf52840", "nrf5340", "pico2w", "web", "windows", "wroom"])
+        self.assertEqual(platforms, ["cams3", "cores3", "linux", "macos", "nrf52840", "nrf5340", "pico2w", "web", "windows", "wroom"])
         self.assertEqual(sorted(path.parent.name for path in PLATFORMS.glob("**/profile.toml")), platforms)
 
     def test_pico_radio_profile_excludes_gpio25_led_and_boot_credentials(self):

@@ -210,6 +210,13 @@
           ],
           "type": "string"
         },
+        "sensor": {
+          "description": "Compatible ID of a Rust camera sensor registered by the BSP. Capture controller and pins are selected by native board configuration.",
+          "enum": [
+            "mega,py260"
+          ],
+          "type": "string"
+        },
         "width": {
           "default": 320,
           "description": "Image width in pixels (even).",

@@ -305,3 +305,19 @@ fixture is not a Wi-Fi stream. See [streaming qualification](../../tests/nuttx-s
 for the separate portable MJPEG composition and measured device results.
 Native fault-injection tests cover capture-start failure ownership, queue
 rollback and safe retry; ordinary streaming does not exercise every error path.
+
+
+### Native sensor and capture selection
+
+A native camera profile can use an existing NuttX sensor implementation or
+select a Rust sensor with `camera.sensor`. The Rust sensor's bindings declare
+its control protocol; the device catalogue selects the driver and the shared
+NuttX adapter registers it with V4L2. The board profile separately configures
+the native capture controller and electrical wiring. Apps always open the
+configured camera through the same HAL.
+
+For example, the CamS3-5MP profile composes the DVP capture overlay with the
+PY260 sensor overlay. A different MCU needs a compatible native capture
+driver and board wiring; the sensor protocol is reusable. The current PY260
+driver qualifies 320 × 240 JPEG. The RP2350 needs a physical camera capture
+provider before that sensor can run on it.

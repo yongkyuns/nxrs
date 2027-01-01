@@ -19,6 +19,9 @@ static void clock_systime_timespec(struct timespec *ts)
 #define ESP32S3_CAM_DMA_BUFLEN 4096
 #define ESP32S3_CAM_RAW_NODE 3840
 #define ESP32S3_PERIPH_DMA_IN_CH0 66
+#define ESP32S3_DMA_CTRL_OWN (1u << 31)
+#define ESP32S3_DMA_CTRL_BUFLEN_S 0
+#define ESP32S3_DMA_CTRL_BUFLEN_V 4095
 #define ESP32S3_DMA_CTRL_DATALEN_S 0
 #define ESP32S3_DMA_CTRL_DATALEN_V 4095
 #define IMGDATA_PIX_FMT_JPEG 1
@@ -49,7 +52,7 @@ struct hw_s {
 struct esp32s3_cam_s {
   struct imgdata_s data;
   struct hw_s *hw;
-  bool irq_registered, vsync_irq_registered, gpio_vsync;
+  bool irq_registered, vsync_irq_registered, gpio_vsync, jpeg_eof;
   bool capturing, stop_pending;
   int cpuint, dma_channel, lock;
   int dma_irq_cpu, copy_channel, copy_irq_cpu;
@@ -317,6 +320,25 @@ int main(int argc, char **argv)
       rise_on_start = vsync_high = false;
       cam_gpio_interrupt(&p);
       assert(enables == 2 && p.vsync_cnt == 1 && matrix_calls == 0);
+      break;
+    case 14: /* A physical JPEG boundary alone cannot publish a partial DMA node. */
+      park = DMA_INLINK_PARK_CH0;
+      p.gpio_vsync = true;
+      p.pixfmt = IMGDATA_PIX_FMT_JPEG;
+      stop_from_callback = true;
+      cam_gpio_interrupt(&p);
+      assert(callbacks == 0 && p.vsync_cnt == 2);
+      cam_gpio_interrupt(&p);
+      assert(callbacks == 1 && last_error == EIO && !p.capturing);
+      break;
+    case 15: /* If DMA completes first, the physical JPEG boundary releases it. */
+      park = DMA_INLINK_PARK_CH0;
+      p.gpio_vsync = true;
+      p.pixfmt = IMGDATA_PIX_FMT_JPEG;
+      p.jpeg_eof = true;
+      stop_from_callback = true;
+      cam_gpio_interrupt(&p);
+      assert(callbacks == 1 && last_error == 0 && !p.capturing);
       break;
 #endif
     default: return 2;

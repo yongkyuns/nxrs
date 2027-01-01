@@ -19,6 +19,7 @@ members = [
     "driver/feetech",
     "driver/i2c",
     "driver/ili9342c",
+    "driver/py260",
     "driver/spi",
     "driver/gpio",
     "driver/pwm",

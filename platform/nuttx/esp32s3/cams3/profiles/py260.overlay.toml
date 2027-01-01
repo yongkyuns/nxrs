@@ -1,0 +1,11 @@
+# PY260 SCCB sensor and board reset wiring.
+[camera]
+sensor = "mega,py260"
+
+[kconfig.values]
+ESP32S3_DEVKIT_CAMERA_RESET_PIN = 21
+ESP32S3_I2C0_SDAPIN = 17
+ESP32S3_I2C0_SCLPIN = 41
+
+ESP32S3_CAM_XCLK_FREQUENCY = 20000000
+ESP32S3_CAM_VSYNC_FRAME_HIGH = true

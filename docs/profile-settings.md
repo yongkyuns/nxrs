@@ -39,6 +39,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 | `camera.height` | integer. Minimum 16. Maximum 480. Default 240 | Image height in pixels. |
 | `camera.jpeg-buffer-bytes` | integer. Minimum 1024. Maximum 614400 | Maximum encoded-frame bytes. Defaults to width × height × 2. |
 | `camera.jpeg-encoding` | string. Allowed native, software, software-vector | JPEG encoding implementation. |
+| `camera.sensor` | string. Allowed mega,py260 | Compatible ID of a Rust camera sensor registered by the BSP. Capture controller and pins are selected by native board configuration. |
 | `camera.width` | integer. Minimum 16. Maximum 640. Multiple of 2. Default 320 | Image width in pixels (even). |
 | `cargo` | object | Additive ordinary Cargo feature requests. |
 | `cargo.default-features` | boolean | Enable application default Cargo features. |
@@ -193,6 +194,7 @@ Use `cargo nxrs profile discover --platform cores3` for board and device options
 These top-level fields are admitted by an overlay, subject to the merge and ownership rules in the guide. Removal lists name inherited IDs.
 
 - `aliases` — Logical capability names to device IDs. A bare capability selects the primary device.
+- `camera` — Camera endpoint and bounded media resources.
 - `cargo` — Additive ordinary Cargo feature requests.
 - `console` — Console endpoint.
 - `devices` — Product-defined physical device IDs. Each device claims its endpoint once.
@@ -206,12 +208,13 @@ These top-level fields are admitted by an overlay, subject to the merge and owne
 
 ## Driver bindings
 
-The selected product catalogue determines the available drivers. The SDK catalogue declares the following combinations. Frequencies are in Hz and UART speeds are in bits per second.
+The selected product catalogue determines the available drivers. The SDK catalogue declares the following combinations. Select native Rust camera sensors with `camera.sensor`; other device bindings use `devices.*.compatible`. Frequencies are in Hz and UART speeds are in bits per second.
 
 | Capability | Compatible | Bus | Addresses / modes | Speeds | IRQ wake |
 | --- | --- | --- | --- | --- | --- |
 | battery | `nordic,npm1300` | i2c | 0x6b | 100000, 400000 | false |
 | battery | `x-powers,axp2101-fuel-gauge` | i2c | 0x34 | 100000, 400000 | false |
+| camera | `mega,py260` | i2c | 0x1f | 100000 | false |
 | gnss | `u-blox,neo-m9n` | uart |  | 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600 |  |
 | imu | `bosch,bmi270` | i2c | 0x68, 0x69 | 100000, 400000 | true |
 | imu | `bosch,bmi270` | spi | 0, 3 | 1000000, 4000000, 8000000 | true |

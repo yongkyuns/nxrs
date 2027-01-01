@@ -221,7 +221,9 @@
       "0258-serial-rx-notify-only-with-buffered-data.patch",
       "0259-bluetooth-suggest-le-data-length.patch",
       "0260-pico2w-wireless-userled.patch",
-      "0261-signal-synchronize-thread-notification.patch"
+      "0261-signal-synchronize-thread-notification.patch",
+      "0262-esp32s3-cams3-camera.patch",
+      "0263-esp32s3-camera-active-high-jpeg.patch"
     ]
   },
   "mcuboot": {

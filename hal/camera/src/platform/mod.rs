@@ -17,3 +17,6 @@ pub(super) use selected::open;
 
 #[cfg(feature = "software-jpeg")]
 pub(crate) use selected::JpegOperations;
+
+#[cfg(all(platform = "nuttx", feature = "native-sensor"))]
+pub(crate) use selected::sensor;

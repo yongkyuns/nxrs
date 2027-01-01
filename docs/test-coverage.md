@@ -49,6 +49,7 @@ points. The workflow files are the authority for job triggers and exact commands
 | `max86141` | Portable: optical protocol. SIM: PPG FIFO/IRQ and activity history | Optical signal and power |
 | `npm1300` | Portable: charger status and bus errors. Nordic: wearable power path | Cell presence, charging and brownout |
 | `peripheral` | Portable: shared synchronous contracts; QEMU/SIM: real consumers | Inherits the individual device test scope |
+| `py260` | Portable: sensor identification, format and quality control, and session ownership | CamS3-5MP capture and physical sensor timing |
 | `pwm` | Controller: configure and stop. SIM: real ioctl and duty values | Frequency, duty and physical feedback |
 | `sim7080` | Portable: modem protocol. QEMU: modem/UART PPP loss and recovery | Active SIM, carrier, RF and power peaks |
 | `spi` | Portable: transaction, ABI and cleanup. QEMU and Nordic: device transfers | DMA timing, electrical setup and shared bus load |

@@ -34,7 +34,7 @@ reason = "NuttX synchronous SPI sequence layout and ioctl; Rust owns configurati
 [[bridge]]
 path = "driver/i2c/src/platform/nuttx/ffi/i2c.c"
 kind = "abi"
-reason = "Constructs target I2C transfer ioctl/messages for borrowed Rust buffers. The Rust bus adapter owns the descriptor and transaction validation; chip drivers own sensor protocol."
+reason = "Constructs target I2C transfer messages for the device ioctl or BSP-owned native controller. Rust validates transactions; chip drivers own sensor protocol."
 
 [[bridge]]
 path = "hal/gnss/src/platform/nuttx/ffi/serial.c"
@@ -320,3 +320,8 @@ reason = "Fixed-size ESP32-S3 vector dot product and signed quantization instruc
 path = "hal/camera/src/platform/nuttx/ffi/chips/unbound/vector.c"
 kind = "abi"
 reason = "No vector instructions on other NuttX chips."
+
+[[bridge]]
+path = "hal/camera/src/platform/nuttx/ffi/sensor.c"
+kind = "abi"
+reason = "Common NuttX imgsensor callback and native format translation for Rust sensor drivers."

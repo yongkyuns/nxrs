@@ -29,6 +29,48 @@ impl Selection {
         json!({"status":"resolved","packages":self.packages,"package_features":self.features,"model_features":self.model_features,"driver_features":self.driver_features,"capability_features":self.capability_features,"diagnostic_features":self.diagnostic_features})
     }
 
+    /// Symbols consumed by the final native link, after Rust's relocatable
+    /// link has discarded unused sections. Only selected native resources
+    /// may declare roots; the profile never contains linker syntax.
+    pub fn native_link_roots(&self) -> Result<BTreeSet<String>> {
+        let mut roots = BTreeSet::new();
+        for (package, directory, features) in self.path_packages() {
+            let manifest = nxrs_build_support::profile::manifest(&directory.join("Cargo.toml"))?;
+            let metadata = &manifest["package"]["metadata"]["nxrs"];
+            let Some(declared) = metadata.get("native-link-roots") else {
+                continue;
+            };
+            let declarations = if let Some(table) = declared.as_object() {
+                if !metadata["device-capabilities"].is_array() {
+                    return Err(format!("{package}: feature-selected roots require a device catalogue"));
+                }
+                if table.keys().any(|feature| manifest["features"].get(feature).is_none()) {
+                    return Err(format!("{package}: native link roots name an undeclared feature"));
+                }
+                table.iter().filter(|(feature, _)| features.contains(*feature))
+                    .map(|(_, roots)| roots).collect::<Vec<_>>()
+            } else {
+                if metadata["kind"] != "native-resource" {
+                    return Err(format!("{package}: native-link-roots requires a native resource"));
+                }
+                vec![declared]
+            };
+            for symbol in declarations.into_iter().map(|roots| {
+                roots.as_array().ok_or_else(|| "native-link-roots must be an array".to_owned())
+            }).collect::<Result<Vec<_>>>()?.into_iter().flatten() {
+                let symbol = symbol.as_str().ok_or("native link root must be a symbol")?;
+                let mut characters = symbol.bytes();
+                if !characters.next().is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
+                    || !characters.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                {
+                    return Err(format!("{package}: invalid native link root {symbol:?}"));
+                }
+                roots.insert(symbol.to_owned());
+            }
+        }
+        Ok(roots)
+    }
+
     pub fn path_packages(&self) -> impl Iterator<Item = (&str, &Path, &BTreeSet<String>)> {
         self.features.iter().filter_map(|(identity, features)| {
             Some((identity.as_str(), local_source(identity)?, features))
@@ -116,7 +158,7 @@ pub fn resolve(build: &mut Command, profile: &Profile) -> Result<Selection> {
     let mut capability_features = resolve_capability_features(&mut trial, profile, &mut graph)?;
     capability_features.extend(resolve_camera_encoding(&mut trial, profile, &mut graph)?);
     let mut driver_features = Vec::new();
-    if composed {
+    if composed || !profile.driver_features("camera")?.is_empty() {
         for (capability, catalogue) in profile.catalogs().packages() {
             if profile.binding(capability) != "nuttx" {
                 continue;
@@ -128,6 +170,9 @@ pub fn resolve(build: &mut Command, profile: &Profile) -> Result<Selection> {
                     .filter(|(_, p)| p.consumes(catalogue))
                     .collect();
                 if packages.is_empty() {
+                    if capability == "camera" {
+                        return Err("native Rust sensor registration requires the camera device catalogue".into());
+                    }
                     continue;
                 }
                 if packages.len() != 1 {
@@ -727,4 +772,56 @@ fn parse_tree(text: &str) -> Result<Graph> {
         return Err("Cargo did not select an application dependency graph".into());
     }
     Ok(graph)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::TempDir;
+
+    #[test]
+    fn native_link_roots_are_selected_and_validated() {
+        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+        let manifest = temp.0.join("Cargo.toml");
+        let mut selection = Selection {
+            packages: vec![],
+            features: BTreeMap::new(),
+            model_features: vec![],
+            driver_features: vec![],
+            capability_features: vec![],
+            diagnostic_features: vec![],
+        };
+        assert!(selection.native_link_roots().unwrap().is_empty());
+        let identity = format!("resource v0.1.0 ({})", temp.0.display());
+        selection.features.insert(identity, BTreeSet::new());
+        let write = |kind: &str, symbols: &str| {
+            std::fs::write(
+                &manifest,
+                format!("[package]\nname = \"resource\"\n[package.metadata.nxrs]\nkind = \"{kind}\"\nnative-link-roots = [{symbols}]\n"),
+            ).unwrap();
+        };
+        write("native-resource", "\"sensor_init\", \"sensor_init\", \"sensor_stop\"");
+        assert_eq!(
+            selection.native_link_roots().unwrap(),
+            BTreeSet::from(["sensor_init".to_owned(), "sensor_stop".to_owned()]),
+        );
+        write("native-resource", "\"-invalid\"");
+        assert!(selection.native_link_roots().is_err());
+        write("hal", "\"sensor_init\"");
+        assert!(selection.native_link_roots().is_err());
+        std::fs::write(&manifest, r#"
+[package]
+name = "resource"
+[features]
+camera-sensor = []
+[package.metadata.nxrs]
+device-capabilities = ["camera"]
+native-link-roots = { camera-sensor = ["camera_init"] }
+"#).unwrap();
+        assert!(selection.native_link_roots().unwrap().is_empty());
+        selection.features.values_mut().next().unwrap().insert("camera-sensor".into());
+        assert_eq!(selection.native_link_roots().unwrap(), BTreeSet::from(["camera_init".to_owned()]));
+
+    }
 }

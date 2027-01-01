@@ -1449,6 +1449,21 @@ fn build_or_prepare(
         cargo.env_remove("NUTTX_STD_MACHO_LINK");
     }
     let selection = crate::cargo_graph::resolve(&mut cargo, p)?;
+    let native_link_roots = selection.native_link_roots()?;
+    if !native_link_roots.is_empty() {
+        if tools.sim {
+            return Err("native resource link roots require an ELF target".into());
+        }
+        let mut flags = cargo.get_envs().find_map(|(name, value)| {
+            if name == "CARGO_ENCODED_RUSTFLAGS" { value.map(|flags| flags.to_os_string()) } else { None }
+        }).ok_or("missing native Rust flags")?;
+        for symbol in &native_link_roots {
+            flags.push("\x1f-Clink-arg=-u\x1f-Clink-arg=");
+            flags.push(symbol);
+        }
+        cargo.env("CARGO_ENCODED_RUSTFLAGS", flags);
+    }
+    deployment["native-link-roots"] = json!(native_link_roots);
     math.validate_packages(&selection.packages)?;
     deployment["configuration"] = json!(
         build::configure_preparation(&mut cargo, &out, p, &selection, target, "nuttx")?

@@ -5,6 +5,10 @@ confirmation and OTA policy. Its entry and lifecycle use portable service and HA
 console access, scheduling and device admission stay below the HAL boundary.
 Target configuration and generic entry wiring belong to `platform/`.
 
+The M5Stack Unit CamS3-5MP uses the `m5stack-cams3-5mp` profile and
+the [PY260 sensor driver](../../driver/py260/README.md). The application
+uses the same camera HAL and services on both ESP32-S3 camera boards.
+
 Build through `cargo nxrs build home_cam-freenove_wroom`; supply
 operator signing inputs as described in [signed updates](../../docs/firmware-updates.md).
 Saved records are loaded before network bring-up. USB opens only for missing

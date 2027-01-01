@@ -1,0 +1,183 @@
+Subject: [PATCH] esp32s3: wait for DMA EOF on active-high JPEG capture
+
+Active-high sensors need capture armed during vertical blanking. Wait for
+both the physical falling edge and DMA EOF before parsing JPEG bytes, and
+restore the GPIO edge setting on reopen.
+
+diff --git a/arch/xtensa/src/esp32s3/esp32s3_cam.c b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+--- a/arch/xtensa/src/esp32s3/esp32s3_cam.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_cam.c
+@@ -125,6 +125,7 @@
+   bool irq_registered;           /* Static peripheral IRQ */
+   bool vsync_irq_registered;     /* Static physical GPIO edge callback */
+   bool gpio_vsync;               /* Frame-edge source for current capture */
++  bool jpeg_eof;                 /* DMA committed the final JPEG node */
+   int32_t dma_channel;
+   int dma_irq_cpu;                /* Owner of the raw EOF interrupt */
+   uint32_t raw_eof_bytes;         /* 0 selects ordinary VSYNC completion */
+@@ -360,6 +361,7 @@
+       return ret;
+     }
+ 
++  priv->jpeg_eof = false;
+   cam_ll_set_recv_data_bytelen(priv->hw,
+     priv->raw_eof_bytes ? priv->raw_eof_bytes - 1 :
+                           ESP32S3_CAM_DMA_BUFLEN - 1);
+@@ -401,8 +403,23 @@
+       if (esp_gpioread(CONFIG_ESP32S3_CAM_VSYNC_PIN) ||
+           esp_gpioread(CONFIG_ESP32S3_CAM_HREF_PIN))
+         {
+           ret = cam_stop_dma(priv);
+           priv->vsync_cnt = 0;
++          if (ret == OK && priv->pixfmt == IMGDATA_PIX_FMT_JPEG)
++            {
++              struct esp32s3_dmadesc_s *desc;
++
++              /* A late arm may have written a node. Restore the RX
++               * chain before retrying without a replacement buffer.
++               */
++
++              for (desc = priv->dmadesc; desc != NULL; desc = desc->next)
++                {
++                  desc->ctrl = ESP32S3_DMA_CTRL_OWN |
++                    (desc->ctrl & (ESP32S3_DMA_CTRL_BUFLEN_V <<
++                                   ESP32S3_DMA_CTRL_BUFLEN_S));
++                }
++            }
+         }
+ 
+       return ret;
+@@ -555,7 +572,8 @@
+ 
+   if (priv->pixfmt == IMGDATA_PIX_FMT_JPEG)
+     {
+-      received = received <= priv->fb_size ?
++      received = (!priv->gpio_vsync || priv->jpeg_eof) &&
++                 received <= priv->fb_size ?
+         cam_jpeg_length(priv->fb, received) : 0;
+       priv->cb(received != 0 ? 0 : EIO, received,
+                &ts, priv->cb_arg);
+@@ -817,8 +835,43 @@
+           esp32s3_dma_clear_interrupt(priv->dma_channel, false,
+                                       DMA_IN_SUC_EOF_CH0_INT_CLR_M);
+ 
+-          if (priv->capturing && priv->cb && priv->vsync_cnt != 0 &&
+-              priv->raw_eof_bytes != 0)
++          if (priv->capturing && priv->cb && priv->gpio_vsync &&
++              priv->pixfmt == IMGDATA_PIX_FMT_JPEG && priv->vsync_cnt != 0)
++            {
++              uintptr_t begin = (uintptr_t)priv->dmadesc;
++              uintptr_t end = (uintptr_t)&priv->dmadesc[ESP32S3_CAM_DMADESC_NUM];
++
++              /* A physical frame edge alone does not prove that DMA has
++               * written the final partial node. Both events are required,
++               * in either interrupt order, before publishing JPEG data.
++               */
++
++              if (last >= begin && last < end &&
++                  (last - begin) % sizeof(*priv->dmadesc) == 0)
++                {
++                  struct esp32s3_dmadesc_s *desc =
++                    (struct esp32s3_dmadesc_s *)last;
++                  uintptr_t buffer = (uintptr_t)desc->pbuf;
++                  uintptr_t frame = (uintptr_t)priv->fb;
++                  uint32_t ctrl = *(volatile uint32_t *)&desc->ctrl;
++
++                  if (buffer >= frame && buffer - frame < priv->fb_size &&
++                      (ctrl & (ESP32S3_DMA_CTRL_EOF |
++                               ESP32S3_DMA_CTRL_ERREOF)) ==
++                        ESP32S3_DMA_CTRL_EOF &&
++                      ((ctrl >> ESP32S3_DMA_CTRL_DATALEN_S) &
++                       ESP32S3_DMA_CTRL_DATALEN_V) != 0)
++                    {
++                      priv->jpeg_eof = true;
++                      if (priv->vsync_cnt >= 2)
++                        {
++                          ret = cam_complete_frame(priv, true);
++                        }
++                    }
++                }
++            }
++          else if (priv->capturing && priv->cb && priv->vsync_cnt != 0 &&
++                   priv->raw_eof_bytes != 0)
+             {
+               if (priv->staged && !priv->rx_done)
+                 {
+@@ -915,7 +968,16 @@
+             }
+           else
+             {
+-              ret = cam_complete_frame(priv, true);
++              /* For active-high JPEG, allow the DMA EOF to arrive after
++               * this GPIO edge. A second missed EOF retires the buffer
++               * as an error and starts a new frame during blanking.
++               */
++
++              if (priv->pixfmt != IMGDATA_PIX_FMT_JPEG ||
++                  !priv->gpio_vsync || priv->jpeg_eof || priv->vsync_cnt >= 3)
++                {
++                  ret = cam_complete_frame(priv, true);
++                }
+             }
+         }
+     }
+@@ -1671,13 +1733,16 @@
+ 
+   gpio_vsync = priv->staging != NULL &&
+                priv->pixfmt != IMGDATA_PIX_FMT_JPEG;
++#ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
++  gpio_vsync |= priv->pixfmt == IMGDATA_PIX_FMT_JPEG;
++#endif
+ 
+   /* The GPIO callback belongs to the static camera instance, just like
+    * its LCD_CAM callback. Install it in task context once; mask the pin
+    * between sessions and never free a callback while it may be running.
+    */
+ 
+-  if (gpio_vsync && !priv->vsync_irq_registered)
++  if (gpio_vsync)
+     {
+       /* Set the SDK's edge-clear policy as well as the pin's edge type.
+        * The static callback needs no separately allocated adapter. */
+@@ -1687,23 +1752,34 @@
+ #else
+       const gpio_int_type_t edge = GPIO_INTR_POSEDGE;
+ #endif
+-      if (gpio_set_intr_type(CONFIG_ESP32S3_CAM_VSYNC_PIN, edge) != ESP_OK ||
+-          gpio_isr_handler_add(CONFIG_ESP32S3_CAM_VSYNC_PIN,
+-                               cam_gpio_interrupt, priv) != ESP_OK)
++      /* Initialization can reconfigure the pin on reopen. Restore the
++       * correct edge even when its permanent callback already exists.
++       */
++
++      if (gpio_set_intr_type(CONFIG_ESP32S3_CAM_VSYNC_PIN, edge) != ESP_OK)
+         {
+           return -EIO;
+         }
+ 
+-      priv->vsync_irq_registered = true;
++      if (!priv->vsync_irq_registered)
++        {
++          if (gpio_isr_handler_add(CONFIG_ESP32S3_CAM_VSYNC_PIN,
++                                   cam_gpio_interrupt, priv) != ESP_OK)
++            {
++              return -EIO;
++            }
++
++          priv->vsync_irq_registered = true;
++        }
+       if (gpio_intr_disable(CONFIG_ESP32S3_CAM_VSYNC_PIN) != ESP_OK)
+         {
+           return -EIO;
+         }
+     }
+ 
+-  /* Allocate the raw completion route in task context, only for
+-   * raw capture into internal DMA storage. The device interrupt remains masked
+-   * until the next frame has been armed.
++  /* Allocate the DMA completion route in task context, for
++   * raw capture and GPIO-synchronized JPEG. The device interrupt remains
++   * masked until the next frame has been armed.
+    */
+ 
+   if (priv->raw_eof_bytes != 0 || gpio_vsync)

@@ -30,3 +30,6 @@ unsafe extern "C" {
 
 #[cfg(feature = "vector-jpeg")]
 pub(super) mod vector;
+
+#[cfg(feature = "native-sensor")]
+pub(super) mod sensor;
