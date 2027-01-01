@@ -6,34 +6,27 @@ and timer slots only after their existing asynchronous lifetime ends.
 
 --- a/components/wpa_supplicant/port/include/os.h
 +++ b/components/wpa_supplicant/port/include/os.h
-@@ -224,6 +224,32 @@
+@@ -224,6 +224,25 @@
  
  #ifdef __NuttX__
  
-+#if defined(CONFIG_ESP32S3_RADIO_BUFFER_POOLS) && defined(CONFIG_ESPRESSIF_WIFI)
++/* Select the allocation family together. An SDK-provided override must
++ * never receive a pointer into the radio's fixed storage.
++ */
++#if defined(CONFIG_ESP32S3_RADIO_BUFFER_POOLS) && defined(CONFIG_ESPRESSIF_WIFI) && \
++    !defined(os_malloc) && !defined(os_realloc) && !defined(os_zalloc) && \
++    !defined(os_calloc) && !defined(os_free) && !defined(os_strdup)
 +void *esp32s3_wpa_malloc(size_t size);
 +void *esp32s3_wpa_calloc(size_t n, size_t size);
 +void *esp32s3_wpa_realloc(void *ptr, size_t size);
 +void esp32s3_wpa_free(void *ptr);
 +char *esp32s3_wpa_strdup(const char *str);
-+#ifndef os_malloc
 +#define os_malloc(s) esp32s3_wpa_malloc(s)
-+#endif
-+#ifndef os_realloc
 +#define os_realloc(p, s) esp32s3_wpa_realloc(p, s)
-+#endif
-+#ifndef os_zalloc
 +#define os_zalloc(s) esp32s3_wpa_calloc(1, s)
-+#endif
-+#ifndef os_calloc
 +#define os_calloc(n, s) esp32s3_wpa_calloc(n, s)
-+#endif
-+#ifndef os_free
 +#define os_free(p) esp32s3_wpa_free(p)
-+#endif
-+#ifndef os_strdup
 +#define os_strdup(s) esp32s3_wpa_strdup(s)
-+#endif
 +#endif
 +
  #ifndef os_malloc

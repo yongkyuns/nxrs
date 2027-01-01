@@ -11,6 +11,29 @@ PATCH = ROOT / "upstream/nuttx/patches/0268-esp32s3-reuse-radio-buffers.patch"
 
 
 class RadioPoolTests(unittest.TestCase):
+    def test_wpa_allocator_family_is_selected_together(self):
+        patch = ROOT / "upstream/esp-hal-3rdparty/patches/0013-wpa-association-object-pools.patch"
+        header = patch.read_text().split("--- a/nuttx/src/esp_event.c", 1)[0]
+        selection = "\n".join(
+            line[1:] for line in header.splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        )
+        allocators = ("os_malloc", "os_realloc", "os_zalloc",
+                      "os_calloc", "os_free", "os_strdup")
+        compiler = [os.environ.get("CC", "cc"), "-E", "-dM", "-x", "c",
+                    "-DCONFIG_ESP32S3_RADIO_BUFFER_POOLS=1",
+                    "-DCONFIG_ESPRESSIF_WIFI=1"]
+        default = subprocess.run(compiler + ["-"], input=selection, text=True,
+                                 check=True, capture_output=True).stdout
+        for name in allocators:
+            self.assertIn(f"#define {name}(", default)
+        for override in allocators:
+            with self.subTest(override=override):
+                custom = subprocess.run(compiler + [f"-D{override}=custom", "-"],
+                                        input=selection, text=True, check=True,
+                                        capture_output=True).stdout
+                self.assertNotIn("esp32s3_wpa_", custom)
+
     def test_exhaustion_reuse_alignment_and_concurrent_ownership(self):
         with tempfile.TemporaryDirectory(prefix="nxrs-radio-pool-") as directory:
             folder = Path(directory)
