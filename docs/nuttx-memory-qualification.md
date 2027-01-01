@@ -213,50 +213,66 @@ Separate heap events retain native operation observations and used-byte samples.
 
 ### CoreS3 radio allocation budgets
 
-The dual-IMU CoreS3 profile selects `ESP32S3_RADIO_BUFFER_POOLS` to reuse
-internal SRAM for frequently allocated native Wi-Fi and Bluetooth objects.
-Wi-Fi coexistence IPC and timer messages, power-management frames, received
-frames and Bluetooth controller packets are independent of application TLS
-storage. The WPA2 crypto contexts use separate slots which are cleared on
-release. Allocations outside these size classes and pool exhaustion use the
-ordinary vendor allocation path, preserving native capacity and error behavior.
-Only selected radio adapters reserve slots; no additional task is required.
+The dual-IMU CoreS3 profile selects `ESP32S3_RADIO_BUFFER_POOLS` and reserves
+one DHCP client through `NETUTILS_DHCPC_PREALLOC_CLIENTS`. A shared fixed-slot
+primitive provides aligned native storage, bounded acquisition and release,
+and diagnostic occupancy counters. Each existing owner controls its slots.
+Wi-Fi reuses message, management, receive and WPA association buffers. The
+crypto allocator clears key workspace on release. ESP event and timer
+objects return to their own pools after the existing asynchronous dispatch
+and deletion paths complete. DHCP retains its ordinary socket lifetime
+and returns its client-state slot on open failure or close.
 
-The following measurements use the normal tracker with recorded sensor input,
-two cores, PSRAM, display, native BLE and three WPA2 disconnect/reconnects with
-DHCP. Native allocator requests were counted over the same 20–200 second
-window. An independent Mac BLE peer verified the Protobuf sequence at full rate.
+The matched physical test runs the normal Motion Tracker pipeline with
+recorded sensor input, both cores, PSRAM, display, native BLE and three
+WPA2 reconnects with DHCP. Native allocator requests are counted between
+20 and 200 seconds, after startup. An independent Mac BLE peer verifies
+the full-rate Protobuf sequences.
 
-| Native radio owner | Before | With fixed slots |
+| Native radio owner | Previous pools | Association and DHCP pools |
 | --- | ---: | ---: |
-| Wi-Fi tasks | 7,517 | 94 |
-| Bluetooth controller | 6,295 | 0 |
-| ESP timer | 3,499 | 0 |
+| Wi-Fi tasks | 93 | 0 |
+| Bluetooth controller | 0 | 0 |
+| ESP timer | 0 | 0 |
 
-The remaining Wi-Fi requests occur during association and DHCP, including
-management frames, WPA key installation, temporary timers and DHCP state. The
-tracker communications, acquisition and fusion workers made no shared heap
-requests in the measurement window. All three reconnects passed; each IMU
-exported at 99.5 Hz with contiguous sequences, with zero fusion resets. The
-minimum observed free kernel heap at the two live snapshots was 80,376 bytes.
+The Wi-Fi startup still constructs interrupt handlers, station state and the
+PSA key-slot workspace. These one-time allocations are reused through
+reconnects. During the measured window the acquisition, fusion and tracker
+communications workers also made zero shared heap requests. All 2,302
+requests in the live measurement came from the diagnostic fixture. The
+final shutdown recorded one additional Wi-Fi request. The peer received
+19,404 samples from each IMU (99.5 Hz) and 273 GNSS samples over 195 seconds
+with zero sequence gaps and zero fusion continuity resets.
 
 | Pool | Reserved slots × bytes | Peak occupied slots |
 | --- | ---: | ---: |
-| Wi-Fi timer and coexistence messages | 8 × 32 | 5 |
-| Small Wi-Fi management frames | 6 × 128 | 4 |
+| Wi-Fi messages | 9 × 32 | 7 |
+| Wi-Fi management frames | 9 × 128 | 7 |
+| Wi-Fi association objects | 9 × 512 | 7 |
 | Wi-Fi receive buffers | 8 × 1,712 | 6 |
-| WPA small crypto objects | 8 × 32 | 1 |
-| WPA cipher contexts | 4 × 288 | 2 |
-| Bluetooth controller packets | 20 × 256 | 15 |
+| WPA small crypto objects | 2 × 32 | 1 |
+| WPA cipher contexts | 3 × 288 | 2 |
+| Bluetooth controller packets | 20 × 256 | 14 |
+| ESP events | 4 × 64 | 1 |
+| ESP timers | 25 × 32 | 20 |
+| DHCP client state | 1 × 608 | 1 |
 
-All six pools had zero exhaustion events through startup, export, the three reconnects and app teardown.
-The diagnostic image reserves 21,248 bytes of slot storage plus metadata and
-alignment. Its matched build increased static internal RAM by 21,560 bytes;
-some previously live kernel allocations now occupy these slots. The matched
-ordinary CoreS3 Stamp CatM build added 21,488 bytes of static RAM and 1,328
-bytes of linked loadable flash. These results qualify the measured workload. Out-of-class requests and an exhausted pool
-still enter the shared allocator. They require separate admission and overload
-qualification before a whole-radio zero-allocation guarantee can be made.
+The station owner serializes DHCP clients, so one state slot covers its
+lifetime. The receive pool retains the driver's configured dynamic
+receive-buffer count. The remaining pools have at least 20% spare slots
+at the measured peak. All ten pools had zero exhaustion events through
+startup, export, reconnect and teardown. The initial sizing trial and
+smaller final reservation both passed the same reconnect test.
+
+The final slot storage uses 27,456 bytes, 6,208 bytes more than the previous
+pools. In the matched diagnostic build internal static RAM grew by
+6,448 bytes including metadata and alignment. Free internal kernel heap
+was 74,400 bytes at 20 seconds, 78,760 bytes at 200 seconds and 80,936 bytes
+after teardown. The ordinary allocation path
+is retained for out-of-class requests and pool exhaustion. The measurements
+qualify this workload, and diagnostic misses or unexpected requests expose
+a capacity regression. The ordinary CoreS3 Stamp CatM firmware also builds
+with both reservation settings, two cores and diagnostics disabled.
 
 ### Capture a measured window
 

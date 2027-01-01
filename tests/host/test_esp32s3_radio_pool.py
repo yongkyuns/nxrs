@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-HEADER = "arch/xtensa/src/esp32s3/esp32s3_radio_pool.h"
+HEADER = "include/nuttx/mm/fixed_pool.h"
 PATCH = ROOT / "upstream/nuttx/patches/0267-esp32s3-reuse-radio-buffers.patch"
 
 
@@ -37,65 +37,65 @@ static inline void spin_unlock_irqrestore(spinlock_t *lock, int flags) {
             fixture = folder / "test.c"
             fixture.write_text('''#include <string.h>
 #include <pthread.h>
-#include "arch/xtensa/src/esp32s3/esp32s3_radio_pool.h"
-RADIO_POOL_DEFINE(pool, 4, 32);
-RADIO_POOL_DEFINE(full, 32, 16);
+#include "include/nuttx/mm/fixed_pool.h"
+FIXED_POOL_DEFINE(pool, 4, 32);
+FIXED_POOL_DEFINE(full, 32, 16);
 static void *worker(void *arg) {
     (void)arg;
     for (unsigned i = 0; i < 2000; i++) {
-        void *p = radio_pool_alloc(&pool, 24);
+        void *p = fixed_pool_alloc(&pool, 24);
         if (p == NULL) continue;
         memset(p, i & 255, 24);
-        assert(radio_pool_size(&pool, p) == 24);
+        assert(fixed_pool_size(&pool, p) == 24);
         assert(((unsigned char *)p)[23] == (i & 255));
-        assert(radio_pool_free(&pool, p));
+        assert(fixed_pool_free(&pool, p));
     }
     return NULL;
 }
 int main(int argc, char **argv) {
     if (argc == 2) {
-        unsigned char *ptr = radio_pool_alloc(&pool, 12);
+        unsigned char *ptr = fixed_pool_alloc(&pool, 12);
         assert(ptr);
         if (argv[1][0] == 'd') {
-            assert(radio_pool_free(&pool, ptr));
-            radio_pool_free(&pool, ptr);
+            assert(fixed_pool_free(&pool, ptr));
+            fixed_pool_free(&pool, ptr);
         } else {
-            radio_pool_free(&pool, ptr + 1);
+            fixed_pool_free(&pool, ptr + 1);
         }
         return 1;
     }
     void *all[32];
     for (unsigned i = 0; i < 32; i++) {
-        all[i] = radio_pool_alloc(&full, 16);
+        all[i] = fixed_pool_alloc(&full, 16);
         assert(all[i]);
     }
-    assert(radio_pool_alloc(&full, 16) == NULL);
-    for (unsigned i = 0; i < 32; i++) assert(radio_pool_free(&full, all[i]));
+    assert(fixed_pool_alloc(&full, 16) == NULL);
+    for (unsigned i = 0; i < 32; i++) assert(fixed_pool_free(&full, all[i]));
     void *slots[4];
     uint32_t stats[5];
     int outside = 0;
-    assert(!radio_pool_free(&pool, &outside));
-    assert(radio_pool_alloc(&pool, 0) == NULL);
-    assert(radio_pool_alloc(&pool, 33) == NULL);
+    assert(!fixed_pool_free(&pool, &outside));
+    assert(fixed_pool_alloc(&pool, 0) == NULL);
+    assert(fixed_pool_alloc(&pool, 33) == NULL);
     for (unsigned i = 0; i < 4; i++) {
-        slots[i] = radio_pool_alloc(&pool, i + 8);
+        slots[i] = fixed_pool_alloc(&pool, i + 8);
         assert(slots[i] && (uintptr_t)slots[i] % 16 == 0);
-        assert(radio_pool_size(&pool, slots[i]) == i + 8);
+        assert(fixed_pool_size(&pool, slots[i]) == i + 8);
         memset(slots[i], i + 1, i + 8);
     }
-    assert(radio_pool_alloc(&pool, 8) == NULL);
-    radio_pool_stats(&pool, stats);
+    assert(fixed_pool_alloc(&pool, 8) == NULL);
+    fixed_pool_stats(&pool, stats);
     assert(stats[0] == 4 && stats[1] == 4 && stats[2] == 4 && stats[4] == 1);
-    assert(radio_pool_free(&pool, slots[1]));
-    assert(radio_pool_alloc(&pool, 24) == slots[1]);
+    assert(fixed_pool_free(&pool, slots[1]));
+    assert(fixed_pool_alloc(&pool, 24) == slots[1]);
     for (unsigned i = 0; i < 4; i++) {
         if (i != 1) assert(((unsigned char *)slots[i])[0] == i + 1);
-        assert(radio_pool_free(&pool, slots[i]));
+        assert(fixed_pool_free(&pool, slots[i]));
     }
     pthread_t workers[4];
     for (unsigned i = 0; i < 4; i++) assert(pthread_create(&workers[i], NULL, worker, NULL) == 0);
     for (unsigned i = 0; i < 4; i++) assert(pthread_join(workers[i], NULL) == 0);
-    radio_pool_stats(&pool, stats);
+    fixed_pool_stats(&pool, stats);
     assert(stats[1] == 0 && stats[2] == 4 && stats[3] >= 5);
     return 0;
 }
