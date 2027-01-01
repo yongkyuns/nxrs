@@ -751,7 +751,8 @@ int main(void)
 #define CAM_CLK_SRC_PLL240M 2
 #define PERIPH_LCD_CAM_MODULE 1
 #define ESP32S3_CAM_VSYNC_FILTER 4
-struct esp32s3_cam_s { void *hw; };
+struct camera_hw { struct { unsigned cam_update; } cam_ctrl; };
+struct esp32s3_cam_s { struct camera_hw *hw; };
 static int source, divisor;
 static void periph_module_enable(int peripheral) { assert(peripheral == 1); }
 static void cam_ll_select_clk_src(int group, int selected)
@@ -761,12 +762,14 @@ static void cam_ll_set_group_clock_coeff(int group, int n, int a, int b)
 static void cam_ll_enable_vsync_generate_eof(void *hw, bool enabled)
 { (void)hw; assert(enabled); }
 static void cam_ll_set_vsync_filter_thres(void *hw, int threshold)
-{ (void)hw; assert(threshold == 4); }
+{ assert(((struct camera_hw *)hw)->cam_ctrl.cam_update == 0); assert(threshold == 4); }
 """ + definitions + configure + """
 int main(void)
 {
-  struct esp32s3_cam_s camera = {0};
+  struct camera_hw hw = {0};
+  struct esp32s3_cam_s camera = { .hw = &hw };
   esp32s3_cam_enableclk(&camera);
+  assert(hw.cam_ctrl.cam_update == 1);
   assert(source == EXPECTED_SOURCE);
   assert(divisor >= 2 && divisor <= 255);
   assert(divisor * CONFIG_ESP32S3_CAM_XCLK_FREQUENCY == EXPECTED_HZ);
