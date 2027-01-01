@@ -235,23 +235,24 @@ No hardware protection setting or eFuse is changed.
 
 ### CoreS3 Wi-Fi qualification
 
-The normal signed CoreS3 camera image builds at 1,841,740 bytes with both
-cores and PSRAM. Reserving eight dynamic Wi-Fi RX buffers, as in the tracker,
-saves 41,136 bytes of static RAM and resolves the camera's internal SRAM link
-failure. The existing camera transmit pool is unchanged.
+The signed CoreS3 camera uses both cores and PSRAM. Eight dynamic Wi-Fi RX
+buffers, as in the tracker, save 41,136 bytes of static RAM and resolve the
+camera's internal SRAM link failure. The camera transmit pool is unchanged.
 
-The physical CoreS3 established WPA2 and completed mutual-TLS enrollment. Its
-native GC0308 camera registration returned `-EINVAL`, so the qualification used
-the existing processor-in-the-loop camera fixture with one recorded raw frame
-at 17 Hz. The camera application, detector, Wi-Fi, gateway, TLS update and
-MCUboot code were the production paths. Interrupting a 1,841,786-byte update
-at 16 KiB preserved confirmed version `1.0.0`. The first fully committed trial
-returned to the confirmed image without re-enrolling. Its exact reset cause
-was not captured. The second attempt, with continuous console monitoring,
-completed the trial, confirmed and rebooted, and resumed authenticated gateway
-video. A fresh version query returned `1.0.1`. Physical camera operation and
-sustained video throughput with the revised RX reservation need separate
-qualification.
+CoreS3 camera startup owns the three dedicated AXP2101 supplies, ALDO3 at
+3.3 V, BLDO1 at 2.8 V and BLDO2 at 1.5 V. The sensor stays in reset until the
+supplies and oscillator settle. The physical probe returned `-EIO` with these
+rails disabled and the expected GC0308 ID `0x9b` with all three enabled.
+The [CoreS3 schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1322/K128-V1B-sche.pdf)
+identifies the camera supply and reset wiring. Other PMIC outputs are preserved.
+
+On the physical camera's production path, WPA2 and mutual TLS connected to the
+gateway, which decoded 63 frames in five seconds. Interrupting the signed
+upload at 16 KiB preserved `1.0.0`. A complete update confirmed `1.0.1` and
+resumed video (60 decoded frames in five seconds). A reset before confirmation
+of the next trial selected MCUboot's reverse swap. Keep the USB diagnostics
+connected throughout a physical qualification: changing the USB serial reset
+lines during an unconfirmed trial can intentionally trigger rollback.
 
 ### Motion Tracker BLE delivery
 
@@ -300,10 +301,12 @@ at 16 KiB and a USB-triggered reset during a separate upload after 1.1 MB both
 preserved `1.0.0` and allowed reconnection. A separate USB-seeded signed trial
 was reset before confirmation; MCUboot performed the reverse swap, and flash
 verification matched the restored signed primary and its confirmation flag.
-The iPhone sender and version parser passed host tests and its app builds for
-iOS; the physical BLE qualification used the Mac peer because the iPhone was
-unavailable. The two-core unencrypted layout is a development qualification,
-with hardware secure boot and flash encryption outside this campaign.
+The iPhone uses the same receive, commit and confirmed-version exchange. Its
+Debug qualification driver can select a signed image, interrupt an upload and
+record live export after reconnection using the production client. See the
+[physical tracker test](../tests/nuttx-std/tracker-radio-replay/README.md#use-the-iphone-without-scanning).
+The two-core unencrypted layout is a development qualification, with hardware
+secure boot and flash encryption outside this campaign.
 
 ## Network enrollment and time
 

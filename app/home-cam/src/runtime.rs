@@ -185,25 +185,30 @@ fn run_camera_sessions(
 pub fn run<C: Camera>(
     mut open_camera: impl FnMut() -> Result<C, camera::DeviceError>,
 ) -> Result<(), Failure> {
-    // Adoption precedes storage, first-time input and network initialization.
-    let (mut trial, updates_available) = match watchdog::adopt() {
-        Ok(watchdog) => {
-            let boot = boot::open().map_err(|e| Failure::Boot("boot open", e))?;
-            let trial = home_cam::startup::Trial::begin(boot, watchdog)
-                .map_err(|e| Failure::Startup("startup", e))?;
-            (trial, true)
-        }
-        Err(watchdog::DeviceError::Unsupported) => match boot::open() {
-            Err(boot::DeviceError::Unsupported) => (None, false),
-            Err(e) => return Err(Failure::Boot("boot open", e)),
-            Ok(_) => {
-                return Err(Failure::Watchdog(
-                    "watchdog adopt",
-                    watchdog::DeviceError::Unsupported,
-                ));
+    // An unconfirmed image must inherit the boot deadline. A stable image
+    // releases it once, including when the app is started again on this boot.
+    use boot::Control;
+    let (mut trial, updates_available) = match boot::open() {
+        Ok(mut boot) => match boot.state().map_err(|e| Failure::Boot("boot state", e))? {
+            boot::State::Stable => {
+                watchdog::release_inherited()
+                    .map_err(|e| Failure::Watchdog("startup release", e))?;
+                (None, true)
             }
+            boot::State::Trial => {
+                let watchdog = watchdog::adopt().map_err(|e| Failure::Watchdog("watchdog adopt", e))?;
+                let trial = home_cam::startup::Trial::begin(boot, watchdog)
+                    .map_err(|e| Failure::Startup("startup", e))?;
+                (trial, true)
+            }
+            boot::State::Pending => return Err(Failure::Boot("boot state", boot::DeviceError::InvalidState)),
         },
-        Err(e) => return Err(Failure::Watchdog("watchdog adopt", e)),
+        Err(boot::DeviceError::Unsupported) => match watchdog::adopt() {
+            Err(watchdog::DeviceError::Unsupported) => (None, false),
+            Err(e) => return Err(Failure::Watchdog("watchdog adopt", e)),
+            Ok(_) => return Err(Failure::Boot("boot open", boot::DeviceError::Unsupported)),
+        },
+        Err(e) => return Err(Failure::Boot("boot open", e)),
     };
     let budget = detector::execution_budget();
     let mut store = Some(

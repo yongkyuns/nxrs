@@ -9,4 +9,4 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use selected::{adopt, arm};
+pub use selected::{adopt, arm, release_inherited};

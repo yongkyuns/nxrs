@@ -159,5 +159,17 @@ fn reset_deadline_is_exclusive_and_only_explicitly_cancelled() {
     owner.disarm().unwrap();
     assert_eq!(owner.feed(), Err(DeviceError::InvalidState));
     assert_eq!(FEEDS.load(Ordering::SeqCst), 1);
+    drop(owner);
+    // A second app lifetime must never stop an application watchdog, even
+    // when a previous failure deliberately left that timer armed.
+    FLAGS.store(3, Ordering::SeqCst);
+    provider::release_inherited_at(device).unwrap();
+    let count = STOPS.load(Ordering::SeqCst);
+    let mut owner = provider::arm_at(device, timeout).unwrap();
+    provider::release_inherited_at(device).unwrap();
+    assert_eq!(STOPS.load(Ordering::SeqCst), count);
+    assert_eq!(FLAGS.load(Ordering::SeqCst), 3);
+    owner.disarm().unwrap();
+    drop(owner);
     std::fs::remove_file(temporary).unwrap();
 }

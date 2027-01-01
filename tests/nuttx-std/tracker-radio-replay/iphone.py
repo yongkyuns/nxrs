@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
 import time
@@ -112,7 +113,19 @@ def main():
                         help="require a resumed recording followed by a saved disconnect")
     parser.add_argument("--minimum-imu-hz", type=float, default=0,
                         help="minimum received IMU samples per wall-clock second, per source")
+    parser.add_argument("--firmware", type=Path, help="signed image for the production iPhone FOTA sender")
+    parser.add_argument("--cancel-firmware-at", type=float, help="cancel at this fraction of the upload")
     args = parser.parse_args()
+    if args.cancel_firmware_at is not None and (args.firmware is None or not 0 < args.cancel_firmware_at < 1):
+        parser.error("--cancel-firmware-at needs an image and a fraction between zero and one")
+    expected_firmware = None
+    if args.firmware:
+        with args.firmware.open("rb") as image:
+            header = image.read(32)
+        if not 32 <= args.firmware.stat().st_size <= 2 * 1024 * 1024 or header[:4] != b"\x3d\xb8\xf3\x96":
+            parser.error("expected a bounded signed MCUboot image")
+        expected_firmware = ("Firmware upload cancelled" if args.cancel_firmware_at is not None else
+                             "Confirmed firmware version %d.%d.%d+%d" % struct.unpack_from("<BBHI", header, 20))
     if not 0 <= args.minimum_imu_hz <= 10000:
         parser.error("minimum IMU rate must be nonnegative and at most 10000 Hz")
     if not 5 <= args.seconds <= 600:
@@ -142,8 +155,13 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="nxrs-tracker-pair-") as work:
         request = Path(work) / "request.json"
-        request.write_text(json.dumps({"runID": run_id, "pairingKey": key, "durationSeconds": args.seconds}))
+        request.write_text(json.dumps({"runID": run_id, "pairingKey": key, "durationSeconds": args.seconds,
+                                       "firmwareUpdate": args.firmware is not None,
+                                       "cancelFirmwareAt": args.cancel_firmware_at}))
         try:
+            if args.firmware:
+                device("device", "copy", "to", *domain, "--source", str(args.firmware),
+                       "--destination", "Documents/tracker-qualification-firmware.bin")
             device("device", "copy", "to", *domain, "--source", str(request),
                    "--destination", request_path)
             device("device", "process", "launch", "--device", args.device, "--terminate-existing",
@@ -165,7 +183,7 @@ def main():
     pending_status = args.out / "phone-qualification.incoming.json"
     prior_state = None
     prior_status = None
-    deadline = time.monotonic() + args.seconds + 105
+    deadline = time.monotonic() + args.seconds + (1400 if args.firmware else 105)
     while time.monotonic() < deadline:
         try:
             pending_status.unlink(missing_ok=True)
@@ -187,6 +205,10 @@ def main():
             prior_state = state
             prior_status = status.get("status")
         if state == "saved":
+            if expected_firmware is not None and status.get("firmwareStatus") != expected_firmware:
+                raise RuntimeError("Firmware qualification did not report the expected outcome")
+            if expected_firmware:
+                print(expected_firmware, flush=True)
             archive = status["recording"]
             if Path(archive).name != archive or not archive.endswith(".ndjson"):
                 raise RuntimeError("Unexpected recording filename")
@@ -196,7 +218,7 @@ def main():
             if args.expect_recovery:
                 return 0 if verify_recovery(recording, status, args.minimum_imu_hz) else 1
             return 0 if verify_recording(recording, status, seconds=args.seconds, minimum_imu_hz=args.minimum_imu_hz) else 1
-        if state not in ("pairing", "retrying", "starting", "recording", "saving"):
+        if state not in ("pairing", "retrying", "updating", "resuming", "starting", "recording", "saving"):
             raise RuntimeError(f"iPhone qualification ended in state {state}")
         time.sleep(2)
     raise RuntimeError("iPhone qualification did not report a terminal result before its deadline")

@@ -31,4 +31,4 @@ pub trait RuntimeWatchdog: ArmedWatchdog {
 }
 
 mod platform;
-pub use platform::{adopt, arm};
+pub use platform::{adopt, arm, release_inherited};

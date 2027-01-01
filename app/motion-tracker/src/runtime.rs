@@ -407,10 +407,9 @@ pub(super) fn run(
     // their resources and confirm before releasing that deadline.
     let update = match boot::open() {
         Ok(mut boot) => {
-            let mut startup = watchdog::adopt().map_err(Error::WatchdogArm)?;
             match boot.state().map_err(Error::Boot)? {
                 boot::State::Stable => {
-                    startup.disarm().map_err(Error::WatchdogDisarm)?;
+                    watchdog::release_inherited().map_err(Error::WatchdogDisarm)?;
                     let mut configure = || -> Result<_, Error> {
                         Ok((
                             firmware_update::Upload::new(
@@ -431,6 +430,7 @@ pub(super) fn run(
                     }
                 }
                 boot::State::Trial => {
+                    let mut startup = watchdog::adopt().map_err(Error::WatchdogArm)?;
                     let mut quiescent = true;
                     track(
                         options,

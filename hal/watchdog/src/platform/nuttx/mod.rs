@@ -9,6 +9,7 @@ use std::time::Duration;
 mod ffi;
 
 static TAKEN: AtomicBool = AtomicBool::new(false);
+static INHERITED_RELEASED: AtomicBool = AtomicBool::new(false);
 struct Lease;
 impl Drop for Lease {
     fn drop(&mut self) {
@@ -29,6 +30,22 @@ struct Owner {
 /// active/reset flags establish adoption, not a software time-left estimate.
 pub fn adopt() -> Result<impl ArmedWatchdog, DeviceError> {
     adopt_at(configured_device("inherited")?)
+}
+
+/// A confirmed image releases the inherited deadline once per boot. Later
+/// application starts leave a running application watchdog alone.
+pub fn release_inherited() -> Result<(), DeviceError> {
+    release_inherited_at(configured_device("inherited")?)
+}
+
+pub(super) fn release_inherited_at(device: &Path) -> Result<(), DeviceError> {
+    if INHERITED_RELEASED.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    let mut owner = adopt_at(device)?;
+    owner.disarm()?;
+    INHERITED_RELEASED.store(true, Ordering::Release);
+    Ok(())
 }
 
 /// Start the configured runtime watchdog with a nonzero, whole-millisecond
