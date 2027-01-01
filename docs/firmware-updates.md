@@ -250,9 +250,11 @@ On the physical camera's production path, WPA2 and mutual TLS connected to the
 gateway, which decoded 63 frames in five seconds. Interrupting the signed
 upload at 16 KiB preserved `1.0.0`. A complete update confirmed `1.0.1` and
 resumed video (60 decoded frames in five seconds). A reset before confirmation
-of the next trial selected MCUboot's reverse swap. Keep the USB diagnostics
-connected throughout a physical qualification: changing the USB serial reset
-lines during an unconfirmed trial can intentionally trigger rollback.
+of the next trial selected MCUboot's reverse swap, restored `1.0.1` and resumed
+video (68 frames in five seconds). Closing the serial console during a further
+forward swap did not interrupt installation: `1.0.3` confirmed and video resumed.
+Keep the USB diagnostics connected throughout a physical qualification to capture
+reset causes and trial outcomes.
 
 ### Motion Tracker BLE delivery
 
@@ -294,17 +296,16 @@ commit, compares this version with the selected image, and reports whether the
 requested version is running. Give each release a distinct image version.
 Receipt, bootloader validation and confirmation remain separate milestones.
 
-On the two-core CoreS3 with PSRAM, the independent Mac BLE/TLS peer uploaded a
-1,577,611-byte signed tracker image in 99.75 seconds and read the confirmed
-version `1.0.1` after the trial and confirmed reboot. A deliberate disconnect
-at 16 KiB and a USB-triggered reset during a separate upload after 1.1 MB both
-preserved `1.0.0` and allowed reconnection. A separate USB-seeded signed trial
-was reset before confirmation; MCUboot performed the reverse swap, and flash
-verification matched the restored signed primary and its confirmation flag.
-The iPhone uses the same receive, commit and confirmed-version exchange. Its
-Debug qualification driver can select a signed image, interrupt an upload and
-record live export after reconnection using the production client. See the
-[physical tracker test](../tests/nuttx-std/tracker-radio-replay/README.md#use-the-iphone-without-scanning).
+On the two-core CoreS3 with PSRAM, the physical iPhone Debug app cancelled a
+firmware upload at 2% and resumed full-rate export. Its subsequent complete
+signed-image upload confirmed `1.0.1`. The phone's twenty-second post-update
+recording contained 2,030 onboard IMU, 2,011 module IMU and 40 GNSS samples,
+with consecutive sequences and zero missed samples. The phone automatically
+reconnected across both trial and confirmed reboots. A separate USB-seeded
+signed trial was reset before confirmation. MCUboot reversed the swap and flash
+verification matched the restored signed primary and confirmation flag.
+The [physical tracker test](../tests/nuttx-std/tracker-radio-replay/README.md#use-the-iphone-without-scanning)
+uses the production client for both cancellation and complete upload.
 The two-core unencrypted layout is a development qualification, with hardware
 secure boot and flash encryption outside this campaign.
 

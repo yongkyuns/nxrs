@@ -11,9 +11,10 @@ import time
 import uuid
 
 
-def verify_recording(path, status, *, seconds=0, minimum_imu_hz=0):
+def verify_recording(path, status, *, seconds=0, minimum_imu_hz=0, allow_prior_interruptions=False):
     """Check the saved stream independently of the presentation counters."""
-    if (not status.get("complete") or status.get("interruptions") != 0
+    if (not status.get("complete")
+            or (not allow_prior_interruptions and status.get("interruptions") != 0)
             or len(status.get("streams", ())) != 3
             or any(stream.get("missed") != 0 or not stream.get("received")
                    for stream in status["streams"])):
@@ -25,7 +26,7 @@ def verify_recording(path, status, *, seconds=0, minimum_imu_hz=0):
     with path.open() as recording:
         for line in recording:
             row = json.loads(line)
-            if complete:
+            if complete or row.get("type") in ("interruption", "resume"):
                 return False
             if row.get("type") == "end":
                 if row.get("complete") is not True:
@@ -35,6 +36,8 @@ def verify_recording(path, status, *, seconds=0, minimum_imu_hz=0):
             source = (row.get("type"), row.get("source"))
             if source not in expected:
                 continue
+            if row.get("missed_before", 0):
+                return False
             sequence = row["sequence"]
             if source in previous and ((sequence - previous[source]) & 0xffffffff) != 1:
                 return False
@@ -217,7 +220,9 @@ def main():
             print(f"iPhone recording retrieved, complete={status.get('complete')}", flush=True)
             if args.expect_recovery:
                 return 0 if verify_recovery(recording, status, args.minimum_imu_hz) else 1
-            return 0 if verify_recording(recording, status, seconds=args.seconds, minimum_imu_hz=args.minimum_imu_hz) else 1
+            return 0 if verify_recording(recording, status, seconds=args.seconds,
+                                         minimum_imu_hz=args.minimum_imu_hz,
+                                         allow_prior_interruptions=args.firmware is not None) else 1
         if state not in ("pairing", "retrying", "updating", "resuming", "starting", "recording", "saving"):
             raise RuntimeError(f"iPhone qualification ended in state {state}")
         time.sleep(2)
