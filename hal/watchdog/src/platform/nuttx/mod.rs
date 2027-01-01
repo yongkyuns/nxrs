@@ -35,7 +35,10 @@ pub fn adopt() -> Result<impl ArmedWatchdog, DeviceError> {
 /// timeout accepted by the device. An already-running timer is left alone.
 /// If start succeeds and verification fails, the timer may still reset the system.
 pub fn arm(timeout: Duration) -> Result<impl RuntimeWatchdog, DeviceError> {
-    arm_at(configured_device("runtime")?, timeout)
+    // A bootloader-owned timer may be reused after it was explicitly
+    // disarmed. Owner::open verifies inactivity and exclusive admission.
+    let mode = option_env!("WATCHDOG_MODE").ok_or(DeviceError::Unsupported)?;
+    arm_at(configured_device(mode)?, timeout)
 }
 
 fn configured_device(mode: &str) -> Result<&'static Path, DeviceError> {

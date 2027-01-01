@@ -4,8 +4,15 @@
 #![forbid(unsafe_code)]
 use std::io::{self, Read, Write};
 
+mod upload;
+pub use upload::Upload;
+
 /// Firmware upload request magic bytes.
 pub const REQUEST: &[u8; 4] = b"NXU1";
+/// Request the current confirmed image version over the authenticated transport.
+pub const INFO_REQUEST: &[u8; 4] = b"NXI1";
+/// Version response followed by the eight-byte MCUboot version field.
+pub const INFO: &[u8; 4] = b"NXVS";
 /// Receiver ready acknowledgement.
 pub const READY: &[u8; 4] = b"NXRD";
 /// Receiver confirmation that the image bytes were received.
@@ -63,6 +70,41 @@ fn write<W: Write>(
         }
     }
     Ok(())
+}
+
+/// Read the initial operation of an exclusive update session in bounded turns.
+pub fn request<T: Read>(
+    io: &mut T,
+    mut check: impl FnMut(&mut T) -> io::Result<()>,
+) -> io::Result<[u8; 4]> {
+    let mut command = [0; 4];
+    read(io, &mut command, &mut check)?;
+    Ok(command)
+}
+
+/// Report the already observed confirmed version. The check owns cancellation
+/// and a deadline; the reply does not mutate flash or boot state.
+pub fn send_version<T: Write>(
+    io: &mut T,
+    version: [u8; 8],
+    mut check: impl FnMut(&mut T) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut response = [0; 12];
+    response[..4].copy_from_slice(INFO);
+    response[4..].copy_from_slice(&version);
+    write(io, &response, &mut check)?;
+    loop {
+        check(io)?;
+        match io.flush() {
+            Ok(()) => return Ok(()),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 fn begin<T: Read + Write>(

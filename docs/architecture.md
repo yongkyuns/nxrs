@@ -338,7 +338,7 @@ The following existing owners cover common reusable behavior. Check their contra
 | [Health](../service/health/README.md) | Wearable activity, pulse and temperature processing, freshness and coordinated source retirement. |
 | [UI](../service/ui/README.md) | Synchronous rendering, text, gestures and bounded chart mechanics. The application supplies page layout and actions. |
 | [Map](../shared/map/README.md) | Tile protocol, viewport calculation and bounded cache. Network and display policy belong to callers. |
-| [Enrollment](../shared/enrollment/src/lib.rs) and [firmware update](../shared/firmware-update/src/lib.rs) | Shared commissioning and bounded transport protocols. Admissions, deployment policy and trial health belong to the application and its peer. |
+| [Enrollment](../shared/enrollment/src/lib.rs) and [firmware update](../shared/firmware-update/src/lib.rs) | Shared commissioning and bounded firmware transfer, exclusive upload admission and joined handoff. Device staging belongs to the boot HAL; deployment policy and trial health belong to the application and its peer. |
 
 <span id="sensor-and-diagnostic-telemetry"></span>
 

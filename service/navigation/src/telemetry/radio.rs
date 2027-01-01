@@ -9,7 +9,7 @@ use ::telemetry::publication::Publisher;
 use connectivity::ble::{
     listen,
     relay::{self, RelayStream},
-    BleServices, BleView, Listener, Pairing, PairingError, Wake,
+    Bearer, BleServices, BleView, Listener, Pairing, PairingError, Wake,
 };
 use logging::wire::Encoding as LogEncoding;
 use maps::wire::{Key, Receiver, Response};
@@ -153,9 +153,9 @@ impl Export {
         )
     }
 
-    fn read_request(&mut self, stream: &mut impl Read) -> io::Result<()> {
+    fn read_request(&mut self, stream: &mut impl Read, command: Option<u8>) -> io::Result<bool> {
         if self.requested() {
-            return Ok(());
+            return Ok(false);
         }
         match stream.read(&mut self.request[self.request_len..]) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
@@ -169,6 +169,9 @@ impl Export {
                     // Optional diagnostics and position updates leave the
                     // selected sensor-batch wire version unchanged.
                     let request = self.request[REQUEST_LEN - 1];
+                    if command == Some(request) {
+                        return Ok(true);
+                    }
                     if matches!(
                         request & !REQUEST_FLAGS,
                         PROTOBUF_LOGS | PROTOBUF_LOGS_WITH_RELAY
@@ -219,7 +222,7 @@ impl Export {
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => return Err(error),
         }
-        Ok(())
+        Ok(false)
     }
 
     fn start(&mut self, capture: &mut Capture, now: Instant) -> io::Result<bool> {
@@ -405,6 +408,11 @@ impl<'a, L: Listener> Output<'a, L> {
             drained: false,
         })
     }
+    /// Retire the BLE resource before a caller enters hardware maintenance.
+    pub fn shutdown(&mut self, deadline: Instant) -> Result<(), PairingError> {
+        self.pairing.shutdown(deadline).map_err(PairingError::Ble)
+    }
+
     /// Current BLE pairing/connection state for presentation. A disconnected
     /// previously paired session remains Paired and can accept another peer.
     pub fn view(&self) -> BleView {
@@ -576,19 +584,47 @@ impl<'a, L: Listener> Output<'a, L> {
         wanted: Option<Key>,
         position: impl FnMut() -> Option<Position>,
     ) -> Option<Response> {
+        self.service_with_command(capture, now, wanted, position, None, |_, _, _| {
+            Err(io::ErrorKind::Unsupported.into())
+        })
+    }
+
+    /// Admit an application-selected initial command on a new authenticated
+    /// notification stream. It runs exclusively before sensor export starts.
+    /// The command owner supplies the blocking/deadline policy and the stream
+    /// is retired when it returns. Other request versions remain unchanged.
+    #[inline(never)]
+    pub fn service_with_command(
+        &mut self,
+        capture: &mut Capture,
+        now: Instant,
+        wanted: Option<Key>,
+        position: impl FnMut() -> Option<Position>,
+        command: Option<u8>,
+        handle: impl FnOnce(
+            &mut tls::Connection<'a, Bearer<L::Transport>>,
+            Instant,
+            &mut dyn FnMut() -> io::Result<()>,
+        ) -> io::Result<()>,
+    ) -> Option<Response> {
         self.tile.retain(wanted);
         if let Some(last) = self.last_export_service.as_mut() {
             self.max_service_gap = self.max_service_gap.max(now.duration_since(*last));
             *last = now;
         }
-        let error = match self.poll(capture, now, wanted, position) {
+        let error = match self.poll(capture, now, wanted, position, command, handle) {
             Ok(response) if !self.pairing.expire(Instant::now().max(now)) => return response,
             Ok(_) => io::ErrorKind::TimedOut.into(),
             Err(error) => error,
         };
+        log::warn!("{} BLE session ended: {error}", self.product);
+        self.retire_peer(capture);
+        None
+    }
+
+    fn retire_peer(&mut self, capture: &mut Capture) {
         self.pairing.retire();
         let high_water = capture.finish();
-        log::warn!("{} BLE session ended: {error}", self.product);
         if self.last_export_service.take().is_some() {
             log::info!(
                 "{} BLE export: high_water={high_water} samples max_service_gap={} us capacity={} samples",
@@ -603,7 +639,6 @@ impl<'a, L: Listener> Output<'a, L> {
         self.export = Export::default();
         self.drained = false;
         self.publication = Publisher::default();
-        None
     }
 
     fn poll(
@@ -612,6 +647,12 @@ impl<'a, L: Listener> Output<'a, L> {
         now: Instant,
         wanted: Option<Key>,
         mut position: impl FnMut() -> Option<Position>,
+        command: Option<u8>,
+        handle: impl FnOnce(
+            &mut tls::Connection<'a, Bearer<L::Transport>>,
+            Instant,
+            &mut dyn FnMut() -> io::Result<()>,
+        ) -> io::Result<()>,
     ) -> io::Result<Option<Response>> {
         let mut response = None;
         self.pairing.poll(now)?;
@@ -619,16 +660,31 @@ impl<'a, L: Listener> Output<'a, L> {
         self.export
             .adapt(capture, self.pairing.notification_payload_capacity(), now);
         let expires = self.pairing.expires();
-        if let Some(conn) = self.pairing.connection_mut() {
+        if let Some((conn, listener)) = self.pairing.connection_and_listener_mut() {
             // A dashboard would reset the client's retry budget before export fails.
-            if notifications && capture.failed() {
+            if notifications && capture.failed() && (command.is_none() || self.export.requested()) {
                 return Err(io::ErrorKind::NotConnected.into());
             }
-            if notifications && !self.export.requested() && self.publication.is_idle() {
-                self.export.read_request(&mut Receive {
-                    connection: conn,
-                    defer_empty_input: true,
+            if notifications
+                && !self.export.requested()
+                && self.publication.is_idle()
+                && self.export.read_request(
+                    &mut Receive {
+                        connection: conn,
+                        defer_empty_input: true,
+                    },
+                    command,
+                )?
+            {
+                handle(conn, expires, &mut || {
+                    listener.take_ready();
+                    listener.service()
                 })?;
+                self.retire_peer(capture);
+                return Ok(None);
+            }
+            if notifications && self.export.requested() && capture.failed() {
+                return Err(io::ErrorKind::NotConnected.into());
             }
             if notifications && self.export.start(capture, now)? {
                 self.last_export_service = Some(now);
@@ -851,12 +907,27 @@ mod tests {
     use std::collections::VecDeque;
 
     #[test]
+    fn product_command_is_admitted_only_on_the_selected_initial_request() {
+        let mut export = Export::default();
+        assert!(!export.read_request(&mut b"NX".as_slice(), Some(9)).unwrap());
+        assert!(export
+            .read_request(&mut b"RS\x09".as_slice(), Some(9))
+            .unwrap());
+        assert!(export.version.is_none());
+        assert!(!export.pending_start);
+        let mut legacy = Export::default();
+        assert!(legacy
+            .read_request(&mut b"NXRS\x09".as_slice(), None)
+            .is_err());
+    }
+
+    #[test]
     fn temperature_negotiation_requires_timed_export() {
         for request in [3, 4, 5, 6] {
             let mut export = Export::default();
             let mut bytes = *b"NXRS\0";
             bytes[4] = request | TEMPERATURE_REQUEST_FLAG;
-            export.read_request(&mut bytes.as_slice()).unwrap();
+            export.read_request(&mut bytes.as_slice(), None).unwrap();
             assert!(export.temperatures);
             assert_eq!(
                 export.version,
@@ -873,7 +944,7 @@ mod tests {
             bytes[4] = request | TEMPERATURE_REQUEST_FLAG;
             assert_eq!(
                 export
-                    .read_request(&mut bytes.as_slice())
+                    .read_request(&mut bytes.as_slice(), None)
                     .unwrap_err()
                     .kind(),
                 io::ErrorKind::InvalidData
@@ -896,7 +967,7 @@ mod tests {
                 let mut bytes = *b"NXRS\0";
                 bytes[4] = request | if opt_in { SYSLOG_REQUEST } else { 0 };
                 let mut source = bytes.as_slice();
-                export.read_request(&mut source).unwrap();
+                export.read_request(&mut source, None).unwrap();
                 assert_eq!(export.version, Some(version));
                 assert_eq!(export.syslog, opt_in.then_some(LogEncoding::Json));
                 assert_eq!(
@@ -913,7 +984,7 @@ mod tests {
             bytes[4] = version;
             assert_eq!(
                 export
-                    .read_request(&mut bytes.as_slice())
+                    .read_request(&mut bytes.as_slice(), None)
                     .unwrap_err()
                     .kind(),
                 io::ErrorKind::InvalidData
@@ -932,7 +1003,7 @@ mod tests {
                 b'S',
                 base | SYSLOG_REQUEST | POSITION_REQUEST_FLAG | TEMPERATURE_REQUEST_FLAG,
             ];
-            export.read_request(&mut request.as_slice()).unwrap();
+            export.read_request(&mut request.as_slice(), None).unwrap();
             assert_eq!(export.version, Some(Version::Protobuf));
             assert_eq!(export.syslog, Some(LogEncoding::Protobuf));
             assert_eq!(export.relay_requested(), base == PROTOBUF_LOGS_WITH_RELAY);
@@ -946,7 +1017,7 @@ mod tests {
             let mut export = Export::default();
             let mut bytes = *b"NXRS\0";
             bytes[4] = request;
-            export.read_request(&mut bytes.as_slice()).unwrap();
+            export.read_request(&mut bytes.as_slice(), None).unwrap();
             assert_eq!(export.version, Some(Version::Gnss));
             assert_eq!(export.relay_requested(), request & !REQUEST_FLAGS == 4);
             assert_eq!(
@@ -959,7 +1030,7 @@ mod tests {
         let mut export = Export::default();
         assert_eq!(
             export
-                .read_request(&mut b"NXRS\x21".as_slice())
+                .read_request(&mut b"NXRS\x21".as_slice(), None)
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::InvalidData
@@ -1089,7 +1160,7 @@ mod tests {
 
     fn request(export: &mut Export, peer: &mut Peer) {
         for _ in 0..REQUEST_LEN {
-            export.read_request(peer).unwrap();
+            export.read_request(peer, None).unwrap();
         }
         assert!(export.requested());
     }
@@ -1366,10 +1437,10 @@ mod tests {
             let mut export = Export::default();
             let mut peer = Peer::request(version);
             for _ in 0..REQUEST_LEN - 1 {
-                export.read_request(&mut peer).unwrap();
+                export.read_request(&mut peer, None).unwrap();
                 assert!(!export.start(&mut capture, now).unwrap());
             }
-            export.read_request(&mut peer).unwrap();
+            export.read_request(&mut peer, None).unwrap();
             assert!(export.start(&mut capture, now).unwrap());
             assert!(!export.start(&mut capture, now).unwrap());
             for sequence in 0..15 {
@@ -1553,7 +1624,7 @@ mod tests {
             let mut export = Export::default();
             let mut input = invalid;
             assert_eq!(
-                export.read_request(&mut input).unwrap_err().kind(),
+                export.read_request(&mut input, None).unwrap_err().kind(),
                 io::ErrorKind::InvalidData
             );
         }

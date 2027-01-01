@@ -2,7 +2,7 @@
 
 A signed update must be authenticated, staged without damaging the active image, tried under a startup deadline, and confirmed only after health checks pass. MCUboot owns authentication and recovery; the Rust boot HAL owns staging/lifecycle access; the application decides when it is healthy enough to confirm.
 
-This reference covers the WROOM camera integration and its recorded checks. It separates the update contract from the individual hardware trials.
+This reference covers the common update contract, the Home Cam network integration and the Motion Tracker BLE integration. Hardware qualification is recorded separately for each profile.
 
 | Task | Read |
 | --- | --- |
@@ -66,6 +66,25 @@ formats differ. Factory preparation also requires a matching class. Older,
 classless images need a newly signed matching factory/candidate set before using
 this loader. Keep signing authorities separate where products have different
 trust requirements.
+
+
+### Motion Tracker on CoreS3
+
+Build the signed tracker with the same signing inputs and toolchain:
+
+```sh
+cargo nxrs build motion_tracker-m5stack_cores3_tracker_fota
+```
+
+The signed profile uses the normal two-core tracker composition, separate 2 MiB
+image slots, a 256 KiB swap region and its own authenticated image class.
+The loader and initial confirmed slot must be installed together over USB once.
+The existing unsigned tracker profile remains available for development. A
+migration from its different flash layout requires backing up the existing
+settings and pairing again; subsequent FOTA preserves the signed layout's
+settings partition. Use development signing keys and the explicitly unprotected
+credential store only on qualification devices. Production key custody and
+hardware protection require their own provisioning and qualification.
 
 MCUboot compares the candidate's signed security counter with the active image's
 counter before a trial swap. With a readable active counter, missing or lower
@@ -213,6 +232,78 @@ the receiver sends `NXRD` and its maximum length. The sender sends the image
 length, bytes and `DONE`. The receiver acknowledges with `NXOK`, then the
 sender sends `CMIT`.
 No hardware protection setting or eFuse is changed.
+
+### CoreS3 Wi-Fi qualification
+
+The normal signed CoreS3 camera image builds at 1,841,740 bytes with both
+cores and PSRAM. Reserving eight dynamic Wi-Fi RX buffers, as in the tracker,
+saves 41,136 bytes of static RAM and resolves the camera's internal SRAM link
+failure. The existing camera transmit pool is unchanged.
+
+The physical CoreS3 established WPA2 and completed mutual-TLS enrollment. Its
+native GC0308 camera registration returned `-EINVAL`, so the qualification used
+the existing processor-in-the-loop camera fixture with one recorded raw frame
+at 17 Hz. The camera application, detector, Wi-Fi, gateway, TLS update and
+MCUboot code were the production paths. Interrupting a 1,841,786-byte update
+at 16 KiB preserved confirmed version `1.0.0`. The first fully committed trial
+returned to the confirmed image without re-enrolling. Its exact reset cause
+was not captured. The second attempt, with continuous console monitoring,
+completed the trial, confirmed and rebooted, and resumed authenticated gateway
+video. A fresh version query returned `1.0.1`. Physical camera operation and
+sustained video throughput with the revised RX reservation need separate
+qualification.
+
+### Motion Tracker BLE delivery
+
+The iPhone opens a new authenticated notification-capable BLE stream and
+selects the exclusive firmware operation with `NXRS` followed by byte `9`.
+The following `NXU1` exchange is the same bounded transfer used by Home Cam.
+The existing communications worker serves the upload before subscribing to
+sensor export. The phone chooses a local signed image using **Firmware update**,
+shows progress, and can cancel until commit. An interrupted request releases
+its single exact-length PSRAM image; later uploads start at offset zero. The
+ordinary live acquisition and dashboard remain available while receiving.
+Other work on the communications owner waits during this explicit maintenance
+exchange. No additional worker or retained multi-megabyte buffer is created
+in ordinary operation. The transfer has a 900-second deadline and a 15-second
+no-progress limit. The BLE pairing lifetime also bounds admission.
+
+Both apps share `firmware_update::Upload` for exclusive admission, bounded
+RAM reception and the joined image handoff. `boot::Control::stage_trial`
+performs the verified inactive-slot write and trial admission. After commit,
+the tracker joins acquisition, display input, logging, navigation and its
+communications owner, verifies native BLE retirement, then quiesces Wi-Fi for
+flash maintenance and reboots. A failed or interrupted upload before commit
+leaves the confirmed slot unchanged. An uncertain maintenance failure retains
+or expires the watchdog so the device restarts; the bootloader governs recovery.
+
+The signed tracker adopts the startup watchdog and allows an unconfirmed trial
+only after five seconds of healthy live IMU input, GNSS receiver progress,
+zero acquisition drops and BLE readiness. The HAL detects silent GNSS input;
+no-fix operation is allowed with fresh satellite reports. The owner joins
+resources before confirming and reboots into the stable image. On stable boot,
+the inherited watchdog is disarmed and its device is reused by the ordinary
+runtime watchdog policy. A failed trial leaves the inherited watchdog armed.
+
+`NXI1` queries the active confirmed version over an authenticated update
+session. Home Cam accepts that operation over its gateway TLS connection;
+Motion Tracker starts its BLE selector first. `NXVS` returns the eight-byte
+MCUboot version from the confirmed image header. The phone reconnects after
+commit, compares this version with the selected image, and reports whether the
+requested version is running. Give each release a distinct image version.
+Receipt, bootloader validation and confirmation remain separate milestones.
+
+On the two-core CoreS3 with PSRAM, the independent Mac BLE/TLS peer uploaded a
+1,577,611-byte signed tracker image in 99.75 seconds and read the confirmed
+version `1.0.1` after the trial and confirmed reboot. A deliberate disconnect
+at 16 KiB and a USB-triggered reset during a separate upload after 1.1 MB both
+preserved `1.0.0` and allowed reconnection. A separate USB-seeded signed trial
+was reset before confirmation; MCUboot performed the reverse swap, and flash
+verification matched the restored signed primary and its confirmation flag.
+The iPhone sender and version parser passed host tests and its app builds for
+iOS; the physical BLE qualification used the Mac peer because the iPhone was
+unavailable. The two-core unencrypted layout is a development qualification,
+with hardware secure boot and flash encryption outside this campaign.
 
 ## Network enrollment and time
 

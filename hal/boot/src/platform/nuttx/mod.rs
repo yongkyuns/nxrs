@@ -1,6 +1,6 @@
 use crate::{
     control::{Backend, Owner},
-    Control, DeviceError, ResetCause, State,
+    Control, DeviceError, ImageVersion, ResetCause, State,
 };
 use core::cell::Cell;
 use core::marker::PhantomData;
@@ -22,6 +22,9 @@ impl Backend for Provider {
         ffi::reboot()
     }
     type Slot = ffi::Secondary;
+    fn current_version(&mut self) -> Result<ImageVersion, DeviceError> {
+        ffi::current_version()
+    }
     fn secondary(&mut self) -> Result<Self::Slot, DeviceError> {
         ffi::Secondary::open()
     }

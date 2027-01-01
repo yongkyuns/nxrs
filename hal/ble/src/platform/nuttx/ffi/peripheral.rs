@@ -6,7 +6,7 @@ unsafe extern "C" {
     pub(super) fn bt_conn_admission_pending() -> bool;
     pub(super) fn peripheral_register(uuids: *const u8, notifications: bool);
     pub(super) fn peripheral_start() -> i32;
-    pub(super) fn peripheral_stop();
+    pub(super) fn peripheral_stop() -> i32;
     fn bt_conn_lookup_handle(handle: u16) -> *mut c_void;
     fn bt_conn_release(connection: *mut c_void);
     fn peripheral_notify(

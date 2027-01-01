@@ -152,6 +152,8 @@ struct TrackerPresentation: Sendable {
     var rawFixFresh = false
     var voiceStatus = "Ready"
     var voiceText = ""
+    var firmwareStatus = ""
+    var firmwareProgress: Double?
     #if DEBUG
     var transport = TrackerTransportProbe()
     #endif
@@ -261,6 +263,29 @@ struct TrackerPresentation: Sendable {
     var fusedRoute: [TrackerTelemetry.Position] { presentation.fusedRoute }
     var rawFixFresh: Bool { presentation.rawFixFresh }
     var collectorStatus: String { presentation.collectorStatus }
+
+    var firmwareStatus: String { presentation.firmwareStatus }
+    var firmwareProgress: Double? { presentation.firmwareProgress }
+
+    func updateFirmware(_ url: URL) {
+        let targetAttempt = attempt
+        Task {
+            do {
+                let upload = try await Task.detached {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    return try FirmwareUpload.read(url)
+                }.value
+                guard attempt == targetAttempt else { return }
+                connection.dispatch { $0.beginFirmwareUpdate(upload) }
+            } catch {
+                guard attempt == targetAttempt else { return }
+                presentation.firmwareStatus = "Could not read a signed firmware image"
+            }
+        }
+    }
+
+    func cancelFirmwareUpdate() { connection.dispatch { $0.cancelFirmwareUpdate() } }
 
     func startRecording() { connection.dispatch { $0.startRecording() } }
     func stopRecording() { connection.dispatch { $0.finishRecording(.stopped) } }
@@ -506,6 +531,11 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var lastStreamData: ContinuousClock.Instant?
     private var lastExportData: ContinuousClock.Instant?
     private var lastRawFix: ContinuousClock.Instant?
+    private var firmware: FirmwareUpload?
+    private var firmwareDeadline: ContinuousClock.Instant?
+    private var firmwareRestart = false
+    private var firmwareExpectedVersion: Data?
+    private var firmwareVersionReply = Data()
 
     func start(key: String, aidingRelay: String = "", peer: UUID? = nil,
                collector configuration: TrackerCollector.Configuration? = nil, attempt: UUID = UUID()) {
@@ -544,6 +574,14 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
 
     private func connect() {
         guard canConnect, presentation.active, pairingKey != nil else { return }
+        if let deadline = firmwareDeadline, ContinuousClock.now >= deadline {
+            firmware = nil
+            firmwareExpectedVersion = nil
+            firmwareRestart = false
+            firmwareDeadline = nil
+            presentation.firmwareProgress = nil
+            presentation.firmwareStatus = "Could not verify the firmware update before the deadline"
+        }
         presentation.status = pairedTracker == nil ? "Looking for \(deviceName)" : "Reconnecting to \(deviceName)"
         if let manager {
             beginDiscovery(manager)
@@ -575,8 +613,34 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         central.connect(peer)
     }
 
+    func beginFirmwareUpdate(_ upload: FirmwareUpload) {
+        guard voiceSession == nil, notifying, pairedTracker != nil, presentation.active,
+              recording == nil, firmware == nil, firmwareExpectedVersion == nil, !firmwareRestart else {
+            presentation.firmwareStatus = "Connect to the tracker and stop recording first"
+            return
+        }
+        firmware = upload
+        firmwareDeadline = .now + .seconds(900)
+        presentation.firmwareStatus = "Connecting for firmware update"
+        presentation.firmwareProgress = 0
+        // The command is admitted before telemetry negotiation on a fresh
+        // authenticated session, avoiding mixed sensor and firmware frames.
+        retireConnection()
+        connect()
+    }
+
+    func cancelFirmwareUpdate() {
+        guard firmware != nil else { return }
+        firmware = nil
+        firmwareDeadline = nil
+        presentation.firmwareProgress = nil
+        presentation.firmwareStatus = "Firmware upload cancelled"
+        retireConnection()
+        connect()
+    }
+
     func startRecording() {
-        guard presentation.active, presentation.exporting, capture.hasData, recording == nil else { return }
+        guard firmware == nil, !firmwareRestart, presentation.active, presentation.exporting, capture.hasData, recording == nil else { return }
         do {
             openRecording(directory: try TrackerRecording.directory())
         } catch {
@@ -656,6 +720,12 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
               recordingEnd: TrackerRecording.End = .disconnected) {
         let accepted = keepExport ? capture : nil
         let exporting = presentation.exporting
+        if firmware != nil { presentation.firmwareStatus = "Firmware upload interrupted" }
+        firmware = nil
+        firmwareRestart = false
+        firmwareExpectedVersion = nil
+        firmwareDeadline = nil
+        presentation.firmwareProgress = nil
         finishRecording(recordingEnd)
         presentation.active = false
         pairingKey = nil
@@ -685,6 +755,12 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             startRecordingRecovery(at: .now)
             connect()
         } else {
+            if firmware != nil {
+                firmware = nil
+                firmwareDeadline = nil
+                presentation.firmwareProgress = nil
+                presentation.firmwareStatus = "Firmware upload interrupted"
+            }
             interruptRecording(.backgrounded)
             retireConnection()
             presentation.status = "Paused"
@@ -695,6 +771,14 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         #if DEBUG
         transportProbe.lastRecovery = message
         #endif
+        if firmware != nil {
+            firmware = nil
+            firmwareDeadline = nil
+            presentation.firmwareProgress = nil
+            presentation.firmwareStatus = "Firmware upload interrupted: \(message)"
+        }
+        firmwareRestart = false
+        firmwareVersionReply.removeAll(keepingCapacity: true)
         guard pairedTracker != nil || retries < 3 else {
             stop(message)
             return
@@ -849,7 +933,16 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 self.recover("Bluetooth write timed out")
                 return
             }
-            if !self.refreshTelemetry(at: now) {
+            if let deadline = self.firmwareDeadline, now >= deadline {
+                if self.firmwareExpectedVersion != nil {
+                    self.firmwareExpectedVersion = nil
+                    self.firmwareDeadline = nil
+                    self.presentation.firmwareStatus = "Could not verify the installed firmware version"
+                }
+                self.recover("Firmware update timed out")
+                return
+            }
+            if self.firmware == nil && self.firmwareExpectedVersion == nil && !self.firmwareRestart && !self.refreshTelemetry(at: now) {
                 if self.requestedExport {
                     self.recover("Sensor samples stopped")
                 } else {
@@ -914,7 +1007,29 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 if self.notifying {
                     self.presentation.exporting = true
                 }
-                self.receiveTelemetry(client, token: token)
+                if self.firmware != nil {
+                    guard self.notifying else { self.recover("Firmware update requires BLE export support"); return }
+                    self.presentation.exporting = false
+                    self.lastStreamData = .now
+                    self.presentation.firmwareStatus = "Waiting for tracker to accept update"
+                    client.send(content: FirmwareUpload.request, completion: .contentProcessed { [weak self] error in
+                        guard let self, self.generation == token else { return }
+                        if error != nil { self.recover("Firmware request failed") }
+                    })
+                    self.receiveFirmware(client, token: token)
+                } else if self.firmwareExpectedVersion != nil {
+                    self.lastStreamData = .now
+                    self.presentation.exporting = false
+                    self.presentation.firmwareStatus = "Checking installed firmware version"
+                    self.firmwareVersionReply.removeAll(keepingCapacity: true)
+                    client.send(content: FirmwareUpload.infoRequest, completion: .contentProcessed { [weak self] error in
+                        guard let self, self.generation == token else { return }
+                        if error != nil { self.recover("Firmware version request failed") }
+                    })
+                    self.receiveFirmwareVersion(client, token: token)
+                } else {
+                    self.receiveTelemetry(client, token: token)
+                }
             case .failed(let error):
                 if case .tls = error,
                    let candidate = self.peripheral?.identifier {
@@ -934,6 +1049,77 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             }
         }
         client.start(queue: queue)
+    }
+
+    private func receiveFirmware(_ client: NWConnection, token: UUID) {
+        client.receive(minimumIncompleteLength: 1, maximumLength: 1024) { [weak self, weak client] data, _, done, error in
+            guard let self, let client, self.generation == token else { return }
+            if let data, !data.isEmpty, self.firmware != nil {
+                do {
+                    switch try self.firmware?.receive(data) {
+                    case .ready:
+                        self.presentation.firmwareStatus = "Sending firmware"
+                        self.sendFirmware(client, token: token)
+                    case .received:
+                        self.firmwareExpectedVersion = self.firmware?.version
+                        self.firmware = nil
+                        self.firmwareRestart = true
+                        self.firmwareDeadline = .now + .seconds(300)
+                        self.presentation.firmwareProgress = nil
+                        self.presentation.firmwareStatus = "Image sent; waiting for tracker restart"
+                        client.send(content: FirmwareUpload.commit, completion: .contentProcessed { [weak self] error in
+                            guard let self, self.generation == token else { return }
+                            if error != nil { self.recover("Firmware commit delivery uncertain") }
+                        })
+                    case nil: break
+                    }
+                } catch {
+                    self.recover("Tracker rejected the firmware upload")
+                    return
+                }
+            }
+            if done || error != nil { self.recover("Update connection closed"); return }
+            self.receiveFirmware(client, token: token)
+        }
+    }
+
+    private func receiveFirmwareVersion(_ client: NWConnection, token: UUID) {
+        client.receive(minimumIncompleteLength: 1, maximumLength: 1024) { [weak self, weak client] data, _, done, error in
+            guard let self, let client, self.generation == token else { return }
+            if let data, let expected = self.firmwareExpectedVersion {
+                do {
+                    if let version = try FirmwareUpload.receiveVersion(data, buffer: &self.firmwareVersionReply) {
+                        let number = FirmwareUpload.versionText(version)
+                        self.presentation.firmwareStatus = version == expected
+                            ? "Confirmed firmware version \(number)"
+                            : "Requested update not installed; tracker is running \(number)"
+                        self.firmwareExpectedVersion = nil
+                        self.firmwareDeadline = nil
+                        self.firmwareRestart = false
+                        self.retireConnection()
+                        self.connect()
+                        return
+                    }
+                } catch {
+                    self.recover("Invalid firmware version reply")
+                    return
+                }
+            }
+            if done || error != nil { self.recover("Waiting for confirmed firmware"); return }
+            self.receiveFirmwareVersion(client, token: token)
+        }
+    }
+
+    private func sendFirmware(_ client: NWConnection, token: UUID) {
+        guard let bytes = firmware?.next() else { return }
+        if let upload = firmware {
+            presentation.firmwareProgress = Double(upload.sent) / Double(upload.count)
+        }
+        client.send(content: bytes, completion: .contentProcessed { [weak self, weak client] error in
+            guard let self, let client, self.generation == token else { return }
+            guard error == nil else { self.recover("Firmware write failed"); return }
+            self.sendFirmware(client, token: token)
+        })
     }
 
     private func receiveTelemetry(_ client: NWConnection, token: UUID) {

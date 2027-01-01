@@ -96,6 +96,9 @@ pub fn config(
         pair_on_start,
         resume_on_start: false,
         remembered: None,
+        update: None,
+        firmware_version: None,
+        retire_radio: false,
         allow_ble,
         ip,
         collector,
@@ -160,6 +163,9 @@ pub struct Config {
     pub pair_on_start: bool,
     pub resume_on_start: bool,
     pub remembered: Option<Arc<crate::pairing::Key>>,
+    pub update: Option<firmware_update::Upload>,
+    pub firmware_version: Option<[u8; 8]>,
+    pub retire_radio: bool,
     allow_ble: bool,
     pub ip: IpConfig,
     pub collector: Option<Collector>,
@@ -677,16 +683,66 @@ fn serve(
             Some(output) => {
                 let capture_changed = capture.take_ready();
                 if output.take_ready() || capture_changed || now >= next_radio {
-                    phone_tile = output.service_with_position(capture, now, phone_request, || {
-                        let selected = position.as_mut()?.latest()?;
-                        Some(Position {
-                            timestamp_us: selected.timestamp_us,
-                            latitude_deg: selected.latitude_deg,
-                            longitude_deg: selected.longitude_deg,
-                            imu: (selected.imu_index + 1) as u8,
-                            heading_deg: selected.heading_degrees(),
-                        })
-                    });
+                    phone_tile = output.service_with_command(
+                        capture,
+                        now,
+                        phone_request,
+                        || {
+                            let selected = position.as_mut()?.latest()?;
+                            Some(Position {
+                                timestamp_us: selected.timestamp_us,
+                                latitude_deg: selected.latitude_deg,
+                                longitude_deg: selected.longitude_deg,
+                                imu: (selected.imu_index + 1) as u8,
+                                heading_deg: selected.heading_degrees(),
+                            })
+                        },
+                        config.update.as_ref().map(|_| 9),
+                        |connection, expires, progress| {
+                            let update =
+                                config.update.as_ref().ok_or(io::ErrorKind::Unsupported)?;
+                            let mut check = |deadline, stalled| -> io::Result<()> {
+                                if shared.lock().unwrap().stopping {
+                                    return Err(io::ErrorKind::ConnectionAborted.into());
+                                }
+                                if Instant::now() >= expires || Instant::now() >= deadline {
+                                    return Err(io::ErrorKind::TimedOut.into());
+                                }
+                                if stalled {
+                                    progress()?;
+                                    thread::park_timeout(ACTIVE_POLL);
+                                }
+                                Ok(())
+                            };
+                            let deadline = Instant::now() + Duration::from_secs(5);
+                            let command =
+                                firmware_update::request(connection, |_| check(deadline, true))?;
+                            if &command == firmware_update::INFO_REQUEST {
+                                let version =
+                                    config.firmware_version.ok_or(io::ErrorKind::Unsupported)?;
+                                return firmware_update::send_version(connection, version, |_| {
+                                    check(deadline, true)
+                                });
+                            }
+                            if &command != firmware_update::REQUEST {
+                                return Err(io::ErrorKind::InvalidData.into());
+                            }
+                            log::info!("motion-tracker firmware upload started");
+                            update.receive(connection, |_, deadline, stalled| {
+                                check(deadline, stalled)
+                            })?;
+                            log::info!("motion-tracker firmware upload committed");
+                            Ok(())
+                        },
+                    );
+                    if config
+                        .update
+                        .as_ref()
+                        .is_some_and(firmware_update::Upload::ready)
+                    {
+                        notify();
+                        break Ok(());
+                    }
                     let poll = now + ACTIVE_POLL;
                     next_radio = if phone_request.is_some() {
                         output.next_service(now, poll)
@@ -861,7 +917,11 @@ fn serve(
             wake = Some(wake.map_or(poll, |deadline| deadline.min(poll)));
         }
         if let Some(deadline) = collector.as_ref().and_then(|output| {
-            output.next_service(summary_route, archive_admitted, Instant::now() + ACTIVE_POLL)
+            output.next_service(
+                summary_route,
+                archive_admitted,
+                Instant::now() + ACTIVE_POLL,
+            )
         }) {
             wake = Some(wake.map_or(deadline, |wake| deadline.min(wake)));
         }
@@ -899,6 +959,18 @@ fn serve(
         }
     };
     capture.finish();
+    if config.retire_radio
+        || config
+            .update
+            .as_ref()
+            .is_some_and(firmware_update::Upload::ready)
+    {
+        if let Some(output) = radio.as_mut() {
+            output
+                .shutdown(Instant::now() + Duration::from_secs(5))
+                .map_err(Error::Pairing)?;
+        }
+    }
     result
 }
 

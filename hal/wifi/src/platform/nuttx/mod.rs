@@ -15,6 +15,9 @@ mod native;
 #[cfg(not(test))]
 pub(crate) fn open_quiescence() -> Result<impl crate::QuiescenceControl, Error> {
     let lease = Lease::acquire()?;
+    // On-demand products can reach flash maintenance before their first IP
+    // session. Establish the same known interface state as ordinary opening.
+    initialize_network()?;
     let interface = native::QuiescenceInterface::open()?;
     Ok(quiescence::Owner::new(interface, lease))
 }

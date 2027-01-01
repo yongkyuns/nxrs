@@ -40,6 +40,9 @@ NET_TCP_OUT_OF_ORDER = true
 NET_TCP_WRITE_BUFFERS = true
 ESPRESSIF_WIFI = true
 ESPRESSIF_WIFI_STATION = true
+# The fixed RX reservation follows the station receive workload. TCP supplies
+# backpressure for firmware ingress; camera frames use the separate TX pool.
+ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM = 8
 DRIVERS_WIRELESS = true
 DRIVERS_IEEE80211 = true
 NETDEV_WIRELESS_IOCTL = true

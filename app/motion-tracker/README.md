@@ -62,6 +62,17 @@ configure those routes only when their cost is acceptable. BLE remains
 independent of IP recovery. Simultaneous physical radio qualification is
 tracked in #425 and #657.
 
+## Firmware updates
+
+The [signed CoreS3 tracker profile](../../docs/firmware-updates.md#motion-tracker-on-cores3)
+uses the shared MCUboot and firmware upload implementation. Pair the iPhone,
+stop any recording and select a signed image in **Firmware update**. Keep the
+device powered until the phone verifies the running version after reboot.
+Updates are explicit maintenance operations with bounded RAM staging and
+joined hardware retirement; interrupted uploads can be retried. Existing
+unsigned installations need a one-time USB installation of the matching
+loader and confirmed image before wireless updates are available.
+
 ## Vehicle navigation
 
 Motion Tracker starts navigation together with sensor acquisition. In the device's

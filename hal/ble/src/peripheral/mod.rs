@@ -25,6 +25,11 @@ pub trait Listener {
     type Transport: Link;
     /// Take an admitted connection if one is ready, without waiting.
     fn accept(&mut self) -> Result<Option<Self::Transport>, Error>;
+    /// Stop advertising and wait for native link retirement before a caller
+    /// enters hardware maintenance. Ordinary Drop remains best effort.
+    fn shutdown(&mut self, _deadline: Instant) -> Result<(), Error> {
+        Err(Error::Unsupported)
+    }
     /// Whether the central has subscribed to the egress characteristic.
     fn notifying(&self) -> bool {
         false

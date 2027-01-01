@@ -2476,6 +2476,7 @@ dependencies = [
  "device",
  "display",
  "execution",
+ "firmware-update",
  "gnss",
  "imu",
  "logging",
@@ -2493,6 +2494,7 @@ dependencies = [
  "touch",
  "ui",
  "watchdog",
+ "wifi",
 ]
 
 [[package]]

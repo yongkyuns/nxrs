@@ -8,6 +8,8 @@ pub(super) enum Error {
     Fusion(io::Error),
     Capture(navigation::telemetry::CaptureSetupError),
     Battery(battery::Error),
+    Boot(boot::DeviceError),
+    UpdateWifi(wifi::Error),
     WatchdogArm(watchdog::DeviceError),
     WatchdogFeed(watchdog::DeviceError),
     WatchdogDisarm(watchdog::DeviceError),
@@ -38,6 +40,10 @@ impl fmt::Display for Error {
             Self::Fusion(error) => write!(output, "navigation filter: {error}"),
             Self::Capture(error) => error.fmt(output),
             Self::Battery(error) => write!(output, "battery status: {error:?}"),
+            Self::Boot(error) => write!(output, "firmware update boot control: {error:?}"),
+            Self::UpdateWifi(error) => {
+                write!(output, "firmware update radio quiescence: {error:?}")
+            }
             Self::WatchdogArm(error) => write!(output, "arm tracker watchdog: {error:?}"),
             Self::WatchdogFeed(error) => write!(output, "feed tracker watchdog: {error:?}"),
             Self::WatchdogDisarm(error) => write!(output, "disarm tracker watchdog: {error:?}"),

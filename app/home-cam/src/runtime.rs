@@ -220,9 +220,11 @@ pub fn run<C: Camera>(
     let mut listener = None;
     loop {
         let mut update = if updates_available && trial.is_none() {
+            let (capacity, version) = update_info()?;
             Some(
-                home_cam::update::Update::new(update_capacity()?, Duration::from_secs(120))
-                    .map_err(|e| Failure::Product("update setup", e))?,
+                home_cam::update::Update::new(capacity, Duration::from_secs(120))
+                    .map_err(|e| Failure::Product("update setup", e))?
+                    .with_version(version),
             )
         } else {
             None
@@ -419,13 +421,19 @@ pub fn run<C: Camera>(
     }
 }
 
-fn update_capacity() -> Result<u32, Failure> {
+fn update_info() -> Result<(u32, [u8; 8]), Failure> {
     use boot::Control;
     let mut boot = boot::open().map_err(|e| Failure::Boot("update capacity open", e))?;
     // Bound reception RAM independently of the selected storage geometry.
-    boot.update_capacity()
+    let capacity = boot
+        .update_capacity()
         .map(|bytes| bytes.min(2 * 1024 * 1024))
-        .map_err(|e| Failure::Boot("update capacity", e))
+        .map_err(|e| Failure::Boot("update capacity", e))?;
+    let version = boot
+        .current_version()
+        .map_err(|e| Failure::Boot("update version", e))?
+        .bytes();
+    Ok((capacity, version))
 }
 
 #[cfg(test)]

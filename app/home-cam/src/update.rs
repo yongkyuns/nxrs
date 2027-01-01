@@ -1,53 +1,47 @@
 //! Bounded RAM delivery precedes joined retirement and inactive-slot writes.
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
-};
-use std::time::Duration;
+use std::io::{self, Read, Write};
+use std::time::{Duration, Instant};
 
 #[derive(Clone)]
-pub struct Update(Arc<Shared>);
-struct Shared {
-    image: Mutex<Option<Vec<u8>>>,
-    ready: AtomicBool,
-    pub maximum: u32,
-    pub timeout: Duration,
+pub struct Update {
+    upload: firmware_update::Upload,
+    version: Option<[u8; 8]>,
 }
 
 impl Update {
     pub fn new(maximum: u32, timeout: Duration) -> Result<Self, crate::Error> {
-        if maximum < 32 || timeout.is_zero() || timeout > Duration::from_secs(300) {
-            return Err(crate::Error::Tls(tls::Error::InvalidInput));
-        }
-        Ok(Self(Arc::new(Shared {
-            image: Mutex::new(None),
-            ready: AtomicBool::new(false),
-            maximum,
-            timeout,
-        })))
+        firmware_update::Upload::new(maximum, timeout)
+            .map(|upload| Self {
+                upload,
+                version: None,
+            })
+            .map_err(|_| crate::Error::Tls(tls::Error::InvalidInput))
     }
-    /// Capture never waits on a lower-priority receiver's mailbox lock.
     pub fn ready(&self) -> bool {
-        self.0.ready.load(Ordering::Acquire)
+        self.upload.ready()
     }
-    /// A new camera session gets fresh admission only after every prior
-    /// receiver has joined. Never discard a completed firmware upload.
     pub fn renew(self) -> Result<Self, crate::Error> {
-        let shared = Arc::try_unwrap(self.0).map_err(|_| crate::Error::Tls(tls::Error::Busy))?;
-        if shared.ready.load(Ordering::Acquire) {
-            return Err(crate::Error::Tls(tls::Error::InvalidInput));
-        }
-        Self::new(shared.maximum, shared.timeout)
+        self.upload
+            .renew()
+            .map(|upload| Self {
+                upload,
+                version: self.version,
+            })
+            .map_err(|_| crate::Error::Tls(tls::Error::Busy))
     }
-    pub(crate) fn maximum(&self) -> u32 {
-        self.0.maximum
+    pub(crate) fn receive<T: Read + Write>(
+        &self,
+        connection: &mut T,
+        check: impl FnMut(&mut T, Instant, bool) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.upload.receive(connection, check)
     }
-    pub(crate) fn timeout(&self) -> Duration {
-        self.0.timeout
+    pub fn with_version(mut self, version: [u8; 8]) -> Self {
+        self.version = Some(version);
+        self
     }
-    pub(crate) fn received(&self, image: Vec<u8>) {
-        *self.0.image.lock().unwrap() = Some(image);
-        self.0.ready.store(true, Ordering::Release);
+    pub(crate) fn version(&self) -> Option<[u8; 8]> {
+        self.version
     }
     /// All receiver clones must have been dropped after joined retirement.
     /// Keeping a live TLS owner makes this fail before any flash operation.
@@ -57,26 +51,21 @@ impl Update {
         quiet: &mut impl wifi::QuiescenceControl,
     ) -> Result<(), crate::startup::Error> {
         use crate::startup::Error;
-        let shared = Arc::try_unwrap(self.0).map_err(|_| Error::Boot(boot::DeviceError::Busy))?;
-        let image = shared
-            .image
-            .into_inner()
-            .map_err(|_| Error::Boot(boot::DeviceError::Io))?
-            .ok_or(Error::Boot(boot::DeviceError::InvalidInput))?;
+        let image = self.upload.into_image().map_err(|error| {
+            Error::Boot(match error.kind() {
+                io::ErrorKind::WouldBlock => boot::DeviceError::Busy,
+                io::ErrorKind::InvalidInput => boot::DeviceError::InvalidInput,
+                _ => boot::DeviceError::Io,
+            })
+        })?;
         if boot.state().map_err(Error::Boot)? != boot::State::Stable {
             return Err(Error::Boot(boot::DeviceError::Busy));
         }
         quiet.quiesce().map_err(Error::Wifi)?;
-        let result = boot
-            .stage_update(&mut image.as_slice(), image.len() as u32)
-            .and_then(|()| boot.request_trial())
-            .map_err(Error::Boot);
+        let result = boot.stage_trial(&image).map_err(Error::Boot);
         let resumed = quiet.resume().map_err(Error::Wifi);
         result?;
         resumed?;
-        if boot.state().map_err(Error::Boot)? != boot::State::Pending {
-            return Err(Error::Boot(boot::DeviceError::InvalidState));
-        }
         Ok(())
     }
 }
@@ -154,7 +143,34 @@ mod tests {
             let receiver = update.clone();
             assert!(update.renew().is_err());
             let update = receiver.renew().unwrap();
-            update.received(vec![42; 32]);
+            struct Peer {
+                input: io::Cursor<Vec<u8>>,
+            }
+            impl Read for Peer {
+                fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+                    self.input.read(bytes)
+                }
+            }
+            impl Write for Peer {
+                fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                    Ok(bytes.len())
+                }
+                fn flush(&mut self) -> io::Result<()> {
+                    Ok(())
+                }
+            }
+            let mut input = 32_u32.to_be_bytes().to_vec();
+            input.extend([42; 32]);
+            input.extend(firmware_update::END);
+            input.extend(firmware_update::COMMIT);
+            update
+                .receive(
+                    &mut Peer {
+                        input: io::Cursor::new(input),
+                    },
+                    |_, _, _| Ok(()),
+                )
+                .unwrap();
             assert!(update.ready());
             assert!(update.clone().stage(&mut boot, &mut quiet).is_err());
             assert!(trace.borrow().is_empty()); // A retained receiver prevents all flash operations.

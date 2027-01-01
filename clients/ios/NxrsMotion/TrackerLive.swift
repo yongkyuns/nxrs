@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import NxrsTrackerCore
 
 struct TrackerLive: View {
@@ -14,6 +15,7 @@ struct TrackerLive: View {
     @State private var follows = true
     @State private var hiddenSources: Set<MapSource> = []
     @State private var recordingStarted: Date?
+    @State private var chooseFirmware = false
 
     private var raw: MapTrack {
         let positions = tracker.history.positions
@@ -60,7 +62,11 @@ struct TrackerLive: View {
                 mapCard
                 recordingCard
                 sensorCard
+                if !preview && !replay { firmwareCard }
             }.padding(.horizontal, 16).padding(.bottom, 24)
+        }
+        .fileImporter(isPresented: $chooseFirmware, allowedContentTypes: [.data]) { result in
+            if case let .success(url) = result { tracker.updateFirmware(url) }
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Nxrs Motion").navigationBarTitleDisplayMode(.inline)
@@ -190,6 +196,33 @@ struct TrackerLive: View {
                 if case .empty = tracker.recording { Text("No samples were recorded").foregroundStyle(.secondary) }
             }
         }.padding(18).background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var firmwareCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Firmware update", systemImage: "arrow.down.circle").font(.headline)
+            if !tracker.firmwareStatus.isEmpty {
+                Text(tracker.firmwareStatus).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if let progress = tracker.firmwareProgress {
+                ProgressView(value: progress)
+                Button("Cancel update", role: .cancel) { tracker.cancelFirmwareUpdate() }
+            } else {
+                Button("Choose signed firmware…") { chooseFirmware = true }
+                    .buttonStyle(.bordered)
+                    .disabled(!live || recordingBusy)
+                Text("Keep the tracker powered and the iPhone nearby until it restarts.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var recordingBusy: Bool {
+        switch tracker.recording {
+        case .recording, .saving: return true
+        default: return false
+        }
     }
 
     private var sensorCard: some View {

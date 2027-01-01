@@ -1,12 +1,15 @@
 //! Shared admission and sticky failure handling; no platform selection or I/O.
 use crate::staging::{self, Slot};
-use crate::{Control, DeviceError, State};
+use crate::{Control, DeviceError, ImageVersion, State};
 
 pub(crate) trait Backend {
     fn reboot(&mut self) -> Result<core::convert::Infallible, DeviceError> {
         Err(DeviceError::Unsupported)
     }
     type Slot: Slot;
+    fn current_version(&mut self) -> Result<ImageVersion, DeviceError> {
+        Err(DeviceError::Unsupported)
+    }
     fn secondary(&mut self) -> Result<Self::Slot, DeviceError>;
     fn update_capacity(&mut self) -> Result<u32, DeviceError> {
         self.secondary().map(|slot| slot.capacity())
@@ -66,6 +69,10 @@ impl<B: Backend> Control for Owner<B> {
             return Err(DeviceError::Busy);
         }
         self.backend.reboot()
+    }
+    fn current_version(&mut self) -> Result<ImageVersion, DeviceError> {
+        self.state()?;
+        self.backend.current_version()
     }
     fn update_capacity(&mut self) -> Result<u32, DeviceError> {
         self.state()?;

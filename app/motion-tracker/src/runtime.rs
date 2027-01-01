@@ -5,6 +5,7 @@ use crate::{
     fusion, screen, tracker, usb, ReportOptions,
 };
 use battery::Device as _;
+use boot::Control as _;
 use communications::{
     AidingConfig, Collector, Communications, IpConfig, Pairing, Relays, Telemetry,
 };
@@ -29,6 +30,8 @@ use telemetry::logs::journal::MAX_SEGMENT_BYTES;
 use telemetry::logs::persistent::{Recorder, Replay};
 use touch::{Device as _, Session as _};
 use tracker::{report_fault, Snapshot, FIX_FRESH, IMU_FRESH};
+use watchdog::ArmedWatchdog as _;
+use wifi::QuiescenceControl as _;
 
 struct Options {
     reports: ReportOptions,
@@ -400,7 +403,72 @@ pub(super) fn run(
         log::info!("motion-tracker pairing forgotten");
         return Ok(());
     }
-    crate::health::run(|timer, quiescent| track(options, timer, quiescent, &mut observe_pairing))
+    // A signed profile inherits MCUboot's deadline. Trial boots must retire
+    // their resources and confirm before releasing that deadline.
+    let update = match boot::open() {
+        Ok(mut boot) => {
+            let mut startup = watchdog::adopt().map_err(Error::WatchdogArm)?;
+            match boot.state().map_err(Error::Boot)? {
+                boot::State::Stable => {
+                    startup.disarm().map_err(Error::WatchdogDisarm)?;
+                    let mut configure = || -> Result<_, Error> {
+                        Ok((
+                            firmware_update::Upload::new(
+                                boot.update_capacity()
+                                    .map_err(Error::Boot)?
+                                    .min(2 * 1024 * 1024),
+                                Duration::from_secs(900),
+                            )?,
+                            boot.current_version().map_err(Error::Boot)?.bytes(),
+                        ))
+                    };
+                    match configure() {
+                        Ok(update) => Some(update),
+                        Err(error) => {
+                            log::error!("motion-tracker firmware update unavailable: {error}");
+                            None
+                        }
+                    }
+                }
+                boot::State::Trial => {
+                    let mut quiescent = true;
+                    track(
+                        options,
+                        None,
+                        &mut quiescent,
+                        &mut observe_pairing,
+                        None,
+                        true,
+                    )?;
+                    if !quiescent {
+                        return Err(Error::ShutdownIncomplete);
+                    }
+                    let mut quiet = wifi::open_for_quiescence().map_err(Error::UpdateWifi)?;
+                    quiet.quiesce().map_err(Error::UpdateWifi)?;
+                    let confirmed = boot.confirm().map_err(Error::Boot);
+                    let resumed = quiet.resume().map_err(Error::UpdateWifi);
+                    confirmed?;
+                    resumed?;
+                    log::info!("motion-tracker firmware trial confirmed");
+                    startup.disarm().map_err(Error::WatchdogDisarm)?;
+                    match boot.reboot_confirmed().map_err(Error::Boot)? {}
+                }
+                boot::State::Pending => return Err(Error::Boot(boot::DeviceError::InvalidState)),
+            }
+        }
+        Err(boot::DeviceError::Unsupported) => None,
+        Err(error) => return Err(Error::Boot(error)),
+    };
+    crate::health::run(|timer, quiescent| {
+        track(
+            options,
+            timer,
+            quiescent,
+            &mut observe_pairing,
+            update,
+            false,
+        )
+    })
 }
 
 struct StartedSensors<C> {
@@ -604,10 +672,23 @@ fn track(
     mut timer: Option<&mut dyn watchdog::RuntimeWatchdog>,
     quiescent: &mut bool,
     observe_pairing: &mut impl FnMut(&[u8; 32]),
+    firmware: Option<(firmware_update::Upload, [u8; 8])>,
+    trial: bool,
 ) -> Result<(), Error> {
+    if trial {
+        options.reports.frames = None;
+    }
+    let (update, firmware_version) = firmware.map_or((None, None), |(upload, version)| {
+        (Some(upload), Some(version))
+    });
     // Keep the reader through communications restarts.
     let mut logs = Some(crate::diagnostics::open_logs()?);
     let interval = crate::preferences(options.reports.interval)?.duration();
+    let interval = if trial {
+        interval.min(Duration::from_millis(500))
+    } else {
+        interval
+    };
     let mut screen = match device::display::primary_display()
         .open()
         .and_then(|display| Screen::new(display, options.zoom.unwrap_or_default()))
@@ -715,7 +796,7 @@ fn track(
             key: None,
         }
     };
-    let start_links = ((options.ble || resume_pairing) && allow_ble)
+    let start_links = ((options.ble || resume_pairing || trial) && allow_ble)
         || !matches!(options.ip, IpConfig::System)
         || options.collector.is_some()
         || options.relays.map.is_some()
@@ -739,7 +820,10 @@ fn track(
         options.collector,
         options.relays,
     );
-    link_config.resume_on_start = resume_pairing;
+    link_config.resume_on_start = resume_pairing || (trial && allow_ble);
+    link_config.update = update.clone();
+    link_config.firmware_version = firmware_version;
+    link_config.retire_radio = trial;
     link_config.remembered = remembered.map(|pairing| pairing.key);
     let mut communications = start_links
         .then(|| Communications::start(link_config.clone(), &mut telemetry, notify_links.clone()))
@@ -778,6 +862,7 @@ fn track(
     let mut redraw = true;
     let mut links_changed = false;
     let mut console_timed_out = false;
+    let mut healthy_since = None;
     let result = (|| {
         required?;
         // Keep synchronous SPI transfers on the existing display owner at a
@@ -794,6 +879,9 @@ fn track(
         }
         loop {
             let now = Instant::now();
+            if update.as_ref().is_some_and(firmware_update::Upload::ready) {
+                break Ok(());
+            }
             if let Some(clock) = &mut clock {
                 if clock.deadline().is_some_and(|deadline| now >= deadline) {
                     if let Some(links) = &communications {
@@ -845,6 +933,29 @@ fn track(
                     capture_view.sensor_failed();
                     report_fault(fault);
                 });
+                if trial {
+                    use tracker::Reading::{Live, Stale};
+                    let snapshot = Snapshot::from(sensors.snapshot(now));
+                    let (imu_drops, gnss_drops) = sensors.dropped();
+                    let healthy = matches!(snapshot.imu[0], Live(_))
+                        && (!secondary_present || matches!(snapshot.imu[1], Live(_)))
+                        // No-fix reports prove receiver progress. The GNSS HAL
+                        // independently terminates a silent UART session.
+                        && (matches!(snapshot.gnss, Live(_))
+                            || (matches!(snapshot.gnss, Stale) && matches!(sensors.satellites(now), Live(_))))
+                        && imu_drops.into_iter().flatten().all(|count| count == 0)
+                        && gnss_drops == Some(0)
+                        && matches!(view.link, BleStatus::Pairing | BleStatus::Paired | BleStatus::Connected);
+                    if healthy {
+                        if now.duration_since(*healthy_since.get_or_insert(now))
+                            >= Duration::from_secs(5)
+                        {
+                            break Ok(());
+                        }
+                    } else {
+                        healthy_since = None;
+                    }
+                }
                 if touch.as_ref().is_some_and(touch::Session::is_finished) {
                     let mut finished = touch.take().unwrap();
                     let result = finished.join();
@@ -870,7 +981,10 @@ fn track(
                 }
                 next = now + interval;
             }
-            if let Some(active) = screen.as_mut().filter(|screen| screen.redraw_due(now, redraw)) {
+            if let Some(active) = screen
+                .as_mut()
+                .filter(|screen| screen.redraw_due(now, redraw))
+            {
                 let snapshot = Snapshot::from(sensors.snapshot(now));
                 if let Err(error) = active.draw(
                     view.link,
@@ -1035,9 +1149,13 @@ fn track(
         // A failed wake may race completion; join that finished handle as well.
         let _ = touch.as_mut().map(touch::Session::join);
     }
-    // Communications::stop always joins. A failed sensor/touch wake or storage
-    // timeout may leave work active. A joined terminal error is quiescent.
-    *quiescent = sensors.is_quiescent() && touch_finished && storage_finished;
+    // Communications::stop always joins. During maintenance, its result also
+    // proves native radio retirement. Retain the watchdog on uncertain cleanup.
+    let maintenance = trial || update.as_ref().is_some_and(firmware_update::Upload::ready);
+    *quiescent = sensors.is_quiescent()
+        && touch_finished
+        && storage_finished
+        && (!maintenance || stop_links.as_ref().is_none_or(Result::is_ok));
     for (operation, cleanup) in [
         ("refresh watchdog before cleanup", refresh_watchdog),
         (
@@ -1066,16 +1184,48 @@ fn track(
         if let Err(error) = cleanup {
             log::error!("motion-tracker: {operation} failed");
             if result.is_ok() {
+                if maintenance {
+                    *quiescent = false;
+                }
                 return Err(error);
             }
         }
     }
     if let Some(fault) = sensor_fault {
         if result.is_ok() {
+            if maintenance {
+                *quiescent = false;
+            }
             return Err(Error::SensorStop(fault));
         }
     }
-    result
+    if maintenance && result.is_err() {
+        *quiescent = false;
+    }
+    result?;
+    if update.as_ref().is_some_and(firmware_update::Upload::ready) {
+        if !*quiescent {
+            return Err(Error::ShutdownIncomplete);
+        }
+        // Drop all cloned admission handles after joined retirement. No radio
+        // or sensor worker may borrow the image during flash maintenance.
+        drop(link_config);
+        drop(communications);
+        let image = update
+            .unwrap()
+            .into_image()
+            .map_err(|_| Error::Boot(boot::DeviceError::Busy))?;
+        let mut boot = boot::open().map_err(Error::Boot)?;
+        let mut quiet = wifi::open_for_quiescence().map_err(Error::UpdateWifi)?;
+        quiet.quiesce().map_err(Error::UpdateWifi)?;
+        let staged = boot.stage_trial(&image).map_err(Error::Boot);
+        let resumed = quiet.resume().map_err(Error::UpdateWifi);
+        staged?;
+        resumed?;
+        log::info!("motion-tracker firmware trial pending");
+        match boot.reboot().map_err(Error::Boot)? {}
+    }
+    Ok(())
 }
 
 fn report_battery() -> Result<(), Error> {

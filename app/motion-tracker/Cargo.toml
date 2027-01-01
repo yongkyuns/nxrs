@@ -25,6 +25,8 @@ touch = { path = "../../hal/touch" }
 gnss = { path = "../../hal/gnss" }
 imu = { path = "../../hal/imu" }
 boot = { path = "../../hal/boot" }
+firmware-update = { path = "../../shared/firmware-update" }
+wifi = { path = "../../hal/wifi" }
 watchdog = { path = "../../hal/watchdog" }
 messaging = { path = "../../shared/messaging", features = ["channels"] }
 navigation = { path = "../../service/navigation", features = ["ble"] }

@@ -51,6 +51,33 @@ pub enum ResetCause {
     Unknown,
 }
 
+/// Version authenticated in the active MCUboot image header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageVersion {
+    pub major: u8,
+    pub minor: u8,
+    pub revision: u16,
+    pub build: u32,
+}
+
+impl ImageVersion {
+    /// Fixed MCUboot version representation, independent of CPU endianness.
+    pub fn bytes(self) -> [u8; 8] {
+        let revision = self.revision.to_le_bytes();
+        let build = self.build.to_le_bytes();
+        [
+            self.major,
+            self.minor,
+            revision[0],
+            revision[1],
+            build[0],
+            build[1],
+            build[2],
+            build[3],
+        ]
+    }
+}
+
 /// One exclusive boot-control owner. Requests apply on the next reset, without
 /// asserting that the staged image is authentic; the bootloader checks that.
 pub trait Control {
@@ -65,6 +92,10 @@ pub trait Control {
     }
     /// Read the bootloader's current image trial or confirmation state.
     fn state(&mut self) -> Result<State, DeviceError>;
+    /// Read the running image's authenticated version from the active slot.
+    fn current_version(&mut self) -> Result<ImageVersion, DeviceError> {
+        Err(DeviceError::Unsupported)
+    }
     /// Inactive-slot data capacity, excluding boot metadata; no erase or write.
     fn update_capacity(&mut self) -> Result<u32, DeviceError> {
         Err(DeviceError::Unsupported)
@@ -79,6 +110,20 @@ pub trait Control {
         source: &mut dyn std::io::Read,
         length: u32,
     ) -> Result<(), DeviceError>;
+    /// Stage a complete retained image and admit it for a trial. The caller
+    /// must establish the platform's required hardware quiescence first.
+    fn stage_trial(&mut self, image: &[u8]) -> Result<(), DeviceError> {
+        if self.state()? != State::Stable {
+            return Err(DeviceError::Busy);
+        }
+        let length = u32::try_from(image.len()).map_err(|_| DeviceError::Capacity)?;
+        self.stage_update(&mut &*image, length)?;
+        self.request_trial()?;
+        if self.state()? != State::Pending {
+            return Err(DeviceError::InvalidState);
+        }
+        Ok(())
+    }
     /// Admit only an image successfully staged by this owner. A reopened owner
     /// must stage again before requesting trial.
     fn request_trial(&mut self) -> Result<(), DeviceError>;

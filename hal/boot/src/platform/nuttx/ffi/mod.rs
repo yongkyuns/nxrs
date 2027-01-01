@@ -1,7 +1,7 @@
 //! Reset diagnostics and synchronous MCUboot SDK bindings. The SDK manages its
 //! native flash resources within each call. One Rust owner excludes concurrent calls.
 use crate::staging::Slot;
-use crate::{DeviceError, ResetCause, State};
+use crate::{DeviceError, ImageVersion, ResetCause, State};
 use core::ffi::c_int;
 use core::ptr::NonNull;
 
@@ -58,6 +58,36 @@ pub(super) fn reset_cause() -> Result<ResetCause, DeviceError> {
 pub(super) fn reboot() -> Result<core::convert::Infallible, DeviceError> {
     // SAFETY: NuttX's noreturn reset entry; the owner checks the required boot state.
     unsafe { up_systemreset() }
+}
+
+pub(super) fn current_version() -> Result<ImageVersion, DeviceError> {
+    let mut header = [0_u8; 32];
+    // SAFETY: the exclusive boot owner retains the static flash descriptor
+    // until the bounded synchronous header read has returned.
+    unsafe {
+        let id =
+            u8::try_from(flash_area_id_from_image_slot(0)).map_err(|_| DeviceError::Unsupported)?;
+        let mut area = core::ptr::null();
+        result(flash_area_open(id, &mut area))?;
+        let area = NonNull::new(area.cast_mut()).ok_or(DeviceError::InvalidState)?;
+        let read = result(flash_area_read(
+            area.as_ptr(),
+            0,
+            header.as_mut_ptr(),
+            header.len() as u32,
+        ));
+        flash_area_close(area.as_ptr());
+        read?;
+    }
+    if header[..4] != [0x3d, 0xb8, 0xf3, 0x96] {
+        return Err(DeviceError::InvalidState);
+    }
+    Ok(ImageVersion {
+        major: header[20],
+        minor: header[21],
+        revision: u16::from_le_bytes(header[22..24].try_into().unwrap()),
+        build: u32::from_le_bytes(header[24..28].try_into().unwrap()),
+    })
 }
 
 pub(super) struct Secondary {

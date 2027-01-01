@@ -145,13 +145,14 @@ class FirmwareFrontendTests(unittest.TestCase):
 
     def test_esp32s3_station_profiles_share_radio_reservations(self):
         for name in ("m5stack-cores3-dual-imu", "m5stack-cores3-tracker",
-                     "esp32s3-camera-stream-startup", "m5stack-cores3-camera",
+                     "m5stack-cores3-tracker-fota", "esp32s3-camera-stream-startup", "m5stack-cores3-camera",
                      "m5stack-cams3-5mp"):
             with self.subTest(profile=name):
                 self.assert_native(native_settings(PLATFORM_CONFIG.resolve(name)),
                                    "ESP32S3_RADIO_BUFFER_POOLS=y",
                                    "ESPRESSIF_WIFI_STATIC_TX_BUFFER=y",
                                    "ESPRESSIF_WIFI_DYNAMIC_TX_BUFFER=n",
+                                   "ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM=8",
                                    "NETUTILS_DHCPC_PREALLOC_CLIENTS=1")
         ble_only = native_settings(PLATFORM_CONFIG.resolve("m5stack-cores3-microduck"))
         self.assertNotIn("ESP32S3_RADIO_BUFFER_POOLS", ble_only)
@@ -337,6 +338,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **expected["esp32s3-camera-stream-startup"], "audio": "nuttx",
                 }
                 expected["m5stack-cores3-tracker"] = expected["m5stack-cores3-dual-imu"]
+                expected["m5stack-cores3-tracker-fota"] = expected["m5stack-cores3-tracker"]
                 expected["cores3-syslog-qualification"] = expected["m5stack-cores3-dual-imu"]
                 expected["cores3-syslog-allocations"] = expected["cores3-syslog-qualification"]
                 expected["cores3-main-radio-replay"] = expected["m5stack-cores3-dual-imu"]
