@@ -226,7 +226,8 @@
       "0263-esp32s3-camera-active-high-jpeg.patch",
       "0264-esp32s3-continuous-jpeg.patch",
       "0265-fs-preallocated-file-socket-objects.patch",
-      "0266-workqueue-irq-lock-order.patch"
+      "0266-workqueue-irq-lock-order.patch",
+      "0267-esp32s3-reuse-radio-buffers.patch"
     ]
   },
   "mcuboot": {
@@ -264,7 +265,8 @@
       "0008-esp32s3-smp-rng.patch",
       "0009-c23-static-atomic-initializers.patch",
       "0010-gpio-pair-isr-table-allocator.patch",
-      "0011-ipc-run-local-callbacks-during-boot.patch"
+      "0011-ipc-run-local-callbacks-during-boot.patch",
+      "0012-wpa-reuse-crypto-workspace.patch"
     ]
   }
 }

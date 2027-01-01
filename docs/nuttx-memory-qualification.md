@@ -211,6 +211,53 @@ paired outcomes. In the viewer, **Failed calls** selects explicit failures;
 for the recording-identity requirement and nested-call accounting.
 Separate heap events retain native operation observations and used-byte samples.
 
+### CoreS3 radio allocation budgets
+
+The dual-IMU CoreS3 profile selects `ESP32S3_RADIO_BUFFER_POOLS` to reuse
+internal SRAM for frequently allocated native Wi-Fi and Bluetooth objects.
+Wi-Fi coexistence IPC and timer messages, power-management frames, received
+frames and Bluetooth controller packets are independent of application TLS
+storage. The WPA2 crypto contexts use separate slots which are cleared on
+release. Allocations outside these size classes and pool exhaustion use the
+ordinary vendor allocation path, preserving native capacity and error behavior.
+Only selected radio adapters reserve slots; no additional task is required.
+
+The following measurements use the normal tracker with recorded sensor input,
+two cores, PSRAM, display, native BLE and three WPA2 disconnect/reconnects with
+DHCP. Native allocator requests were counted over the same 20–200 second
+window. An independent Mac BLE peer verified the Protobuf sequence at full rate.
+
+| Native radio owner | Before | With fixed slots |
+| --- | ---: | ---: |
+| Wi-Fi tasks | 7,517 | 94 |
+| Bluetooth controller | 6,295 | 0 |
+| ESP timer | 3,499 | 0 |
+
+The remaining Wi-Fi requests occur during association and DHCP, including
+management frames, WPA key installation, temporary timers and DHCP state. The
+tracker communications, acquisition and fusion workers made no shared heap
+requests in the measurement window. All three reconnects passed; each IMU
+exported at 99.5 Hz with contiguous sequences, with zero fusion resets. The
+minimum observed free kernel heap at the two live snapshots was 80,376 bytes.
+
+| Pool | Reserved slots × bytes | Peak occupied slots |
+| --- | ---: | ---: |
+| Wi-Fi timer and coexistence messages | 8 × 32 | 5 |
+| Small Wi-Fi management frames | 6 × 128 | 4 |
+| Wi-Fi receive buffers | 8 × 1,712 | 6 |
+| WPA small crypto objects | 8 × 32 | 1 |
+| WPA cipher contexts | 4 × 288 | 2 |
+| Bluetooth controller packets | 20 × 256 | 15 |
+
+All six pools had zero exhaustion events through startup, export, the three reconnects and app teardown.
+The diagnostic image reserves 21,248 bytes of slot storage plus metadata and
+alignment. Its matched build increased static internal RAM by 21,560 bytes;
+some previously live kernel allocations now occupy these slots. The matched
+ordinary CoreS3 Stamp CatM build added 21,488 bytes of static RAM and 1,328
+bytes of linked loadable flash. These results qualify the measured workload. Out-of-class requests and an exhausted pool
+still enter the shared allocator. They require separate admission and overload
+qualification before a whole-radio zero-allocation guarantee can be made.
+
 ### Capture a measured window
 
 Use `trace capture` when a short workload misses slow periodic activity such as

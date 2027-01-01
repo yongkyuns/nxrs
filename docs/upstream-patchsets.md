@@ -115,6 +115,7 @@ and retired investigation tools are not silently renumbered.
 | BLE link-layer data length | 0259 | Suggest a bounded transmit length during HCI initialization when the controller supports Data Length Extension. Keep the existing negotiated link and credit ownership. |
 | Bluetooth UART shim packet ownership | 0206 | Keep receive polling nonblocking, use a blocking transmit descriptor, and hold one per-device mutex until the complete H4 packet is written. |
 | BLE notification admission | 0184 | Distinguish I/O buffer, packet metadata, and transmit queue pressure without discarding a pending notification. |
+| ESP32-S3 radio buffer reuse | 0267 | Reserve fixed internal slots for coexistence messages, small Wi-Fi frames, receive buffers, WPA crypto workspace and Bluetooth controller packets. Preserve paired allocation, free and resize operations and existing exhaustion behavior. |
 | ESP32-S3 wireless cache interrupt | 0185 | Serialize first and last users and scope CPU 0 affinity to the shared software interrupt registration. Board radio bring-up can run on either CPU. |
 | ESP32-S3 SPI master DMA | 0186 | Share the existing bounded internal staging buffer between transmit and receive, including unaligned and in-place exchanges. Allocate, enable and release interrupts on their recorded CPU and guard completion against late interrupts. |
 | Message queue initialization | 0168 | Allocate the backing queue before publishing its inode and release it if inode reservation fails. |
@@ -324,6 +325,7 @@ application HAL patches target this source.
 | [0009](../upstream/esp-hal-3rdparty/patches/0009-c23-static-atomic-initializers.patch) | Replace the removed C23 `ATOMIC_VAR_INIT` wrapper with equivalent direct static initialization in GPIO, SPI, ADC and I2S sources for GCC 16 |
 | [0010](../upstream/esp-hal-3rdparty/patches/0010-gpio-pair-isr-table-allocator.patch) | Release GPIO ISR tables through the same capability allocator used for registration. |
 | [0011](../upstream/esp-hal-3rdparty/patches/0011-ipc-run-local-callbacks-during-boot.patch) | Allow synchronous same-core IPC during early GPIO initialization while refusing remote IPC before the scheduler starts. |
+| [0012](../upstream/esp-hal-3rdparty/patches/0012-wpa-reuse-crypto-workspace.patch) | Reuse the selected ESP32-S3 Wi-Fi crypto workspace for the vendor default calloc/free pair, preserving other configured memory modes. |
 
 The mbedTLS pairing fixed by 0001 triggered the NuttX adapter's cross-heap warning and
 fallback on ESP SoftAP startup. The resulting log flood interrupted shell
