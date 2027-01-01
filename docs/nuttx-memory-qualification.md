@@ -241,8 +241,8 @@ full-rate Protobuf sequences.
 | Pool | Reserved slots × bytes | Peak occupied slots |
 | --- | ---: | ---: |
 | Wi-Fi messages | 9 × 32 | 7 |
-| Wi-Fi management frames | 9 × 128 | 7 |
-| Wi-Fi association objects | 10 × 512 | 8 |
+| Wi-Fi management frames | 9 × 128 | 8 |
+| Wi-Fi association objects | 10 × 512 | 9 |
 | Wi-Fi receive buffers | 8 × 1,712 | 7 |
 | WPA small crypto objects | 2 × 32 | 1 |
 | WPA cipher contexts | 3 × 288 | 2 |
@@ -252,11 +252,12 @@ full-rate Protobuf sequences.
 | ESP timers | 25 × 32 | 20 |
 | DHCP client state | 1 × 608 | 1 |
 
-The table uses the largest peak across the normal and injected-failure
-runs. The receive pool retains the driver's configured dynamic RX count.
+The table uses the largest measured peak, including startup trials.
+The receive pool retains the driver's configured dynamic RX count.
 The retained WPA key table and serialized DHCP client each have one slot.
-Other pools retain at least 20% spare slots at the measured peak. The slot
-storage totals 28,672 bytes.
+The Wi-Fi management-frame and association pools each had one spare slot
+at their highest observed startup occupancy. The slot storage totals
+28,672 bytes.
 
 Diagnostic builds can force the next eligible allocation through the
 ordinary exhaustion branch while leaving live ownership intact. Physical
@@ -269,13 +270,29 @@ recovered through the existing native paths.
 
 A Bluetooth controller packet failure can stall export. The BLE progress
 deadline retires that session and permits a new authenticated connection.
-The automatic peer reconnected after the injected failure and then received
-over 170 seconds of contiguous full-rate samples from both IMUs. The
-intentional fault interrupts the original session. Re-pairing creates the
-existing NuttX connection TX worker, which accounts for a 248-byte task
-control block and a 4,096-byte stack allocation in the fault run. These
-worker allocations are separate from the radio pool allocation paths.
-Normal full-rate qualification uses no injected faults.
+NuttX reserves a TX queue and an aligned stack and starts one TX worker per
+configured connection slot during Bluetooth host initialization. CoreS3
+reserves one 4,096-byte stack. A worker retains its link reference until
+Disconnection Complete, clears its queue and parks for the next connection.
+A blocked credit wait is woken on disconnection even when another link owns
+all outstanding credits. Idle links do not hold a controller credit. This
+keeps the existing worker count during export and moves task creation into
+startup. On the matched production CoreS3 build, static DRAM data plus
+BSS grows by 4,128 bytes, including the stack reservation. This replaces
+the per-connection 248-byte task control block and 4,096-byte heap stack
+requests with one startup task control block.
+
+Two CoreS3 diagnostic runs each completed three WPA2/DHCP reconnects and
+two orderly BLE disconnect/reconnect cycles. One also injected a controller
+packet failure and verified automatic reauthentication. Each measured
+operating window (seconds 20–200) recorded 2,302 heap requests, all from
+the diagnostic fixture, with no omitted sites. Free SRAM and PSRAM were
+identical at the window endpoints (73,000 and 8,100,272 bytes). The normal
+run delivered 19,849 samples per IMU at 99.5 Hz with no sequence gaps;
+the fault run delivered 16,522 contiguous samples per IMU after recovery.
+The intentional failure interrupts the original export session. Native
+task snapshots in the normal run show the same task ID and static stack
+address throughout, with a peak of 944 bytes of 3,840 usable stack bytes.
 
 Out-of-class diagnostic requests were rejected by the actual active Wi-Fi
 and Bluetooth allocation callbacks. No pool path falls back to the shared

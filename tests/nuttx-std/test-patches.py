@@ -2952,13 +2952,18 @@ int main(void)
                     function_definition(text, signature) for signature in (
                         "static void bt_conn_reset_link(",
                         "static int bt_conn_open_tx_queue(",
+                        "static void bt_conn_wake_credit(",
                         "static void bt_conn_return_credits(",
+                        "static int bt_conn_wait_credit(",
                         "static bool bt_conn_reserve_tx(",
                         "void bt_conn_tx_complete(")]
                 helpers.append(function_definition(text, "void bt_conn_set_state("))
                 if label == "patched":
+                    helpers.append(function_definition(text, "static void bt_conn_drain_tx("))
+                    helpers.append(function_definition(text, "static void conn_tx_session("))
                     helpers.append(function_definition(text, "static int conn_tx_kthread("))
                     helpers.append(function_definition(text, "int bt_conn_start_tx("))
+                    helpers.append(function_definition(text, "int bt_conn_initialize("))
                     helpers.append(dispatch)
                 (self.base / "bt-connection-credit-functions.h").write_text("\n\n".join(helpers))
                 binary = self.base / f"bt-connection-credits-{label}"

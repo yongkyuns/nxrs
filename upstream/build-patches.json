@@ -228,7 +228,8 @@
       "0265-fs-preallocated-file-socket-objects.patch",
       "0266-workqueue-irq-lock-order.patch",
       "0267-xtensa-defer-interrupt-batch.patch",
-      "0268-esp32s3-reuse-radio-buffers.patch"
+      "0268-esp32s3-reuse-radio-buffers.patch",
+      "0269-bluetooth-reuse-connection-tx-worker.patch"
     ]
   },
   "mcuboot": {
