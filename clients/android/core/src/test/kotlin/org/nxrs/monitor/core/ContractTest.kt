@@ -280,8 +280,14 @@ class ContractTest {
         assertEquals(json, parsed)
         assertTrue(parsed.boxes.isNotEmpty())
         assertEquals(Presence.Unavailable, parsed.presence(5000))
-        val aged = parsed.copy(captured = parsed.source!!.latest!!.captured + 1500)
-        assertTrue(aged.boxes.isEmpty())
+        assertEquals(1500L, parsed.remainingLifetimeMs)
+        val observedAt = parsed.source!!.latest!!.captured
+        for ((age, remaining) in listOf(1500L to 1000L, 2195L to 305L, 2499L to 1L, 2500L to 0L)) {
+            val aged = parsed.copy(captured = observedAt + age)
+            aged.validate()
+            assertEquals(remaining == 0L, aged.boxes.isEmpty())
+            assertEquals(remaining, aged.remainingLifetimeMs)
+        }
         assertFails { VideoDetectionSei.decode(ByteArray(1048577)) }
         assertFails {
             VideoDetectionSei.decode(
