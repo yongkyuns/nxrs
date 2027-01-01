@@ -654,11 +654,13 @@ int main(void)
                                check=True, timeout=30)
                 subprocess.run([str(binary)], check=True, timeout=10)
 
-    def test_esp32s3_initializes_actual_performance_frequency_before_scheduler(self):
+    def test_esp32s3_initializes_rtc_and_performance_frequency_before_scheduler(self):
         source, _, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)
         self.assertEqual(applied.returncode, 0, applied.stderr)
         start = (source / "arch/xtensa/src/esp32s3/esp32s3_start.c").read_text()
+        self.assertEqual(start.count("esp_rtc_init();"), 1)
+        self.assertRegex(start, r'esp_rtc_init\(\);\s*esp_clk_init\(\);')
         self.assertRegex(start, r'esp_clk_init\(\);\s*#ifdef CONFIG_ARCH_PERF_EVENTS\s*'
                                r'up_perf_init\(\(void \*\)\(uintptr_t\)esp_clk_cpu_freq\(\)\);\s*#endif')
         self.assertLess(start.index('up_perf_init('), start.index('nx_start();'))

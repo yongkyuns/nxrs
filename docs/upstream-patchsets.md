@@ -118,6 +118,7 @@ and retired investigation tools are not silently renumbered.
 | ESP32-S3 radio buffer reuse | 0268 | Reuse a small fixed-slot primitive for Wi-Fi messages, management and association buffers, receive buffers, WPA crypto workspace and Bluetooth controller packets. Keep paired operations and reject unreserved runtime allocation and pool exhaustion. |
 | BLE connection TX worker | 0269 | Reserve the connection worker and its stack at host initialization and reuse them after link retirement. |
 | ESP32-S3 timer callback stack | 0270 | Select the SDK timer task stack size from native Kconfig, retaining the existing default and SDK-supported range. |
+| ESP32-S3 RTC startup | 0271 | Initialize SDK RTC power and factory regulator calibration before selecting the CPU frequency, matching the Espressif startup sequence. |
 | ESP32-S3 wireless cache interrupt | 0185 | Serialize first and last users and scope CPU 0 affinity to the shared software interrupt registration. Board radio bring-up can run on either CPU. |
 | ESP32-S3 SPI master DMA | 0186 | Share the existing bounded internal staging buffer between transmit and receive, including unaligned and in-place exchanges. Allocate, enable and release interrupts on their recorded CPU and guard completion against late interrupts. |
 | Message queue initialization | 0168 | Allocate the backing queue before publishing its inode and release it if inode reservation fails. |
