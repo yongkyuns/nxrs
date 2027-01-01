@@ -80,6 +80,21 @@ on restart. [SDK integration](nuttx-std.md) · [Native memory qualification](nut
 
 ## Logging and formatting
 
+The fixed-buffer probe writes one integer into a caller-owned 32-byte array. The key expressions in the matched C and Rust programs are:
+
+```c
+char bytes[32];
+int written = snprintf(bytes, sizeof(bytes), "samples=%u", value);
+```
+
+```rust
+let mut bytes = [0; 32];
+// std::io::Write is in scope.
+let written = write!(&mut bytes[..], "samples={value}").is_ok();
+```
+
+Both destinations have fixed storage. The first call still links the integer conversion and formatting machinery. Further call sites can share those functions; `format!` also creates an owned string. The complete [C](../tests/rtos-bench/std-overhead/c/fmt-fixed.c) and [Rust](../tests/rtos-bench/std-overhead/rust/src/bin/fmt-fixed.rs) probes check the actual output.
+
 <figure class="architecture-art architecture-art--compact">
   <img src="assets/std-overhead/formatting.svg" alt="C adds 84 bytes for each decimal site. Rust adds 1,236 for the first site and 160 for the next. Owned Rust formatting adds 1,320 and stdout adds 3,004 over the empty image." width="640" height="352" loading="lazy">
   <figcaption>Linked cost of making text and choosing a destination. The second call site's baseline already formats integers. The other bars use the corresponding empty image. <a href="assets/std-overhead/formatting.svg">Open the chart</a>.</figcaption>
@@ -92,6 +107,8 @@ formatting adds 9,528 linked Rust bytes in this test. A bounded destination does
 deadline safety if a formatter or sink blocks. NXRS uses bounded logging lines and admits typed
 records for high-rate diagnostics.
 
+For occasional diagnostics, check the incremental formatter cost in the linked application. For a high-rate sensor stream, use typed telemetry and let the logging or communications owner handle formatting and delivery outside the producer's deadline.
+
 A matched CoreS3 Motion Tracker build retained 13 `Text<N>::write_char` bodies.
 Sharing the non-ASCII UTF-8 encoder while keeping a direct ASCII store reduced
 linked flash by 1,516 B with unchanged static RAM and message types. An Xtensa
@@ -101,6 +118,16 @@ for ASCII and 16% for mixed UTF-8. Physical timing remains separate.
 [Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/rust-std-overhead.md#logging-and-formatting).
 
 ## Filesystem
+
+Consider a fixed-size record read. Both probes open the same NuttX file and read 11 bytes. The C version loops on `read`, handles interrupted and short reads, and closes the descriptor. The Rust operation is:
+
+```rust
+let mut file = File::open("/tmp/std-input")?;
+let mut bytes = [0; 11];
+file.read_exact(&mut bytes)?;
+```
+
+This excerpt omits the matching content, EOF and missing-file checks from the [complete Rust probe](../tests/rtos-bench/std-overhead/rust/src/bin/fs-file.rs) and [C probe](../tests/rtos-bench/std-overhead/c/fs-file.c). A whole-file read can grow storage with file size. Staged replacement also needs exclusive creation, write completion, synchronization, rename and failure cleanup. Those operations exercise different paths, which explains why measuring only a single `open` would miss much of the cost.
 
 <figure class="architecture-art architecture-art--compact">
   <img src="assets/std-overhead/filesystem.svg" alt="Rust adds 848 linked bytes for a fixed read, 1,736 for a whole-file read, and 8,080 for staged replacement, while C adds 204, 592, and 532 respectively." width="640" height="284" loading="lazy">
@@ -120,6 +147,8 @@ real filesystem.
 
 ## Collections and allocation
 
+The matched buffers use C `malloc(128)` followed by `memset`, and Rust `Vec::with_capacity(128)` followed by `resize(128, value)`. One or four allocations remain live until their contents are validated and the buffers are released. This isolates storage capacity from growth and repeated allocation. [C and Rust fixture sources](../tests/rtos-bench/std-overhead/README.md).
+
 <figure class="architecture-art architecture-art--compact">
   <img src="assets/std-overhead/buffers.svg" alt="One 128-byte buffer costs 136 bytes of native heap and four cost 544 in both C and Rust. Both return to zero above baseline after release." width="640" height="284" loading="lazy">
   <figcaption>Heap growth comes from keeping more buffers live. Both programs return to their starting heap level after each release. <a href="assets/std-overhead/buffers.svg">Open the chart</a>.</figcaption>
@@ -129,6 +158,8 @@ The same allocator charges 136 B for a 128-byte allocation in C and Rust. Four c
 and return to baseline after release. Reserve storage before deadline-sensitive work, enforce
 the application limit and measure actual growth/failure and reclamation. [Allocator
 qualification](memory-qualification.md).
+
+An inline array is useful for small known-size records. If a buffer requires heap storage, reserve it before starting acquisition, keep a separate maximum length, and reuse it through the worker's lifetime. A reservation does not by itself prevent a later `push` or `extend` from growing the allocation.
 
 [Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/rust-std-overhead.md#collections-and-allocation).
 
@@ -186,6 +217,15 @@ reconnects on that profile. [Socket qualification](../tests/nuttx-std/udp/README
 
 ## Panic and recoverable errors
 
+An invalid record needs an error the caller can handle. The matched C probe retains `EINVAL`; Rust measures the following two forms separately:
+
+```rust
+let kind = Error::from(ErrorKind::InvalidInput);
+let diagnostic = Error::new(ErrorKind::InvalidInput, "invalid record");
+```
+
+The first retains the error kind, while the second also retains an owned diagnostic. The [kind-only](../tests/rtos-bench/std-overhead/rust/src/bin/error-kind.rs) and [owned-error](../tests/rtos-bench/std-overhead/rust/src/bin/error-owned.rs) probes each validate their error before releasing it. Keep recoverable errors typed so callers can decide whether to retry, reject or retire a resource. Fatal panic policy is a separate firmware configuration decision.
+
 <figure class="architecture-art architecture-art--compact">
   <img src="assets/std-overhead/panic.svg" alt="Compared to the same immediate-abort app, trace-only adds 32,276 bytes and full diagnostics add 150,760 bytes of linked storage." width="640" height="284" loading="lazy">
   <figcaption>Linked cost of the three panic policies above the immediate-abort build. The test verifies default panic reporting without requesting a backtrace. <a href="assets/std-overhead/panic.svg">Open the chart</a>.</figcaption>
@@ -199,6 +239,8 @@ abort and Rust reporting modes returned failure to NSH; immediate Rust abort cau
 trap and the shell did not respond during the one-second observation. Build policy, watchdog and
 fatal recovery must be qualified together. [Native execution
 requirements](architecture.md#embedded-execution-requirements).
+
+NXRS selects immediate abort by default for NuttX release firmware and documents the alternatives in the [build policy](build-system.md#native-qualification-settings). Check the configured recovery behavior and watchdog on the actual target before relying on it.
 
 [Original detailed reference](https://github.com/yongkyuns/nxrs/blob/6b34010a7b47cf36c29c7fc016ed3c23c1396f87/docs/rust-std-overhead.md#panic-and-recoverable-errors).
 

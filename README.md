@@ -31,12 +31,11 @@ Learn more in the [architecture overview](website/guide/overview.md) and [RTOS p
 
 ## Getting started
 
-Install [Git, Rust and native build tools](website/guide/getting-started.md#install-the-host-tools) for your computer. Clone the SDK and install its Cargo subcommand.
+Install [Git, Rust and native build tools](website/guide/getting-started.md#install-the-host-tools) for Linux, macOS or Windows. Clone the SDK and run your first application with Cargo. The ESP32-S3 firmware walkthrough that follows uses Ubuntu 24.04 on x86-64.
 
 ```sh
 git clone --depth 1 https://github.com/yongkyuns/nxrs.git
 cd nxrs
-cargo install --path tools/build --locked
 ```
 
 Create an application in an unused sibling directory and run it with ordinary Cargo.
@@ -51,9 +50,17 @@ Cargo prints `Hello, world!`. The [Getting started](website/guide/getting-starte
 
 ## Building firmware
 
-For the ESP32-S3 QEMU walkthrough, return to the NXRS checkout and prepare the [target build tools](website/guide/firmware.md#prepare-ubuntu) on Ubuntu 24.04 x86-64. Then return to your application directory, list the targets, and build the image.
+For the ESP32-S3 QEMU walkthrough, return to the NXRS checkout on Ubuntu 24.04 x86-64. Install the subcommand and prepare the [target build tools](website/guide/firmware.md#prepare-ubuntu).
 
 ```sh
+cd ../nxrs
+cargo install --path tools/build --locked
+```
+
+Return to your application directory, list the targets, and build the image.
+
+```sh
+cd ../hello
 cargo nxrs targets --all
 cargo nxrs build --target esp32s3_qemu_mock
 ```
@@ -64,7 +71,7 @@ The [firmware tutorial](website/guide/firmware.md) shows how to boot and run the
 
 <p align="center">
   <!-- Regenerate with: node docs/assets/render-architecture.mjs -->
-  <img src="docs/assets/nxrs-architecture.svg" alt="Layers of Rust firmware, capability HALs, drivers, standard APIs and peripheral adapters over the target operating system and hardware." width="640">
+  <img src="docs/assets/nxrs-architecture.svg" alt="Build-time profile selection and possible runtime paths from applications to services, HALs, Rust std and the target operating system." width="500">
 </p>
 
 An ordinary Rust application composes capabilities and services. HALs own device acquisition and lifetimes, while reusable drivers implement device protocols. The selected operating system supplies scheduling and native resources. Board profiles select hardware at build time.

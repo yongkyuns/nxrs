@@ -1,15 +1,23 @@
 # Camera performance and detector evaluation
 
-Camera behavior depends on capture, JPEG, model execution, networking and
-acquisition settings. The reports on this page use separate configurations
-and workloads. Compare results within their stated measurement boundaries.
-For the runtime ownership and delivery contracts, see [camera detection delivery](camera-detection-delivery.md).
+Achieving smooth video while detecting people requires separate budgets for
+capture, JPEG processing, inference and networking. The tests here answer four
+engineering questions with distinct configurations. Measure the shipped camera
+profile and its actual client before using any one result as an application budget.
+
+| Question | Recorded finding and scope |
+| --- | --- |
+| Where is inference time spent? | [PICO pipeline](#pico-detection-and-video): 618.6 ms fell to 266.5 ms in the isolated ten-image single-core ESP32-S3 probe; numerical work and image preparation both matter. |
+| Can inference run alongside video? | [Dual-core execution](#dual-core-detector-execution): the ten-minute 500 ms sampling fixture achieved 1.96 detections/s and recovered to about 17.8 receiver-decoded FPS after an induced Wi-Fi reconnect. |
+| What needs flash and RAM? | [Camera and TLS footprint](#camera-and-tls-footprint): the 1,027,064-byte Wi-Fi/TLS image is a separate interoperability fixture without a detector model. |
+| Which detector fits a camera? | [Pretrained detector comparison](#pretrained-detector-comparison): fixed-image calibration and the CamS3 replay showed that quantized NanoDet has a different recall/false-positive trade-off, but its native graph was too slow for the existing cadence. |
+
+Video FPS measures frames decoded by the test receiver; detection rate counts completed calls. Accuracy tests use named frozen datasets. None of these metrics alone determines user-visible video smoothness or alarms per camera-hour. See [camera detection delivery](camera-detection-delivery.md) for the runtime contracts and each study for its exact build, limits and reproduction evidence.
 
 <span id="pico-performance-pico-detection-and-video-performance-on-esp32-s3"></span>
 <span id="pico-performance"></span>
 
 ## PICO detection and video
-
 
 This study measured the cost of JPEG-to-person detection and its effect on concurrent camera streaming. It evaluated image preparation and memory configuration while keeping the PICO model and detection policy unchanged. The results describe the October 22, 2026 single-core firmware; later [SMP measurements](camera-performance.md#camera-smp) use a different execution configuration.
 
@@ -225,7 +233,6 @@ interrupts.
 
 ## Camera and TLS footprint
 
-
 A connected camera needs room for its application and runtime as well as the TLS handshake and records. This study accounts for both flash and live memory in one ESP32-S3 camera/Wi-Fi/TLS interoperability fixture. Use it to see which components consume the budget. A shipping camera needs its own matched measurement.
 
 The fixture used size optimization, link-time optimization (LTO), and immediate abort. Its complete NuttX image is **1,027,064 B (1.027 MB / 0.979 MiB)**. Measured source `c507da6d98fbb3016677949f7b737a5ae80ac462` has the same tree as merged main `409445b24850a9d347245ecd305aa3210d2f90ad`. Image SHA-256: `d82fe42f9c6892d1e50b2087f67cb571c36844b3dd8a12ce6962f2abcd87f469`. The build recipe is in [Device TLS](../shared/tls/README.md).
@@ -387,7 +394,6 @@ separate product gates. Phone playback is not qualified by the Mac receiver.
 <span id="camera-detector-alternatives"></span>
 
 ## Pretrained detector comparison
-
 
 This study evaluated whether available FOMO or NanoDet weights offered a better person-detection tradeoff than the camera's PICO model. It compared frozen images at a fixed threshold, without retraining or changing the production detector. The October 22, 2026 results apply to the named checkpoints, not to every model in those families.
 

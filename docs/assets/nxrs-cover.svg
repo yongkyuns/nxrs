@@ -1,118 +1,105 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="620" viewBox="0 0 760 620" role="img" aria-labelledby="title description">
-  <title id="title">Embedded firmware cover illustration</title>
-  <desc id="description">Two stylized software layers float above a microcontroller circuit board. The illustration uses NXRS's blue and orange accents.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="590" viewBox="0 0 650 590" role="img" aria-labelledby="title description">
+  <title id="title">Composable Rust firmware development</title>
+  <desc id="description">Cargo and board profiles build a modular firmware project for a microcontroller. The application can use reusable services, Rust std, device HALs and drivers. A POSIX runtime provides operating system facilities on hardware with finite CPU, RAM, flash and peripheral resources.</desc>
+  <metadata>Rust logo by the Rust Foundation, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Source: https://github.com/rust-lang/rust-artwork/blob/7b54b6689dc310db2f301d7bcda847f016bd447c/logo/rust-logo-single-path.svg. Scaled and recolored for the site theme.</metadata>
   <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M1 1 L6 4 L1 7" fill="none" stroke="var(--line)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-20%" width="120%" height="145%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset in="blur" dx="0" dy="3" result="offset-blur"/>
+      <feFlood flood-color="var(--shadow)" flood-opacity="0.055" result="shadow-color"/>
+      <feComposite in="shadow-color" in2="offset-blur" operator="in" result="card-shadow"/>
+      <feMerge><feMergeNode in="card-shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
     <style>
       :root { --canvas: #FCFDFE; --surface: #FFFFFF; --group: #F4F7FB; --border: #D7E1EB; --groupBorder: #CCD9E6; --ink: #203042; --secondary: #596B7D; --line: #8A9CAF; --blue: #73B9E2; --orange: #F08A4B; --shadow: #24374A; }
       @media (prefers-color-scheme: dark) { :root { --canvas: #10161F; --surface: #1A2533; --group: #141E2B; --border: #34465A; --groupBorder: #3B5066; --ink: #E5EDF5; --secondary: #ACBDCE; --line: #8199B1; --blue: #83C5EA; --orange: #F2A06A; --shadow: #000000; } }
+      text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+      .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+      .label { fill: var(--ink); font-weight: 500; letter-spacing: -0.4px; }
+      .subtitle { fill: var(--secondary); font-size: 19px; }
+      .edge { fill: none; stroke: var(--line); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow); }
+      .edge-label { fill: var(--secondary); font-size: 16px; }
     </style>
-    <radialGradient id="ambient">
-      <stop stop-color="var(--blue)" stop-opacity=".19"/>
-      <stop offset="1" stop-color="var(--blue)" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="surface" x2="1" y2="1">
-      <stop stop-color="var(--surface)"/>
-      <stop offset="1" stop-color="var(--group)"/>
-    </linearGradient>
   </defs>
-
-  <ellipse cx="380" cy="344" rx="378" ry="276" fill="url(#ambient)"/>
-  <ellipse cx="380" cy="562" rx="240" ry="32" fill="var(--shadow)" opacity=".10"/>
-
-  <!-- Embedded board, drawn as an isometric substrate with a visible edge. -->
-  <path d="M62 342 L429 554 L698 399 V414 L429 569 L62 357 Z" fill="var(--groupBorder)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round"/>
-  <g transform="matrix(.866 .5 -.866 .5 380 370)">
-    <rect x="-212" y="-155" width="424" height="310" rx="22" fill="url(#surface)" stroke="var(--line)" stroke-width="2"/>
-    <rect x="-200" y="-143" width="400" height="286" rx="17" fill="none" stroke="var(--groupBorder)" stroke-width="1.5"/>
-    <g fill="var(--orange)" opacity=".86">
-    <rect x="-182" y="-146" width="12" height="19" rx="3"/>
-    <rect x="-182" y="127" width="12" height="19" rx="3"/>
-    <rect x="-150" y="-146" width="12" height="19" rx="3"/>
-    <rect x="-150" y="127" width="12" height="19" rx="3"/>
-    <rect x="-118" y="-146" width="12" height="19" rx="3"/>
-    <rect x="-118" y="127" width="12" height="19" rx="3"/>
-    <rect x="-86" y="-146" width="12" height="19" rx="3"/>
-    <rect x="-86" y="127" width="12" height="19" rx="3"/>
-    <rect x="-54" y="-146" width="12" height="19" rx="3"/>
-    <rect x="-54" y="127" width="12" height="19" rx="3"/>
-    <rect x="-22" y="-146" width="12" height="19" rx="3"/>
-    <rect x="-22" y="127" width="12" height="19" rx="3"/>
-    <rect x="10" y="-146" width="12" height="19" rx="3"/>
-    <rect x="10" y="127" width="12" height="19" rx="3"/>
-    <rect x="42" y="-146" width="12" height="19" rx="3"/>
-    <rect x="42" y="127" width="12" height="19" rx="3"/>
-    <rect x="74" y="-146" width="12" height="19" rx="3"/>
-    <rect x="74" y="127" width="12" height="19" rx="3"/>
-    <rect x="106" y="-146" width="12" height="19" rx="3"/>
-    <rect x="106" y="127" width="12" height="19" rx="3"/>
-    <rect x="138" y="-146" width="12" height="19" rx="3"/>
-    <rect x="138" y="127" width="12" height="19" rx="3"/>
-    <rect x="170" y="-146" width="12" height="19" rx="3"/>
-    <rect x="170" y="127" width="12" height="19" rx="3"/>
-    </g>
-    <g fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
-      <path d="M-82 -48 H-112 V-90 H-176 M-82 -30 H-136 V-64 H-188 M-82 2 H-156 V28 H-190 M-82 40 H-116 V92 H-170"/>
-      <path d="M82 -48 H112 V-98 H172 M82 -12 H134 V-52 H184 M82 24 H152 V56 H186 M82 42 H112 V94 H172"/>
-      <path d="M-38 -58 V-94 H-54 V-127 M0 -58 V-127 M38 -58 V-94 H54 V-127 M-38 58 V100 H-54 V127 M0 58 V127 M38 58 V100 H54 V127"/>
-    </g>
-    <g fill="var(--groupBorder)" stroke="var(--line)" stroke-width="1.5">
-      <rect x="-187" y="-31" width="31" height="24" rx="5"/>
-      <rect x="156" y="-31" width="31" height="24" rx="5"/>
-      <rect x="-188" y="61" width="34" height="23" rx="5"/>
-      <rect x="151" y="-84" width="37" height="22" rx="5"/>
-    </g>
-    <g fill="var(--line)">
-    <rect x="-82" y="-50" width="14" height="7" rx="2"/>
-    <rect x="68" y="-50" width="14" height="7" rx="2"/>
-    <rect x="-82" y="-32" width="14" height="7" rx="2"/>
-    <rect x="68" y="-32" width="14" height="7" rx="2"/>
-    <rect x="-82" y="-14" width="14" height="7" rx="2"/>
-    <rect x="68" y="-14" width="14" height="7" rx="2"/>
-    <rect x="-82" y="4" width="14" height="7" rx="2"/>
-    <rect x="68" y="4" width="14" height="7" rx="2"/>
-    <rect x="-82" y="22" width="14" height="7" rx="2"/>
-    <rect x="68" y="22" width="14" height="7" rx="2"/>
-    <rect x="-82" y="40" width="14" height="7" rx="2"/>
-    <rect x="68" y="40" width="14" height="7" rx="2"/>
-    </g>
-    <rect x="-69" y="-58" width="138" height="116" rx="10" fill="var(--groupBorder)" stroke="var(--line)" stroke-width="2"/>
-    <rect x="-49" y="-38" width="98" height="76" rx="7" fill="var(--blue)" opacity=".32"/>
-    <circle cx="-52" cy="-41" r="4" fill="var(--orange)"/>
-    <g fill="var(--surface)" stroke="var(--line)" stroke-width="2">
-      <circle cx="-188" cy="-108" r="7"/>
-      <circle cx="188" cy="108" r="7"/>
-      <circle cx="-188" cy="108" r="7"/>
-      <circle cx="188" cy="-108" r="7"/>
+  <g id="node-source">
+    <rect x="113" y="16" width="424" height="112" rx="18" class="card" style="stroke:var(--orange)" filter="url(#shadow)"/>
+    <rect x="113" y="16" width="424" height="112" rx="18" fill="var(--orange)" fill-opacity=".05"/>
+    <svg x="136" y="33" width="44" height="44" viewBox="0 0 27.781801 27.781572" fill="var(--ink)"><g
+     transform="translate(41.583546,-3.0484439)"><path
+       d="m -27.738119,3.0510736 a 0.39691469,0.39691469 0 0 0 -0.295073,0.190169 l -0.706416,1.177189 c -0.12378,0.01028 -0.247255,0.02128 -0.370004,0.03514 l -0.921391,-1.015442 a 0.39691469,0.39691469 0 0 0 -0.668175,0.132809 l -0.463021,1.29191 c -0.119407,0.03439 -0.238634,0.06915 -0.356567,0.10697 l -1.101225,-0.81597 a 0.39691469,0.39691469 0 0 0 -0.629419,0.260449 l -0.202571,1.361674 c -0.108552,0.05626 -0.216809,0.112772 -0.323494,0.172082 l -1.244369,-0.587561 a 0.39691469,0.39691469 0 0 0 -0.565856,0.378272 l 0.06718,1.379244 c -0.09428,0.0753 -0.187523,0.151522 -0.279569,0.229443 l -1.339453,-0.334863 a 0.39691469,0.39691469 0 0 0 -0.481625,0.481624 l 0.334864,1.339454 c -0.07792,0.09205 -0.154146,0.18529 -0.229444,0.27957 l -1.379244,-0.06718 a 0.39691469,0.39691469 0 0 0 -0.378271,0.565857 l 0.587561,1.2443684 c -0.05931,0.106686 -0.115818,0.214943 -0.172083,0.323495 l -1.361674,0.202571 a 0.39691469,0.39691469 0 0 0 -0.260449,0.629419 l 0.815971,1.101225 c -0.03782,0.117933 -0.07258,0.23716 -0.10697,0.356567 l -1.291911,0.463021 a 0.39691469,0.39691469 0 0 0 -0.132808,0.668176 l 1.015441,0.921391 c -0.01386,0.122749 -0.02486,0.246224 -0.03514,0.370004 l -1.177189,0.706416 a 0.39691469,0.39691469 0 0 0 0,0.681096 l 1.177189,0.706416 c 0.01028,0.12378 0.02128,0.247255 0.03514,0.370004 l -1.015441,0.921391 a 0.39691469,0.39691469 0 0 0 0.132808,0.668176 l 1.291911,0.463021 c 0.03439,0.119407 0.06915,0.238633 0.10697,0.356567 l -0.815971,1.101225 a 0.39691469,0.39691469 0 0 0 0.260449,0.629419 l 1.361674,0.202571 c 0.05626,0.108552 0.112773,0.216809 0.172083,0.323495 l -0.587561,1.244368 a 0.39691469,0.39691469 0 0 0 0.378271,0.565857 l 1.379244,-0.06718 c 0.0753,0.09428 0.151523,0.187523 0.229444,0.27957 l -0.334864,1.339453 a 0.39691469,0.39691469 0 0 0 0.481625,0.481624 l 1.339453,-0.334863 c 0.09205,0.07792 0.18529,0.154145 0.279569,0.229443 l -0.06718,1.379244 a 0.39691469,0.39691469 0 0 0 0.565856,0.378272 l 1.244369,-0.58756 c 0.106686,0.05931 0.214942,0.115816 0.323494,0.172082 l 0.202571,1.361673 a 0.39691469,0.39691469 0 0 0 0.629419,0.26045 l 1.101225,-0.815972 c 0.117934,0.03782 0.23716,0.07258 0.356567,0.106971 l 0.463021,1.29191 a 0.39691469,0.39691469 0 0 0 0.668175,0.132808 l 0.921391,-1.015442 c 0.12275,0.01386 0.246224,0.02486 0.370004,0.03514 l 0.706416,1.177187 a 0.39691469,0.39691469 0 0 0 0.681096,0 l 0.706416,-1.177187 c 0.12378,-0.01028 0.247255,-0.02128 0.370004,-0.03514 l 0.921391,1.015442 a 0.39691469,0.39691469 0 0 0 0.668176,-0.132808 l 0.463021,-1.29191 c 0.119407,-0.03439 0.238633,-0.06915 0.356567,-0.106971 l 1.101225,0.815972 a 0.39691469,0.39691469 0 0 0 0.629419,-0.26045 l 0.202571,-1.361673 c 0.108552,-0.05627 0.216809,-0.112773 0.323495,-0.172082 l 1.244368,0.58756 a 0.39691469,0.39691469 0 0 0 0.565857,-0.378272 l -0.06718,-1.379244 c 0.09428,-0.0753 0.187523,-0.151522 0.27957,-0.229443 l 1.339453,0.334863 a 0.39691469,0.39691469 0 0 0 0.481624,-0.481624 l -0.334863,-1.339453 c 0.07792,-0.09205 0.154145,-0.185291 0.229443,-0.27957 l 1.379244,0.06718 a 0.39691469,0.39691469 0 0 0 0.378272,-0.565857 l -0.58756,-1.244368 c 0.05931,-0.106686 0.115816,-0.214943 0.172082,-0.323495 l 1.361673,-0.202571 a 0.39691469,0.39691469 0 0 0 0.26045,-0.629419 l -0.815972,-1.101225 c 0.03782,-0.117934 0.07258,-0.23716 0.106971,-0.356567 l 1.29191,-0.463021 a 0.39691469,0.39691469 0 0 0 0.132809,-0.668176 l -1.015443,-0.921391 c 0.01386,-0.122749 0.02486,-0.246224 0.03514,-0.370004 l 1.177187,-0.706416 a 0.39691469,0.39691469 0 0 0 0,-0.681096 l -1.177187,-0.706416 c -0.01028,-0.12378 -0.02128,-0.247255 -0.03514,-0.370004 l 1.015443,-0.921391 a 0.39691469,0.39691469 0 0 0 -0.132809,-0.668176 l -1.29191,-0.463021 c -0.03439,-0.119407 -0.06915,-0.238634 -0.106971,-0.356567 l 0.815972,-1.101225 a 0.39691469,0.39691469 0 0 0 -0.26045,-0.629419 L -16.5295,11.179777 c -0.05627,-0.108552 -0.112773,-0.216809 -0.172082,-0.323495 l 0.58756,-1.2443684 a 0.39691469,0.39691469 0 0 0 -0.378272,-0.565857 l -1.379244,0.06718 c -0.0753,-0.09428 -0.151522,-0.187523 -0.229443,-0.279569 l 0.334863,-1.339454 a 0.39691469,0.39691469 0 0 0 -0.481624,-0.481624 l -1.339453,0.334863 c -0.09205,-0.07792 -0.185291,-0.154145 -0.27957,-0.229443 l 0.06718,-1.379244 a 0.39691469,0.39691469 0 0 0 -0.565858,-0.378272 l -1.244368,0.587561 c -0.106686,-0.05931 -0.214943,-0.115817 -0.323495,-0.172082 l -0.202571,-1.361674 a 0.39691469,0.39691469 0 0 0 -0.629419,-0.260449 l -1.101225,0.81597 c -0.117934,-0.03782 -0.23716,-0.07258 -0.356567,-0.10697 l -0.463021,-1.291911 a 0.39691469,0.39691469 0 0 0 -0.668176,-0.132809 l -0.921391,1.015442 c -0.122749,-0.01386 -0.246224,-0.02486 -0.370004,-0.03514 l -0.706416,-1.177189 a 0.39691469,0.39691469 0 0 0 -0.386023,-0.190169 z m 0.04547,2.510957 a 0.79375,0.79375 0 0 1 0.79375,0.79375 0.79375,0.79375 0 0 1 -0.79375,0.79375 0.79375,0.79375 0 0 1 -0.79375,-0.79375 0.79375,0.79375 0 0 1 0.79375,-0.79375 z m -1.874821,1.364258 1.313615,1.313616 a 0.79382937,0.79382937 0 0 0 1.122412,0 l 1.313615,-1.313616 c 3.059306,0.56594 5.632484,2.489834 7.07192,5.1288864 l -0.846977,1.661915 a 0.79382937,0.79382937 0 0 0 0.347266,1.067635 l 1.653129,0.842325 c 0.05493,0.42977 0.0863,0.866979 0.0863,1.312065 0,0.267449 -0.01351,0.531587 -0.03359,0.79375 h -1.024744 a 0.1323049,0.1323049 0 0 0 -0.132292,0.132292 v 0.529166 c 0,0.501606 -0.15366,0.842941 -0.375687,1.068669 -0.222028,0.225729 -0.519483,0.338358 -0.821656,0.353467 -0.302172,0.01511 -0.605633,-0.0696 -0.825789,-0.227377 -0.220156,-0.157778 -0.358118,-0.37896 -0.358118,-0.665592 a 0.1323049,0.1323049 0 0 0 -0.0026,-0.02584 c -0.137613,-0.688068 -0.47783,-1.298555 -0.818554,-1.741496 -0.170362,-0.22147 -0.340845,-0.40108 -0.490409,-0.52865 -0.05455,-0.04652 -0.10331,-0.07805 -0.152446,-0.110587 0.877372,-0.518194 1.464247,-1.139701 1.739429,-1.809709 0.298613,-0.727059 0.272181,-1.491622 0.01395,-2.180229 -0.516427,-1.377211 -1.950367,-2.46703 -3.596661,-2.46703 h -10.829306 c 1.460694,-1.5970444 3.426089,-2.7227774 5.647198,-3.1336604 z m -8.167975,5.9489914 a 0.79375,0.79375 0 0 1 0.222726,0.03876 0.79375,0.79375 0 0 1 0.509529,0.999939 0.79375,0.79375 0 0 1 -0.999939,0.509529 0.79375,0.79375 0 0 1 -0.509529,-0.999939 0.79375,0.79375 0 0 1 0.777213,-0.548287 z m 20.085594,0 a 0.79375,0.79375 0 0 1 0.777213,0.548287 0.79375,0.79375 0 0 1 -0.509529,0.999939 0.79375,0.79375 0 0 1 -0.999939,-0.509529 0.79375,0.79375 0 0 1 0.509529,-0.999939 0.79375,0.79375 0 0 1 0.222726,-0.03876 z m -18.38854,0.359668 h 1.73116 v 6.614584 h -3.150194 c -0.272994,-0.921912 -0.42168,-1.898081 -0.42168,-2.910417 0,-0.445086 0.03137,-0.882295 0.0863,-1.312065 l 1.653129,-0.842325 a 0.79382937,0.79382937 0 0 0 0.347265,-1.067635 z m 6.229075,0 h 3.307292 c 0.507118,0 0.874682,0.127104 1.111043,0.304375 0.236361,0.17727 0.344165,0.401181 0.344165,0.621667 0,0.220486 -0.107804,0.444397 -0.344165,0.621667 -0.236361,0.177271 -0.603925,0.304375 -1.111043,0.304375 h -3.307292 z m 0,4.7625 h 2.513542 c 0.693528,0 1.085448,0.252991 1.363224,0.654224 0.277777,0.401232 0.426433,0.965001 0.558106,1.557528 0.131672,0.592526 0.246868,1.211574 0.488859,1.730127 0.241991,0.518552 0.627946,0.940528 1.265039,1.082104 a 0.1323049,0.1323049 0 0 0 0.02894,0.0031 h 4.076753 c -0.238422,0.320363 -0.496773,0.624508 -0.770495,0.914156 l -1.840198,-0.291455 a 0.79382937,0.79382937 0 0 0 -0.907955,0.659391 l -0.291972,1.841748 c -1.322628,0.626124 -2.802506,0.977201 -4.367175,0.977201 -1.564669,0 -3.044546,-0.351077 -4.367174,-0.977201 l -0.291973,-1.841747 a 0.79382937,0.79382937 0 0 0 -0.907955,-0.659391 l -1.840198,0.291455 c -0.27372,-0.289648 -0.532072,-0.593793 -0.770494,-0.914156 h 8.310085 a 0.1323049,0.1323049 0 0 0 0.132291,-0.132292 v -2.910417 a 0.1323049,0.1323049 0 0 0 -0.132291,-0.132291 h -2.248959 z m -4.058665,6.711218 a 0.79375,0.79375 0 0 1 0.421162,0.150379 0.79375,0.79375 0 0 1 0.1757,1.108976 0.79375,0.79375 0 0 1 -1.108976,0.175183 0.79375,0.79375 0 0 1 -0.175183,-1.108459 0.79375,0.79375 0 0 1 0.687297,-0.326079 z m 12.350666,0 a 0.79375,0.79375 0 0 1 0.687296,0.326079 0.79375,0.79375 0 0 1 -0.175183,1.108459 0.79375,0.79375 0 0 1 -1.108976,-0.175183 0.79375,0.79375 0 0 1 0.1757,-1.108976 0.79375,0.79375 0 0 1 0.421163,-0.150379 z"
+       /></g></svg>
+    <text x="192" y="62" class="label" font-size="25" font-weight="600">Rust firmware project</text>
+    <path d="M133 81 H517" stroke="var(--border)" stroke-width="1.2"/>
+    <g fill="var(--secondary)" font-size="19" text-anchor="middle">
+      <text x="197" y="109">Cargo</text>
+      <text x="325" y="109">Modules</text>
+      <text x="453" y="109">Board profiles</text>
     </g>
   </g>
+  <path d="M325 132 V176 M316 166 L325 176 L334 166" fill="none" stroke="var(--secondary)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="347" y="159" fill="var(--secondary)" font-size="23" style="font-family:ui-monospace,SFMono-Regular,Consolas,monospace">cargo nxrs build</text>
 
-  <!-- The floating layers establish depth; their symbols are illustrative. -->
-  <g fill="none" stroke="var(--blue)" stroke-width="1.8" stroke-dasharray="5 9" opacity=".68">
-    <path d="M226 116 V347 M534 134 V394 M396 214 V459 M358 36 V238"/>
+  <!-- The package silhouette establishes the device boundary; component sizes are conceptual. -->
+  <g fill="var(--groupBorder)" stroke="var(--line)" stroke-width="1.2">
+    <rect x="40" y="244" width="28" height="14" rx="4"/><rect x="582" y="244" width="28" height="14" rx="4"/>
+    <rect x="40" y="287" width="28" height="14" rx="4"/><rect x="582" y="287" width="28" height="14" rx="4"/>
+    <rect x="40" y="330" width="28" height="14" rx="4"/><rect x="582" y="330" width="28" height="14" rx="4"/>
+    <rect x="40" y="373" width="28" height="14" rx="4"/><rect x="582" y="373" width="28" height="14" rx="4"/>
+    <rect x="40" y="416" width="28" height="14" rx="4"/><rect x="582" y="416" width="28" height="14" rx="4"/>
+    <rect x="40" y="459" width="28" height="14" rx="4"/><rect x="582" y="459" width="28" height="14" rx="4"/>
+    <rect x="40" y="502" width="28" height="14" rx="4"/><rect x="582" y="502" width="28" height="14" rx="4"/>
   </g>
+  <rect x="65" y="182" width="520" height="392" rx="29" fill="var(--group)" stroke="var(--line)" stroke-width="2" filter="url(#shadow)"/>
+  <circle cx="91" cy="208" r="5" fill="var(--orange)"/>
+  <text x="325" y="220" text-anchor="middle" class="label" font-size="24">Resource-constrained device</text>
 
-  <g transform="matrix(.866 .5 -.866 .5 380 264)">
-    <rect x="-110" y="-85" width="220" height="170" rx="17" fill="var(--groupBorder)" stroke="var(--line)" stroke-width="2"/>
-  </g>
-  <g transform="matrix(.866 .5 -.866 .5 380 249)">
-    <rect x="-110" y="-85" width="220" height="170" rx="17" fill="url(#surface)" stroke="var(--blue)" stroke-width="2.5"/>
-    <rect x="-110" y="-85" width="220" height="170" rx="17" fill="var(--blue)" opacity=".11"/>
-    <rect x="-85" y="-60" width="170" height="120" rx="11" fill="none" stroke="var(--blue)" stroke-width="1.4" opacity=".40"/>
-    <g fill="none" stroke="var(--blue)" stroke-width="7" stroke-linecap="round">
-      <path d="M-52 -34 H52 M-52 0 H52 M-52 34 H52"/>
+  <g id="node-runtime">
+    <rect x="100" y="241" width="450" height="202" rx="17" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+    <rect x="109" y="250" width="432" height="50" rx="11" fill="var(--orange)" fill-opacity=".20" stroke="var(--orange)" stroke-width="1.4"/>
+    <text x="325" y="283" text-anchor="middle" class="label" font-size="25">Rust application</text>
+    <g fill="var(--orange)" fill-opacity=".10" stroke="var(--orange)" stroke-width="1.4">
+      <rect x="109" y="306" width="140" height="74" rx="11"/>
+      <rect x="255" y="306" width="140" height="74" rx="11"/>
+      <rect x="401" y="306" width="140" height="36" rx="9"/>
+      <rect x="401" y="348" width="140" height="32" rx="9"/>
     </g>
-    <g fill="var(--orange)">
-      <circle cx="-20" cy="-34" r="9"/><circle cx="24" cy="0" r="9"/><circle cx="-8" cy="34" r="9"/>
+    <g text-anchor="middle" class="label" font-size="22">
+      <text x="179" y="350">Services</text>
+      <text x="325" y="350">Rust std</text>
+      <text x="471" y="331">Device HAL</text>
+      <text x="471" y="371">Drivers</text>
     </g>
+    <rect x="109" y="386" width="432" height="48" rx="11" fill="var(--blue)" fill-opacity=".16" stroke="var(--blue)" stroke-width="1.4"/>
+    <text x="325" y="418" text-anchor="middle" class="label" font-size="24">POSIX Runtime</text>
   </g>
 
-  <g transform="matrix(.866 .5 -.866 .5 380 140)">
-    <rect x="-98" y="-80" width="196" height="160" rx="16" fill="var(--groupBorder)" stroke="var(--line)" stroke-width="2"/>
-  </g>
-  <g transform="matrix(.866 .5 -.866 .5 380 125)">
-    <rect x="-98" y="-80" width="196" height="160" rx="16" fill="url(#surface)" stroke="var(--orange)" stroke-width="2.5"/>
-    <rect x="-98" y="-80" width="196" height="160" rx="16" fill="var(--orange)" opacity=".09"/>
-    <rect x="-76" y="-58" width="152" height="116" rx="10" fill="none" stroke="var(--orange)" stroke-width="1.4" opacity=".38"/>
-    <path d="M-27 -26 L-54 0 L-27 26 M27 -26 L54 0 L27 26 M11 -36 L-11 36" fill="none" stroke="var(--orange)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M125 463 H525" stroke="var(--groupBorder)" stroke-width="1.5" stroke-dasharray="4 5"/>
+  <g class="label" font-size="22" text-anchor="middle">
+    <g transform="translate(144 499)">
+      <rect x="-20" y="-20" width="40" height="40" rx="6" fill="var(--blue)" fill-opacity=".2" stroke="var(--line)" stroke-width="1.5"/>
+      <rect x="-10" y="-10" width="20" height="20" rx="3" fill="none" stroke="var(--blue)" stroke-width="2.5"/>
+      <path d="M-26 -12 H-20 M-26 0 H-20 M-26 12 H-20 M20 -12 H26 M20 0 H26 M20 12 H26" stroke="var(--line)" stroke-width="2.5" stroke-linecap="round"/>
+      <text y="50">CPU</text>
+    </g>
+    <g transform="translate(262 499)">
+      <rect x="-25" y="-17" width="50" height="34" rx="6" fill="var(--blue)" fill-opacity=".12" stroke="var(--line)" stroke-width="1.5"/>
+      <g fill="var(--blue)"><rect x="-18" y="-10" width="10" height="20" rx="2"/><rect x="-5" y="-10" width="10" height="20" rx="2"/><rect x="8" y="-10" width="10" height="20" rx="2"/></g>
+      <text y="50">RAM</text>
+    </g>
+    <g transform="translate(380 499)">
+      <rect x="-22" y="-20" width="44" height="40" rx="6" fill="var(--orange)" fill-opacity=".12" stroke="var(--line)" stroke-width="1.5"/>
+      <path d="M-12 -10 H12 M-12 0 H12 M-12 10 H12" stroke="var(--orange)" stroke-width="3" stroke-linecap="round"/>
+      <text y="50">Flash</text>
+    </g>
+    <g transform="translate(498 499)">
+      <g fill="none" stroke="var(--line)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M-22 -12 H-6 V0 H12 M-22 12 H-6 V0 M12 -12 V12 H22 M12 -12 H22"/>
+      </g>
+      <g fill="var(--orange)"><circle cx="-22" cy="-12" r="4"/><circle cx="-22" cy="12" r="4"/><circle cx="22" cy="-12" r="4"/><circle cx="22" cy="12" r="4"/></g>
+      <text y="50">Peripherals</text>
+    </g>
   </g>
 </svg>

@@ -16,6 +16,14 @@ node docs/assets/render-brand.mjs --check
 
 ## Regenerate or verify diagrams
 
+The [homepage illustration](nxrs-cover.svg) depicts a modular Rust firmware project
+built with Cargo and board profiles. The application can use reusable services,
+Rust std, device HALs and drivers on a microcontroller with a POSIX runtime and
+finite CPU, RAM, flash and peripheral resources.
+It shares the editable, theme-aware SVG generator with the technical diagrams.
+
+The [Rust logo](rust-logo-single-path.svg) is the [official Rust artwork](https://github.com/rust-lang/rust-artwork/blob/7b54b6689dc310db2f301d7bcda847f016bd447c/logo/rust-logo-single-path.svg), owned by the Rust Foundation and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The illustration scales and recolors it for each theme and uses it to identify the Rust language. See the [Rust trademark policy](https://rustfoundation.org/policy/rust-trademark-policy/).
+
 From the repository root, with Node.js installed:
 
 ```sh
@@ -44,7 +52,7 @@ parses correctly can still contain overlapping text or ambiguous connections.
 | [Message comparison](nxrs-message-comparison.svg) | Same-board stream p99, generated from the recorded physical results |
 | [Device emulation levels](nxrs-emulation-levels.svg) | CPU instruction, NuttX SIM and capability HAL execution boundaries |
 | [Shared emulation models](nxrs-emulation-model-reuse.svg) | Reusing native device and browser peer models across runtime bridges |
-| [Architecture overview](nxrs-architecture.svg) | Profiles, reusable firmware and the parallel std/peripheral routes to NuttX |
+| [Architecture overview](nxrs-architecture.svg) | Build-time profiles and optional runtime paths from applications through services, HALs, std and native device access |
 | [Six call paths into NuttX](nxrs-stack-paths.svg) | Networking, UART, storage, IMU, LED, and threads across the Rust and native boundaries |
 | [Application interfaces](nxrs-interface-boundaries.svg) | Public capability contracts, private providers and ordinary Rust APIs |
 | [Blinky architecture](nxrs-blinky-architecture.svg) | Worker ownership, typed inbox, logging and device-provider selection |

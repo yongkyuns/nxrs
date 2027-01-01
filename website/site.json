@@ -1,6 +1,6 @@
 {
   "name": "NXRS",
-  "description": "An independent development environment for portable Rust firmware.",
+  "description": "An independent Cargo-based development environment for modular, portable Rust firmware on a POSIX RTOS.",
   "url": "https://yongkyuns.github.io/nxrs/",
   "repository": "https://github.com/yongkyuns/nxrs",
   "guides": [
@@ -19,7 +19,7 @@
     ["logging-telemetry", "Logging and telemetry", "Publish typed records and system logs through bounded, configurable delivery"],
     ["testing", "Testing and troubleshooting", "Host, emulator and device tests and common failures"],
     ["measure", "Measure firmware resources", "Inspect linked firmware, collect timing and memory observations, and diagnose resource limits."],
-    ["overview", "Architecture overview", "Why NuttX and Rust std, portable API boundaries and modular firmware composition."],
+    ["overview", "Architecture overview", "Modular firmware composition, portable interfaces and the Rust and POSIX runtime foundation."],
     ["hardware", "Drivers and HALs", "Resources, devices and capability interfaces"],
     ["composition", "Device composition and builds", "How Cargo, profiles, overlays and native board resources select concrete implementations."],
     ["services", "Services and concurrency", "Why independent execution, typed messages and explicit lifetimes help applications meet their requirements."],
@@ -123,9 +123,9 @@
     "app/motion-tracker/README.md": "Device composition, communications ownership, system-log budgets and deployment options for Motion Tracker.",
     "service/navigation/README.md": "Navigation observations, fusion, capture, sensor export and diagnostic wire formats.",
     "tools/tracker-map/README.md": "Set up a pinned relay for maps, UTC hints, or live and predicted GNSS aiding on Motion Tracker.",
-    "std-channel-performance.md": "How bounded channels wait, why the NuttX implementation differs, and what to measure.",
+    "std-channel-performance.md": "How bounded channels wait, std::sync::mpsc::sync_channel measurements and current NXRS messaging.",
     "rust-std-footprint.md": "Account for code, stacks, inboxes and payloads as an application grows.",
-    "rust-std-overhead.md": "Compare linked and live memory costs of Rust std and C/POSIX operations on the same NuttX target.",
+    "rust-std-overhead.md": "Rust std overhead compared with C/POSIX: fixed linked code, first use and recurring RAM costs on the same NuttX target.",
     "rtos-comparison.md": "Compare std and Zephyr delivery, and see how Embassy trades worker RAM for cooperative scheduling.",
     "test-coverage.md": "Map firmware components to automated fixtures and remaining physical tests.",
     "rtos-characterization.md": "Design equivalent workloads for resources, response, recovery and portability.",

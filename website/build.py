@@ -24,6 +24,8 @@ from markdown_it import MarkdownIt
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
+from pygments.style import Style
+from pygments.token import Comment, Error, Generic, Keyword, Name, Number, Operator, String, Token
 from pygments.util import ClassNotFound
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -49,8 +51,28 @@ def slug(text: str) -> str:
 
 
 def plain(token) -> str:
-    return ''.join(child.content for child in (token.children or [])
-                   if child.type in {'text', 'code_inline', 'image'})
+    return ''.join(' ' if child.type in {'softbreak', 'hardbreak'} else child.content
+                   for child in (token.children or [])
+                   if child.type in {'text', 'code_inline', 'image', 'softbreak', 'hardbreak'})
+
+
+class CodeStyle(Style):
+    """NXRS light-theme syntax colors on the pale code surface."""
+    background_color = '#f5f8fa'
+    styles = {
+        Token: '#182c3d',
+        Comment: 'italic #536879',
+        Keyword: 'bold #245b88',
+        Name.Class: '#245b88',
+        Name.Function: '#245b88',
+        Name.Builtin: '#245b88',
+        String: '#88441f',
+        Number: '#23674a',
+        Operator: '#354b5a',
+        Error: '#a02323',
+        Generic.Error: '#a02323',
+        Generic.Output: '#536879',
+    }
 
 
 def highlight_code(code: str, language: str, _attrs: str = '') -> str:
@@ -270,10 +292,11 @@ class Site:
                 token.content = self.rewrite_html(token.content, page['source'])
         if page['source'].removeprefix('docs/') in self.archived_references:
             # Keep archived pages findable by title without ranking old implementation details.
-            headings_for_search, text_for_search = '', ''
+            headings_for_search, text_for_search, search_sections = '', '', []
         else:
             headings_for_search = ' '.join(x['title'] for x in headings)
-            text_for_search = ' '.join(texts)
+            text_for_search = ' '.join(' '.join(texts).split())
+            search_sections = headings.copy()
         purpose = next((section['title'] for section in self.config.get('sections', [])
                         if page['route'] in (f'guide/{key}/' for key in section['pages'])), None)
         if purpose is None:
@@ -282,7 +305,8 @@ class Site:
                             if page['source'].removeprefix('docs/') in group['pages']), page['section'])
         self.search.append(dict(title=page['title'], url=self.url(page['route']),
                                 section=page['section'], purpose=purpose, description=page['description'],
-                                headings=headings_for_search, text=text_for_search))
+                                headings=headings_for_search, headings_by_id=search_sections,
+                                text=text_for_search))
         content = self.md.renderer.render(tokens, self.md.options, {})
         if page['source'] == tracker_demo.GUIDE:
             marker = '<!-- motion-tracker-demo -->'
@@ -383,7 +407,7 @@ class Site:
             target = output / 'assets' / path.name
             target.parent.mkdir(exist_ok=True)
             shutil.copyfile(path, target)
-        (output / 'assets/highlight.css').write_text(HtmlFormatter(style='friendly').get_style_defs('.prose pre'))
+        (output / 'assets/highlight.css').write_text(HtmlFormatter(style=CodeStyle).get_style_defs('.prose pre'))
         guides = [dict(title=title, route=f'guide/{key}/', note=note)
                   for key, title, note in self.config['guides']]
         reference_pages = sorted((page for page in self.pages.values() if page['section'] == 'Reference'),
@@ -400,7 +424,9 @@ class Site:
                       reference_groups=reference_groups, remaining_references=remaining_references,
                       revision=self.revision, logo=self.url(self.media['docs/assets/nxrs-logo.svg']),
                       mark=self.url(self.media['docs/assets/nxrs-mark.svg']),
-                      has_api=bool(self.api_manifest))
+                      has_api=bool(self.api_manifest),
+                      api_search_url=self.url('api/' + self.api_catalog['packages'][0]['crate'] + '/index.html')
+                      if self.api_manifest else '')
         template = self.env.get_template('layout.html')
 
         def emit(route: str, title: str, kind: str, content: str = '', toc=None, source=''):
@@ -412,10 +438,10 @@ class Site:
             description = self.pages.get(source, {}).get('description') or self.config['description']
             target.write_text(template.render(**shared, route=route, title=title, kind=kind,
                               description=description,
-                              content=content, toc=toc or [], source_url=self.github(source) if source else '',
+                              content=content, toc=toc or [],
                               related_guide=related_guide), encoding='utf-8')
 
-        emit('', 'Embedded firmware in Rust', 'home')
+        emit('', 'Develop modular firmware in Rust', 'home')
         emit('reference/', 'Technical reference', 'reference-index')
         for page in self.pages.values():
             content, toc = self.render(page)

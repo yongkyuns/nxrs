@@ -2,6 +2,12 @@
 
 Introduce NXRS as an independent, general-purpose development environment for portable Rust firmware. Use project-neutral language in the homepage, titles, shared footer, metadata and overview diagrams. Name the selected operating system where readers need to understand a target, implementation, prerequisite or measured result. Current embedded boards use Apache NuttX as their RTOS. Keep the project-status label in the opening description.
 
+Present the value of NXRS through modular firmware organization, typed Rust interfaces,
+Cargo-based builds, board profiles, and the ability to test and reuse components across
+targets. The included services, HALs, drivers and examples are resources developers can
+choose for their projects. Rust std and the POSIX RTOS provide the development and runtime
+foundation. Explain their costs and embedded constraints where they affect design decisions.
+
 ## Main learning path
 
 Start with host setup and a minimal Cargo application on one page. Follow with the NuttX build and then hardware access. Develop the general topics independently: standard-library APIs, services and concurrency, hardware access, networking/storage, profiles, and tests.
@@ -33,8 +39,15 @@ independently through its task or reference links. Check what the reader already
 knows, which earlier page supplies it, and where the task leads next.
 
 Use a small, consistent set of emoji markers at entry points where they help
-readers identify tasks or examples. Keep link labels meaningful as plain text
-and keep technical prose, identifiers, and stable heading anchors clear.
+readers distinguish documentation sections and example applications. Repeat the
+same marker for the same destination on the homepage and in navigation or example
+lists. Keep the text label, hide decorative markers from assistive technology,
+and keep technical headings, prose, identifiers and stable anchors clear.
+
+Use a compact `doc-callout` note for an important prerequisite, design decision
+or limit that a reader needs before continuing. Reserve `doc-callout--caution`
+for steps where a mistake can disrupt a build or run. Give each note a specific
+text label and use `role="note"`; keep the advice in the original reading order.
 
 Before outlining a technical guide, define what the reader should understand or be able to decide after reading it. Order sections around those decisions and the concepts they depend on. Use representative calculations or measured examples to explain the mechanism and its consequences. Historical evaluations belong in their owning references; include a result in a guide only when it supports a specific conclusion the reader needs.
 

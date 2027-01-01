@@ -35,6 +35,22 @@ real choice among independent destinations. Avoid turning a guide into a dashboa
 of bordered panels, decorative metrics, large heroes, and repeated calls to action.
 Use the actual code or one helpful diagram to establish technical character.
 
+Let an article end with its conclusion or next useful task. Keep repository,
+license and maintenance navigation at the site or project level. Avoid repeating
+generic page-source, issue-reporting and project-identity footers in each article.
+Link to code, measurement evidence and related guides where they support the
+reader's current question.
+
+Give the landing page a single primary action. Use its section and navigation
+links to reach examples, architecture and references. Avoid extra standalone
+shortcuts to destinations already linked prominently on the same page.
+Preserve the approved emoji markers on the primary action and example links.
+Use the same section markers on the homepage and in the sidebar, and the same
+application markers wherever examples are listed. Keep their text labels accessible
+with decorative emoji hidden from assistive technology. Use the shared `doc-callout`
+styles for important guidance and cautions that readers need at a specific step,
+with a visible descriptive label and meaningful text in both themes.
+
 Keep code legible and copyable. Long code and tables may scroll in their own
 containers; surrounding prose should reflow. Do not reduce text to tiny sizes or
 hide overflow across the page. Check captions, long tokens, error text, table

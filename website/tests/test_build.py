@@ -86,6 +86,16 @@ class WebsiteBuildTests(unittest.TestCase):
         self.assertTrue(all(x['url'].startswith(('/guide/', '/reference/')) for x in data))
         self.assertTrue(any('shutdown' in x['text'] for x in data))
 
+    def test_search_headings_match_rendered_anchors_and_preserve_word_boundaries(self):
+        reference = self.root / 'docs/a.md'
+        reference.write_text(reference.read_text() + '\n## Wait for events\n\nWaiting for\ninput.\n')
+        build.Site(self.root, '/').build(self.out)
+        data = json.loads((self.out / 'search.json').read_text())
+        entry = next(page for page in data if page['url'] == '/reference/a/')
+        self.assertIn('Waiting for input.', entry['text'])
+        self.assertIn({'id': 'wait-for-events', 'title': 'Wait for events', 'level': 2}, entry['headings_by_id'])
+        self.assertIn('id="wait-for-events"', (self.out / 'reference/a/index.html').read_text())
+
     def test_archive_search_uses_title_without_historical_text(self):
         config = self.root / 'website/site.json'
         data = json.loads(config.read_text())
@@ -97,6 +107,7 @@ class WebsiteBuildTests(unittest.TestCase):
         self.assertEqual(archived['title'], 'Reference')
         self.assertEqual(archived['text'], '')
         self.assertEqual(archived['headings'], '')
+        self.assertEqual(archived['headings_by_id'], [])
         self.assertIn('More text.', (self.out / 'reference/a/index.html').read_text())
 
     def test_consolidated_route_is_not_a_search_page(self):
