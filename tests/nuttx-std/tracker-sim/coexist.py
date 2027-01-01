@@ -38,6 +38,7 @@ REQUEST_FIELDS = ('Kmem', 'Umem', 'imu-acquire', 'gnss-acquire', 'fusion-service
                   'motion_tracker', 'tracker-comms', 'wifi', 'cellular', 'touch',
                   'BT_HCI_Tx', 'BT_Conn_Tx', 'telemetry-store', 'other')
 ALLOCATION_FREE_WORKERS = ('imu-acquire', 'gnss-acquire', 'fusion-service', 'touch', 'motion_tracker')
+ESTABLISHED_ALLOCATION_FREE_WORKERS = (*ALLOCATION_FREE_WORKERS, 'tracker-comms', 'BT_HCI_Tx', 'BT_Conn_Tx')
 HEAP_RESTARTS = 3
 COEXIST_STACK_TASKS = {
     **STACK_TASKS, 'Idle_Task': 1, 'hpwork': 1, 'lpwork': 1,
@@ -238,13 +239,12 @@ async def read_allocation_requests(memory):
     return await read_published_allocation_requests(memory)
 
 
-def allocation_delta(before, after, *, steady=False):
+def allocation_delta(before, after, *, zero_workers=()):
     assert set(before) == set(after) == set(REQUEST_FIELDS), 'missing native allocation counts'
     delta = {name: after[name] - before[name] for name in REQUEST_FIELDS}
     assert all(value >= 0 for value in delta.values()), 'allocation counters moved backward'
-    if steady:
-        violating = {name: delta[name] for name in ALLOCATION_FREE_WORKERS if delta[name]}
-        assert not violating, f'native heap requests from deadline-sensitive workers: {violating}'
+    violating = {name: delta[name] for name in zero_workers if delta[name]}
+    assert not violating, f'native heap requests from allocation-free workers: {violating}'
     return delta
 
 
@@ -455,14 +455,14 @@ class Scenario:
         self.resources.setdefault('allocations', {}).setdefault('snapshots', {})[label] = values
         return values
 
-    def allocation_window(self, label, before, after, *, steady=False):
+    def allocation_window(self, label, before, after, *, zero_workers=()):
         if before is None:
             return
-        delta = allocation_delta(before, after, steady=False)
+        delta = allocation_delta(before, after)
         self.resources.setdefault('allocations', {}).setdefault('windows', {})[label] = delta
         print(f'HEAP requests {label}: {delta}', flush=True)
-        if steady:
-            allocation_delta(before, after, steady=True)
+        if zero_workers:
+            allocation_delta(before, after, zero_workers=zero_workers)
 
     async def heap_window(self, guest, panel, label, samples=HEAP_SAMPLE_COUNT):
         window = self.resources['active'].setdefault(label, [])
@@ -481,7 +481,8 @@ class Scenario:
         if self.require_allocations and samples > 1:
             snapshots = self.resources['allocations']['snapshots']
             self.allocation_window(label, snapshots[f'{label}-0'],
-                                   snapshots[f'{label}-{samples - 1}'], steady=True)
+                                   snapshots[f'{label}-{samples - 1}'],
+                                   zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
         for name in ('Kmem', 'Umem'):
             rows = [sample[name] for sample in window]
             print(f'HEAP active {label} {name}: used {min(row.used for row in rows)}–{max(row.used for row in rows)} B, '

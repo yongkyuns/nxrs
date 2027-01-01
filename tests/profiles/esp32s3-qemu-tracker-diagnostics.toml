@@ -5,5 +5,8 @@ diagnostics = true
 diagnostics-trace-bytes = 4096
 
 [kconfig.values]
+# Match the CoreS3 general message pool for the two Bluetooth TX queues.
+PREALLOC_MQ_MSGS = 32
+
 # Clear inherited settings that do not apply to this product.
 STACK_COLORATION = "default"

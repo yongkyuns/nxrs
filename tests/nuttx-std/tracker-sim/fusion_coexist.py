@@ -14,7 +14,8 @@ import tempfile
 
 from coexist import (
     CELLULAR_INTERVAL_S, COLLECTOR, EXPORT_RETENTION_MS, CATCH_UP_MS,
-    EXPORT_BURST_RECORDS, INTERVAL_MS, Scenario,
+    EXPORT_BURST_RECORDS, INTERVAL_MS, HEAP_SAMPLE_COUNT, Scenario,
+    ALLOCATION_FREE_WORKERS, ESTABLISHED_ALLOCATION_FREE_WORKERS,
     authenticated_link, start_stack_monitor, stop_stack_monitor, tracker_exit,
     validate_active_heaps, validate_tracker_heap_cycles,
 )
@@ -93,7 +94,13 @@ class Export:
                 [*snapshot['imu'], snapshot['gnss']], self.latest, strict=True)):
             if source['state'] != 'live' or exported is None:
                 continue
-            lag = max(0, source['received_ms'] - exported[1])
+            rows = self.recording.rows[index]
+            if exported[0] >= len(rows):
+                continue
+            # Sequence numbers are one-based. Measure the age of the first pending
+            # recorded sample, including when the previous fix preceded a GNSS outage.
+            pending_ms = (self.capture + rows[exported[0]][0]) // 1000
+            lag = max(0, source['received_ms'] - pending_ms)
             assert lag <= limit, f'source {index}: BLE lag {lag} ms exceeds {limit}'
             self.max_lag[index] = max(self.max_lag[index], lag)
 
@@ -224,13 +231,14 @@ class FusionScenario(Scenario):
             sample = guest.samples[-1]['imu'][0]
             return sample.get('timestamp_us', capture) - capture
 
+        phases = (
+            ('before-outage', start - 20_000_000, (0, 1, 2), False),
+            ('during-outage', start + 8_000_000, (0, 1), True),
+            ('after-outage', end + 10_000_000, (0, 1, 2), False),
+        )
+
         async def reconnects():
             nonlocal number
-            phases = (
-                ('before-outage', start - 20_000_000, (0, 1, 2), False),
-                ('during-outage', start + 8_000_000, (0, 1), True),
-                ('after-outage', end + 10_000_000, (0, 1, 2), False),
-            )
             for label, deadline, sources, tcp_timeout in phases:
                 await wait_until(lambda: source_time() >= deadline and all(export.latest),
                                  f'{label} source progress', timeout=args.timeout)
@@ -265,7 +273,18 @@ class FusionScenario(Scenario):
         if allocation_start is not None:
             allocation_end = await self.allocation_sample(panel, 'playback-export-complete')
             self.allocation_window('playback-through-outage-and-reconnects', allocation_start,
-                                   allocation_end, steady=True)
+                                   allocation_end, zero_workers=ALLOCATION_FREE_WORKERS)
+            # Each reconnect ends with an authenticated collector and continued BLE export.
+            # Check all connected time between these explicitly observed recovery windows.
+            snapshots = self.resources['allocations']['snapshots']
+            connected = allocation_start
+            for label, *_ in phases:
+                before_loss = snapshots[f'{label}-before-{HEAP_SAMPLE_COUNT - 1}']
+                self.allocation_window(f'connected-until-{label}', connected, before_loss,
+                                       zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
+                connected = snapshots[f'{label}-recovered-1-0']
+            self.allocation_window('connected-until-complete', connected, allocation_end,
+                                   zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
         result['capture'] = await self.disconnect_export(guest, connection, self.recording.capacity)
         guest.ble_link.notification_rate = 0
         await guest.wait_text(b'\nnsh>', offset, args.timeout)
