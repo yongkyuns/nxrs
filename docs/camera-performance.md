@@ -538,14 +538,48 @@ throughout (726 frames). Both measured 12.52 decoded FPS with no missing
 source sequences. This is a matched scene check, not a field false-alarm
 rate or a measure of person recall.
 
-NanoDet is the leading precision-oriented alternative at the 5% budget.
-Its 280,368 parameters and original 320 × 320 input are suitable for
-investigating quantized MCU execution. The float32 host results do not
-establish that an int8 port keeps the same accuracy, fits the target or
-meets its inference deadline. The existing PICO implementation remains
-the device-qualified model.
+### Quantized NanoDet on CamS3
 
-Only a candidate that improves the required tradeoff should proceed to the device. Measure peak model/preprocessing memory and inference alongside video, then evaluate recorded sequences for incident recall, alert delay and false alerts per camera-hour using the actual temporal policy. Keep the commercial SDK review separate. This sequence resolves model suitability before spending effort on embedded integration.
+The full 320 × 320 NanoDet was quantized with signed, symmetric eight-bit
+tensors and scalar powers-of-two scales. Fit ranges and select the rounding
+rule and presence threshold on the same calibration half used above. The
+remaining COCO images and Open Images are excluded from those choices.
+
+| Model | Threshold | COCO holdout false positives / recall | Open Images false positives / recall |
+| --- | ---: | ---: | ---: |
+| NanoDet int8, ONNX reference | 0.439 | 4/200 / 74.5% | 2/100 / 48.0% |
+| NanoDet int8, ESP-DL reference | 0.439 | 4/200 / 73.5% | 1/100 / 43.0% |
+
+The native fixture executed all 73 convolutions and the full remaining
+graph using the existing ESP-DL kernels. For one frozen image, all 235,200
+classification and box output values matched the vendor reference. The
+untiled graph requires 1,228,800 bytes of activation storage and 282,976
+bytes of aligned parameters, both allocated in PSRAM.
+
+| Physical CamS3 measurement | PICO product | NanoDet fixed-input fixture |
+| --- | ---: | ---: |
+| Decoded video FPS | 24.95 | 24.74 |
+| Measured detector time | 1.06 s (complete call, median) | 3.77 s (graph only, median; 3.66–4.06 s) |
+| Allocated heap | 2,474,600 B | 3,274,496 B |
+
+Keep PICO. The int8 candidate reduced false positives compared with PICO at the same
+5% calibration budget, but the current
+native graph is too slow for the existing observation cadence. The fixture
+ran a repeated frozen tensor in the camera's existing detector worker.
+A live NanoDet preprocessing and decoding path and labeled home-camera
+sequences would be needed to establish false alerts per camera-hour.
+The [qualification results](../tests/detection/results/2027-01-01-nanodet-int8.json)
+include model hashes, fixed-threshold localization and the measured resource
+breakdown. Reproduce the host comparison using
+[the int8 evaluator](../tests/detection/evaluate_nanodet_int8.py) and
+[ESP-DL exporter](../tests/detection/export_nanodet_espdl.py). These tools
+run on the development host and add no firmware dependencies. The evaluator
+accepts `--fetch` to restore the hash-checked images. Install
+`tests/detection/requirements-alternatives.txt` in a Python 3.12 environment.
+For the vendor export, install `requirements-espdl.txt` with
+`python -m pip install --no-deps --target <exporter-dir> -r tests/detection/requirements-espdl.txt`
+and add the exporter directory to `PYTHONPATH`, preserving the host reference
+ONNX version in its own environment.
 
 <a id="camera-detector-alternatives-artifacts-and-licensing"></a>
 <a id="camera-detector-alternatives-reproduction"></a>

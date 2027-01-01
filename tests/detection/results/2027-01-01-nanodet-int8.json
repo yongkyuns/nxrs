@@ -1,0 +1,255 @@
+{
+  "checkpoint_sha256": "5871b4f2aa49ec55ad3cb08d35ec9c4c2bb41655bd3903d3f4892a9758548bf3",
+  "source_commit": "76e025b10019b457beae2ff7f706f79496b20629",
+  "calibration_images": 400,
+  "holdout_images": {
+    "coco": 400,
+    "open_images": 200
+  },
+  "calibration_false_positive_budget": 0.05,
+  "resources": {
+    "convolutions": 73,
+    "convolution_macs": 138672000,
+    "int8_weight_bytes": 262224,
+    "int32_bias_bytes": 18912,
+    "untiled_convolution_input_output_bytes": 921600
+  },
+  "host_reference": {
+    "onnxruntime": "1.20.1",
+    "selected_rounding": "ceil",
+    "calibration": {
+      "nearest": {
+        "threshold_permille": 379,
+        "tp": 130,
+        "tn": 191,
+        "fp": 9,
+        "fn": 70,
+        "recall": 0.65,
+        "precision": 0.935251798561151
+      },
+      "ceil": {
+        "threshold_permille": 439,
+        "tp": 153,
+        "tn": 191,
+        "fp": 9,
+        "fn": 47,
+        "recall": 0.765,
+        "precision": 0.9444444444444444
+      }
+    },
+    "selected_sha256": "f120040a79d8d43b66f1e9e659b75190797497e4d50cf96b6b73176fa8038bc2",
+    "selected_optimized_sha256": "e0d8501dda6ac9a4723e1bdfdcfa1bafeea822e748fd9fa5bee6212f76252eb9",
+    "float": {
+      "coco": {
+        "threshold_permille": 499,
+        "tp": 145,
+        "tn": 199,
+        "fp": 1,
+        "fn": 55,
+        "recall": 0.725,
+        "precision": 0.9931506849315068
+      },
+      "oi": {
+        "threshold_permille": 499,
+        "tp": 43,
+        "tn": 100,
+        "fp": 0,
+        "fn": 57,
+        "recall": 0.43,
+        "precision": 1.0
+      }
+    },
+    "int8": {
+      "coco": {
+        "threshold_permille": 439,
+        "tp": 149,
+        "tn": 196,
+        "fp": 4,
+        "fn": 51,
+        "recall": 0.745,
+        "precision": 0.9738562091503268
+      },
+      "oi": {
+        "threshold_permille": 439,
+        "tp": 48,
+        "tn": 98,
+        "fp": 2,
+        "fn": 52,
+        "recall": 0.48,
+        "precision": 0.96
+      }
+    },
+    "held_out_fixed_threshold_localization": {
+      "float": {
+        "score_threshold_permille": 500,
+        "iou_threshold": 0.5,
+        "evaluated_images": 381,
+        "excluded_person_crowd_images": 19,
+        "truncated_images": 0,
+        "tp": 191,
+        "fp": 9,
+        "fn": 410,
+        "precision": 0.955,
+        "recall": 0.3178036605657238,
+        "f1": 0.4769038701622971
+      },
+      "ceil": {
+        "score_threshold_permille": 500,
+        "iou_threshold": 0.5,
+        "evaluated_images": 381,
+        "excluded_person_crowd_images": 19,
+        "truncated_images": 0,
+        "tp": 172,
+        "fp": 9,
+        "fn": 429,
+        "precision": 0.9502762430939227,
+        "recall": 0.28618968386023297,
+        "f1": 0.4398976982097187
+      }
+    }
+  },
+  "esp_ppq_reference": {
+    "version": "1.3.18",
+    "target": "esp32s3",
+    "transferred_ranges": 194,
+    "calibration": {
+      "threshold_permille": 439,
+      "tp": 143,
+      "tn": 192,
+      "fp": 8,
+      "fn": 57,
+      "recall": 0.715,
+      "precision": 0.9470198675496688
+    },
+    "holdout": {
+      "coco": {
+        "threshold_permille": 439,
+        "tp": 147,
+        "tn": 196,
+        "fp": 4,
+        "fn": 53,
+        "recall": 0.735,
+        "precision": 0.9735099337748344
+      },
+      "oi": {
+        "threshold_permille": 439,
+        "tp": 43,
+        "tn": 99,
+        "fp": 1,
+        "fn": 57,
+        "recall": 0.43,
+        "precision": 0.9772727272727273
+      }
+    },
+    "reproduced_export_sha256": "db2ca94c9a7ec246b1dfe9a4cf4079af713419b2f9c453ed688dfdd001796387",
+    "reproduction": "All 73 convolution weight/bias records, 48 activation LUTs, test input and six golden output tensors matched the physically tested export. Whole-file ordering differed."
+  },
+  "native_fixture": {
+    "model_sha256": "88df0df8ab6afb440d2717c57211b16671d4fa02a562bb4704a21522ef0587d5",
+    "model_bytes": 1029552,
+    "sample_id": 285,
+    "output_agreement": {
+      "cls8": {
+        "count": 128000,
+        "mismatch": 0,
+        "max_absolute_difference": 0,
+        "sha256": "e1493e32f54d45e41756706e204c5818f6599fde076ac5f0cabd467b0c37916c"
+      },
+      "cls16": {
+        "count": 32000,
+        "mismatch": 0,
+        "max_absolute_difference": 0,
+        "sha256": "a9f395515498d22a4eaa9ceb67b8b0be94e6d913f6a1135211b128441c89edc5"
+      },
+      "cls32": {
+        "count": 8000,
+        "mismatch": 0,
+        "max_absolute_difference": 0,
+        "sha256": "9ec27a8151c86b294cbefb573d9abe7d178ad16e7babd3399f14dfd6869e4ff3"
+      },
+      "reg8": {
+        "count": 51200,
+        "mismatch": 0,
+        "max_absolute_difference": 0,
+        "sha256": "31752723d427c254694b8be76ce86d44e10e5b2f5261feb73fe207a75f70b0d0"
+      },
+      "reg16": {
+        "count": 12800,
+        "mismatch": 0,
+        "max_absolute_difference": 0,
+        "sha256": "6fe11520d9f94c4de4ed8bcac4eb6ef0ed0e7e208863d2e5e4edf79ed899b9d1"
+      },
+      "reg32": {
+        "count": 3200,
+        "mismatch": 0,
+        "max_absolute_difference": 0,
+        "sha256": "fc44178b0553e9816d95dedfbd46363d0d56976929db38ec0f0f413f49552d76"
+      }
+    },
+    "arena_bytes": 1228800,
+    "parameter_bytes": 282976,
+    "fixture_heap_bytes": 3274496,
+    "fixture_heap_free_bytes": 5114112,
+    "pico_probe_heap_bytes": 2474600,
+    "measured_graph_calls": [
+      {
+        "call": 1,
+        "us": 1726173,
+        "heap_used": 3274496,
+        "heap_free": 5114112
+      },
+      {
+        "call": 2,
+        "us": 4062137,
+        "heap_used": 3274496,
+        "heap_free": 5114112
+      },
+      {
+        "call": 3,
+        "us": 3776625,
+        "heap_used": 3274496,
+        "heap_free": 5114112
+      },
+      {
+        "call": 10,
+        "us": 3772484,
+        "heap_used": 3274496,
+        "heap_free": 5114112
+      },
+      {
+        "call": 20,
+        "us": 3660531,
+        "heap_used": 3274496,
+        "heap_free": 5114112
+      }
+    ],
+    "steady_graph_us_median": 3774554.5,
+    "steady_graph_us_min": 3660531,
+    "steady_graph_us_max": 4062137,
+    "pico_signed_payload_bytes": 1834612,
+    "fixture_signed_payload_bytes": 2075204,
+    "video": {
+      "duration_seconds": 60.01,
+      "decoded_fps": 24.74,
+      "captured_fps": 25.04,
+      "missing_sequences": 18,
+      "frames": 1476,
+      "missing_annotations": 0
+    },
+    "scope": "CamS3 signed Home Cam, existing PICO worker and ESP-DL kernels; the model used one frozen 320x320 quantized input for numerical comparison and repeated compute. No live NanoDet output was published.",
+    "pico_reference_video": {
+      "decoded_fps": 24.95,
+      "captured_fps": 25.04,
+      "duration_seconds": 60.01,
+      "observations": 55,
+      "median_inference_ms": 1061.2
+    },
+    "restored_pico_video": {
+      "decoded_fps": 25.01,
+      "captured_fps": 25.04,
+      "duration_seconds": 25.02,
+      "observations": 25
+    }
+  },
+  "decision": "Retain PICO. The full native int8 NanoDet graph takes approximately 3.77\u20134.06 seconds under video load, exceeding the existing complete PICO observation time. Real live NanoDet preprocessing, postprocessing and labeled home-sequence false alarms were not qualified."
+}

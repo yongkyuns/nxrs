@@ -103,15 +103,19 @@ class NanoDet:
         with torch.inference_mode():
             self.model(torch.zeros(1, 3, 320, 320))
 
-    def detect(self, raw, width, height):
+    def prepare(self, raw, width, height):
         import numpy as np
-        start = time.perf_counter_ns()
         image = self.cv.imdecode(np.frombuffer(raw, np.uint8), self.cv.IMREAD_COLOR)
         if image is None or image.shape[:2] != (height, width):
             raise ValueError('JPEG shape')
         meta = {'img_info': {'id': 0, 'height': height, 'width': width}, 'raw_img': image, 'img': image}
         meta = self.pipeline(meta, self.size)
         meta['img'] = self.torch.from_numpy(meta['img'].transpose(2, 0, 1)).unsqueeze(0)
+        return meta
+
+    def detect(self, raw, width, height):
+        start = time.perf_counter_ns()
+        meta = self.prepare(raw, width, height)
         prepared = time.perf_counter_ns()
         with self.torch.inference_mode():
             predictions = self.model(meta['img'])
