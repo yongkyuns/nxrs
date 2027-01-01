@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, Mock, call, patch
 
 from bumble.hci import HCI_Reset_Command
 from coexist import (HEAP_PEAK_BUDGET, HEAP_SAMPLE_COUNT, STACK_GUARD_ASSERTION, HeapRow, OutageStamp, Scenario,
-                     REQUEST_FIELDS, allocation_delta,
+                     REQUEST_FIELDS, ALLOCATION_FREE_WORKERS, ESTABLISHED_ALLOCATION_FREE_WORKERS, allocation_delta,
                      check_capture_capacity, check_dashboard_gap, check_export_lag, check_heap_rows,
                      export_duration_met, export_rates, read_active_heap, stop_stack_monitor, validate_active_heaps,
                      validate_tracker_heap_cycles)
@@ -466,10 +466,15 @@ class AllocationWindowTests(unittest.TestCase):
     def test_native_requests_are_accounted_and_steady_workers_must_stay_at_zero(self):
         before = dict.fromkeys(REQUEST_FIELDS, 3)
         after = {**before, 'Kmem': 12, 'Umem': 10, 'tracker-comms': 7, 'other': 9}
-        self.assertEqual(allocation_delta(before, after, steady=True)['tracker-comms'], 4)
+        self.assertEqual(allocation_delta(before, after, zero_workers=ALLOCATION_FREE_WORKERS)['tracker-comms'], 4)
+        for name in ('tracker-comms', 'BT_HCI_Tx', 'BT_Conn_Tx'):
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, name):
+                allocation_delta(before, {**before, name: 4}, zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
+        allocation_delta(before, {**after, 'tracker-comms': before['tracker-comms']},
+                         zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
         for name in ('imu-acquire', 'gnss-acquire', 'fusion-service', 'touch', 'motion_tracker'):
             with self.subTest(name=name), self.assertRaisesRegex(AssertionError, name):
-                allocation_delta(before, {**after, name: 4}, steady=True)
+                allocation_delta(before, {**after, name: 4}, zero_workers=ALLOCATION_FREE_WORKERS)
         with self.assertRaisesRegex(AssertionError, 'backward'):
             allocation_delta(before, {**after, 'Kmem': 1})
         with self.assertRaisesRegex(AssertionError, 'missing'):

@@ -610,7 +610,9 @@ used to initialize the filter.
 establishes collector TLS over the emulated modem. Playback uses float v3
 records because the recorded devices have no calibrated integer count scale.
 The peer limits ciphertext delivery to 8 kB/s. It checks every exported sequence, timestamp and measurement against the
-prepared binary. A source-clock deadline initiates a PPP loss before, during,
+prepared binary. The backlog deadline measures the age of the oldest pending
+recorded sample, preserving the gap between actual GNSS fixes. A source-clock
+deadline initiates a PPP loss before, during,
 and after the GNSS outage, with a forced TCP dial timeout during the outage.
 Both IMUs must continue exporting while redial is refused. During GNSS loss,
 the phone and collector must observe stale GNSS; the filter must continue
@@ -623,10 +625,12 @@ heap before accepting measurements. It requires zero requests from acquisition,
 fusion, touch and the tracker app during the connected export, including the
 three PPP/TLS recovery windows. It reports requests from the communications,
 native BLE tasks, other owners and the OS during setup, export, recovery and
-retirement. The counters are independent of the RAM trace buffer.
-Communications currently make native requests even during established export;
-record those separately from the zero-request workers. Wi-Fi is disabled in
-this ESP32-S3 QEMU hardware model; the Wi-Fi HAL's mock-provider
+retirement. The counters are independent of the RAM trace buffer. The
+profile reserves the same 32 general NuttX message nodes as the CoreS3, so
+Bluetooth's TX queues can reuse the pool. It also requires zero requests from
+communications and native BLE transmit tasks throughout established export
+before and after each reconnect. Collector TCP and TLS setup requests remain
+visible in the reconnect windows. Wi-Fi is disabled in this ESP32-S3 QEMU hardware model; the Wi-Fi HAL's mock-provider
 fault tests cover its portable state machine and physical radio qualification
 covers WPA2 association and native driver behavior.
 
