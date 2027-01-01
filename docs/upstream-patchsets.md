@@ -123,6 +123,7 @@ and retired investigation tools are not silently renumbered.
 | ESP32-S3 SPI master DMA | 0186 | Share the existing bounded internal staging buffer between transmit and receive, including unaligned and in-place exchanges. Allocate, enable and release interrupts on their recorded CPU and guard completion against late interrupts. |
 | Message queue initialization | 0168 | Allocate the backing queue before publishing its inode and release it if inode reservation fails. |
 | FT5x06 poll ownership | 0132 | Start and stop polling with open consumers and bound its interval; CoreS3 registration is maintained outside the patch |
+| FT5x06 missed release | 0273 | Emit one release when a valid zero-contact report follows a press, even if its point fields are stale. |
 | GPIO edge timestamps | 0145 | Retain the generic GPIO timestamp interface; CoreS3 pin registration is maintained outside the patch |
 | GPIO poll waiter lifetime | 0272 | Serialize interrupt notification with poll setup and teardown on SMP, including configurations without edge timestamps. |
 | Software clock adjustment | 0150 | Project realtime reads and commits from the same elapsed counter; preserve fractional slew progress, query/replacement semantics, normalized residuals and public error propagation |

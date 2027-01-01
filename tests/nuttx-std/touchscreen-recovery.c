@@ -5,24 +5,28 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/types.h>
 #include <syslog.h>
+
+#include "ft5x06-native.h"
 
 #define FAR
 #define OK 0
 #define DEBUGASSERT assert
 #define PANIC() abort()
 #define TSIOC_GRAB 1
-#define SIZEOF_TOUCH_SAMPLE_S(n) ((n) * 8)
+#define SIZEOF_TOUCH_SAMPLE_S(n) (sizeof(struct touch_sample_s) + ((n) - 1) * sizeof(struct touch_point_s))
 #define CONFIG_FT5X06_POLLMODE 1
 #define CONFIG_FT5X06_SINGLEPOINT 1
-#define FT5X06_TOUCH_DATA_STARTREG 0
-#define FT5X06_TOUCH_DATA_LEN 1
-#define FT5X06_MAX_TOUCHES 2
-#define FT5X06_DOWN 0
-#define FT5X06_CONTACT 2
-#define FT5X06_INVALID 3
-#define TOUCH_ID_VALID 1
-#define TOUCH_UP 2
+#define CONFIG_FT5X06_THRESHX 5
+#define CONFIG_FT5X06_THRESHY 5
+#define TOUCH_DOWN (1 << 0)
+#define TOUCH_MOVE (1 << 1)
+#define TOUCH_UP (1 << 2)
+#define TOUCH_ID_VALID (1 << 3)
+#define TOUCH_POS_VALID (1 << 4)
 #define I2C_M_READ 1
 #define POLL_MINDELAY 4
 #define POLL_MAXDELAY 8
@@ -110,9 +114,9 @@ static int lower_control(struct touch_lowerhalf_s *lower, int cmd, unsigned long
 { (void)lower; (void)cmd; (void)arg; assert(!upper.lock); return -EIO; }
 
 struct ft5x06_config_s { struct touch_lowerhalf_s lower; int address; };
-struct ft5x06_touch_data_s { uint8_t tdstatus; };
 struct i2c_msg_s { int frequency, addr, flags; uint8_t *buffer; size_t length; };
-struct touch_sample_s { int npoints; struct { int id, flags; } point[1]; };
+struct touch_point_s { uint8_t id, flags; int16_t x, y, h, w; uint16_t pressure; };
+struct touch_sample_s { int npoints; struct touch_point_s point[1]; };
 struct ft5x06_dev_s
 {
   struct ft5x06_config_s config;
@@ -121,19 +125,33 @@ struct ft5x06_dev_s
   bool valid;
   unsigned int users, delay;
   uint8_t failures, lastevent, lastid;
+  int16_t lastx, lasty;
 };
 static int transfer_error, queue_error, warnings, recoveries, reports, releases, rearms;
+static struct ft5x06_touch_data_s next_report = { .tdstatus = 1 };
+static struct touch_point_s last_report;
+static const uint8_t g_event_map[4] = {
+  TOUCH_DOWN | TOUCH_ID_VALID | TOUCH_POS_VALID,
+  TOUCH_UP | TOUCH_ID_VALID,
+  TOUCH_MOVE | TOUCH_ID_VALID | TOUCH_POS_VALID,
+  TOUCH_ID_VALID
+};
 static int transfer(int i2c, struct i2c_msg_s *msg, int count)
 {
   (void)i2c; assert(count == 2);
-  if (!transfer_error) msg[1].buffer[0] = 1;
+  assert(msg[1].length == sizeof(next_report));
+  if (!transfer_error) memcpy(msg[1].buffer, &next_report, sizeof(next_report));
   return transfer_error;
 }
 #define I2C_TRANSFER(i2c, msg, count) transfer(i2c, msg, count)
-static void ft5x06_notify(struct ft5x06_dev_s *priv)
-{ assert(priv->valid && priv->devlock); ++reports; }
 static void touch_event(void *priv, struct touch_sample_s *sample)
-{ (void)priv; assert(sample->npoints == 1 && sample->point[0].flags == (TOUCH_UP | TOUCH_ID_VALID)); ++releases; }
+{
+  (void)priv;
+  assert(sample->npoints == 1);
+  last_report = sample->point[0];
+  if (last_report.flags == (TOUCH_UP | TOUCH_ID_VALID)) ++releases;
+  else ++reports;
+}
 static void record_log(int priority, const char *format, ...)
 { (void)format; if (priority == LOG_WARNING) ++warnings; else if (priority == LOG_INFO) ++recoveries; }
 #define syslog record_log
@@ -143,6 +161,68 @@ static int work_queue(int queue, int *work, void (*fn)(void *), void *arg, int d
 { (void)queue; (void)work; (void)fn; (void)arg; (void)delay; return queue_error; }
 static void ft5x06_poll_timeout(wdparm_t arg);
 #include "touchscreen-recovery-functions.h"
+
+static int contact_release(void)
+{
+  struct ft5x06_dev_s device = { .users = 1, .delay = POLL_MAXDELAY,
+      .lastevent = FT5X06_INVALID };
+  reports = releases = 0;
+  next_report = (struct ft5x06_touch_data_s){ .tdstatus = 1, .touch = {{
+      .xh = FT5X06_CONTACT << 6, .xl = 20, .yh = 3 << 4, .yl = 30 }} };
+  ft5x06_data_worker(&device);
+  assert(reports == 1 && releases == 0 && last_report.id == 3);
+  assert(last_report.flags == (TOUCH_MOVE | TOUCH_ID_VALID | TOUCH_POS_VALID));
+
+  /* A missed UP leaves stale contact coordinates in a zero-touch report. */
+  next_report.tdstatus = 0;
+  ft5x06_data_worker(&device);
+  if (releases != 1)
+    {
+      puts("zero-touch report failed to release the contact");
+      return 1;
+    }
+
+  assert(last_report.id == 3 && last_report.x == 20 && last_report.y == 30);
+  ft5x06_data_worker(&device);
+  assert(reports == 1 && releases == 1);
+
+  /* Even if an idle report contains a different stale DOWN, it has no contact. */
+  next_report.touch[0].xh = FT5X06_DOWN << 6;
+  next_report.touch[0].yh = 4 << 4;
+  ft5x06_data_worker(&device);
+  assert(reports == 1 && releases == 1);
+  next_report.tdstatus = 1;
+  ft5x06_data_worker(&device);
+  assert(reports == 2 && releases == 1 && last_report.id == 4);
+  assert(last_report.flags == (TOUCH_DOWN | TOUCH_ID_VALID | TOUCH_POS_VALID));
+
+  /* A reserved status byte or event is not a valid absence of touch. */
+  memset(&next_report, 0xff, sizeof(next_report));
+  ft5x06_data_worker(&device);
+  next_report.tdstatus = 0x10;
+  ft5x06_data_worker(&device);
+  next_report.tdstatus = 1;
+  ft5x06_data_worker(&device);
+  assert(reports == 2 && releases == 1);
+
+  /* A genuine empty report releases the remembered ID despite invalid fields. */
+  next_report.tdstatus = 0;
+  ft5x06_data_worker(&device);
+  assert(reports == 2 && releases == 2 && last_report.id == 4);
+  ft5x06_data_worker(&device);
+  assert(reports == 2 && releases == 2);
+
+  /* Normal explicit UP remains a release. */
+  next_report = (struct ft5x06_touch_data_s){ .tdstatus = 1, .touch = {{
+      .xh = FT5X06_DOWN << 6, .yh = 4 << 4 }} };
+  ft5x06_data_worker(&device);
+  assert(reports == 3 && releases == 2);
+  next_report.tdstatus = 0;
+  next_report.touch[0].xh = FT5X06_UP << 6;
+  ft5x06_data_worker(&device);
+  assert(reports == 3 && releases == 3 && last_report.id == 4);
+  return 0;
+}
 
 int main(void)
 {
@@ -191,5 +271,5 @@ int main(void)
   device.users = 0;
   ft5x06_data_worker(&device);
   assert(rearms == prior + 2 && reports == 1);
-  return 0;
+  return contact_release();
 }
