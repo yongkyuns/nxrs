@@ -31,9 +31,9 @@ def command(process, line, timeout=10):
 
 
 @contextmanager
-def console(image, directory):
+def console(image, directory, *arguments):
     with subprocess.Popen(
-        [str(image.resolve())], cwd=directory, stdin=subprocess.PIPE,
+        [str(image.resolve()), *arguments], cwd=directory, stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     ) as process:
         try:
