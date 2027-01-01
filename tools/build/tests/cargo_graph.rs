@@ -635,7 +635,7 @@ fn compile_selected_resource_archives(
     fs::write(include.join("sys/ioctl.h"), "int ioctl(int, int, ...);\n").unwrap();
     let has = |bus| helpers.iter().any(|(selected, _)| *selected == bus);
     fs::write(include.join("nuttx/i2c/i2c_master.h"), if has("i2c") {
-        "#include <stdint.h>\n#define I2C_M_READ 1\n#define I2C_M_NOSTOP 64\n#define I2CIOC_TRANSFER 123\nstruct i2c_msg_s { uint32_t frequency; uint16_t addr, flags; uint8_t *buffer; int length; };\nstruct i2c_transfer_s { struct i2c_msg_s *msgv; int msgc; };\n"
+        "#include <stdint.h>\n#define FAR\n#define I2C_M_READ 1\n#define I2C_M_NOSTOP 64\n#define I2CIOC_TRANSFER 123\nstruct i2c_msg_s { uint32_t frequency; uint16_t addr, flags; uint8_t *buffer; int length; };\nstruct i2c_transfer_s { struct i2c_msg_s *msgv; int msgc; };\nstruct i2c_master_s;\nint fake_controller_transfer(struct i2c_master_s *, struct i2c_msg_s *, int);\n#define I2C_TRANSFER(master, messages, count) fake_controller_transfer(master, messages, count)\n"
     } else { "#error unconsumed I2C helper must not compile\n" }).unwrap();
     fs::write(include.join("nuttx/spi/spi_transfer.h"), if has("spi") {
         "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n#define SPIDEV_MODE0 10\n#define SPIDEV_MODE1 11\n#define SPIDEV_MODE2 12\n#define SPIDEV_MODE3 13\n#define SPIDEV_USER(n) (0x80000u | (n))\n#define SPIIOC_TRANSFER 456\nstruct spi_trans_s { bool deselect; bool cmd; uint32_t hwfeat, delay; size_t nwords; const void *txbuffer; void *rxbuffer; };\nstruct spi_sequence_s { uint32_t dev; uint8_t mode, nbits, ntrans; uint32_t frequency, a, b, c, i; struct spi_trans_s *trans; };\n"
