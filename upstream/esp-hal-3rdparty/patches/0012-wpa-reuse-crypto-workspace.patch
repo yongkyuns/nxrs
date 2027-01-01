@@ -1,9 +1,9 @@
 From: nxrs contributors
 Subject: [PATCH] Reuse ESP32-S3 Wi-Fi crypto workspace
 
-Route the default vendor Mbed TLS calloc/free pair through the qualified
-Wi-Fi-owned fixed slots before falling back to libc. Preserve explicitly
-selected allocation modes and checked multiplication.
+Route the default vendor Mbed TLS calloc/free pair through the Wi-Fi-owned
+fixed slots, including the retained PSA key table. The owner admits only
+unreserved startup allocations. Preserve explicitly selected memory modes.
 
 --- a/components/mbedtls/port/esp_mem.c
 +++ b/components/mbedtls/port/esp_mem.c
@@ -19,28 +19,25 @@ selected allocation modes and checked multiplication.
  #include "platform/os.h"
 +
 +#if defined(CONFIG_ESP32S3_RADIO_BUFFER_POOLS) && defined(CONFIG_ESPRESSIF_WIFI)
-+void *esp32s3_wifi_crypto_zalloc(size_t size);
++void *esp32s3_wifi_crypto_calloc(size_t n, size_t size);
 +bool esp32s3_wifi_crypto_free(void *ptr);
 +#endif
  
  #ifndef CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC
  
-@@ -30,6 +37,14 @@
+@@ -30,7 +37,11 @@
      }
  
  #else
 +#if defined(CONFIG_ESP32S3_RADIO_BUFFER_POOLS) && defined(CONFIG_ESPRESSIF_WIFI)
-+    if (n != 0 && size <= SIZE_MAX / n) {
-+        void *ptr = esp32s3_wifi_crypto_zalloc(n * size);
-+        if (ptr != NULL) {
-+            return ptr;
-+        }
-+    }
-+#endif
++    return esp32s3_wifi_crypto_calloc(n, size);
++#else
      return calloc(n, size);
++#endif
  #endif
  }
-@@ -41,6 +56,11 @@
+ 
+@@ -41,6 +52,11 @@
      CONFIG_MBEDTLS_IRAM_8BIT_MEM_ALLOC
      return heap_caps_free(ptr);
  #else

@@ -1,8 +1,8 @@
 From: nxrs contributors
 Subject: [PATCH] Reuse reserved DHCP client state
 
-Reserve client state independently of socket lifetime. Release it on
-all existing open failure and close paths.
+Reserve client state independently of socket lifetime. Return ENOMEM if
+the selected reservation is exhausted. Release on open failure or close.
 
 --- a/netutils/dhcpc/Kconfig
 +++ b/netutils/dhcpc/Kconfig
@@ -18,7 +18,7 @@ all existing open failure and close paths.
 +	depends on BUILD_FLAT
 +	---help---
 +		Reserve fixed storage for this many Ethernet DHCP clients.
-+		Additional clients use the existing heap allocation path.
++		Clients outside this reservation fail with ENOMEM.
  
  config NETUTILS_DHCPC_HOST_NAME
  	string "DHCP client host name"
@@ -35,7 +35,7 @@ all existing open failure and close paths.
  /****************************************************************************
   * Pre-processor Definitions
   ****************************************************************************/
-@@ -149,6 +153,19 @@
+@@ -149,6 +153,24 @@
   * Private Data
   ****************************************************************************/
  
@@ -45,6 +45,11 @@ all existing open failure and close paths.
 +                    15) & ~15));
 +
 +#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++void dhcpc_pool_exhaust_next(void)
++{
++  fixed_pool_exhaust_next(&g_dhcpc_pool);
++}
++
 +void dhcpc_pool_stats(uint32_t out[5])
 +{
 +  fixed_pool_stats(&g_dhcpc_pool, out);
@@ -55,7 +60,7 @@ all existing open failure and close paths.
  static const uint8_t magic_cookie[4] =
  {
    99, 130, 83, 99
-@@ -157,6 +174,17 @@
+@@ -157,6 +179,17 @@
  /****************************************************************************
   * Private Functions
   ****************************************************************************/
@@ -73,7 +78,7 @@ all existing open failure and close paths.
  
  /****************************************************************************
   * Name: dhcpc_add<option>
-@@ -631,6 +659,7 @@
+@@ -631,6 +664,7 @@
    FAR struct dhcpc_state_s *pdhcpc;
    struct sockaddr_in addr;
    struct timeval tv;
@@ -81,7 +86,7 @@ all existing open failure and close paths.
    int ret;
  
    ninfo("MAC: %02x:%02x:%02x:%02x:%02x:%02x\n",
-@@ -640,7 +669,14 @@
+@@ -640,7 +674,17 @@
  
    /* Allocate an internal DHCP structure */
  
@@ -90,14 +95,17 @@ all existing open failure and close paths.
 +#if CONFIG_NETUTILS_DHCPC_PREALLOC_CLIENTS > 0
 +  pdhcpc = fixed_pool_alloc(&g_dhcpc_pool, size);
 +  if (pdhcpc == NULL)
-+#endif
 +    {
-+      pdhcpc = malloc(size);
++      errno = ENOMEM;
++      return NULL;
 +    }
++#else
++  pdhcpc = malloc(size);
++#endif
    if (pdhcpc)
      {
        /* Initialize the allocated structure */
-@@ -664,7 +700,7 @@
+@@ -664,7 +708,7 @@
        if (pdhcpc->sockfd < 0)
          {
            ninfo("socket handle %d\n", pdhcpc->sockfd);
@@ -106,7 +114,7 @@ all existing open failure and close paths.
            return NULL;
          }
  
-@@ -680,7 +716,7 @@
+@@ -680,7 +724,7 @@
          {
            ninfo("bind status %d\n", ret);
            close(pdhcpc->sockfd);
@@ -115,7 +123,7 @@ all existing open failure and close paths.
            return NULL;
          }
  
-@@ -695,7 +731,7 @@
+@@ -695,7 +739,7 @@
          {
            ninfo("setsockopt(RCVTIMEO) status %d\n", ret);
            close(pdhcpc->sockfd);
@@ -124,7 +132,7 @@ all existing open failure and close paths.
            return NULL;
          }
  
-@@ -709,7 +745,7 @@
+@@ -709,7 +753,7 @@
          {
            ninfo("setsockopt(SNDTIMEO) status %d\n", ret);
            close(pdhcpc->sockfd);
@@ -133,7 +141,7 @@ all existing open failure and close paths.
            return NULL;
          }
  
-@@ -726,7 +762,7 @@
+@@ -726,7 +770,7 @@
          {
            ninfo("setsockopt(BINDTODEVICE) status %d\n", ret);
            close(pdhcpc->sockfd);
@@ -142,7 +150,7 @@ all existing open failure and close paths.
            return NULL;
          }
  #endif
-@@ -755,7 +791,7 @@
+@@ -755,7 +799,7 @@
            close(pdhcpc->sockfd);
          }
  

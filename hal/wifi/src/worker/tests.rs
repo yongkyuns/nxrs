@@ -618,6 +618,7 @@ fn status_roundtrip_covers_every_native_error() {
     for error in [
         Error::Unsupported,
         Error::Busy,
+        Error::ResourceExhausted,
         Error::Unavailable,
         Error::PermissionDenied,
         Error::AuthenticationFailed,
@@ -696,21 +697,21 @@ fn station_delivers_addressed_before_connected_and_disconnects_explicitly() {
 }
 
 #[test]
-fn a_clean_connect_timeout_allows_retry_but_unknown_native_failure_faults() {
-    for error in [Error::Timeout, Error::Io] {
+fn a_clean_connect_failure_allows_retry_but_unknown_native_failure_faults() {
+    for error in [Error::Timeout, Error::ResourceExhausted, Error::Io] {
         let mut fake = Fake::new(vec![]);
         fake.station = true;
         fake.connect_error = Some(error);
         let (mut device, rx) = fixture(fake, 4);
         let request = connect_request(&device, 1);
         admit(&mut device, request);
-        if error == Error::Timeout {
+        if error != Error::Io {
             assert!(matches!(
                 rx.recv_timeout(WAIT).unwrap().kind,
                 EventKind::Completed {
-                    result: Err(Error::Timeout),
+                    result: Err(actual),
                     ..
-                }
+                } if actual == error
             ));
             assert_eq!(device.status(), ProviderStatus::Ready);
             let request = connect_request(&device, 2);

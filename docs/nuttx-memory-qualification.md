@@ -216,63 +216,72 @@ Separate heap events retain native operation observations and used-byte samples.
 The dual-IMU CoreS3 profile selects `ESP32S3_RADIO_BUFFER_POOLS` and reserves
 one DHCP client through `NETUTILS_DHCPC_PREALLOC_CLIENTS`. A shared fixed-slot
 primitive provides aligned native storage, bounded acquisition and release,
-and diagnostic occupancy counters. Each existing owner controls its slots.
-Wi-Fi reuses message, management, receive and WPA association buffers. The
-crypto allocator clears key workspace on release. ESP event and timer
-objects return to their own pools after the existing asynchronous dispatch
-and deletion paths complete. DHCP retains its ordinary socket lifetime
-and returns its client-state slot on open failure or close.
+and diagnostic occupancy counters. Each existing native owner controls its
+slots. ESP event, timer and DHCP objects use their reservations throughout
+their lifetimes. Wi-Fi and the Bluetooth controller may allocate unreserved
+objects during controller initialization. After the Wi-Fi station starts
+or the Bluetooth controller is enabled, their allocator callbacks reject
+unreserved requests.
+A reserved class always returns allocation failure on exhaustion. The WPA
+crypto owner reserves the retained PSA key-slot table before the first
+handshake, so its first use needs no shared heap allocation.
 
 The matched physical test runs the normal Motion Tracker pipeline with
 recorded sensor input, both cores, PSRAM, display, native BLE and three
 WPA2 reconnects with DHCP. Native allocator requests are counted between
 20 and 200 seconds, after startup. An independent Mac BLE peer verifies
-the full-rate Protobuf sequences.
+full-rate Protobuf sequences.
 
-| Native radio owner | Previous pools | Association and DHCP pools |
+| Native radio owner | Previous pools | Strict reservations |
 | --- | ---: | ---: |
 | Wi-Fi tasks | 93 | 0 |
 | Bluetooth controller | 0 | 0 |
 | ESP timer | 0 | 0 |
 
-The Wi-Fi startup still constructs interrupt handlers, station state and the
-PSA key-slot workspace. These one-time allocations are reused through
-reconnects. During the measured window the acquisition, fusion and tracker
-communications workers also made zero shared heap requests. All 2,302
-requests in the live measurement came from the diagnostic fixture. The
-final shutdown recorded one additional Wi-Fi request. The peer received
-19,404 samples from each IMU (99.5 Hz) and 273 GNSS samples over 195 seconds
-with zero sequence gaps and zero fusion continuity resets.
-
 | Pool | Reserved slots × bytes | Peak occupied slots |
 | --- | ---: | ---: |
 | Wi-Fi messages | 9 × 32 | 7 |
 | Wi-Fi management frames | 9 × 128 | 7 |
-| Wi-Fi association objects | 9 × 512 | 7 |
-| Wi-Fi receive buffers | 8 × 1,712 | 6 |
+| Wi-Fi association objects | 10 × 512 | 8 |
+| Wi-Fi receive buffers | 8 × 1,712 | 7 |
 | WPA small crypto objects | 2 × 32 | 1 |
 | WPA cipher contexts | 3 × 288 | 2 |
-| Bluetooth controller packets | 20 × 256 | 14 |
+| WPA retained key-slot table | 1 × 704 | 1 |
+| Bluetooth controller packets | 20 × 256 | 16 |
 | ESP events | 4 × 64 | 1 |
 | ESP timers | 25 × 32 | 20 |
 | DHCP client state | 1 × 608 | 1 |
 
-The station owner serializes DHCP clients, so one state slot covers its
-lifetime. The receive pool retains the driver's configured dynamic
-receive-buffer count. The remaining pools have at least 20% spare slots
-at the measured peak. All ten pools had zero exhaustion events through
-startup, export, reconnect and teardown. The initial sizing trial and
-smaller final reservation both passed the same reconnect test.
+The table uses the largest peak across the normal and injected-failure
+runs. The receive pool retains the driver's configured dynamic RX count.
+The retained WPA key table and serialized DHCP client each have one slot.
+Other pools retain at least 20% spare slots at the measured peak. The slot
+storage totals 28,672 bytes.
 
-The final slot storage uses 27,456 bytes, 6,208 bytes more than the previous
-pools. In the matched diagnostic build internal static RAM grew by
-6,448 bytes including metadata and alignment. Free internal kernel heap
-was 74,400 bytes at 20 seconds, 78,760 bytes at 200 seconds and 80,936 bytes
-after teardown. The ordinary allocation path
-is retained for out-of-class requests and pool exhaustion. The measurements
-qualify this workload, and diagnostic misses or unexpected requests expose
-a capacity regression. The ordinary CoreS3 Stamp CatM firmware also builds
-with both reservation settings, two cores and diagnostics disabled.
+Diagnostic builds can force the next eligible allocation through the
+ordinary exhaustion branch while leaving live ownership intact. Physical
+tests exercised every transient pool across two fault runs. An association
+or DHCP allocation failure returns `ResourceExhausted` through the Wi-Fi
+HAL after disconnect and address cleanup succeed. The owner can retry
+without replacing the session. A lost ESP event returned a connection
+timeout and the next association succeeded. The other Wi-Fi allocations
+recovered through the existing native paths.
+
+A Bluetooth controller packet failure can stall export. The BLE progress
+deadline retires that session and permits a new authenticated connection.
+The automatic peer reconnected after the injected failure and then received
+over 170 seconds of contiguous full-rate samples from both IMUs. The
+intentional fault interrupts the original session. Re-pairing creates the
+existing NuttX connection TX worker, which accounts for a 248-byte task
+control block and a 4,096-byte stack allocation in the fault run. These
+worker allocations are separate from the radio pool allocation paths.
+Normal full-rate qualification uses no injected faults.
+
+Out-of-class diagnostic requests were rejected by the actual active Wi-Fi
+and Bluetooth allocation callbacks. No pool path falls back to the shared
+heap during active radio operation. The measurements qualify the selected
+CoreS3 WPA2/BLE workload and the exercised failure paths. Allocation counters
+also observe native calls outside these callbacks.
 
 ### Capture a measured window
 

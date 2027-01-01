@@ -461,6 +461,7 @@ fn worker<N: Driver, S: FnMut(Event) -> messaging::DeliveryResult<Event>>(
                             error,
                             Error::Timeout
                                 | Error::AuthenticationFailed
+                                | Error::ResourceExhausted
                                 | Error::Busy
                                 | Error::InvalidConfig
                                 | Error::Unsupported
@@ -586,6 +587,7 @@ fn encode_status(status: ProviderStatus) -> u32 {
             Error::Timeout => 10,
             Error::Protocol => 11,
             Error::Io => 12,
+            Error::ResourceExhausted => 13,
         },
     }
 }
@@ -604,6 +606,7 @@ fn decode_status(value: u32) -> ProviderStatus {
             5 => Error::InvalidConfig,
             6 => Error::Timeout,
             7 => Error::Protocol,
+            9 => Error::ResourceExhausted,
             _ => Error::Io,
         }),
     }

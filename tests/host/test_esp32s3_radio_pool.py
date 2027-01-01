@@ -100,6 +100,14 @@ int main(int argc, char **argv) {
     assert(!fixed_pool_free(&pool, &outside));
     assert(fixed_pool_alloc(&pool, 0) == NULL);
     assert(fixed_pool_alloc(&pool, 33) == NULL);
+    void *live = fixed_pool_alloc(&pool, 8);
+    assert(live);
+    memset(live, 0xa5, 8);
+    fixed_pool_exhaust_next(&pool);
+    assert(fixed_pool_alloc(&pool, 8) == NULL);
+    assert(fixed_pool_size(&pool, live) == 8);
+    assert(((unsigned char *)live)[7] == 0xa5);
+    assert(fixed_pool_free(&pool, live));
     for (unsigned i = 0; i < 4; i++) {
         slots[i] = fixed_pool_alloc(&pool, i + 8);
         assert(slots[i] && (uintptr_t)slots[i] % 16 == 0);
@@ -108,7 +116,7 @@ int main(int argc, char **argv) {
     }
     assert(fixed_pool_alloc(&pool, 8) == NULL);
     fixed_pool_stats(&pool, stats);
-    assert(stats[0] == 4 && stats[1] == 4 && stats[2] == 4 && stats[4] == 1);
+    assert(stats[0] == 4 && stats[1] == 4 && stats[2] == 4 && stats[4] == 2);
     assert(fixed_pool_free(&pool, slots[1]));
     assert(fixed_pool_alloc(&pool, 24) == slots[1]);
     for (unsigned i = 0; i < 4; i++) {

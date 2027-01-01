@@ -10,6 +10,7 @@ pub use radio_types::{OperationId, RequestId, SessionId};
 pub enum Error {
     Unsupported,
     Busy,
+    ResourceExhausted,
     Unavailable,
     PermissionDenied,
     AuthenticationFailed,

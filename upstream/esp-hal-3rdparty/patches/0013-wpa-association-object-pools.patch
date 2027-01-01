@@ -1,8 +1,9 @@
 From: nxrs contributors
 Subject: [PATCH] Reserve WPA association, ESP event and timer objects
 
-Reuse fixed native storage for the qualified association paths. Return event
-and timer slots only after their existing asynchronous lifetime ends.
+Reuse fixed native storage for the qualified association paths. Return
+allocation errors on event or timer exhaustion and release slots only after
+their existing asynchronous lifetime ends.
 
 --- a/components/wpa_supplicant/port/include/os.h
 +++ b/components/wpa_supplicant/port/include/os.h
@@ -34,15 +35,28 @@ and timer slots only after their existing asynchronous lifetime ends.
  #endif
 --- a/nuttx/src/esp_event.c
 +++ b/nuttx/src/esp_event.c
-@@ -47,6 +47,17 @@
+@@ -47,6 +47,30 @@
  
  #include "esp_err.h"
  #include "esp_event.h"
 +
 +#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
 +#include <nuttx/mm/fixed_pool.h>
++#include <nuttx/atomic.h>
 +FIXED_POOL_DEFINE(g_event_pool, 4, 64);
 +#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++static atomic_t g_event_denied;
++
++uint32_t esp32s3_event_pool_denied(void)
++{
++  return atomic_read(&g_event_denied);
++}
++
++void esp32s3_event_pool_exhaust_next(void)
++{
++  fixed_pool_exhaust_next(&g_event_pool);
++}
++
 +void esp32s3_event_pool_stats(uint32_t out[5])
 +{
 +  fixed_pool_stats(&g_event_pool, out);
@@ -52,7 +66,7 @@ and timer slots only after their existing asynchronous lifetime ends.
  
  #ifndef CONFIG_SCHED_LPWORK
  #  error "CONFIG_SCHED_LPWORK must be defined"
-@@ -180,7 +191,12 @@
+@@ -180,7 +204,12 @@
  
        nxmutex_unlock(&g_handler_lock);
  
@@ -66,7 +80,7 @@ and timer slots only after their existing asynchronous lifetime ends.
      }
  }
  
-@@ -249,8 +265,19 @@
+@@ -249,8 +278,25 @@
        esp_evt_work_init();
      }
  
@@ -76,20 +90,25 @@ and timer slots only after their existing asynchronous lifetime ends.
 +    }
 +
    size = event_data_size + sizeof(struct evt_adpt);
--  evt = kmm_malloc(size);
 +#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
-+  evt = fixed_pool_alloc(&g_event_pool, size);
-+  if (evt == NULL)
-+#endif
++  if (size > 64)
 +    {
-+      evt = kmm_malloc(size);
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++      atomic_add_relaxed(&g_event_denied, 1);
++#endif
++      return ESP_ERR_NO_MEM;
 +    }
++
++  evt = fixed_pool_alloc(&g_event_pool, size);
++#else
+   evt = kmm_malloc(size);
++#endif
    if (evt == NULL)
      {
        return ESP_ERR_NO_MEM;
 --- a/components/esp_timer/src/esp_timer.c
 +++ b/components/esp_timer/src/esp_timer.c
-@@ -59,6 +59,17 @@
+@@ -59,6 +59,22 @@
      LIST_ENTRY(esp_timer) list_entry;
  };
  
@@ -97,6 +116,11 @@ and timer slots only after their existing asynchronous lifetime ends.
 +#include <nuttx/mm/fixed_pool.h>
 +FIXED_POOL_DEFINE(g_timer_pool, 25, ((sizeof(struct esp_timer) + 15) & ~15));
 +#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++void esp32s3_timer_pool_exhaust_next(void)
++{
++    fixed_pool_exhaust_next(&g_timer_pool);
++}
++
 +void esp32s3_timer_pool_stats(uint32_t out[5])
 +{
 +    fixed_pool_stats(&g_timer_pool, out);
@@ -107,7 +131,7 @@ and timer slots only after their existing asynchronous lifetime ends.
  static inline bool is_initialized(void);
  static esp_err_t timer_insert(esp_timer_handle_t timer, bool without_update_alarm);
  static void timer_remove(esp_timer_handle_t timer);
-@@ -108,7 +119,16 @@
+@@ -108,7 +124,15 @@
              args->dispatch_method < 0 || args->dispatch_method >= ESP_TIMER_MAX) {
          return ESP_ERR_INVALID_ARG;
      }
@@ -117,15 +141,14 @@ and timer slots only after their existing asynchronous lifetime ends.
 +    result = fixed_pool_alloc(&g_timer_pool, sizeof(*result));
 +    if (result != NULL) {
 +        memset(result, 0, sizeof(*result));
-+    } else
-+#endif
-+    {
-+        result = heap_caps_calloc(1, sizeof(*result), MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
 +    }
++#else
++    result = heap_caps_calloc(1, sizeof(*result), MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
++#endif
      if (result == NULL) {
          return ESP_ERR_NO_MEM;
      }
-@@ -496,7 +516,12 @@
+@@ -496,7 +520,12 @@
              // It is handled only by ESP_TIMER_TASK (see esp_timer_delete()).
              // All the ESP_TIMER_ISR timers which should be deleted are moved by esp_timer_delete() to the ESP_TIMER_TASK list.
              // We want to free memory of the timer in a task context instead of an isr context.
