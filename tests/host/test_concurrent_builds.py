@@ -273,6 +273,22 @@ class ConcurrentCheckerTests(unittest.TestCase):
         second = self.fixture.json("lsm6dso", "provider-selection.json")["native-resources"]
         self.assertEqual([row["sha256"] for row in first], [row["sha256"] for row in second])
 
+    def test_absolute_and_relative_overlay_receipts_identify_the_same_file(self):
+        out = self.fixture.parent / "lsm6dso"
+        path = out / "resolved-profile.json"
+        receipt = self.fixture.json("lsm6dso", "resolved-profile.json")
+        for value in (CHECK.OVERLAY, str(self.fixture.root / CHECK.OVERLAY)):
+            with self.subTest(value=value):
+                receipt["cli_overlays"] = [value]
+                save(path, receipt)
+                self.assertIsNotNone(CHECK.snapshot_prepared("lsm6dso", out, self.fixture.root))
+        for value in ("../" + CHECK.OVERLAY, str(self.fixture.root.parent / CHECK.OVERLAY)):
+            with self.subTest(value=value):
+                receipt["cli_overlays"] = [value]
+                save(path, receipt)
+                with self.assertRaises(ValueError):
+                    CHECK.snapshot_prepared("lsm6dso", out, self.fixture.root)
+
     def test_abbreviated_git_package_id_uses_repository_name(self):
         identity = "git+https://github.com/yongkyuns/stack-algebra?rev=1b56af6c405ebca63554683be78f2456662e61bf#0.4.0"
         self.assertEqual(CHECK.package_name({"package_id": identity}), "stack-algebra")
