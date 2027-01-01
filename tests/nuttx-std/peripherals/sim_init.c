@@ -81,7 +81,7 @@ static struct gpio_dev_s irq_pin =
   .gp_ops = &irq_ops,
 };
 
-static uint8_t memory[64 * 1024];
+static uint8_t memory[2 * 64 * 1024];
 static const struct adc_callback_s *adc_callback;
 static unsigned int scan;
 
@@ -229,12 +229,18 @@ int peripheral_sim_init(int argc, char *argv[])
       return -ENOMEM;
     }
 
+  const size_t partition_blocks = sizeof(memory) / 2 / CONFIG_RAMMTD_BLOCKSIZE;
   ret = register_mtddriver("/dev/peripheral-raw", mtd, 0666, NULL);
   if (ret >= 0)
     {
       ret = register_mtdpartition("/dev/peripheral-flash", 0666,
-                                  "/dev/peripheral-raw", 0,
-                                  sizeof(memory) / CONFIG_RAMMTD_BLOCKSIZE);
+                                  "/dev/peripheral-raw", 0, partition_blocks);
+    }
+  if (ret >= 0)
+    {
+      ret = register_mtdpartition("/dev/peripheral-mapped", 0666,
+                                  "/dev/peripheral-raw", partition_blocks,
+                                  partition_blocks);
     }
   if (ret >= 0)
     {

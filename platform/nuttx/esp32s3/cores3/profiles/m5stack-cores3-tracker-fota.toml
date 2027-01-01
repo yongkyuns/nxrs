@@ -1,0 +1,28 @@
+# Signed CoreS3 tracker with the existing two-core sensor/radio composition.
+extends = "m5stack-cores3-tracker"
+hal = { flash = "nuttx" }
+image-class = "1f493a42-d0df-4e8d-9d89-16b02500ce49"
+boot-watchdog-ms = 180000
+
+[mcuboot]
+flash-size = 0x1000000
+primary-offset = 0x20000
+secondary-offset = 0x220000
+slot-size = 0x200000
+scratch-offset = 0x420000
+scratch-size = 0x40000
+header-size = 32
+write-align = 4
+erase-size = 4096
+
+[watchdog]
+device = "/dev/watchdog2"
+mode = "inherited"
+
+[settings]
+write-quiescence = "radio"
+credential-custody = "development-unprotected"
+
+[kconfig.values]
+ESP32S3_STORAGE_MTD_OFFSET = "0x460000"
+ESP32S3_STORAGE_MTD_SIZE = "0x2000"

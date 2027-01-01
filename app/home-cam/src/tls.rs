@@ -1,6 +1,7 @@
 //! One TLS owner; capture uses only try-lock transfers of bounded owned data.
 use crate::{microphone::Microphone, Error};
 use camera::{Capture, Frame};
+use media_stream::{HttpSession, Metadata, Options, Progress, ServerStats};
 use std::io::{self, Read};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
@@ -9,7 +10,6 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use media_stream::{HttpSession, Metadata, Options, Progress, ServerStats};
 
 /// Allow the TLS owner to service its current connection between time I/O
 /// and handshake steps. An error cancels the exchange.
@@ -623,13 +623,29 @@ fn serve<
             Err(_) => return (storage, Err(::tls::Error::Io)),
         }
     }
+    if used == prefix.len() && &prefix == firmware_update::INFO_REQUEST {
+        let Some(version) = update.and_then(|update| update.version()) else {
+            return (storage, Err(::tls::Error::InvalidInput));
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let result = firmware_update::send_version(&mut connection, version, |_| {
+            if !current(shared, epoch) {
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
+            if Instant::now() >= deadline {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            thread::park_timeout(resources.poll_interval);
+            Ok(())
+        });
+        return (storage, result.map_err(|_| ::tls::Error::Io));
+    }
     if used == prefix.len() && &prefix == firmware_update::REQUEST {
         let Some(update) = update.filter(|v| !v.ready()) else {
             return (storage, Err(::tls::Error::InvalidInput));
         };
-        let deadline = Instant::now() + update.timeout();
         let mut refreshed = Instant::now();
-        let image = firmware_update::receive(&mut connection, update.maximum(), |connection| {
+        let received = update.receive(&mut connection, |connection, deadline, stalled| {
             if !current(shared, epoch) {
                 return Err(io::ErrorKind::Interrupted.into());
             }
@@ -650,7 +666,9 @@ fn serve<
                     .map_err(|_| io::ErrorKind::PermissionDenied)?;
                 refreshed = Instant::now();
             }
-            thread::park_timeout(resources.poll_interval);
+            if stalled {
+                thread::park_timeout(resources.poll_interval);
+            }
             // A network time refresh may itself consume the remaining budget.
             if !current(shared, epoch) {
                 return Err(io::ErrorKind::Interrupted.into());
@@ -660,11 +678,8 @@ fn serve<
             }
             Ok(())
         });
-        return match image {
-            Ok(image) => {
-                update.received(image);
-                (storage, Ok(()))
-            }
+        return match received {
+            Ok(()) => (storage, Ok(())),
             Err(_) => (storage, Err(::tls::Error::Io)),
         };
     }

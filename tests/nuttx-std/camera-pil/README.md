@@ -18,6 +18,14 @@ entire boot. Its measured allocation is reported separately. The firmware
 configuration uses the ordinary product settings, including the same PSRAM and
 CPU clocks.
 
+The flash loader stores its result for the application to report from task
+context. Diagnostic lines use one nonblocking console descriptor with a 20 ms
+record deadline. If a reader is absent, a record can be dropped or interrupted;
+its next line starts cleanly. The replay and MCUboot trial continue without a
+USB diagnostic consumer. This matters for Wi-Fi firmware updates because
+blocking console output during startup can consume the inherited trial watchdog
+deadline.
+
 ## Prepare the recordings
 
 Use FFmpeg to resize the full video to the camera's 320×240 full-range YUYV422

@@ -2,6 +2,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import NxrsTrackerCore
 
 #if targetEnvironment(simulator)
 /// Test input only: timed plaintext reads reconstructed from a recorded
@@ -33,6 +34,8 @@ final class TrackerQualification: ObservableObject {
         let runID: UUID
         let pairingKey: String
         let durationSeconds: UInt64
+        let firmwareUpdate: Bool?
+        let cancelFirmwareAt: Double?
     }
 
     struct Stream: Encodable {
@@ -48,6 +51,8 @@ final class TrackerQualification: ObservableObject {
         let streams: [Stream]
         let interruptions: Int
         let transport: TrackerTransportProbe
+        let firmwareStatus: String
+        let firmwareProgress: Double?
         let recording: String?
         let complete: Bool?
     }
@@ -62,6 +67,11 @@ final class TrackerQualification: ObservableObject {
     })
     private var runID: UUID?
     private var durationSeconds: UInt64 = 0
+    private var firmware: FirmwareUpload?
+    private var expectedFirmwareStatus: String?
+    private var cancelFirmwareAt: Double?
+    private var firmwareStatus = ""
+    private var firmwareProgress: Double?
     private var deadline: Task<Void, Never>?
     private var retry: Task<Void, Never>?
     private var pairingKey: String?
@@ -88,6 +98,22 @@ final class TrackerQualification: ObservableObject {
                 return
             }
             durationSeconds = request.durationSeconds
+            if request.firmwareUpdate == true {
+                let image = directory.appendingPathComponent("tracker-qualification-firmware.bin")
+                defer { try? FileManager.default.removeItem(at: image) }
+                let upload = try FirmwareUpload.read(image)
+                if let threshold = request.cancelFirmwareAt {
+                    guard threshold > 0, threshold < 1 else {
+                        finish("invalid_request")
+                        return
+                    }
+                    cancelFirmwareAt = threshold
+                    expectedFirmwareStatus = "Firmware upload cancelled"
+                } else {
+                    expectedFirmwareStatus = "Confirmed firmware version \(FirmwareUpload.versionText(upload.version))"
+                }
+                firmware = upload
+            }
             originalIdleTimer = UIApplication.shared.isIdleTimerDisabled
             UIApplication.shared.isIdleTimerDisabled = true
             pairingKey = request.pairingKey
@@ -122,6 +148,9 @@ final class TrackerQualification: ObservableObject {
         streams = snapshot.history.counts.map { Stream(received: $0.received, missed: $0.dropped, rateHz: $0.rate) }
         interruptions = snapshot.interruptions
         transport = snapshot.transport
+        let previousFirmwareStatus = firmwareStatus
+        firmwareStatus = snapshot.firmwareStatus
+        firmwareProgress = snapshot.firmwareProgress
 
         if state == "pairing" {
             if snapshot.active {
@@ -129,9 +158,19 @@ final class TrackerQualification: ObservableObject {
             }
             if snapshot.exporting, snapshot.history.hasData {
                 pairingKey = nil
-                state = "starting"
-                report()
-                connection.dispatch { $0.startRecording() }
+                if let upload = firmware {
+                    firmware = nil
+                    state = "updating"
+                    report()
+                    connection.dispatch { $0.beginFirmwareUpdate(upload) }
+                    schedule(after: 1220) { [weak self] in
+                        guard let self, self.state == "updating" else { return }
+                        self.connection.dispatch { $0.stop() }
+                        self.finish("firmware_timeout")
+                    }
+                } else {
+                    startRecording()
+                }
             } else if attemptedConnection && !snapshot.active {
                 if attempts >= 3 {
                     finish("pairing_failed")
@@ -147,6 +186,31 @@ final class TrackerQualification: ObservableObject {
             } else if status != previousStatus {
                 report()
             }
+        }
+
+        if state == "updating" {
+            if let threshold = cancelFirmwareAt, let progress = firmwareProgress, progress >= threshold {
+                cancelFirmwareAt = nil
+                connection.dispatch { $0.cancelFirmwareUpdate() }
+            }
+            if firmwareStatus == expectedFirmwareStatus {
+                state = "resuming"
+                report()
+                schedule(after: 80) { [weak self] in
+                    guard let self, self.state == "resuming" else { return }
+                    self.finish("firmware_resume_timeout")
+                }
+            } else if firmwareStatus != previousFirmwareStatus {
+                report()
+                if firmwareStatus.hasPrefix("Firmware upload interrupted")
+                    || firmwareStatus.hasPrefix("Requested update not installed")
+                    || firmwareStatus.hasPrefix("Could not verify") {
+                    finish("firmware_failed")
+                }
+            }
+        }
+        if state == "resuming", snapshot.exporting, snapshot.history.hasData {
+            startRecording()
         }
 
         if state == "starting", case .recording = snapshot.recording {
@@ -177,6 +241,16 @@ final class TrackerQualification: ObservableObject {
         }
     }
 
+    private func startRecording() {
+        state = "starting"
+        report()
+        connection.dispatch { $0.startRecording() }
+        schedule(after: 15) { [weak self] in
+            guard let self, self.state == "starting" else { return }
+            self.finish("recording_start_timeout")
+        }
+    }
+
     private func schedule(after seconds: UInt64, action: @escaping @MainActor () -> Void) {
         deadline?.cancel()
         deadline = Task {
@@ -201,6 +275,7 @@ final class TrackerQualification: ObservableObject {
     private func report(recording: String? = nil, complete: Bool? = nil) {
         let result = Result(runID: runID, state: state, status: status, streams: streams,
                             interruptions: interruptions, transport: transport,
+                            firmwareStatus: firmwareStatus, firmwareProgress: firmwareProgress,
                             recording: recording, complete: complete)
         do {
             let bytes = try JSONEncoder().encode(result)

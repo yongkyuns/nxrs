@@ -189,9 +189,9 @@ int peripheral_start(void)
   return bt_start_advertising(BT_LE_ADV_IND, ad, response);
 }
 
-void peripheral_stop(void)
+int peripheral_stop(void)
 {
-  (void)bt_stop_advertising();
+  return bt_stop_advertising();
 }
 
 void peripheral_disconnect(struct bt_conn_s *connection)

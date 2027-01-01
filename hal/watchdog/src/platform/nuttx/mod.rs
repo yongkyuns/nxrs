@@ -9,6 +9,7 @@ use std::time::Duration;
 mod ffi;
 
 static TAKEN: AtomicBool = AtomicBool::new(false);
+static INHERITED_RELEASED: AtomicBool = AtomicBool::new(false);
 struct Lease;
 impl Drop for Lease {
     fn drop(&mut self) {
@@ -31,11 +32,30 @@ pub fn adopt() -> Result<impl ArmedWatchdog, DeviceError> {
     adopt_at(configured_device("inherited")?)
 }
 
+/// A confirmed image releases the inherited deadline once per boot. Later
+/// application starts leave a running application watchdog alone.
+pub fn release_inherited() -> Result<(), DeviceError> {
+    release_inherited_at(configured_device("inherited")?)
+}
+
+pub(super) fn release_inherited_at(device: &Path) -> Result<(), DeviceError> {
+    if INHERITED_RELEASED.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    let mut owner = adopt_at(device)?;
+    owner.disarm()?;
+    INHERITED_RELEASED.store(true, Ordering::Release);
+    Ok(())
+}
+
 /// Start the configured runtime watchdog with a nonzero, whole-millisecond
 /// timeout accepted by the device. An already-running timer is left alone.
 /// If start succeeds and verification fails, the timer may still reset the system.
 pub fn arm(timeout: Duration) -> Result<impl RuntimeWatchdog, DeviceError> {
-    arm_at(configured_device("runtime")?, timeout)
+    // A bootloader-owned timer may be reused after it was explicitly
+    // disarmed. Owner::open verifies inactivity and exclusive admission.
+    let mode = option_env!("WATCHDOG_MODE").ok_or(DeviceError::Unsupported)?;
+    arm_at(configured_device(mode)?, timeout)
 }
 
 fn configured_device(mode: &str) -> Result<&'static Path, DeviceError> {

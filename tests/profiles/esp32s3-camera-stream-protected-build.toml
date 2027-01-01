@@ -1,7 +1,7 @@
 # Build-only qualification. The guarded loader refuses unprovisioned hardware.
 extends = "esp32s3-camera-stream-mcuboot"
 # Factory-image builds only: the pinned encrypted update path is unqualified.
-hal = { boot = "none" }
+hal = { boot = "none", flash = "none" }
 hardware-protection = true
 cpus = 1
 

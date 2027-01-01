@@ -1,11 +1,18 @@
 //! One bounded firmware upload on an already authenticated transport. The
-//! receiver can retain an image in RAM or stream it to a staging owner. The
+//! receiver streams an image to a staging owner. The
 //! bootloader owns image authentication and trial admission.
 #![forbid(unsafe_code)]
 use std::io::{self, Read, Write};
 
+mod upload;
+pub use upload::Upload;
+
 /// Firmware upload request magic bytes.
 pub const REQUEST: &[u8; 4] = b"NXU1";
+/// Request the current confirmed image version over the authenticated transport.
+pub const INFO_REQUEST: &[u8; 4] = b"NXI1";
+/// Version response followed by the eight-byte MCUboot version field.
+pub const INFO: &[u8; 4] = b"NXVS";
 /// Receiver ready acknowledgement.
 pub const READY: &[u8; 4] = b"NXRD";
 /// Receiver confirmation that the image bytes were received.
@@ -65,6 +72,41 @@ fn write<W: Write>(
     Ok(())
 }
 
+/// Read the initial operation of an exclusive update session in bounded turns.
+pub fn request<T: Read>(
+    io: &mut T,
+    mut check: impl FnMut(&mut T) -> io::Result<()>,
+) -> io::Result<[u8; 4]> {
+    let mut command = [0; 4];
+    read(io, &mut command, &mut check)?;
+    Ok(command)
+}
+
+/// Report the already observed confirmed version. The check owns cancellation
+/// and a deadline; the reply does not mutate flash or boot state.
+pub fn send_version<T: Write>(
+    io: &mut T,
+    version: [u8; 8],
+    mut check: impl FnMut(&mut T) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut response = [0; 12];
+    response[..4].copy_from_slice(INFO);
+    response[4..].copy_from_slice(&version);
+    write(io, &response, &mut check)?;
+    loop {
+        check(io)?;
+        match io.flush() {
+            Ok(()) => return Ok(()),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 fn begin<T: Read + Write>(
     io: &mut T,
     maximum: u32,
@@ -95,25 +137,6 @@ fn finish<T: Read + Write>(
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(())
-}
-
-/// REQUEST has already been consumed. `check` must enforce cancellation and a
-/// whole-transfer deadline, refresh authentication leases and yield on retries.
-/// RECEIVED acknowledges an image retained in RAM.
-pub fn receive<T: Read + Write>(
-    io: &mut T,
-    maximum: u32,
-    mut check: impl FnMut(&mut T) -> io::Result<()>,
-) -> io::Result<Vec<u8>> {
-    let size = begin(io, maximum, &mut check)? as usize;
-    let mut image = Vec::new();
-    image
-        .try_reserve_exact(size)
-        .map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
-    image.resize(size, 0);
-    read(io, &mut image, &mut check)?;
-    finish(io, &mut check)?;
-    Ok(image)
 }
 
 struct Payload<'a, T, C> {
@@ -167,12 +190,12 @@ impl<T: Read + Write, C: FnMut(&mut T) -> io::Result<()>> Read for Payload<'_, T
 /// RECEIVED acknowledges verified writes. Boot state, authentication and
 /// activation are separate. The caller must qualify simultaneous flash and
 /// transport progress on the selected target.
-pub fn receive_staged<T: Read + Write>(
+pub fn receive_staged<T: Read + Write, S>(
     io: &mut T,
     maximum: u32,
     mut check: impl FnMut(&mut T) -> io::Result<()>,
-    stage: impl FnOnce(&mut dyn Read, u32) -> io::Result<()>,
-) -> io::Result<()> {
+    stage: impl FnOnce(&mut dyn Read, u32) -> io::Result<S>,
+) -> io::Result<S> {
     let size = begin(io, maximum, &mut check)?;
     let mut payload = Payload {
         io,
@@ -181,11 +204,11 @@ pub fn receive_staged<T: Read + Write>(
         committed: false,
         failed: false,
     };
-    stage(&mut payload, size)?;
+    let staged = stage(&mut payload, size)?;
     if !payload.committed || payload.failed {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    Ok(())
+    Ok(staged)
 }
 
 #[cfg(test)]
@@ -307,7 +330,7 @@ mod tests {
 
     #[test]
     fn exact_delivery_bounds_truncation_and_cancellation() {
-        let frame = [32u32.to_be_bytes().as_slice(), &[42; 32], END, COMMIT].concat();
+        let frame = staged_transport(32).input.into_inner();
         let mut malformed = frame.clone();
         *malformed.last_mut().unwrap() = b'X';
         for input in [
@@ -322,13 +345,10 @@ mod tests {
                 output: vec![],
                 calls: 0,
             };
-            let result = receive(&mut io, 32, |_| Ok(()));
+            let result = receive_staged(&mut io, 32, |_| Ok(()), stage);
             assert_eq!(result.is_ok(), input == frame);
             if input == frame {
                 assert!(io.output.ends_with(RECEIVED));
-            }
-            if let Ok(image) = result {
-                assert_eq!(image, [42; 32]);
             }
         }
         let mut io = Transport {
@@ -337,7 +357,7 @@ mod tests {
             calls: 0,
         };
         assert_eq!(
-            receive(&mut io, 32, |_| Err(io::ErrorKind::TimedOut.into()))
+            receive_staged(&mut io, 32, |_| Err(io::ErrorKind::TimedOut.into()), stage)
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::TimedOut

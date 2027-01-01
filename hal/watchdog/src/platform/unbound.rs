@@ -24,3 +24,8 @@ pub fn adopt() -> Result<impl ArmedWatchdog, DeviceError> {
 pub fn arm(_: Duration) -> Result<impl RuntimeWatchdog, DeviceError> {
     Err::<Unavailable, _>(DeviceError::Unsupported)
 }
+
+/// Release the inherited watchdog; returns `Unsupported` when unbound.
+pub fn release_inherited() -> Result<(), DeviceError> {
+    Err(DeviceError::Unsupported)
+}

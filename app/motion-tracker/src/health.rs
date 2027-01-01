@@ -38,6 +38,11 @@ fn supervise(
         log::error!("motion-tracker workers did not stop; watchdog remains armed");
         return result.and(Err(Error::ShutdownIncomplete));
     }
+    // A failed committed maintenance operation must restart the confirmed
+    // image. The normal watchdog remains armed through the failure.
+    if matches!(&result, Err(Error::Boot(_) | Error::UpdateWifi(_))) {
+        return result;
+    }
     if let Some(timer) = &mut timer {
         if let Err(error) = timer.disarm() {
             log::error!("motion-tracker disarm watchdog: {error:?}");

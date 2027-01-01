@@ -8,13 +8,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[allow(unsafe_code)]
 mod ffi;
 
-static TAKEN: AtomicBool = AtomicBool::new(false);
+static DATA_TAKEN: AtomicBool = AtomicBool::new(false);
+static MAPPED_TAKEN: AtomicBool = AtomicBool::new(false);
 
-struct Lease;
+struct Lease(&'static AtomicBool);
+
+impl Lease {
+    fn acquire(taken: &'static AtomicBool) -> Result<Self, Error> {
+        if taken.swap(true, Ordering::AcqRel) {
+            return Err(Error::Busy);
+        }
+        Ok(Self(taken))
+    }
+}
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        TAKEN.store(false, Ordering::Release);
+        self.0.store(false, Ordering::Release);
     }
 }
 
@@ -25,56 +35,62 @@ struct NorPartition {
     _lease: Lease,
 }
 
-/// Acquire exclusive access to the configured raw NOR partition.
-/// Returns `Busy` if already acquired or `Unsupported` for unsupported geometry.
+/// Acquire exclusive access to the configured raw NOR data partition.
 pub fn open() -> Result<impl Partition, Error> {
-    if TAKEN.swap(true, Ordering::AcqRel) {
+    let path = option_env!("FLASH_DEVICE").ok_or(Error::Unsupported)?;
+    NorPartition::open(path, Lease::acquire(&DATA_TAKEN)?)
+}
+
+/// Acquire a partition selected by an exclusive native boot-map owner.
+pub fn open_mapped(path: &str, capacity: u32) -> Result<impl Partition, Error> {
+    if Some(path) == option_env!("FLASH_DEVICE") {
         return Err(Error::Busy);
     }
-    let lease = Lease;
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(ffi::direct_flags())
-        .open(env!("FLASH_DEVICE"))
-        .map_err(|_| Error::Io)?;
-    let fd = file.as_fd();
-    let (program_size, erase_size, sectors) = ffi::geometry(fd)?;
-    let capacity = erase_size.checked_mul(sectors).ok_or(Error::Unsupported)?;
-    // FTL assumes a power-of-two ratio. Keep seeks within signed NuttX off_t.
-    if !program_size.is_power_of_two()
-        || !erase_size.is_power_of_two()
-        || erase_size < program_size
-        || capacity == 0
-        || capacity > i32::MAX as u32
-        || ffi::erased_byte(fd)? != 0xff
-    {
+    let partition = NorPartition::open(path, Lease::acquire(&MAPPED_TAKEN)?)?;
+    if partition.geometry.capacity != capacity {
         return Err(Error::Unsupported);
     }
-    Ok(NorPartition {
-        file,
-        geometry: Geometry {
-            capacity,
-            program_size,
-            erase_size,
-        },
-        cache_valid: true,
-        _lease: lease,
-    })
+    Ok(partition)
 }
 
 impl NorPartition {
+    fn open(path: &str, lease: Lease) -> Result<Self, Error> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(ffi::direct_flags())
+            .open(path)
+            .map_err(|_| Error::Io)?;
+        let fd = file.as_fd();
+        let (program_size, erase_size, sectors) = ffi::geometry(fd)?;
+        let capacity = erase_size.checked_mul(sectors).ok_or(Error::Unsupported)?;
+        // FTL assumes a power-of-two ratio. Keep seeks within signed NuttX off_t.
+        if !program_size.is_power_of_two()
+            || !erase_size.is_power_of_two()
+            || erase_size < program_size
+            || capacity == 0
+            || capacity > i32::MAX as u32
+            || ffi::erased_byte(fd)? != 0xff
+        {
+            return Err(Error::Unsupported);
+        }
+        Ok(Self {
+            file,
+            geometry: Geometry {
+                capacity,
+                program_size,
+                erase_size,
+            },
+            cache_valid: true,
+            _lease: lease,
+        })
+    }
+
     fn range(&self, offset: u32, length: usize, unit: u32) -> Result<(), Error> {
         if !self.cache_valid {
             return Err(Error::Io);
         }
-        if offset > self.geometry.capacity || length > (self.geometry.capacity - offset) as usize {
-            return Err(Error::OutOfBounds);
-        }
-        if !offset.is_multiple_of(unit) || !length.is_multiple_of(unit as usize) {
-            return Err(Error::Unaligned);
-        }
-        Ok(())
+        self.geometry.check_range(offset, length, unit).map(|_| ())
     }
 
     fn seek(&mut self, offset: u32) -> Result<(), Error> {

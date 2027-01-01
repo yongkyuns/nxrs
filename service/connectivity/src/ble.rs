@@ -269,12 +269,37 @@ impl<'a, L: Listener> Pairing<'a, L> {
         self.connection.as_mut().filter(|_| self.peer.is_some())
     }
 
+    /// Borrow the authenticated stream and its transport owner together.
+    /// An exclusive protocol must keep calling Listener::service while it
+    /// waits on nonblocking TLS I/O; dropping out of the normal poll loop
+    /// otherwise leaves acknowledged BLE notifications queued.
+    pub fn connection_and_listener_mut(
+        &mut self,
+    ) -> Option<(&mut tls::Connection<'a, Bearer<L::Transport>>, &mut L)> {
+        if self.expire(Instant::now()) || self.peer.is_none() {
+            return None;
+        }
+        Some((self.connection.as_mut()?, self.listener.as_mut()?))
+    }
+
     /// Release the current connection and handshake state while retaining the listener until
     /// expiry.
     pub fn retire(&mut self) {
         self.connection = None;
         self.handshake_deadline = None;
         self.peer = None;
+    }
+
+    /// End the paired stream and verify native peripheral retirement before
+    /// hardware maintenance. The listener remains owned on failure.
+    pub fn shutdown(&mut self, deadline: Instant) -> Result<(), ble::Error> {
+        self.retire();
+        if let Some(listener) = self.listener.as_mut() {
+            listener.shutdown(deadline)?;
+        }
+        self.listener = None;
+        self.key.fill(0);
+        Ok(())
     }
 
     /// Expiry is terminal. Release the connection before its listener, clear

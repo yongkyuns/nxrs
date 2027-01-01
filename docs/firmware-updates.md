@@ -2,7 +2,7 @@
 
 A signed update must be authenticated, staged without damaging the active image, tried under a startup deadline, and confirmed only after health checks pass. MCUboot owns authentication and recovery; the Rust boot HAL owns staging/lifecycle access; the application decides when it is healthy enough to confirm.
 
-This reference covers the WROOM camera integration and its recorded checks. It separates the update contract from the individual hardware trials.
+This reference covers the common update contract, the Home Cam network integration and the Motion Tracker BLE integration. Hardware qualification is recorded separately for each profile.
 
 | Task | Read |
 | --- | --- |
@@ -52,10 +52,12 @@ after staging completes. The shared `firmware_update::receive_staged` path
 feeds a bounded reader to the boot HAL's existing `stage_update` operation.
 After the slot writes are verified, the boot HAL probes the reader for EOF.
 The reader completes the receipt and commit handshake at that point, so an
-interrupted upload fails staging before trial admission. The application must
-qualify simultaneous flash and authenticated transport progress on its target.
-Home Cam uses the established RAM-delivery path and stages after media/radio
-shutdown. The standalone `tools/mcuboot_image.py` supports
+interrupted upload fails staging before trial admission. Both products use this streaming path on their existing communications owners.
+The boot HAL clears the old trailer, erases a payload sector only when needed,
+and verifies each bounded write before accepting the next data. A staged boot
+owner is handed back after reception; the application joins its workers and
+quiesces the radio before admitting the trial. The selected target must qualify
+simultaneous flash and authenticated transport progress. The standalone `tools/mcuboot_image.py` supports
 `--confirm` to pad an initial factory image and initialize its confirmed trailer.
 Product profiles supply a stable `image-class` UUID, independent of release
 version. Signing places it in MCUboot's protected class-ID TLV; the loader uses
@@ -66,6 +68,25 @@ formats differ. Factory preparation also requires a matching class. Older,
 classless images need a newly signed matching factory/candidate set before using
 this loader. Keep signing authorities separate where products have different
 trust requirements.
+
+
+### Motion Tracker on CoreS3
+
+Build the signed tracker with the same signing inputs and toolchain:
+
+```sh
+cargo nxrs build motion_tracker-m5stack_cores3_tracker_fota
+```
+
+The signed profile uses the normal two-core tracker composition, separate 2 MiB
+image slots, a 256 KiB swap region and its own authenticated image class.
+The loader and initial confirmed slot must be installed together over USB once.
+The existing unsigned tracker profile remains available for development. A
+migration from its different flash layout requires backing up the existing
+settings and pairing again; subsequent FOTA preserves the signed layout's
+settings partition. Use development signing keys and the explicitly unprotected
+credential store only on qualification devices. Production key custody and
+hardware protection require their own provisioning and qualification.
 
 MCUboot compares the candidate's signed security counter with the active image's
 counter before a trial swap. With a readable active counter, missing or lower
@@ -109,16 +130,49 @@ Encrypted OTA selects NuttX's encryption-capable flash driver independently of
 PSRAM and partition-table use. Ordinary unencrypted builds keep their existing
 driver selection; no extra memory or flash operation is introduced.
 
-`stage_update` erases only the inactive slot and streams an exact declared length,
-using two 256-byte transfer buffers. It reserves the upstream-calculated trailer,
+The shared boot controller calls its provider to stage an exact `Read` stream.
+The signed NuttX profiles bind the flash capability for their firmware slots.
+MCUboot's native map identifies the slot path, capacity and metadata alignment.
+The boot provider closes that SDK map handle and supplies the selected path and
+capacity to `flash::construction::open_mapped`. The flash HAL uses the same
+exclusive `std::fs::File` provider for firmware and configured data partitions.
+It uses `Read`, `Write` and `Seek` for data, direct synchronous open flags, and
+native ioctls for geometry, erase and cache invalidation. The slot capacity must match
+the native map. Boot reserves the trailer using MCUboot's alignment, even when
+the flash driver's payload program block is larger. It owns the payload limit,
+verified staging and trial admission. MCUboot retains its own metadata operations
+and boot-time authentication and recovery. Encrypted runtime control remains
+excluded until its interrupted-write qualification passes.
+
+A provider using regular files or block storage can stage with `std::fs::File`,
+`Read`, `Write`, `Seek` and `sync_all`, then use its own boot-selection and
+confirmation mechanism. Raw NOR on Linux likewise needs native MTD geometry
+and erase controls. A host file-backed test exercises the common boot admission
+and staging contract without a NOR partition. Linux boot installation is a
+future provider qualification. See [Rust File](https://doc.rust-lang.org/std/fs/struct.File.html)
+and the [Linux MTD ABI](https://github.com/torvalds/linux/blob/master/include/uapi/mtd/mtd-abi.h).
+
+`stage_update` clears the inactive slot's boot metadata and streams an exact
+length into the needed payload sectors, using two 256-byte transfer buffers.
+The staging memory is independent of firmware size and does not require PSRAM.
+The shared upload mailbox is initialized during setup, including any lazy
+mutex storage. An isolated `streaming-memory` test transfers a generated
+1,800,000-byte image after an interrupted attempt with zero Rust allocator
+calls after setup. Run it with
+`cargo test --locked -p firmware-update --test streaming-memory`. Existing TLS, radio and native flash workspace have their
+own budgets. Unused payload sectors need no erase; only the declared signed
+image is admitted. It reserves the upstream-calculated trailer,
 pads the last write to the provider's program unit, and verifies each write. Short,
 extra or failed input cannot complete staging or activate an image through that
 owner. Staging leaves the running image stable. Only that owner can request a
 trial after successful staging. Reopening the controller discards admission,
 so an interrupted update cannot activate an earlier inactive image without
 staging again. The source owns I/O deadlines; MCUboot enforces the signed
-target class before execution. Startup health remains caller policy. Confirm
-only after startup health passes.
+target class before execution. Both apps currently request installation
+immediately after a committed transfer. A future deferred installation can
+retain the staged owner during the current uptime and request the trial later.
+A restart discards that admission. No extra copy of the image is required.
+Startup health remains caller policy. Confirm only after startup health passes.
 The stream snapshot records the latest fully written image's sequence, capture
 time and completion time, so startup policy can reject stale delivery. It
 proves transport write completion, not receipt or decoding on the phone.
@@ -129,6 +183,7 @@ uncertain failures. The unencrypted `esp32s3-camera-stream-startup`
 profile adopts the inherited deadline; other profiles retain
 their existing handoff. Protected runtime control remains closed pending joined
 startup/recovery and physical quiescence qualification.
+
 The native `boot-control` fixture exercises SDK state, trial and confirmation,
 exclusive acquisition and repeated-query descriptor cleanup. A bare `trial`
 command checks rejection of unstaged activation; `trial <image-path>` stages
@@ -185,11 +240,12 @@ Reversible single-core WROOM tests verified successful trial confirmation, rollb
 ## OTA delivery
 
 The signed startup camera accepts one bounded firmware upload from its approved
-mutual-TLS gateway peer on port 8443. Firmware reception allocates at most the
-boot HAL's metadata-excluding slot capacity, capped by the application's 2 MiB RAM budget in RAM; it never writes flash while receiving.
-After the sender acknowledges receipt, the camera joins capture, TLS, detection
-and Wi-Fi, quiesces the radio, stages through `hal/boot`, requests a trial and
-checks Pending. MCUboot authenticates the image after reset. A failed transfer
+mutual-TLS gateway peer on port 8443. The receiver accepts at most the
+boot HAL's metadata-excluding slot capacity, streaming verified blocks directly
+into the inactive slot without retaining the image in RAM. After the sender
+commits, the camera joins capture, TLS, detection and Wi-Fi, quiesces the radio,
+then requests a trial through the retained boot owner and checks Pending.
+MCUboot authenticates the image after reset. A failed transfer
 does not request a trial; an unauthentic image is rejected by MCUboot.
 
 Physical tests on the unencrypted single-core WROOM verified signed image installation, confirmation and persistent changes after reboot. Disconnects before commit preserved the confirmed primary and the running video pipeline; subsequent upload succeeded. [Recorded OTA trials](https://github.com/yongkyuns/nxrs/blob/27043c54e2ef9cc38ffc76109df01768967257d8/docs/firmware-updates.md#ota-delivery).
@@ -206,13 +262,107 @@ qualification modes retain the existing USB supervisor and `NXRB` handoff.
 The Rust operation is `nxrs-camera-ingest INGEST_JSON --require-camera-tls
 --update SIGNED_IMAGE`. Use it with the current enrollment and no active video
 connection; the supervised command above coordinates those lifetimes. Its success
-means RAM delivery, with installation/confirmation still pending. Use a regular
+means verified inactive-slot delivery, with trial admission and confirmation
+still pending. Use a regular
 local image file: the network deadline does not bound stalled filesystem I/O.
 The versioned wire contract lives in `shared/firmware-update`. After `NXU1`,
 the receiver sends `NXRD` and its maximum length. The sender sends the image
 length, bytes and `DONE`. The receiver acknowledges with `NXOK`, then the
 sender sends `CMIT`.
 No hardware protection setting or eFuse is changed.
+
+### CoreS3 Wi-Fi qualification
+
+The signed CoreS3 camera uses both cores and PSRAM. Eight dynamic Wi-Fi RX
+buffers, as in the tracker, save 41,136 bytes of static RAM and resolve the
+camera's internal SRAM link failure. The camera transmit pool is unchanged.
+
+CoreS3 camera startup owns the three dedicated AXP2101 supplies, ALDO3 at
+3.3 V, BLDO1 at 2.8 V and BLDO2 at 1.5 V. The sensor stays in reset until the
+supplies and oscillator settle. The physical probe returned `-EIO` with these
+rails disabled and the expected GC0308 ID `0x9b` with all three enabled.
+The [CoreS3 schematic](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1322/K128-V1B-sche.pdf)
+identifies the camera supply and reset wiring. Other PMIC outputs are preserved.
+
+On the physical two-core CoreS3, the production Wi-Fi receiver streamed a
+1,841,915-byte signed image directly to the inactive slot. A disconnected
+upload at 16 KiB preserved `1.0.0`; a complete upload confirmed `1.0.1` and
+resumed video. A second complete transfer was reset before confirmation;
+MCUboot reversed the swap and restored `1.0.1` with live video. The decoded
+frame counts were 68 before the first update, 62 after confirmation and 68
+after rollback, each over five seconds. The final build repeated the interrupted
+transfer and confirmed an update from `1.0.3` to `1.0.4`, with 65 and 54 decoded
+frames per five seconds. During the change from tracker to camera firmware,
+one initial boot returned `-EIO` while configuring the camera reset expander.
+Rebooting the same image recovered capture; the ensuing trial and confirmed
+boots succeeded. The underlying transient I2C failure remains unisolated.
+Keep USB diagnostics connected during qualification to capture reset causes
+and trial outcomes.
+
+The recorded-camera fixture exposed a separate failure when a USB diagnostic
+reader was closed during a forward swap. A read-only drain resumed its stalled
+startup without a chip reset, and the trial confirmed. Synchronous fixture
+console writes could exhaust the trial deadline before camera initialization.
+The [camera PIL fixture](../tests/nuttx-std/camera-pil/README.md) now reports its
+startup result from task context and bounds each console diagnostic write.
+The corrected fixture confirmed a signed trial with every USB reader closed
+through the forward swap, and resumed gateway video.
+
+### Motion Tracker BLE delivery
+
+The iPhone opens a new authenticated notification-capable BLE stream and
+selects the exclusive firmware operation with `NXRS` followed by byte `9`.
+The following `NXU1` exchange is the same bounded transfer used by Home Cam.
+The existing communications worker serves the upload before subscribing to
+sensor export. The phone chooses a local signed image using **Firmware update**,
+shows progress, and can cancel until commit. An interrupted request releases its exclusive staging owner and cannot activate
+the incomplete slot; later uploads start at offset zero. The
+ordinary live acquisition and dashboard remain available while receiving.
+Other work on the communications owner waits during this explicit maintenance
+exchange. No additional worker or retained multi-megabyte buffer is created
+in ordinary operation. The transfer has a 900-second deadline and a 15-second
+no-progress limit. The BLE pairing lifetime also bounds admission.
+
+Both apps share `firmware_update::Upload` for exclusive admission, bounded
+stream reception and joined handoff of `boot::Staged`. The boot HAL verifies the
+inactive-slot writes before the receipt and commit handshake completes. After
+commit, the tracker joins acquisition, display input, logging, navigation and
+its communications owner, verifies native BLE retirement, quiesces Wi-Fi, and
+requests a trial through the retained owner before rebooting. A failed or
+interrupted upload before commit
+leaves the confirmed slot unchanged. An uncertain maintenance failure retains
+or expires the watchdog so the device restarts; the bootloader governs recovery.
+
+The signed tracker adopts the startup watchdog and allows an unconfirmed trial
+only after five seconds of healthy live IMU input, GNSS receiver progress,
+zero acquisition drops and BLE readiness. The HAL detects silent GNSS input;
+no-fix operation is allowed with fresh satellite reports. The owner joins
+resources before confirming and reboots into the stable image. On stable boot,
+the inherited watchdog is disarmed and its device is reused by the ordinary
+runtime watchdog policy. A failed trial leaves the inherited watchdog armed.
+
+`NXI1` queries the active confirmed version over an authenticated update
+session. Home Cam accepts that operation over its gateway TLS connection;
+Motion Tracker starts its BLE selector first. `NXVS` returns the eight-byte
+MCUboot version from the confirmed image header. The phone reconnects after
+commit, compares this version with the selected image, and reports whether the
+requested version is running. Give each release a distinct image version.
+Receipt, bootloader validation and confirmation remain separate milestones.
+
+The independent Mac BLE peer qualified direct staging on the two-core CoreS3
+using the signed tracker product. It interrupted an upload after 32,768 bytes
+and verified that `1.0.0` remained confirmed. The complete 1,643,355-byte
+transfer acknowledged verified writes in 120.14 seconds and confirmed `1.0.1`.
+A second complete upload was deliberately reset before trial confirmation;
+MCUboot selected reverse swap and the peer independently queried the restored
+version `1.0.1`. After rollback, a 20-second version-5 Protobuf export delivered
+2,038 onboard IMU, 2,019 module IMU and 40 GNSS samples with consecutive
+sequences at 101.5, 100.5 and 2 Hz. The iPhone and independent peer use the same
+versioned wire protocol. This campaign used the existing product profiles with
+PSRAM enabled for their other capabilities. The update path itself reserves no
+image-sized RAM, and the unencrypted layout is a development qualification.
+Hardware secure boot, encrypted interrupted writes and physical power removal
+during flash programming require separate qualification.
 
 ## Network enrollment and time
 

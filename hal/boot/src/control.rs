@@ -1,16 +1,22 @@
 //! Shared admission and sticky failure handling; no platform selection or I/O.
-use crate::staging::{self, Slot};
-use crate::{Control, DeviceError, State};
+use crate::{Control, DeviceError, ImageVersion, State};
 
 pub(crate) trait Backend {
     fn reboot(&mut self) -> Result<core::convert::Infallible, DeviceError> {
         Err(DeviceError::Unsupported)
     }
-    type Slot: Slot;
-    fn secondary(&mut self) -> Result<Self::Slot, DeviceError>;
-    fn update_capacity(&mut self) -> Result<u32, DeviceError> {
-        self.secondary().map(|slot| slot.capacity())
+    fn current_version(&mut self) -> Result<ImageVersion, DeviceError> {
+        Err(DeviceError::Unsupported)
     }
+    fn update_capacity(&mut self) -> Result<u32, DeviceError>;
+    /// Stage and verify the exact image with the selected storage mechanism.
+    /// Probe EOF after verified writes so the receiver can finish its commit
+    /// handshake. Propagate failure without admitting a trial.
+    fn stage_update(
+        &mut self,
+        source: &mut dyn std::io::Read,
+        length: u32,
+    ) -> Result<(), DeviceError>;
     fn state(&mut self) -> Result<State, DeviceError>;
     fn request_trial(&mut self) -> Result<(), DeviceError>;
     fn confirm(&mut self) -> Result<(), DeviceError>;
@@ -67,6 +73,10 @@ impl<B: Backend> Control for Owner<B> {
         }
         self.backend.reboot()
     }
+    fn current_version(&mut self) -> Result<ImageVersion, DeviceError> {
+        self.state()?;
+        self.backend.current_version()
+    }
     fn update_capacity(&mut self) -> Result<u32, DeviceError> {
         self.state()?;
         self.backend.update_capacity()
@@ -82,10 +92,7 @@ impl<B: Backend> Control for Owner<B> {
         self.staged = false;
         // Also retain failure if the caller's reader unwinds mid-operation.
         self.fault = Some(DeviceError::Io);
-        let result = self
-            .backend
-            .secondary()
-            .and_then(|mut slot| staging::copy(&mut slot, source, length));
+        let result = self.backend.stage_update(source, length);
         self.fault = result.err();
         result?;
         if self.state()? != State::Stable {
@@ -126,6 +133,86 @@ impl<B: Backend> Control for Owner<B> {
 mod tests {
     use super::*;
     #[test]
+    fn file_staging_uses_the_same_boot_admission() {
+        use std::fs::{File, OpenOptions};
+        use std::io::{Read, Seek, SeekFrom, Write};
+
+        struct FileBackend {
+            image: File,
+            state: State,
+        }
+        impl Backend for FileBackend {
+            fn update_capacity(&mut self) -> Result<u32, DeviceError> {
+                Ok(32)
+            }
+            fn stage_update(
+                &mut self,
+                source: &mut dyn Read,
+                length: u32,
+            ) -> Result<(), DeviceError> {
+                if length != 32 {
+                    return Err(DeviceError::Capacity);
+                }
+                let mut data = [0; 32];
+                source.read_exact(&mut data).map_err(|_| DeviceError::Io)?;
+                self.image
+                    .seek(SeekFrom::Start(0))
+                    .map_err(|_| DeviceError::Io)?;
+                self.image.write_all(&data).map_err(|_| DeviceError::Io)?;
+                self.image.sync_all().map_err(|_| DeviceError::Io)?;
+                self.image
+                    .seek(SeekFrom::Start(0))
+                    .map_err(|_| DeviceError::Io)?;
+                let mut verified = [0; 32];
+                self.image
+                    .read_exact(&mut verified)
+                    .map_err(|_| DeviceError::Io)?;
+                if verified != data || source.read(&mut [0]).map_err(|_| DeviceError::Io)? != 0 {
+                    return Err(DeviceError::Io);
+                }
+                Ok(())
+            }
+            fn state(&mut self) -> Result<State, DeviceError> {
+                Ok(self.state)
+            }
+            fn request_trial(&mut self) -> Result<(), DeviceError> {
+                self.state = State::Pending;
+                Ok(())
+            }
+            fn confirm(&mut self) -> Result<(), DeviceError> {
+                Err(DeviceError::Unsupported)
+            }
+        }
+        struct Temporary(std::path::PathBuf);
+        impl Drop for Temporary {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let temporary = Temporary(std::env::temp_dir().join(format!(
+            "nxrs-boot-image-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        )));
+        let image = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&temporary.0)
+            .unwrap();
+        let mut control = Owner::new(FileBackend {
+            image,
+            state: State::Stable,
+        })
+        .unwrap();
+        assert_eq!(control.update_capacity(), Ok(32));
+        assert_eq!(control.request_trial(), Err(DeviceError::InvalidState));
+        control.stage_update(&mut &[0x39; 32][..], 32).unwrap();
+        assert_eq!(control.state(), Ok(State::Stable));
+        control.request_trial().unwrap();
+        assert_eq!(control.state(), Ok(State::Pending));
+        assert_eq!(std::fs::read(&temporary.0).unwrap(), [0x39; 32]);
+    }
+    #[test]
     fn capacity_query_does_not_stage_or_transition() {
         let mut control = owner(State::Stable);
         let capacity = control.update_capacity().unwrap();
@@ -163,14 +250,34 @@ mod tests {
         writes: u8,
         ignore: bool,
     }
-    impl Backend for Fake {
-        type Slot = crate::staging::tests::Memory;
-        fn secondary(&mut self) -> Result<Self::Slot, DeviceError> {
+    impl Fake {
+        fn secondary(&mut self) -> Result<crate::staging::tests::Memory, DeviceError> {
             self.writes += 1;
             if let Some(error) = self.failure {
                 return Err(error);
             }
-            Ok(Self::Slot::new())
+            Ok(crate::staging::tests::Memory::new())
+        }
+    }
+    impl Backend for Fake {
+        fn update_capacity(&mut self) -> Result<u32, DeviceError> {
+            use flash::Partition;
+            crate::staging::payload_capacity(
+                self.secondary()?.geometry(),
+                crate::staging::tests::TRAILER_BYTES,
+            )
+        }
+        fn stage_update(
+            &mut self,
+            source: &mut dyn std::io::Read,
+            length: u32,
+        ) -> Result<(), DeviceError> {
+            crate::staging::copy(
+                &mut self.secondary()?,
+                crate::staging::tests::TRAILER_BYTES,
+                source,
+                length,
+            )
         }
         fn state(&mut self) -> Result<State, DeviceError> {
             Ok(self.state)

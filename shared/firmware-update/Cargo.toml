@@ -3,3 +3,11 @@ name = "firmware-update"
 version = "0.1.0"
 edition = "2021"
 publish = false
+
+[dev-dependencies]
+nxrs-allocation-probe = { path = "../../tests/allocation-probe" }
+
+[[test]]
+name = "streaming-memory"
+path = "tests/streaming_memory.rs"
+harness = false

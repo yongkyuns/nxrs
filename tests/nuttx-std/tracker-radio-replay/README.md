@@ -185,6 +185,14 @@ No key is stored in the result or included in a process argument. The iPhone
 must be unlocked and have granted the Debug app Bluetooth access for the first
 run.
 
+The same driver can upload a signed tracker image over BLE, wait for the
+confirmed image version and then record live sensor export. Use
+`--firmware /path/to/nuttx.signed.bin`; add `--cancel-firmware-at 0.02` to cancel
+at 2% and verify export resumes. Both operations use the production phone
+connection and firmware sender. The FOTA profile and initial USB bootloader
+installation are described in [firmware updates](../../../docs/firmware-updates.md).
+Keep the USB console connected through the trial and confirmed boot.
+
 ## Physical BLE progress recovery
 
 Use the production sensors, Wi-Fi and display with the radio replay profile.

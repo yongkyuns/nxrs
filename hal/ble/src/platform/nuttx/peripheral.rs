@@ -393,6 +393,7 @@ unsafe extern "C" fn peripheral_write_rust(source: *const u8, count: u8, framed:
 }
 
 struct Peripheral {
+    closed: bool,
     accepted: u32,
     advertised: u32,
     retry_advertise: Instant,
@@ -472,6 +473,7 @@ pub(crate) fn open_peripheral(
         return Err(Error::Io);
     }
     Ok(Peripheral {
+        closed: false,
         accepted: 0,
         advertised: stamp,
         retry_advertise: Instant::now(),
@@ -484,8 +486,35 @@ pub(crate) fn open_peripheral(
 impl Listener for Peripheral {
     type Transport = Transport;
 
+    fn shutdown(&mut self, deadline: Instant) -> Result<(), Error> {
+        if self.closed {
+            return Ok(());
+        }
+        let _registration = REGISTERED.lock().map_err(|_| Error::Io)?;
+        // The HCI worker confirms advertising stop synchronously. Keep the
+        // registered wake alive through native disconnect completion.
+        if unsafe { ffi::peripheral_stop() } != 0 {
+            return Err(Error::Io);
+        }
+        disconnect(STAMP.load(Ordering::Acquire));
+        while STAMP.load(Ordering::Acquire) & CONNECTED != 0
+            || unsafe { ffi::bt_conn_admission_pending() }
+        {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(Error::Timeout);
+            }
+            std::thread::park_timeout(remaining.min(Duration::from_millis(15)));
+        }
+        OPEN.store(false, Ordering::Release);
+        let retired = OWNER.lock().map_err(|_| Error::Io)?.take();
+        self.closed = true;
+        drop(retired);
+        Ok(())
+    }
+
     fn notifying(&self) -> bool {
-        peripheral_notifications_rust()
+        !self.closed && peripheral_notifications_rust()
     }
 
     fn notification_payload_capacity(&self) -> Option<usize> {
@@ -496,10 +525,13 @@ impl Listener for Peripheral {
     }
 
     fn take_ready(&self) -> bool {
-        READY.swap(false, Ordering::AcqRel)
+        !self.closed && READY.swap(false, Ordering::AcqRel)
     }
 
     fn idle_retry_at(&self) -> Option<Instant> {
+        if self.closed {
+            return None;
+        }
         let stamp = STAMP.load(Ordering::Acquire);
         let restarting = stamp & CONNECTED == 0 && stamp != self.advertised;
         (restarting || stamp & (CONNECTED | RETIRED) == (CONNECTED | RETIRED))
@@ -507,6 +539,9 @@ impl Listener for Peripheral {
     }
 
     fn notification_retry_at(&self, poll: Instant) -> Option<Instant> {
+        if self.closed {
+            return None;
+        }
         let stamp = STAMP.load(Ordering::Acquire);
         let Ok(output) = output(stamp) else {
             return Some(poll);
@@ -520,6 +555,9 @@ impl Listener for Peripheral {
     }
 
     fn service(&mut self) -> io::Result<()> {
+        if self.closed {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
         let stamp = STAMP.load(Ordering::Acquire);
         let mode = MODE.load(Ordering::Acquire);
         if mode == MODE_CONFLICT && self.accepted == ((stamp & !RETIRED) | CONNECTED) {
@@ -616,6 +654,9 @@ impl Listener for Peripheral {
     }
 
     fn accept(&mut self) -> Result<Option<Self::Transport>, Error> {
+        if self.closed {
+            return Err(Error::Unavailable);
+        }
         let stamp = STAMP.load(Ordering::Acquire);
         let now = Instant::now();
         if stamp & CONNECTED == 0 {
@@ -647,6 +688,9 @@ impl Listener for Peripheral {
 
 impl Drop for Peripheral {
     fn drop(&mut self) {
+        if self.closed {
+            return;
+        }
         let retired = {
             // Keep admission closed until the previous native stop has returned.
             // OPEN alone becomes false before that operation can finish.

@@ -9,7 +9,7 @@ use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[path = "../src/platform/nuttx/peripheral.rs"]
 mod nuttx_peripheral;
@@ -18,6 +18,7 @@ static STOP: Mutex<(bool, bool)> = Mutex::new((false, false));
 static STOP_CHANGED: Condvar = Condvar::new();
 static ADVERTISING: AtomicBool = AtomicBool::new(false);
 static FAIL_START: AtomicBool = AtomicBool::new(false);
+static FAIL_STOP: AtomicBool = AtomicBool::new(false);
 static CONNECTED: AtomicBool = AtomicBool::new(false);
 static NOTIFIED: AtomicBool = AtomicBool::new(false);
 
@@ -51,7 +52,10 @@ extern "C" fn peripheral_start() -> i32 {
 }
 
 #[no_mangle]
-extern "C" fn peripheral_stop() {
+extern "C" fn peripheral_stop() -> i32 {
+    if FAIL_STOP.swap(false, Ordering::AcqRel) {
+        return -1;
+    }
     let mut stop = STOP.lock().unwrap();
     stop.0 = true;
     STOP_CHANGED.notify_all();
@@ -59,6 +63,7 @@ extern "C" fn peripheral_stop() {
         stop = STOP_CHANGED.wait(stop).unwrap();
     }
     ADVERTISING.store(false, Ordering::Release);
+    0
 }
 
 #[no_mangle]
@@ -163,6 +168,30 @@ fn listener_retirement_and_transport_mode_preserve_connection_lifetimes() {
     assert!(!ADVERTISING.load(Ordering::Acquire));
 
     transport_mode_is_fixed_for_each_connection();
+
+    // A failed explicit shutdown retains the native owner. Once retired, the
+    // old listener cannot consume a new owner's connection or readiness.
+    let mut listener = open().unwrap();
+    let mut old_transport = connect(&mut listener);
+    FAIL_STOP.store(true, Ordering::Release);
+    assert_eq!(
+        listener.shutdown(Instant::now() + Duration::from_secs(1)),
+        Err(Error::Io)
+    );
+    assert!(matches!(open(), Err(Error::Busy)));
+    assert!(CONNECTED.load(Ordering::Acquire));
+    listener
+        .shutdown(Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    assert!(!CONNECTED.load(Ordering::Acquire));
+    assert!(old_transport.write(&[1]).is_err());
+    let mut replacement = open().unwrap();
+    let _transport = connect(&mut replacement);
+    assert!(matches!(listener.accept(), Err(Error::Unavailable)));
+    assert!(!listener.take_ready());
+    assert!(listener.service().is_err());
+    drop(listener);
+    assert!(CONNECTED.load(Ordering::Acquire));
 }
 
 fn connect<L: Listener>(listener: &mut L) -> L::Transport {

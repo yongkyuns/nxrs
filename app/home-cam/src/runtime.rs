@@ -185,25 +185,30 @@ fn run_camera_sessions(
 pub fn run<C: Camera>(
     mut open_camera: impl FnMut() -> Result<C, camera::DeviceError>,
 ) -> Result<(), Failure> {
-    // Adoption precedes storage, first-time input and network initialization.
-    let (mut trial, updates_available) = match watchdog::adopt() {
-        Ok(watchdog) => {
-            let boot = boot::open().map_err(|e| Failure::Boot("boot open", e))?;
-            let trial = home_cam::startup::Trial::begin(boot, watchdog)
-                .map_err(|e| Failure::Startup("startup", e))?;
-            (trial, true)
-        }
-        Err(watchdog::DeviceError::Unsupported) => match boot::open() {
-            Err(boot::DeviceError::Unsupported) => (None, false),
-            Err(e) => return Err(Failure::Boot("boot open", e)),
-            Ok(_) => {
-                return Err(Failure::Watchdog(
-                    "watchdog adopt",
-                    watchdog::DeviceError::Unsupported,
-                ));
+    // An unconfirmed image must inherit the boot deadline. A stable image
+    // releases it once, including when the app is started again on this boot.
+    use boot::Control;
+    let (mut trial, updates_available) = match boot::open() {
+        Ok(mut boot) => match boot.state().map_err(|e| Failure::Boot("boot state", e))? {
+            boot::State::Stable => {
+                watchdog::release_inherited()
+                    .map_err(|e| Failure::Watchdog("startup release", e))?;
+                (None, true)
             }
+            boot::State::Trial => {
+                let watchdog = watchdog::adopt().map_err(|e| Failure::Watchdog("watchdog adopt", e))?;
+                let trial = home_cam::startup::Trial::begin(boot, watchdog)
+                    .map_err(|e| Failure::Startup("startup", e))?;
+                (trial, true)
+            }
+            boot::State::Pending => return Err(Failure::Boot("boot state", boot::DeviceError::InvalidState)),
         },
-        Err(e) => return Err(Failure::Watchdog("watchdog adopt", e)),
+        Err(boot::DeviceError::Unsupported) => match watchdog::adopt() {
+            Err(watchdog::DeviceError::Unsupported) => (None, false),
+            Err(e) => return Err(Failure::Watchdog("watchdog adopt", e)),
+            Ok(_) => return Err(Failure::Boot("boot open", boot::DeviceError::Unsupported)),
+        },
+        Err(e) => return Err(Failure::Boot("boot open", e)),
     };
     let budget = detector::execution_budget();
     let mut store = Some(
@@ -220,9 +225,11 @@ pub fn run<C: Camera>(
     let mut listener = None;
     loop {
         let mut update = if updates_available && trial.is_none() {
+            let (capacity, version) = update_info()?;
             Some(
-                home_cam::update::Update::new(update_capacity()?, Duration::from_secs(120))
-                    .map_err(|e| Failure::Product("update setup", e))?,
+                home_cam::update::Update::new(capacity, Duration::from_secs(120))
+                    .map_err(|e| Failure::Product("update setup", e))?
+                    .with_version(version),
             )
         } else {
             None
@@ -400,14 +407,12 @@ pub fn run<C: Camera>(
                     .map_err(|e| Failure::Boot("confirmed reboot", e))? {}
             }
             Outcome::Update => {
-                use boot::Control;
-                let mut boot = boot::open().map_err(|e| Failure::Boot("update boot", e))?;
                 let mut quiet = wifi::open_for_quiescence()
                     .map_err(|e| Failure::Wifi("update maintenance", e))?;
-                update
+                let mut boot = update
                     .take()
                     .ok_or(Failure::State("missing update"))?
-                    .stage(&mut boot, &mut quiet)
+                    .activate(&mut quiet)
                     .map_err(|e| Failure::Startup("update stage", e))?;
                 drop(quiet);
                 match boot
@@ -419,13 +424,17 @@ pub fn run<C: Camera>(
     }
 }
 
-fn update_capacity() -> Result<u32, Failure> {
+fn update_info() -> Result<(u32, [u8; 8]), Failure> {
     use boot::Control;
     let mut boot = boot::open().map_err(|e| Failure::Boot("update capacity open", e))?;
-    // Bound reception RAM independently of the selected storage geometry.
-    boot.update_capacity()
-        .map(|bytes| bytes.min(2 * 1024 * 1024))
-        .map_err(|e| Failure::Boot("update capacity", e))
+    let capacity = boot
+        .update_capacity()
+        .map_err(|e| Failure::Boot("update capacity", e))?;
+    let version = boot
+        .current_version()
+        .map_err(|e| Failure::Boot("update version", e))?
+        .bytes();
+    Ok((capacity, version))
 }
 
 #[cfg(test)]

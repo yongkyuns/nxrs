@@ -12,7 +12,7 @@ use tokio::{
     net::TcpStream,
 };
 
-/// Returns after RAM delivery only. MCUboot authentication, trial health and
+/// Returns after verified inactive-slot delivery. MCUboot authentication, trial health and
 /// confirmation occur after the device has joined its workers and rebooted.
 pub async fn upload(config: &Config, path: &Path) -> Result<()> {
     config.validate()?;
