@@ -96,11 +96,25 @@ class CameraStopTests(unittest.TestCase):
                 if built.returncode:
                     raise AssertionError(f'{binary.name}:\n' + (built.stdout + built.stderr)[-12000:])
                 cls.binaries[fixture, version] = binary
+        # Active-high JPEG now uses the continuous DMA ring. Include the
+        # actual interrupt and worker alongside the stop/edge functions.
+        actual = (directory / CAM).read_text()
+        names = ('cam_stop_dma', 'cam_prepare_frame', 'cam_complete_frame',
+                 'cam_stop_copy', 'cam_copy_late', 'cam_copy_next',
+                 'cam_stage_progress', 'cam_stage_end_rx', 'cam_jpeg_reset_ring',
+                 'cam_jpeg_start_dma', 'cam_jpeg_receive', 'cam_jpeg_worker_done',
+                 'cam_jpeg_publish', 'cam_jpeg_fault', 'cam_jpeg_worker',
+                 'cam_jpeg_interrupt', 'cam_raw_interrupt', 'cam_frame_boundary', 'cam_gpio_interrupt',
+                 'cam_interrupt', 'esp32s3_cam_config', 'esp32s3_cam_stop_capture',
+                 'esp32s3_cam_uninit')
+        (directory / 'camera_stop.inc').write_text('\n'.join(function(actual, name) for name in names))
         binary = directory / 'esp32s3_camera_stop-frame-high'
-        subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-Wno-unused-function',
-                        '-DTEST_STAGED', '-DCONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH',
-                        '-I', str(directory), str(ROOT / 'tests/host/esp32s3_camera_stop.c'),
-                        '-o', str(binary)], check=True, capture_output=True, text=True)
+        built = subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-Wno-unused-function',
+                                '-DTEST_STAGED', '-DCONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH',
+                                '-I', str(directory), str(ROOT / 'tests/host/esp32s3_camera_stop.c'),
+                                '-o', str(binary)], capture_output=True, text=True)
+        if built.returncode:
+            raise AssertionError(f'{binary.name}:\n' + (built.stdout + built.stderr)[-12000:])
         cls.binaries['esp32s3_camera_stop', 'frame-high'] = binary
 
     def cases(self, fixture, cases, baseline_refuses=(), baseline='baseline', current='current'):
@@ -129,7 +143,7 @@ class CameraStopTests(unittest.TestCase):
     def test_staging_reuse_and_stalled_copy(self):
         self.cases('esp32s3_camera_stop', (6, 7, 8))
 
-    def test_frame_high_jpeg_requires_dma_completion(self):
+    def test_frame_high_jpeg_defers_publication_and_recycles_descriptors(self):
         self.cases('esp32s3_camera_stop', (14, 15), current='frame-high')
 
     def test_staged_capture_waits_for_physical_edge(self):
