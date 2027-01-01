@@ -41,11 +41,12 @@ UMask=0027
 LimitCORE=0
 '''
     media = json.loads(media_json)
-    media['paths']['reference'].update(record=True, recordFormat='fmp4',
-        recordPath=ROOT+'/media/%path/%Y-%m-%d_%H-%M-%S-%f', recordPartDuration='1s',
-        recordMaxPartSize='8M', recordSegmentDuration='1m', recordDeleteAfter='24h')
-    if recording_privacy:
-        media['paths']['reference']['recordRequiresPermit'] = True
+    for path in media['paths'].values():
+        path.update(record=True, recordFormat='fmp4',
+            recordPath=ROOT+'/media/%path/%Y-%m-%d_%H-%M-%S-%f', recordPartDuration='1s',
+            recordMaxPartSize='8M', recordSegmentDuration='1m', recordDeleteAfter='24h')
+        if recording_privacy:
+            path['recordRequiresPermit'] = True
     common = f'''[Unit]
 BindsTo={CHECK} {BACKUP_MOUNT}
 After={CHECK} {BACKUP_MOUNT} nxrs-media.service

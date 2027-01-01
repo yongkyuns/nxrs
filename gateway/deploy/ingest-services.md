@@ -4,7 +4,85 @@ This extends the [strict VPN profile](strict-services.md), not the development
 profile. It consumes the existing device `GET /stream`; it does not start, flash
 or reconfigure the camera. The camera effort still owns capture and its driver.
 
-## Generate a NEW deployment bundle
+## Deploy multiple cameras
+
+One gateway controls a catalog of cameras. Each camera has its own ingest process,
+publisher credential, TLS enrollment authority and media path. MediaMTX serves
+the phone through the existing HTTPS/WHEP endpoint; the phone can display two
+live cameras at once.
+
+Create a JSON manifest with stable site, gateway and camera IDs, the camera's
+initial address and its actual streaming dimensions. Each camera uses a separate
+LAN bootstrap port. The address is subsequently updated by authenticated camera
+enrollment, so camera DHCP changes do not require editing the catalog.
+
+```json
+{
+  "site_id": "home",
+  "gateway_id": "gateway",
+  "cameras": [
+    {
+      "id": "front",
+      "name": "Front door",
+      "source": "physical",
+      "camera": "192.168.1.50:8443",
+      "bootstrap_port": 18444,
+      "width": 320,
+      "height": 240
+    },
+    {
+      "id": "back",
+      "name": "Back yard",
+      "source": "physical",
+      "camera": "192.168.1.51:8443",
+      "bootstrap_port": 18445,
+      "width": 320,
+      "height": 240
+    }
+  ]
+}
+```
+
+Set IDs to lowercase letters, digits, underscores or hyphens, starting with a
+letter or digit (up to 19 characters for systemd's service user names). The
+manifest supports up to 64 cameras subject to the control configuration size.
+Use `"detections": false` for a camera without detection metadata; detection
+defaults to enabled. `"audio": true` requires the qualified microphone firmware
+and gateway audio configuration. Use `"source": "synthetic"` for test sources.
+Keep each bootstrap port available on the gateway's camera LAN. The bootstrap
+server accepts enrolled devices using pinned TLS and per-camera credentials;
+restrict these ports to the camera network in the host/router policy.
+
+```sh
+python3 gateway/deploy/strict_vpn.py render /private/new-nxrs-bundle \
+  --host YOUR_GATEWAY_TLS_NAME --endpoint YOUR_PUBLIC_WIREGUARD_HOST \
+  --peer-public-key YOUR_PHONE_PUBLIC_KEY --cameras cameras.json
+```
+
+Follow the [strict profile](strict-services.md) to install the shared services,
+TLS certificate, WireGuard, and first-enrollment revocation state. Also install
+each `ingest-<id>.json` and `publisher-<id>.token` under `/etc/nxrs-monitor/`
+as root, mode 0600, and `nxrs-ingest-<id>.service` and
+`nxrs-enroll-<id>.service` under `/etc/systemd/system/`. Build and install the
+same ingest and publisher binaries described below.
+
+After `systemctl daemon-reload`, run `sudo systemctl start nxrs-enroll-front.service`
+once (and the corresponding command for each other camera). This initializes
+`/var/lib/nxrs-ingest-front/authority` under that camera's private service user.
+Complete all enrollment units, then start `nxrs-monitor.target`. Extract each
+`commission.bin` privately as root and commission the corresponding camera
+using the [network enrollment procedure](../../docs/firmware-updates.md#network-enrollment-and-time).
+Keep USB connected only for this initial operation. Back up each authority directory
+privately and preserve the same identity and bootstrap port across updates.
+
+A monitor target restart starts each ingest using its existing authority.
+A single camera's failure can interrupt its own stream while other ingest
+services continue. For an existing gateway, preserve viewer credentials, camera
+IDs, authority directories and revocations when adding cameras; review the
+generated catalog, routes and units as a migration. Rendering a new bundle
+generates new credentials and refuses an existing destination.
+
+## Single-camera reference deployment
 
 Follow the strict profile's TLS, WireGuard, firewall, credential and first-state
 provisioning instructions. To include ingest when rendering a new bundle:

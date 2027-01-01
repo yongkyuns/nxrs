@@ -46,7 +46,8 @@ def safe_path(path):
 
 
 def nginx_config(host, address, ports=PORTS, cert='/run/credentials/nxrs-proxy.service/server.crt',
-                 key='/run/credentials/nxrs-proxy.service/server.key', runtime='/run/nxrs-proxy'):
+                 key='/run/credentials/nxrs-proxy.service/server.key', runtime='/run/nxrs-proxy',
+                 stream_paths=('reference',)):
     hostname(host)
     ipaddress.IPv4Address(address)
     cert, key, runtime = map(safe_path, [cert, key, runtime])
@@ -60,8 +61,11 @@ def nginx_config(host, address, ports=PORTS, cert='/run/credentials/nxrs-proxy.s
     routes += route('= /v1/cameras', 'GET', ports['api'], '1k')
     routes += route('~ "^/v1/cameras/[A-Za-z0-9_-]{1,64}/detections$"', 'GET', ports['api'], '1k')
     routes += route('~ "^/v1/cameras/[A-Za-z0-9_-]{1,64}/playback-grants$"', 'POST', ports['api'], '16k')
-    routes += route('= /reference/whep', 'POST', ports['media'], '256k')
-    routes += route('~ "^/reference/whep/[A-Za-z0-9_-]{1,128}$"', 'DELETE', ports['media'], '1k')
+    for path in stream_paths:
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', path):
+            raise ValueError('invalid stream path')
+        routes += route(f'= /{path}/whep', 'POST', ports['media'], '256k')
+        routes += route(f'~ "^/{path}/whep/[A-Za-z0-9_-]{{1,128}}$"', 'DELETE', ports['media'], '1k')
     return f'''# Native-client profile: no browser UI, WHIP publishing, admin, redirects or query credentials.
 # Run unprivileged via systemd. No request/error log may retain capability URLs.
 daemon off;
@@ -128,7 +132,7 @@ http {{
 '''
 
 
-def media_config(address, ports=PORTS):
+def media_config(address, ports=PORTS, stream_paths=('reference',)):
     return dict(logLevel='error', logDestinations=['stdout'],
         authMethod='http', authHTTPAddress=f"http://127.0.0.1:{ports['auth']}/internal/mediamtx/auth", authHTTPExclude=[],
         api=False, metrics=False, pprof=False, playback=False, rtmp=False, hls=False, srt=False, moq=False,
@@ -136,7 +140,7 @@ def media_config(address, ports=PORTS):
         webrtc=True, webrtcAddress=f"127.0.0.1:{ports['media']}", webrtcEncryption=False,
         webrtcLocalUDPAddress=f"{address}:{ports['ice']}", webrtcLocalTCPAddress='',
         webrtcIPsFromInterfaces=False, webrtcAdditionalHosts=[address], webrtcICEServers2=[],
-        paths={'reference': dict(source='publisher', overridePublisher=False, maxReaders=4)})
+        paths={path: dict(source='publisher', overridePublisher=False, maxReaders=4) for path in stream_paths})
 
 
 def firewall(address, peer):
@@ -218,7 +222,7 @@ WantedBy=multi-user.target
     return result
 
 
-def generate(directory, host, gateway, peer, endpoint, peer_key):
+def generate(directory, host, gateway, peer, endpoint, peer_key, *, cameras=None):
     host = hostname(host)
     gateway, peer = private_address(gateway), private_address(peer)
     if gateway == peer:
@@ -232,10 +236,11 @@ def generate(directory, host, gateway, peer, endpoint, peer_key):
     secret = wg(['genkey'])
     server_public = wg(['pubkey'], secret).decode().strip()
     public_key(server_public)
-    initialize(directory, f'https://{host}:{PORTS["https"]}')
+    stream_paths = ('reference',) if cameras is None else tuple(camera['stream_path'] for camera in cameras)
+    initialize(directory, f'https://{host}:{PORTS["https"]}', cameras)
     files = {
-        'nginx.conf': nginx_config(host, gateway),
-        'mediamtx.json': json.dumps(media_config(gateway), indent=2)+'\n',
+        'nginx.conf': nginx_config(host, gateway, stream_paths=stream_paths),
+        'mediamtx.json': json.dumps(media_config(gateway, stream_paths=stream_paths), indent=2)+'\n',
         'firewall.nft': firewall(gateway, peer),
         'wg-nxrs.conf': f'[Interface]\nAddress = {gateway}/32\nListenPort = 51820\nMTU = 1380\nPreUp = /usr/sbin/nft -f /etc/nxrs-monitor/firewall.nft\nPrivateKey = {secret.decode().strip()}\n\n[Peer]\nPublicKey = {peer_key}\nAllowedIPs = {peer}/32\n',
         'phone-settings.txt': f'Keep the private key generated ON THE PHONE. Do not replace it with the gateway key.\nInterface address: {peer}/32\nMTU: 1380\nPeer public key: {server_public}\nEndpoint: {endpoint}:51820\nAllowed IPs: {gateway}/32\nPersistent keepalive: 25\nApp gateway and media origin: https://{host}:8443\nNo DNS override or LAN/default route is installed.\n',
