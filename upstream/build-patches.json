@@ -225,7 +225,8 @@
       "0262-esp32s3-cams3-camera.patch",
       "0263-esp32s3-camera-active-high-jpeg.patch",
       "0264-esp32s3-continuous-jpeg.patch",
-      "0265-fs-preallocated-file-socket-objects.patch"
+      "0265-fs-preallocated-file-socket-objects.patch",
+      "0266-workqueue-irq-lock-order.patch"
     ]
   },
   "mcuboot": {
