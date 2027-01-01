@@ -38,6 +38,13 @@ unsafe extern "C" {
     pub(super) fn tls_pk_align() -> usize;
     pub(super) fn tls_csr_size() -> usize;
     pub(super) fn tls_csr_align() -> usize;
+    pub(super) fn mbedtls_memory_buffer_alloc_init(buffer: *mut u8, len: usize);
+    pub(super) fn mbedtls_memory_buffer_alloc_calloc(count: usize, size: usize) -> *mut c_void;
+    pub(super) fn mbedtls_memory_buffer_alloc_release(pointer: *mut c_void);
+    pub(super) fn mbedtls_memory_buffer_alloc_free();
+    #[cfg(feature = "probe")]
+    pub(super) fn mbedtls_memory_buffer_alloc_cur_get(bytes: *mut usize, blocks: *mut usize);
+    pub(super) fn mbedtls_memory_buffer_alloc_header_size() -> usize;
     pub(super) fn calloc(count: usize, size: usize) -> *mut c_void;
     pub(super) fn free(pointer: *mut c_void);
     pub(super) fn mbedtls_platform_zeroize(buffer: *mut c_void, len: usize);

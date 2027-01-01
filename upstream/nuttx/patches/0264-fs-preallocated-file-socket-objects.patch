@@ -1,0 +1,294 @@
+From: nxrs contributors
+Subject: [PATCH] Reserve file and socket objects in fixed pools
+
+Use fixed typed storage for selected file and socket objects. Allocation
+remains nonblocking and fails on pool exhaustion. Existing profiles retain
+heap-backed behavior. Close, dup, accept and rollback share the same pool.
+
+--- a/fs/Kconfig
++++ b/fs/Kconfig
+@@ -139,6 +139,23 @@
+ 	default 512
+ 	---help---
+ 		Size of the I/O buffer to allocate in sendfile().  Default: 512b
++
++config FS_PREALLOC_FILES
++	int "Preallocated open file objects"
++	default 0
++	range 0 256
++	---help---
++		Reserve this many file objects in a fixed pool. Opening a file
++		fails when the pool is full. Zero uses the file system heap.
++
++config FS_PREALLOC_SOCKETS
++	int "Preallocated socket objects"
++	default 0
++	range 0 256
++	depends on NET
++	---help---
++		Reserve this many socket objects in a fixed pool. Socket creation
++		fails when the pool is full. Zero uses the file system heap.
+ 
+ config FS_HEAPSIZE
+ 	int "Independent heap bytes"
+--- a/fs/fs_heap.h
++++ b/fs/fs_heap.h
+@@ -31,9 +31,37 @@
+ 
+ #include <nuttx/compiler.h>
+ #include <nuttx/kmalloc.h>
++#include <nuttx/bits.h>
++#include <nuttx/spinlock.h>
+ 
+ #include <stdio.h>
+ #include <string.h>
++
++#if CONFIG_FS_PREALLOC_FILES > 0 || CONFIG_FS_PREALLOC_SOCKETS > 0
++struct fs_object_pool_s
++{
++  FAR void *objects;
++  FAR unsigned long *used;
++  size_t count;
++  size_t size;
++  spinlock_t lock;
++};
++
++#define FS_OBJECT_POOL_DECLARE(name, type, count) \
++  static type name##_objects[count]; \
++  static DECLARE_BITMAP(name##_used, count); \
++  static struct fs_object_pool_s name = \
++  { name##_objects, name##_used, count, sizeof(type), SP_UNLOCKED }
++
++FAR void *fs_object_alloc(FAR struct fs_object_pool_s *pool);
++void fs_object_free(FAR struct fs_object_pool_s *pool, FAR void *object);
++#endif
++
++#ifdef CONFIG_NET
++struct socket;
++FAR struct socket *sock_alloc(void);
++void sock_free(FAR struct socket *psock);
++#endif
+ 
+ /****************************************************************************
+  * Public Function Prototypes
+--- a/fs/fs_heap.c
++++ b/fs/fs_heap.c
+@@ -25,8 +25,51 @@
+  ****************************************************************************/
+ 
+ #include <assert.h>
++#include <stdint.h>
+ 
+ #include "fs_heap.h"
++
++#if CONFIG_FS_PREALLOC_FILES > 0 || CONFIG_FS_PREALLOC_SOCKETS > 0
++FAR void *fs_object_alloc(FAR struct fs_object_pool_s *pool)
++{
++  irqstate_t flags;
++  unsigned long index;
++  FAR void *object;
++
++  flags = spin_lock_irqsave(&pool->lock);
++  index = find_first_zero_bit(pool->used, pool->count);
++  if (index >= pool->count)
++    {
++      spin_unlock_irqrestore(&pool->lock, flags);
++      return NULL;
++    }
++
++  set_bit(index, pool->used);
++  spin_unlock_irqrestore(&pool->lock, flags);
++
++  object = (FAR char *)pool->objects + index * pool->size;
++  memset(object, 0, pool->size);
++  return object;
++}
++
++void fs_object_free(FAR struct fs_object_pool_s *pool, FAR void *object)
++{
++  uintptr_t offset = (uintptr_t)object - (uintptr_t)pool->objects;
++  unsigned long index = offset / pool->size;
++  irqstate_t flags;
++
++  DEBUGASSERT(index < pool->count && offset % pool->size == 0);
++  if (index >= pool->count || offset % pool->size != 0)
++    {
++      return;
++    }
++
++  flags = spin_lock_irqsave(&pool->lock);
++  DEBUGASSERT(test_bit(index, pool->used));
++  clear_bit(index, pool->used);
++  spin_unlock_irqrestore(&pool->lock, flags);
++}
++#endif
+ 
+ #if defined(CONFIG_FS_HEAPSIZE) && CONFIG_FS_HEAPSIZE > 0
+ 
+--- a/fs/inode/fs_files.c
++++ b/fs/inode/fs_files.c
+@@ -53,6 +53,10 @@
+ #include "sched/sched.h"
+ #include "inode/inode.h"
+ #include "fs_heap.h"
++
++#if CONFIG_FS_PREALLOC_FILES > 0
++FS_OBJECT_POOL_DECLARE(g_file_pool, struct file, CONFIG_FS_PREALLOC_FILES);
++#endif
+ 
+ /****************************************************************************
+  * Private Functions
+@@ -778,7 +782,11 @@
+ 
+ FAR struct file *file_allocate(void)
+ {
++#if CONFIG_FS_PREALLOC_FILES > 0
++  return fs_object_alloc(&g_file_pool);
++#else
+   return fs_heap_zalloc(sizeof(struct file));
++#endif
+ }
+ 
+ /****************************************************************************
+@@ -791,7 +799,11 @@
+ 
+ void file_deallocate(FAR struct file *filep)
+ {
++#if CONFIG_FS_PREALLOC_FILES > 0
++  fs_object_free(&g_file_pool, filep);
++#else
+   fs_heap_free(filep);
++#endif
+ }
+ 
+ /****************************************************************************
+@@ -870,7 +882,7 @@
+           ferr("ERROR: fs putfilep file_close() failed: %d\n", ret);
+         }
+ 
+-      fs_heap_free(filep);
++      file_deallocate(filep);
+     }
+ 
+   return ret;
+--- a/fs/socket/socket.c
++++ b/fs/socket/socket.c
+@@ -39,6 +39,10 @@
+ 
+ #include "inode/inode.h"
+ #include "fs_heap.h"
++
++#if CONFIG_FS_PREALLOC_SOCKETS > 0
++FS_OBJECT_POOL_DECLARE(g_socket_pool, struct socket, CONFIG_FS_PREALLOC_SOCKETS);
++#endif
+ 
+ /****************************************************************************
+  * Private Functions Prototypes
+@@ -89,12 +93,30 @@
+  * Private Functions
+  ****************************************************************************/
+ 
++FAR struct socket *sock_alloc(void)
++{
++#if CONFIG_FS_PREALLOC_SOCKETS > 0
++  return fs_object_alloc(&g_socket_pool);
++#else
++  return fs_heap_zalloc(sizeof(struct socket));
++#endif
++}
++
++void sock_free(FAR struct socket *psock)
++{
++#if CONFIG_FS_PREALLOC_SOCKETS > 0
++  fs_object_free(&g_socket_pool, psock);
++#else
++  fs_heap_free(psock);
++#endif
++}
++
+ static int sock_file_open(FAR struct file *filep)
+ {
+   FAR struct socket *psock;
+   int ret;
+ 
+-  psock = fs_heap_zalloc(sizeof(*psock));
++  psock = sock_alloc();
+   if (psock == NULL)
+     {
+       return -ENOMEM;
+@@ -107,7 +129,7 @@
+     }
+   else
+     {
+-      fs_heap_free(psock);
++      sock_free(psock);
+     }
+ 
+   return ret;
+@@ -116,7 +138,7 @@
+ static int sock_file_close(FAR struct file *filep)
+ {
+   psock_close(filep->f_priv);
+-  fs_heap_free(filep->f_priv);
++  sock_free(filep->f_priv);
+   return 0;
+ }
+ 
+@@ -275,7 +297,7 @@
+       oflags |= O_NONBLOCK;
+     }
+ 
+-  psock = fs_heap_zalloc(sizeof(*psock));
++  psock = sock_alloc();
+   if (psock == NULL)
+     {
+       ret = -ENOMEM;
+@@ -307,7 +329,7 @@
+   psock_close(psock);
+ 
+ errout_with_alloc:
+-  fs_heap_free(psock);
++  sock_free(psock);
+ 
+ errout:
+   set_errno(-ret);
+--- a/fs/socket/accept.c
++++ b/fs/socket/accept.c
+@@ -229,7 +229,7 @@
+       goto errout_with_kmap;
+     }
+ 
+-  newsock = fs_heap_zalloc(sizeof(*newsock));
++  newsock = sock_alloc();
+   if (newsock == NULL)
+     {
+       errcode = ENOMEM;
+@@ -278,7 +278,7 @@
+   psock_close(newsock);
+ 
+ errout_with_alloc:
+-  fs_heap_free(newsock);
++  sock_free(newsock);
+ 
+ errout_with_filep:
+   file_put(filep);
+--- a/fs/socket/socketpair.c
++++ b/fs/socket/socketpair.c
+@@ -80,7 +80,7 @@
+ 
+   for (k = 0; k < 2; k++)
+     {
+-      psocks[k] = fs_heap_zalloc(sizeof(*psocks[k]));
++      psocks[k] = sock_alloc();
+       if (psocks[k] == NULL)
+         {
+           ret = -ENOMEM;
+@@ -132,7 +132,7 @@
+ errout_with_alloc:
+   for (i = j; i < k; i++)
+     {
+-      fs_heap_free(psocks[i]);
++      sock_free(psocks[i]);
+     }
+ 
+ errout:

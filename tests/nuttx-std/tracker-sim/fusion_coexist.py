@@ -15,7 +15,7 @@ import tempfile
 from coexist import (
     CELLULAR_INTERVAL_S, COLLECTOR, EXPORT_RETENTION_MS, CATCH_UP_MS,
     EXPORT_BURST_RECORDS, INTERVAL_MS, HEAP_SAMPLE_COUNT, Scenario,
-    ALLOCATION_FREE_WORKERS, ESTABLISHED_ALLOCATION_FREE_WORKERS,
+    ESTABLISHED_ALLOCATION_FREE_WORKERS,
     authenticated_link, start_stack_monitor, stop_stack_monitor, tracker_exit,
     validate_active_heaps, validate_tracker_heap_cycles,
 )
@@ -273,7 +273,13 @@ class FusionScenario(Scenario):
         if allocation_start is not None:
             allocation_end = await self.allocation_sample(panel, 'playback-export-complete')
             self.allocation_window('playback-through-outage-and-reconnects', allocation_start,
-                                   allocation_end, zero_workers=ALLOCATION_FREE_WORKERS)
+                                   allocation_end, zero_workers=ESTABLISHED_ALLOCATION_FREE_WORKERS)
+            capacity = await panel.memory.word('TLS_RECONNECT_ARENA_BYTES')
+            peak = await panel.memory.word('TLS_RECONNECT_ARENA_PEAK')
+            assert 0 < peak <= capacity, f'invalid TLS arena usage {peak}/{capacity}'
+            live = await panel.memory.word('TLS_RECONNECT_ARENA_LIVE')
+            self.resources['tls_reconnect_arena'] = {'bytes': capacity, 'peak': peak, 'live': live}
+            print(f'TLS reconnect arena: peak {peak}/{capacity} bytes', flush=True)
             # Each reconnect ends with an authenticated collector and continued BLE export.
             # Check all connected time between these explicitly observed recovery windows.
             snapshots = self.resources['allocations']['snapshots']
@@ -302,6 +308,9 @@ class FusionScenario(Scenario):
         await stop_stack_monitor(guest)
         joined = await self.joined_heap(guest, 'playback')
         if allocation_start is not None:
+            live = await panel.memory.word('TLS_RECONNECT_ARENA_LIVE')
+            assert live == 0, f'TLS arena retained {live} bytes after the identity retired'
+            self.resources['tls_reconnect_arena']['retired_live'] = live
             allocation_joined = await self.allocation_sample(panel, 'playback-joined')
             self.allocation_window('playback-retirement', allocation_end, allocation_joined)
         validate_tracker_heap_cycles(before, warm, [joined])
@@ -327,6 +336,8 @@ def main():
     parser.add_argument('--log', type=Path, required=True)
     args = parser.parse_args()
     args.wall_clock = True
+    if args.allocation_check:
+        args.memory_symbols = ('TLS_RECONNECT_ARENA_BYTES', 'TLS_RECONNECT_ARENA_PEAK', 'TLS_RECONNECT_ARENA_LIVE')
     metadata = json.loads(args.recording.with_suffix('.json').read_text())
     receipt = json.loads((args.image.parent.parent / 'resolved-profile.json').read_text())
     recording = Recording(metadata, args.recording)

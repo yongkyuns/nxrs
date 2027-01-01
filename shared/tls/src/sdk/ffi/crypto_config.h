@@ -3,6 +3,11 @@
 #define TLS_CRYPTO_CONFIG_H
 #define MBEDTLS_PLATFORM_C
 #define MBEDTLS_PLATFORM_MEMORY
+#define MBEDTLS_MEMORY_BUFFER_ALLOC_C
+#define MBEDTLS_MEMORY_ALIGN_MULTIPLE 16
+#ifdef NXRS_TLS_PROBE
+#define MBEDTLS_MEMORY_DEBUG
+#endif
 #include <stddef.h>
 void *tls_record_calloc(size_t count, size_t size);
 void tls_record_free(void *pointer);

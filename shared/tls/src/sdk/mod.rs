@@ -1,7 +1,7 @@
 //! Shared PSA/X.509 SDK adapter; native calls and callbacks are synchronous.
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::Error;
-use std::alloc::{alloc, alloc_zeroed, dealloc, Layout};
+use std::alloc::{Layout, alloc};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void};
 use std::marker::PhantomData;
@@ -57,13 +57,23 @@ fn try_boxed<T>(value: T) -> Result<Box<T>, Error> {
     }
 }
 
-struct Opaque {
-    pointer: NonNull<u8>,
-    layout: Layout,
+struct Opaque<'a> {
+    storage: record::Allocation<'a>,
     retire: unsafe extern "C" fn(*mut c_void),
 }
-impl Opaque {
+impl Opaque<'static> {
     unsafe fn new(
+        size: usize,
+        align: usize,
+        initialize: unsafe extern "C" fn(*mut c_void),
+        retire: unsafe extern "C" fn(*mut c_void),
+    ) -> Result<Self, Error> {
+        unsafe { Opaque::new_in(None, size, align, initialize, retire) }
+    }
+}
+impl<'a> Opaque<'a> {
+    unsafe fn new_in(
+        memory: Option<&'a record::Memory>,
         size: usize,
         align: usize,
         initialize: unsafe extern "C" fn(*mut c_void),
@@ -73,27 +83,22 @@ impl Opaque {
             return Err(Error::Capacity);
         }
         let layout = Layout::from_size_align(size, align).map_err(|_| Error::Capacity)?;
-        // SAFETY: validated layout; allocation stays stable until SDK retirement.
-        let pointer = NonNull::new(unsafe { alloc_zeroed(layout) }).ok_or(Error::Capacity)?;
+        let storage = match memory {
+            Some(memory) => memory.allocate(layout)?,
+            None => record::Allocation::new(layout, None)?,
+        };
         // SAFETY: caller pairs actual SDK size/alignment and init/free operations.
-        unsafe { initialize(pointer.as_ptr().cast()) };
-        Ok(Self {
-            pointer,
-            layout,
-            retire,
-        })
+        unsafe { initialize(storage.pointer().cast()) };
+        Ok(Self { storage, retire })
     }
     fn pointer(&self) -> *mut c_void {
-        self.pointer.as_ptr().cast()
+        self.storage.pointer().cast()
     }
 }
-impl Drop for Opaque {
+impl Drop for Opaque<'_> {
     fn drop(&mut self) {
-        // SAFETY: sole stable allocation, retired before its storage is freed.
-        unsafe {
-            (self.retire)(self.pointer());
-            dealloc(self.pointer.as_ptr(), self.layout);
-        }
+        // SAFETY: retire the SDK object before its backing storage is released.
+        unsafe { (self.retire)(self.pointer()) };
     }
 }
 
@@ -182,7 +187,7 @@ pub struct Identity {
     // Retire the cached SSL config/certificates before destroying its borrowed
     // PSA key or releasing the SDK lease.
     enrollment: RefCell<Option<Rc<connection::Enrollment>>>,
-    pk: Option<Opaque>,
+    pk: Option<Opaque<'static>>,
     _single_thread: PhantomData<Rc<()>>,
     record: record::Memory,
     // Declared last: source and workspace retire before another SDK owner.
@@ -202,6 +207,18 @@ impl Identity {
     /// their own budgets.
     pub fn reserve_connection_buffers(&mut self, connections: usize) -> Result<(), Error> {
         self.record.reserve_connections(connections)
+    }
+
+    /// Reserve reusable connection objects, SDK record buffers and a bounded
+    /// native handshake arena. The pinned-client option admits X.509/ECDHE
+    /// workspaces; PSK-only owners reserve the smaller arena. Call before the
+    /// first connection. Exhaustion returns Capacity without using the OS heap.
+    pub fn reserve_reconnect_memory(
+        &mut self,
+        connections: usize,
+        pinned: bool,
+    ) -> Result<(), Error> {
+        self.record.reserve_reconnects(connections, pinned)
     }
 
     pub(crate) fn generate(source: impl Entropy + 'static) -> Result<Self, Error> {
@@ -347,6 +364,9 @@ impl Identity {
         drop(invocation);
         if self.failed() {
             return Err(Error::Entropy);
+        }
+        if self.record.take_capacity_fault() {
+            return Err(Error::Capacity);
         }
         Ok(status)
     }

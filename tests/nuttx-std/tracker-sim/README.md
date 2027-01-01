@@ -621,18 +621,31 @@ advancing both inertial poses and recover usable estimates when fixes return.
 The diagnostic run uses the native heap-request hook and the existing resource
 observer to record SRAM and PSRAM requests, including allocations immediately
 released and failures. The fixture verifies a transient allocation on each
-heap before accepting measurements. It requires zero requests from acquisition,
-fusion, touch and the tracker app during the connected export, including the
-three PPP/TLS recovery windows. It reports requests from the communications,
-native BLE tasks, other owners and the OS during setup, export, recovery and
-retirement. The counters are independent of the RAM trace buffer. The
-profile reserves the same 32 general NuttX message nodes as the CoreS3, so
-Bluetooth's TX queues can reuse the pool. It also requires zero requests from
-communications and native BLE transmit tasks throughout established export
-before and after each reconnect. Collector TCP and TLS setup requests remain
-visible in the reconnect windows. Wi-Fi is disabled in this ESP32-S3 QEMU hardware model; the Wi-Fi HAL's mock-provider
-fault tests cover its portable state machine and physical radio qualification
-covers WPA2 association and native driver behavior.
+heap before accepting measurements. QEMU and CoreS3 profiles share the network
+resource overlay, including 32 NuttX message nodes, fixed file and socket object
+pools, and bounded descriptor and TCP/UDP connection counts. The TLS identity
+reserves a handshake arena before its first connection. The cellular session
+retains its UART across PPP retries. The test checks socket creation, closure
+and file pool exhaustion without shared heap requests before starting playback.
+It requires zero native heap requests from communications, the cellular owner,
+acquisition, fusion, touch, the tracker app and native BLE transmit tasks
+throughout connected replay, including all three PPP/TLS reconnects. It also
+reports the TLS arena peak and requires that all SDK arena allocations retire.
+The counters are independent of the RAM trace buffer. Wi-Fi is disabled in
+this ESP32-S3 QEMU hardware model. The Wi-Fi HAL's mock-provider fault tests
+cover its portable state machine, and physical radio qualification covers WPA2
+association and native driver behavior.
+
+In this replay, the 16 KiB TLS arena peaked at 9,872 bytes including allocation
+headers. Its live allocation count in bytes returned to zero on identity
+retirement. All guarded workers made zero shared-heap requests throughout
+connected playback. Across the three reconnects, SRAM and PSRAM heap use
+remained at 23,984 and 304,592 bytes respectively at every resource sample.
+After shutdown both heaps returned to their warm-up usage and block counts.
+Both IMUs exported at about 99.5 Hz and GNSS at 2 Hz when fixes were available,
+without missed export sequences or estimator continuity resets. These results
+exercise the bounded pools at the replay's offered load. The native BLE
+overload paths and physical radio drivers require separate qualification.
 
 The BLE measurement ends nine seconds (two capture stall budgets) before
 the recorded EOF, when normal playback source retirement closes the export
@@ -646,7 +659,8 @@ and stack headroom floors used by the other coexistence scenarios apply.
 python3 tools/prepare-sensor-playback.py --source /path/to/imu_gnss_fusion \
   --window 1330 1570 --output target/tracker-fusion-input/outage.bin
 EXTRALINKCMDS='--wrap=sched_note_heap_request' cargo nxrs build motion_tracker-esp32s3_qemu_tracker_diagnostics \
-  --overlay target/tracker-fusion-input/outage.toml --features probe \
+  --overlay target/tracker-fusion-input/outage.toml \
+  --overlay tests/profiles/motion-tracker-probe.overlay.toml \
   --target-c-source tests/nuttx-std/tracker-sim/devices.c \
   --target-c-source tests/nuttx-std/tracker-sim/dashboard_init.c \
   --target-c-source tests/nuttx-std/tracker-sim/heap_requests.c \
