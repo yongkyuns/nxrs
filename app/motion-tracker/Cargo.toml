@@ -11,7 +11,7 @@ diagnostic-features = ["probe"]
 stack-size = 24576
 
 [features]
-probe = ["navigation/probe"]
+probe = ["navigation/probe", "tls/probe"]
 
 [dependencies]
 telemetry = { path = "../../service/telemetry", features = ["collector-tls", "persistent-logs"] }

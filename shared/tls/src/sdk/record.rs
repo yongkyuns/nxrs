@@ -1,7 +1,10 @@
 //! TLS operation scratch and optional reserved SDK connection storage.
-use super::{ffi, Error};
+use super::{Error, ffi};
+mod arena;
+pub(super) use arena::Allocation;
+use arena::Arena;
 use std::{
-    alloc::{alloc_zeroed, dealloc, Layout},
+    alloc::{Layout, alloc_zeroed, dealloc},
     cell::{Cell, UnsafeCell},
     ffi::c_void,
     ptr::{self, NonNull},
@@ -18,6 +21,9 @@ const SLOTS: [(usize, usize); 4] = [
     (2 * SMALL + LARGE, LARGE),
 ];
 const BYTES: usize = 2 * (SMALL + LARGE);
+const PINNED_HANDSHAKE_BYTES: usize = 12 * 1024;
+const PAIRING_HANDSHAKE_BYTES: usize = 4 * 1024;
+const CONNECTION_BYTES: usize = 2048;
 
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -44,6 +50,7 @@ struct Workspace {
     fault: Cell<Fault>,
     setup: Cell<bool>,
     pool: Option<ConnectionPool>,
+    arena: Option<Arena>,
 }
 
 const POOL_ALIGNMENT: usize = 16;
@@ -195,7 +202,10 @@ impl Memory {
                 .ok_or(Error::Capacity)?;
         // SAFETY: all other fields admit zero. Initialize the owned option before
         // registering the workspace for synchronous native callbacks.
-        unsafe { ptr::addr_of_mut!((*pointer.as_ptr()).pool).write(None) };
+        unsafe {
+            ptr::addr_of_mut!((*pointer.as_ptr()).pool).write(None);
+            ptr::addr_of_mut!((*pointer.as_ptr()).arena).write(None);
+        };
         WORKSPACE.with(|slot| slot.set(pointer.as_ptr()));
         Ok(Self(pointer))
     }
@@ -208,6 +218,42 @@ impl Memory {
         }
         workspace.pool = Some(ConnectionPool::new(connections)?);
         Ok(())
+    }
+
+    pub(super) fn reserve_reconnects(
+        &mut self,
+        connections: usize,
+        pinned: bool,
+    ) -> Result<(), Error> {
+        let workspace = unsafe { self.0.as_mut() };
+        if workspace.pool.is_some() || workspace.arena.is_some() {
+            return Err(Error::Busy);
+        }
+        let pool = ConnectionPool::new(connections)?;
+        // One active SDK operation shares handshake scratch; live connections
+        // also retain their own certificate, BIO and retry state in the arena.
+        let handshake_bytes = if pinned {
+            PINNED_HANDSHAKE_BYTES
+        } else {
+            PAIRING_HANDSHAKE_BYTES
+        };
+        let bytes = handshake_bytes + connections * CONNECTION_BYTES;
+        let arena = Arena::new(bytes)?;
+        workspace.pool = Some(pool);
+        workspace.arena = Some(arena);
+        Ok(())
+    }
+
+    pub(super) fn allocate(&self, layout: Layout) -> Result<Allocation<'_>, Error> {
+        let workspace = unsafe { self.0.as_ref() };
+        Allocation::new(layout, workspace.arena.as_ref())
+    }
+
+    pub(super) fn take_capacity_fault(&self) -> bool {
+        unsafe { self.0.as_ref() }
+            .arena
+            .as_ref()
+            .is_some_and(Arena::take_failure)
     }
 
     pub(super) fn setup(&self) -> Result<Setup<'_>, Error> {
@@ -253,7 +299,7 @@ impl Drop for Memory {
         WORKSPACE.with(|slot| slot.set(ptr::null()));
         // SAFETY: the SDK owner retires its native state before this storage.
         unsafe {
-            ptr::addr_of_mut!((*self.0.as_ptr()).pool).drop_in_place();
+            self.0.as_ptr().drop_in_place();
             let pointer = self.0.as_ptr().cast();
             ffi::mbedtls_platform_zeroize(pointer, size_of::<Workspace>());
             dealloc(pointer.cast(), Layout::new::<Workspace>());
@@ -309,15 +355,23 @@ extern "C" fn tls_record_calloc(count: usize, size: usize) -> *mut c_void {
         }
         let len = count.checked_mul(size);
         match workspace.mode.get() {
-            Mode::Idle => return None,
+            Mode::Idle => {
+                return workspace
+                    .arena
+                    .as_ref()
+                    .map(|arena| arena.native_calloc(count, size));
+            }
             Mode::Record => {}
             #[cfg(feature = "pairing")]
             Mode::Pairing => {
                 // The pinned TLS 1.2 PSK handshake uses record-sized PSA
-                // staging during a step. Other sizes use the ordinary heap.
+                // staging during a step. Other sizes use the selected arena.
                 // Scope::finish checks that the SDK freed all scratch slots.
                 if !len.is_some_and(|len| (4096..=LARGE).contains(&len)) {
-                    return None;
+                    return workspace
+                        .arena
+                        .as_ref()
+                        .map(|arena| arena.native_calloc(count, size));
                 }
             }
         }
@@ -337,7 +391,7 @@ extern "C" fn tls_record_calloc(count: usize, size: usize) -> *mut c_void {
         workspace.fault.set(Fault::Capacity);
         Some(ptr::null_mut())
     });
-    // SAFETY: SDK allocations outside the reserved slots use libc calloc.
+    // SAFETY: owners without an arena retain the SDK's ordinary heap policy.
     record.unwrap_or_else(|| unsafe { ffi::calloc(count, size) })
 }
 
@@ -367,6 +421,14 @@ unsafe extern "C" fn tls_record_free(pointer: *mut c_void) {
                 workspace.used.set(workspace.used.get() & !bit);
                 return true;
             }
+        }
+        if let Some(arena) = workspace
+            .arena
+            .as_ref()
+            .filter(|arena| arena.contains(pointer))
+        {
+            arena.release(pointer);
+            return true;
         }
         if workspace.mode.get() == Mode::Record {
             // Retire the object with its original allocator. A release from
@@ -409,9 +471,11 @@ mod tests {
             assert_eq!(reused, first);
             // SAFETY: reused is live for exactly size bytes.
             unsafe {
-                assert!(std::slice::from_raw_parts(reused.cast::<u8>(), size)
-                    .iter()
-                    .all(|byte| *byte == 0));
+                assert!(
+                    std::slice::from_raw_parts(reused.cast::<u8>(), size)
+                        .iter()
+                        .all(|byte| *byte == 0)
+                );
                 tls_record_free(reused);
                 tls_record_free(second);
             }
@@ -443,9 +507,11 @@ mod tests {
         assert_eq!(reused, scratch);
         // SAFETY: reused is a live SDK allocation of 4120 bytes.
         unsafe {
-            assert!(std::slice::from_raw_parts(reused.cast::<u8>(), 4120)
-                .iter()
-                .all(|byte| *byte == 0));
+            assert!(
+                std::slice::from_raw_parts(reused.cast::<u8>(), 4120)
+                    .iter()
+                    .all(|byte| *byte == 0)
+            );
             tls_record_free(reused);
         }
         assert_eq!(scope.finish(), Ok(()));
