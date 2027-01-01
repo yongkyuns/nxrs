@@ -86,7 +86,10 @@ bounded, latest-event subscription cannot block capture or accumulate work.
 SSE/arrival time never positions a live box. Boxes require the exact source
 identity carried by the H264 access unit and matched to the actual decoded
 image. Missing, stale, cropped, ambiguous and obsolete-source mappings omit
-annotations. A frozen image clears its boxes after 1.5 seconds without new input.
+annotations. Boxes expire 2.5 seconds after the observation's capture time,
+covering CamS3's measured 2.2-second inference and update gap. A frozen image
+has a 1.5-second local box expiry limit without new input, or sooner at the
+observation age limit.
 An expired inference is unavailable rather than a new clear observation.
 
 On iOS, the existing decoder buffer identity store and Metal renderer retain

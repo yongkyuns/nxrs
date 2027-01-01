@@ -4,6 +4,9 @@ import java.io.ByteArrayOutputStream
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+private const val BOX_AGE_LIMIT_MS = 2500L
+private const val FROZEN_IMAGE_LIMIT_MS = 1500L
+
 @Serializable
 data class VideoDetectionFrame(
     @SerialName("api_version") val version: String,
@@ -40,14 +43,17 @@ data class VideoDetectionFrame(
                     s.localization &&
                         s.presence == Presence.Person &&
                         o != null &&
-                        captured - o.captured in 0..1499
+                        captured - o.captured in 0L until BOX_AGE_LIMIT_MS
                 )
                     o.objects
                 else emptyList()
             } ?: emptyList()
 
     val remainingLifetimeMs: Long
-        get() = if (boxes.isNotEmpty()) 1500 - (captured - source!!.latest!!.captured) else 0
+        get() =
+            if (boxes.isNotEmpty())
+                minOf(FROZEN_IMAGE_LIMIT_MS, BOX_AGE_LIMIT_MS - (captured - source!!.latest!!.captured))
+            else 0
 }
 
 object VideoDetectionSei {

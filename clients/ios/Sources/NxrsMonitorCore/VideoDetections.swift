@@ -23,14 +23,18 @@ public struct VideoDetectionFrame: Decodable, Sendable {
               Double(frame_capture_ms - o.captured_ms) / 1000 + additionalAge < 5 else { return .unavailable }
         return s.presence
     }
+    private static let boxAgeLimitMs: UInt64 = 2500
+    private static let frozenImageLimitMs: UInt64 = 1500
+
     public var boxes: [DetectedObject] {
         guard let s = source, s.localization, s.presence == .person, let o = s.latest,
-              o.captured_ms <= frame_capture_ms, frame_capture_ms - o.captured_ms < 1500 else { return [] }
+              o.captured_ms <= frame_capture_ms, frame_capture_ms - o.captured_ms < Self.boxAgeLimitMs else { return [] }
         return o.objects
     }
     public var remainingLifetime: TimeInterval {
         guard !boxes.isEmpty, let o = source?.latest else { return 0 }
-        return Double(1500 - (frame_capture_ms - o.captured_ms)) / 1000
+        let age = frame_capture_ms - o.captured_ms
+        return Double(min(Self.frozenImageLimitMs, Self.boxAgeLimitMs - age)) / 1000
     }
 }
 

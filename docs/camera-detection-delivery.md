@@ -153,9 +153,10 @@ missing metadata, duplicate identities and closed peers fail without boxes.
 The renderer coalesces frames into one pending slot and draws video and boxes
 from the same selected frame. Normalized coordinates rotate with the image,
 then use aspect-fit letterboxing; the parent view applies zoom/pan to both.
-Boxes expire 1500 ms after the observation in source-frame time, with remaining
-lifetime charged for local render delay. A local timer clears them even if
-input stops or the user is interacting with the view. Fresh in-band observations
+Boxes expire 2500 ms after the observation in source-frame time, with a
+local render lifetime capped at 1500 ms and charged for local render delay.
+A local timer clears them even if input stops or the user is interacting with
+the view. Fresh in-band observations
 also drive the status indicator; SSE retains authorization, history/gap delivery
 and legacy-video fallback. Status expires when observations age past five seconds
 or video stops advancing. A control-feed outage alone does not invalidate fresh
@@ -163,8 +164,9 @@ metadata arriving on an already authorized video session.
 
 SSE `frame_synchronized` remains false: its snapshots do not identify the frame
 currently on screen and never drive overlays. Only the qualified in-band mapping
-does. The latest accepted observation can precede its carrying video frame by up
-to 1500 ms; boxes are sampled detections, not per-frame object tracking.
+does. The latest accepted observation can precede the displayed frame by just
+under 2.5 seconds. Sampled boxes can lag a moving subject between inference
+updates.
 
 ## Initial status qualification
 

@@ -10,7 +10,7 @@ final class VideoDetectionTests: XCTestCase {
         let frame = try XCTUnwrap(VideoDetectionSEI.decode(bytes))
         XCTAssertEqual(frame.frame_sequence, 20); XCTAssertEqual(frame.boxes.count, 1)
         XCTAssertEqual(frame.source?.latest?.frame_sequence, 12)
-        XCTAssertEqual(frame.remainingLifetime, 1.2, accuracy: 0.001)
+        XCTAssertEqual(frame.remainingLifetime, 1.5, accuracy: 0.001)
         XCTAssertEqual(frame.presence(), .person)
         XCTAssertEqual(frame.presence(additionalAge: 5), .unavailable)
         XCTAssertEqual(frame.presence(additionalAge: .nan), .unavailable)
@@ -33,7 +33,7 @@ final class VideoDetectionTests: XCTestCase {
             var latest = source["latest"] as! [String:Any]
             switch change {
             case 0: latest["objects"] = []; source["latest"] = latest
-            case 1: value["frame_capture_ms"] = 2400
+            case 1: value["frame_capture_ms"] = 3300
             case 2: source["presence"] = "unavailable"
             default: source["presence"] = "clear"
             }
@@ -44,6 +44,21 @@ final class VideoDetectionTests: XCTestCase {
         var bad = original; bad["frame_sequence"] = 1
         XCTAssertThrowsError(try JSONDecoder().decode(VideoDetectionFrame.self, from: JSONSerialization.data(withJSONObject: bad)).validate())
     }
+    func testBoxesCoverMeasuredInferenceCadenceWithBoundedExpiry() throws {
+        let data = try fixture("video-detection", "json")
+        let original = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        // The fixture observation was captured at 800 ms. Exercise the
+        // measured CamS3 gap as well as the exact stale-image boundary.
+        for (age, remaining) in [(1500, 1.0), (2195, 0.305), (2499, 0.001), (2500, 0.0)] {
+            var value = original
+            value["frame_capture_ms"] = 800 + age
+            let frame = try JSONDecoder().decode(VideoDetectionFrame.self, from: JSONSerialization.data(withJSONObject: value))
+            try frame.validate()
+            XCTAssertEqual(frame.boxes.isEmpty, remaining == 0)
+            XCTAssertEqual(frame.remainingLifetime, remaining, accuracy: 0.001)
+        }
+    }
+
     func testRotationAndLetterboxTransformsUseTheEntireDisplayedSource() throws {
         let box = DetectionBounds(left: 100,top: 200,right: 300,bottom: 400)
         let unrotated = try XCTUnwrap(OverlayRectangle.fit(box,width: 320,height: 240,rotation: 0,viewWidth: 400,viewHeight: 400))
