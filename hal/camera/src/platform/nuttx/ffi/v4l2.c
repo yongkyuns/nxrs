@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <time.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/videoio.h>
 #include "status.h"
@@ -117,11 +118,11 @@ int camera_queue(int fd, uint32_t index, uint8_t *data, size_t length)
 
 int camera_dequeue(int fd, uint32_t *index, uintptr_t *address,
                         uint32_t *capacity, uint32_t *bytes, uint32_t *flags,
-                        uint64_t *age_ms, uint32_t *sequence)
+                        uint64_t *age_ms, uint64_t *capture_ms, uint32_t *sequence)
 {
   struct v4l2_buffer buffer = {0};
   struct timespec now;
-  if (!index || !address || !capacity || !bytes || !flags || !age_ms || !sequence) return -5;
+  if (!index || !address || !capacity || !bytes || !flags || !age_ms || !capture_ms || !sequence) return -5;
   if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) return rc_errno(errno);
   buffer.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
   buffer.memory = V4L2_MEMORY_USERPTR;
@@ -135,6 +136,7 @@ int camera_dequeue(int fd, uint32_t *index, uintptr_t *address,
   *bytes = buffer.bytesused;
   *flags = (buffer.flags & V4L2_BUF_FLAG_ERROR) != 0;
   *age_ms = 0;
+  *capture_ms = UINT64_MAX;
   if ((buffer.flags & V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC) != 0 &&
       buffer.timestamp.tv_sec >= 0 && buffer.timestamp.tv_usec >= 0 &&
       buffer.timestamp.tv_usec < 1000000)
@@ -143,8 +145,19 @@ int camera_dequeue(int fd, uint32_t *index, uintptr_t *address,
       uint64_t captured = (uint64_t)buffer.timestamp.tv_sec * 1000 +
                           buffer.timestamp.tv_usec / 1000;
       *age_ms = observed > captured ? observed - captured : 0;
+      *capture_ms = captured;
     }
   return 0;
+}
+
+int camera_wait_ready(int fd, int timeout_ms)
+{
+  struct pollfd pfd = { .fd = fd, .events = POLLIN };
+  int ret = poll(&pfd, 1, timeout_ms);
+  if (ret < 0) return errno == EINTR ? 1 : rc_errno(errno);
+  if (ret == 0) return -3;
+  if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -6;
+  return (pfd.revents & POLLIN) ? 0 : 1;
 }
 
 int camera_stream(int fd, int on)

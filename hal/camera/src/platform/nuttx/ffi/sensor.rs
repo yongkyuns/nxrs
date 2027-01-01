@@ -81,6 +81,7 @@ extern "C" fn init<S: Sensor + Send + 'static>(context: *const c_void) -> i32 {
 }
 extern "C" fn uninit<S: Sensor + Send + 'static>(context: *const c_void) {
     slot::<S>(context).session.close();
+    super::super::SENSOR_STARTUP_MIN_FPS.store(0, Ordering::Release);
 }
 extern "C" fn start<S: Sensor + Send + 'static>(context: *const c_void) -> i32 {
     slot::<S>(context)

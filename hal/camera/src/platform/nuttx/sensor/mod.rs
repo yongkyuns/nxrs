@@ -124,11 +124,16 @@ impl<S: Sensor + Send + 'static> Slot<S> {
         if let Err(error) = self.session.init() {
             return admission(error);
         }
+        super::SENSOR_STARTUP_MIN_FPS.store(0, Ordering::Release);
         let result = self.with(|sensor| {
             sensor.configure(ffi::wait)?;
             if S::MODE.jpeg_quality.is_some() {
                 sensor.set_jpeg_quality(self.quality.load(Ordering::Acquire))?;
             }
+            super::SENSOR_STARTUP_MIN_FPS.store(
+                u32::from(sensor.startup_minimum_fps().unwrap_or(0)),
+                Ordering::Release,
+            );
             Ok(())
         });
         self.session.finish(result == OK);

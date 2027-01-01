@@ -22,8 +22,10 @@ unsafe extern "C" {
         bytes: *mut u32,
         flags: *mut u32,
         age_ms: *mut u64,
+        capture_ms: *mut u64,
         sequence: *mut u32,
     ) -> i32;
+    pub(super) fn camera_wait_ready(fd: i32, timeout_ms: i32) -> i32;
     pub(super) fn camera_stream(fd: i32, on: i32) -> i32;
     pub(super) fn rc_nx_close(fd: i32) -> i32;
 }
