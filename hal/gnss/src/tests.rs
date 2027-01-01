@@ -432,7 +432,7 @@ fn pps_recovers_the_device_time_of_fixes_across_week_rollover() {
         assert!(fix.is_capture_time);
     }
     receiver.source.io_mut().input.extend(frame(1, 7, &pvt(250)));
-    assert!(!receiver.fixture_fix(11_920_000).unwrap().is_capture_time);
+    assert_eq!(receiver.fixture_fix(11_920_000), Err(DeviceError::Busy));
 
     report_pulse(&mut receiver, 1_000, 0x10, 11_700_000);
     receiver.observe_edge(4, 12_000_000); // a lost GPIO edge invalidates the pair
@@ -487,6 +487,109 @@ fn fragmented_nav_pvt_normalizes_units_and_never_replays_an_epoch() {
     let fix = receiver.fixture_fix(125).unwrap();
     assert_eq!(fix.sequence, 2);
     assert_eq!(fix.course_rad, None);
+}
+
+#[test]
+fn delayed_mixed_navigation_reports_never_replace_the_current_epoch() {
+    let mut receiver = Receiver::new(Driver::new(Stream::default()));
+    // A no-fix may be upgraded by a usable position at that same epoch,
+    // but an old no-fix or position must not become fresh again.
+    for (epoch, fixed) in [
+        (1_000, true),
+        (2_000, false),
+        (1_000, false),
+        (2_000, true),
+        (1_000, true),
+        (3_000, true),
+        (2_000, false),
+        (3_000, false),
+        (3_000, true),
+    ] {
+        let mut payload = pvt(epoch);
+        payload[21] = u8::from(fixed);
+        receiver.source.io_mut().input.extend(frame(1, 7, &payload));
+    }
+    let events = take_events(&mut receiver);
+    assert!(matches!(&events[..], [
+        Ok(Event::Fix(a)), Ok(Event::NoFix), Ok(Event::Fix(b)), Ok(Event::Fix(c))
+    ] if (a.sequence, b.sequence, c.sequence) == (1, 2, 3)));
+}
+
+#[test]
+fn first_fix_cannot_reopen_an_older_no_fix_epoch() {
+    let mut receiver = Receiver::new(Driver::new(Stream::default()));
+    for epoch in [1_000, 2_000] {
+        let mut unavailable = pvt(epoch);
+        unavailable[21] = 0;
+        receiver.source.io_mut().input.extend(frame(1, 7, &unavailable));
+    }
+    assert_eq!(take_events(&mut receiver), [Ok(Event::NoFix), Ok(Event::NoFix)]);
+    receiver.source.io_mut().input.extend(frame(1, 7, &pvt(1_000)));
+    assert!(take_events(&mut receiver).is_empty());
+    receiver.source.io_mut().input.extend(frame(1, 7, &pvt(2_000)));
+    assert!(matches!(&take_events(&mut receiver)[..], [Ok(Event::Fix(fix))] if fix.sequence == 1));
+}
+
+#[test]
+fn gps_week_rollover_rejects_delayed_reports_from_the_previous_week() {
+    let mut receiver = Receiver::new(Driver::new(Stream::default()));
+    for (epoch, fixed) in [
+        (604_799_750, true),
+        (0, true),
+        (604_799_750, false),
+        (250, false),
+        (604_799_750, true),
+        (500, true),
+    ] {
+        let mut payload = pvt(epoch);
+        payload[21] = u8::from(fixed);
+        receiver.source.io_mut().input.extend(frame(1, 7, &payload));
+    }
+    let events = take_events(&mut receiver);
+    assert!(matches!(&events[..], [
+        Ok(Event::Fix(a)), Ok(Event::Fix(b)), Ok(Event::NoFix), Ok(Event::Fix(c))
+    ] if (a.sequence, b.sequence, c.sequence) == (1, 2, 3)));
+}
+
+#[test]
+fn receiver_time_and_position_share_freshness_but_can_arrive_separately() {
+    let mut receiver = receiver_with(&time_pvt(1_000));
+    let initial = take_events(&mut receiver);
+    assert!(matches!(&initial[..], [Ok(Event::Time(_)), Ok(Event::Fix(_))]));
+    receiver.source.io_mut().input.extend(frame(1, 7, &pvt(2_000)));
+    assert!(matches!(&take_events(&mut receiver)[..], [Ok(Event::Fix(_))]));
+
+    let mut later = time_pvt(2_000);
+    later[10] = 2;
+    receiver.source.io_mut().input.extend(frame(1, 7, &later));
+    assert!(matches!(&take_events(&mut receiver)[..], [Ok(Event::Time(_))]));
+    receiver.source.io_mut().input.extend(frame(1, 7, &time_pvt(1_000)));
+    assert!(take_events(&mut receiver).is_empty());
+}
+
+#[test]
+fn cold_start_accepts_a_time_basis_change_then_rejects_old_epochs() {
+    let mut receiver = Receiver::new(Driver::new(Stream::default()));
+    let mut unavailable = pvt(2_000);
+    unavailable[21] = 0;
+    receiver.source.io_mut().input.extend(frame(1, 7, &unavailable));
+    assert_eq!(take_events(&mut receiver), [Ok(Event::NoFix)]);
+
+    // Before resolved UTC, a cold M9 advances from uptime to an estimate of
+    // GPS time, which may lie more than half a week ahead of the old epoch.
+    unavailable[..4].copy_from_slice(&500_000_000u32.to_le_bytes());
+    receiver.source.io_mut().input.extend(frame(1, 7, &unavailable));
+    assert_eq!(take_events(&mut receiver), [Ok(Event::NoFix)]);
+
+    // UTC resolution may correct that estimate in either direction.
+    receiver.source.io_mut().input.extend(frame(1, 7, &time_pvt(499_998_000)));
+    assert!(matches!(&take_events(&mut receiver)[..], [Ok(Event::Time(_)), Ok(Event::Fix(fix))]
+        if fix.sequence == 1));
+
+    let mut old = time_pvt(499_997_000);
+    old[21] = 0;
+    receiver.source.io_mut().input.extend(frame(1, 7, &old));
+    assert!(take_events(&mut receiver).is_empty());
 }
 
 #[test]

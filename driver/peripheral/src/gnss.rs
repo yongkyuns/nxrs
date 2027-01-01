@@ -159,6 +159,12 @@ pub enum Report<'a> {
 /// Bounded, synchronous operations on an already opened byte stream.
 /// Failed configuration must retain enough state for `restore` to roll back.
 pub trait Receiver {
+    /// Wrap period of the receiver's navigation epoch in milliseconds, if
+    /// defined by the protocol. Wrapped epochs are in `0..period` and may
+    /// change time basis before the first valid fix or resolved UTC. Otherwise
+    /// the receiver reports increasing epochs within a configured session.
+    const EPOCH_PERIOD_MS: Option<u64> = None;
+
     /// Factory UART speed, when the receiver supports RAM-only link changes.
     fn uart_bootstrap_baud(&self) -> Option<u32> {
         None
