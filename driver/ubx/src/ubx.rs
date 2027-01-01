@@ -8,7 +8,7 @@ use kinavis_ubx::{config, CfgValget, ConfigKey, Layers, NavPvt as UbxNavPvt, Pol
 use peripheral::gnss::{SatelliteReport, SatelliteStatus, TimePulse, TimeReport};
 use std::time::Duration;
 
-const WEEK_MS: u32 = 604_800_000;
+pub(super) const WEEK_MS: u32 = 604_800_000;
 const DEFAULT_SATELLITE_AGE_MS: u32 = 2_000;
 
 pub(super) const TIM_TP_RATE: ConfigKey = match ConfigKey::new(0x2091_017e) {
