@@ -230,7 +230,8 @@
       "0267-xtensa-defer-interrupt-batch.patch",
       "0268-esp32s3-reuse-radio-buffers.patch",
       "0269-bluetooth-reuse-connection-tx-worker.patch",
-      "0270-esp32s3-timer-task-stack-size.patch"
+      "0270-esp32s3-timer-task-stack-size.patch",
+      "0271-esp32s3-initialize-rtc-before-clock.patch"
     ]
   },
   "mcuboot": {
