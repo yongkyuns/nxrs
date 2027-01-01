@@ -18,7 +18,9 @@ visible selection followed by other visible tiles. Full screen requests only its
 selected camera and reuses that session. Explicit pauses survive foregrounding.
 The dashboard has one automatic layout: one camera fills the available width;
 multiple cameras use compact previews, stacked on phones and arranged in columns
-when width permits. There is no single/grid mode or mode state in admission.
+when width permits. iOS preserves the decoded image aspect ratio and allows
+scrolling to reach controls when taller previews exceed the viewport. There is
+no single/grid mode or mode state in admission.
 Large accessibility text uses one column. Catalog and filter changes update the
 same camera collection, preserving camera identity and resource ownership.
 A failed camera stays blocked until Retry; it does not prevent a neighbor from
