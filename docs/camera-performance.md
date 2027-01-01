@@ -506,7 +506,44 @@ Balanced-image accuracy is also a poor proxy for an always-on alarm. When person
 
 ### Conclusions and next qualification
 
-PICO remains the supported choice from this screen, with NanoDet a precision-oriented candidate. The first improvement step is **operating-point evaluation**, not a device port: use a separate calibration set to choose thresholds at a common false-positive budget, then compare recall on an untouched holdout, including person-size and lighting breakdowns. If these FOMO weights remain poor at a useful recall, evaluate domain-matched training rather than spending effort porting the current exports.
+### Comparison at a common false-positive budget
+
+Calibrate the score threshold on a deterministic stratified half of the
+800-image COCO/VWW sample, then evaluate the remaining 400 images and all
+200 Open Images samples. Reuse the frozen per-image scores:
+
+```sh
+python3 tests/detection/compare_operating_points.py --budget 0.05
+```
+
+| Model | Threshold | COCO holdout false positives / recall | Open Images false positives / recall |
+| --- | ---: | ---: | ---: |
+| PICO | 0.708 | 5/200 / 67.5% | 5/100 / 44.0% |
+| VWW | 0.673 | 8/200 / 59.0% | 4/100 / 40.0% |
+| NanoDet-m-0.5x | 0.499 | 1/200 / 72.5% | 0/100 / 43.0% |
+
+Both tested FOMO models rejected all positives at thresholds meeting this
+budget. At a stricter 2.5% calibration budget, PICO selects 0.766.
+On the same COCO holdout, raising PICO's threshold from 0.500 to 0.766
+reduces false positives from 24/200 to 1/200 and recall from 89% to 63.5%.
+On Open Images, false positives decrease from 14/100 to 4/100 and recall
+from 67% to 37%. These are raw image-level score comparisons. Archived PICO boxes agree with those image-level
+decisions at all three thresholds. Temporal confirmation is a further
+requirement for an alert.
+
+On a physical CamS3 aimed at a person-free scene, the original policy
+reported Person throughout a 60-second decoded stream (736 frames). With
+the service's minimum box score at 0.766, the same scene reported Clear
+throughout (726 frames). Both measured 12.52 decoded FPS with no missing
+source sequences. This is a matched scene check, not a field false-alarm
+rate or a measure of person recall.
+
+NanoDet is the leading precision-oriented alternative at the 5% budget.
+Its 280,368 parameters and original 320 × 320 input are suitable for
+investigating quantized MCU execution. The float32 host results do not
+establish that an int8 port keeps the same accuracy, fits the target or
+meets its inference deadline. The existing PICO implementation remains
+the device-qualified model.
 
 Only a candidate that improves the required tradeoff should proceed to the device. Measure peak model/preprocessing memory and inference alongside video, then evaluate recorded sequences for incident recall, alert delay and false alerts per camera-hour using the actual temporal policy. Keep the commercial SDK review separate. This sequence resolves model suitability before spending effort on embedded integration.
 

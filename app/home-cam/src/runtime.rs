@@ -16,6 +16,8 @@ const HEALTH_AGE_MS: u64 = 5000;
 const CAPTURE_TIMEOUT_MS: u64 = 5_000;
 const RECOVERY_RESET_FRAMES: u64 = 32;
 const MAX_RETRY_DELAY: u64 = 30;
+// Calibrated on the person-presence comparison at a 2.5% false-positive budget.
+const PERSON_BOX_THRESHOLD_PERMILLE: u16 = 766;
 
 fn now(origin: Instant) -> u64 {
     origin.elapsed().as_millis() as u64
@@ -70,7 +72,10 @@ fn run_live<D: Camera, O: StreamOutput>(
                     sample_interval_ms: budget.sample_interval_ms,
                     stack_bytes: budget.stack_bytes,
                 },
-                person_detection::Policy::default(),
+                person_detection::Policy {
+                    minimum_box_permille: PERSON_BOX_THRESHOLD_PERMILLE,
+                    ..person_detection::Policy::default()
+                },
                 || {
                     // Schedule the model alongside media delivery at normal priority.
                     execution::configure_current(execution::Priority::Normal)

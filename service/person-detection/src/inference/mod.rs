@@ -58,6 +58,8 @@ pub struct Observation {
 pub struct Policy {
     pub enter_permille: u16,
     pub leave_permille: u16,
+    /// Minimum score of a localized box published by this service.
+    pub minimum_box_permille: u16,
     pub confirmation_samples: u8,
     pub max_age_ms: u64,
     pub max_confirmation_gap_ms: u64,
@@ -67,6 +69,7 @@ impl Default for Policy {
         Self {
             enter_permille: 500,
             leave_permille: 300,
+            minimum_box_permille: 0,
             confirmation_samples: 2,
             max_age_ms: 5000,
             max_confirmation_gap_ms: 4000,
@@ -89,6 +92,7 @@ struct Monitor {
 impl Monitor {
     pub fn new(policy: Policy) -> Result<Self, Error> {
         if policy.enter_permille > 1000
+            || policy.minimum_box_permille > 1000
             || policy.leave_permille >= policy.enter_permille
             || policy.confirmation_samples == 0
             || policy.max_age_ms == 0
@@ -153,7 +157,7 @@ impl Monitor {
     }
     pub fn observe(
         &mut self,
-        observation: Observation,
+        mut observation: Observation,
         now_ms: u64,
     ) -> Result<Option<EventKind>, Error> {
         self.clock(now_ms)?;
@@ -172,6 +176,13 @@ impl Monitor {
             observation.captured_ms - v.captured_ms > self.policy.max_confirmation_gap_ms
         }) {
             self.candidate = None;
+        }
+        if self.localization {
+            for detection in &mut observation.objects.boxes {
+                if detection.is_some_and(|d| d.score.permille() < self.policy.minimum_box_permille) {
+                    *detection = None;
+                }
+            }
         }
         self.latest = Some(observation);
         let desired = if self.localization {

@@ -5,6 +5,17 @@ implements the I²C register protocol and the shared synchronous camera-sensor
 contract. Both documented module revisions support the qualified 320 × 240
 JPEG mode and JPEG quality control.
 
+The CamS3's reference XCLK is 20 MHz. The mode's declared 15 FPS is nominal.
+Capture-only qualification measured 12.5 falling VSYNC edges/s at 20 MHz
+and 6.25 at 10 MHz. In both cases every second edge missed DMA rearming.
+The instrumented Home Cam product measured about 25 edges/s, with
+120 valid JPEGs and 120 late rearms for every 240 edges, giving 12.52 FPS.
+JPEG marker parsing took up to 0.59 ms at 240 MHz in the interrupt path;
+frame completion and rearming took up to 1.20 ms. The next driver
+improvement is continuous capture with task-context JPEG validation.
+The source edge cadence also varied between configurations, so the
+reference clock alone does not establish a fixed physical frame rate.
+
 The common NuttX sensor adapter in the camera HAL registers the selected
 driver with the native video subsystem. The BSP selects and initializes the
 capture controller independently. NuttX owns DMA and interrupts, and the
