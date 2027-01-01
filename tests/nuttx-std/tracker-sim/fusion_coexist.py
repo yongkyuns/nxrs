@@ -206,12 +206,19 @@ class FusionScenario(Scenario):
     async def exercise(self, guest, panel, phone, args):
         await guest.wait_text(b'nsh>')
         before = await self.joined_heap(guest, 'before')
+        allocation_before = await self.allocation_sample(panel, 'before-playback')
         previous_key, warm = await self.warmup(guest, panel, phone)
+        if allocation_before is not None:
+            allocation_warm = await self.allocation_sample(panel, 'warmup-joined')
+            self.allocation_window('warmup-lifetime', allocation_before, allocation_warm)
         frames = math.ceil(self.recording.duration / (INTERVAL_MS * 1000)) + 20
         offset, capture, _, connection, stream, disconnected, number = await self.start_lifetime(
             guest, panel, phone, frames, previous_key)
         export = Export(self.recording, capture)
         start, end = self.recording.outage
+        allocation_start = await self.allocation_sample(panel, 'playback-connected')
+        if allocation_before is not None:
+            self.allocation_window('playback-startup', allocation_warm, allocation_start)
 
         def source_time():
             sample = guest.samples[-1]['imu'][0]
@@ -255,6 +262,10 @@ class FusionScenario(Scenario):
         export.lag(guest.samples[-1], CATCH_UP_MS)
         assert stream.out_of_order > 0, 'no BLE packet loss was exercised'
         self.resources['export'] = result
+        if allocation_start is not None:
+            allocation_end = await self.allocation_sample(panel, 'playback-export-complete')
+            self.allocation_window('playback-through-outage-and-reconnects', allocation_start,
+                                   allocation_end, steady=True)
         result['capture'] = await self.disconnect_export(guest, connection, self.recording.capacity)
         guest.ble_link.notification_rate = 0
         await guest.wait_text(b'\nnsh>', offset, args.timeout)
@@ -271,6 +282,9 @@ class FusionScenario(Scenario):
         self.stack_peaks(guest, offset, 'playback')
         await stop_stack_monitor(guest)
         joined = await self.joined_heap(guest, 'playback')
+        if allocation_start is not None:
+            allocation_joined = await self.allocation_sample(panel, 'playback-joined')
+            self.allocation_window('playback-retirement', allocation_end, allocation_joined)
         validate_tracker_heap_cycles(before, warm, [joined])
         active = self.resources['active']
         validate_active_heaps(active['before-outage-recovered-1'], [
@@ -284,6 +298,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image', type=Path)
     parser.add_argument('--recording', type=Path, required=True)
+    parser.add_argument('--allocation-check', action='store_true',
+                        help='require diagnostic native allocation counters')
     parser.add_argument('--qemu', required=True)
     parser.add_argument('--qemu-data')
     parser.add_argument('--network-qemu', required=True)
@@ -301,6 +317,7 @@ def main():
         with collector(directory, close_first=False, idle_timeout=15) as (server, pin), network(
                 directory, args.network_qemu, server.server_address[1]) as ethernet, args.log.open('wb') as log:
             scenario = FusionScenario(server, pin, ethernet, recording, receipt)
+            scenario.require_allocations = args.allocation_check
             try:
                 asyncio.run(run(args, log, scenario.exercise, scenario.attach))
             finally:

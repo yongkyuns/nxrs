@@ -92,6 +92,9 @@ volatile uint32_t tracker_heap_ready;
 volatile uint32_t tracker_heap_rows[2][7];
 volatile int32_t tracker_heap_error;
 static struct work_s g_tracker_heap_work;
+#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
+int tracker_heap_request_snapshot(void) weak_function;
+#endif
 
 static void tracker_store_heap(volatile uint32_t row[7], struct mallinfo info)
 {
@@ -117,6 +120,12 @@ static void tracker_heap_observe(void *arg)
     {
       tracker_store_heap(tracker_heap_rows[0], kmm_mallinfo());
       tracker_store_heap(tracker_heap_rows[1], mallinfo());
+#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
+      if (tracker_heap_request_snapshot != NULL)
+        {
+          tracker_heap_request_snapshot();
+        }
+#endif
       SMP_MB();
       tracker_heap_ready = request;
     }

@@ -352,13 +352,16 @@ def artifact_self_test():
         prepared.append(direct)
         qualified, _ = compiled_artifacts(prepared, target)
         assert qualified['libc']['record'] == std and qualified['os_libc']['record'] == direct
-        direct['package_id'] = 'registry+foreign#libc@0.2.191'
-        try:
-            compiled_artifacts(prepared, target)
-        except AssertionError:
-            pass
-        else:
-            raise AssertionError('accepted a foreign direct libc')
+        for field, invalid in (('package_id', 'registry+foreign#libc@0.2.191'),
+                               ('features', std['features'])):
+            mutated = copy.deepcopy(prepared)
+            mutated[-1][field] = invalid
+            try:
+                compiled_artifacts(mutated, target)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError(f'accepted mismatched direct libc {field}')
         foreign = root / 'foreign.rmeta'
         foreign.write_bytes(b'foreign metadata')
         for failure in ('missing', 'unpaired', 'foreign', 'duplicate'):
@@ -378,7 +381,7 @@ def artifact_self_test():
                 pass
             else:
                 raise AssertionError(f'accepted {failure} target metadata')
-    print('PASS: target metadata pairs and transitive directories; host exclusion and 4 refusal controls')
+    print('PASS: target metadata pairs and transitive directories; host exclusion and 6 refusal controls')
 
 
 def run(out, target=TARGET, target_spec=None, require_finalized_context=False):

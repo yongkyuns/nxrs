@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock, call, patch
 
 from bumble.hci import HCI_Reset_Command
 from coexist import (HEAP_PEAK_BUDGET, HEAP_SAMPLE_COUNT, STACK_GUARD_ASSERTION, HeapRow, OutageStamp, Scenario,
+                     REQUEST_FIELDS, allocation_delta,
                      check_capture_capacity, check_dashboard_gap, check_export_lag, check_heap_rows,
                      export_duration_met, export_rates, read_active_heap, stop_stack_monitor, validate_active_heaps,
                      validate_tracker_heap_cycles)
@@ -459,3 +460,17 @@ class QmpDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
             await retain_failure(None, error, Path('tiles.log'), Path('firmware/nuttx.merged.bin'))
         self.assertIn('storage unavailable', error.__notes__[-1])
         self.assertEqual(error.args, ('original startup failure',))
+
+
+class AllocationWindowTests(unittest.TestCase):
+    def test_native_requests_are_accounted_and_steady_workers_must_stay_at_zero(self):
+        before = dict.fromkeys(REQUEST_FIELDS, 3)
+        after = {**before, 'Kmem': 12, 'Umem': 10, 'tracker-comms': 7, 'other': 9}
+        self.assertEqual(allocation_delta(before, after, steady=True)['tracker-comms'], 4)
+        for name in ('imu-acquire', 'gnss-acquire', 'fusion-service', 'touch', 'motion_tracker'):
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, name):
+                allocation_delta(before, {**after, name: 4}, steady=True)
+        with self.assertRaisesRegex(AssertionError, 'backward'):
+            allocation_delta(before, {**after, 'Kmem': 1})
+        with self.assertRaisesRegex(AssertionError, 'missing'):
+            allocation_delta(before, {'Kmem': 9})

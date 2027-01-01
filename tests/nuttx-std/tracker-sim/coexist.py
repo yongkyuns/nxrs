@@ -34,6 +34,10 @@ SPACED_NOTIFICATION_LOSSES = 10
 EXPORT_SAMPLES_PER_MINUTE = 6_000
 RECONNECT_TIMEOUT = 35
 HEAP_SAMPLE_COUNT = 5
+REQUEST_FIELDS = ('Kmem', 'Umem', 'imu-acquire', 'gnss-acquire', 'fusion-service',
+                  'motion_tracker', 'tracker-comms', 'wifi', 'cellular', 'touch',
+                  'BT_HCI_Tx', 'BT_Conn_Tx', 'telemetry-store', 'other')
+ALLOCATION_FREE_WORKERS = ('imu-acquire', 'gnss-acquire', 'fusion-service', 'touch', 'motion_tracker')
 HEAP_RESTARTS = 3
 COEXIST_STACK_TASKS = {
     **STACK_TASKS, 'Idle_Task': 1, 'hpwork': 1, 'lpwork': 1,
@@ -218,6 +222,32 @@ async def read_active_heap(memory):
     return check_heap_rows({'Kmem': HeapRow(*values[:7]), 'Umem': HeapRow(*values[7:])})
 
 
+async def read_published_allocation_requests(memory):
+    assert await memory.word('tracker_heap_requests_status') == 1, 'allocation positive control failed'
+    values = struct.unpack(f'<{len(REQUEST_FIELDS)}Q',
+                           await memory.read('tracker_heap_requests', len(REQUEST_FIELDS) * 8))
+    return dict(zip(REQUEST_FIELDS, values, strict=True))
+
+
+async def read_allocation_requests(memory):
+    # The existing low-priority observer publishes both native heap counters
+    # and task attribution before acknowledging the sample.
+    assert {'tracker_heap_requests', 'tracker_heap_requests_status'} <= memory.addresses.keys(), (
+        'diagnostic heap request witness is missing')
+    await read_active_heap(memory)
+    return await read_published_allocation_requests(memory)
+
+
+def allocation_delta(before, after, *, steady=False):
+    assert set(before) == set(after) == set(REQUEST_FIELDS), 'missing native allocation counts'
+    delta = {name: after[name] - before[name] for name in REQUEST_FIELDS}
+    assert all(value >= 0 for value in delta.values()), 'allocation counters moved backward'
+    if steady:
+        violating = {name: delta[name] for name in ALLOCATION_FREE_WORKERS if delta[name]}
+        assert not violating, f'native heap requests from deadline-sensitive workers: {violating}'
+    return delta
+
+
 def check_active_heap(rows):
     for name, row in check_heap_rows(rows).items():
         assert row.maxused <= HEAP_PEAK_BUDGET[name], (
@@ -331,6 +361,7 @@ class Scenario:
         self.tls_connections = set()
         self.collector_closures = []
         self.resources = {'active': {}, 'joined': {}, 'stacks': {}}
+        self.require_allocations = False
 
     async def attach(self, memory, modem_reader, modem_writer, receive_hci, tasks):
         host_reader, host_writer = await asyncio.open_connection(sock=self.ethernet)
@@ -417,6 +448,22 @@ class Scenario:
             await asyncio.gather(peer, return_exceptions=True)
             link.acknowledgements_to_drop = 0
 
+    async def allocation_sample(self, panel, label):
+        if not self.require_allocations:
+            return None
+        values = await read_allocation_requests(panel.memory)
+        self.resources.setdefault('allocations', {}).setdefault('snapshots', {})[label] = values
+        return values
+
+    def allocation_window(self, label, before, after, *, steady=False):
+        if before is None:
+            return
+        delta = allocation_delta(before, after, steady=False)
+        self.resources.setdefault('allocations', {}).setdefault('windows', {})[label] = delta
+        print(f'HEAP requests {label}: {delta}', flush=True)
+        if steady:
+            allocation_delta(before, after, steady=True)
+
     async def heap_window(self, guest, panel, label, samples=HEAP_SAMPLE_COUNT):
         window = self.resources['active'].setdefault(label, [])
         assert not window, f'duplicate heap window {label}'
@@ -427,6 +474,14 @@ class Scenario:
                                  'source progress between heap observations')
             window.append(await read_active_heap(panel.memory))
             check_active_heap(window[-1])
+            if self.require_allocations:
+                # The same guest acknowledgement already contains request counters.
+                self.resources.setdefault('allocations', {}).setdefault('snapshots', {})[
+                    f'{label}-{index}'] = await read_published_allocation_requests(panel.memory)
+        if self.require_allocations and samples > 1:
+            snapshots = self.resources['allocations']['snapshots']
+            self.allocation_window(label, snapshots[f'{label}-0'],
+                                   snapshots[f'{label}-{samples - 1}'], steady=True)
         for name in ('Kmem', 'Umem'):
             rows = [sample[name] for sample in window]
             print(f'HEAP active {label} {name}: used {min(row.used for row in rows)}–{max(row.used for row in rows)} B, '
