@@ -94,6 +94,97 @@ class StrictDeploymentTests(unittest.TestCase):
             self.assertEqual((root/'security.json').read_bytes(), original)
             self.assertEqual(run.call_count, 2)
 
+    def camera_manifest(self):
+        return {
+            'site_id': 'home', 'gateway_id': 'gateway',
+            'cameras': [
+                {'id': 'front', 'name': 'Front', 'source': 'physical', 'camera': '192.168.1.2:8443',
+                 'bootstrap_port': 18444, 'width': 320, 'height': 240},
+                {'id': 'back', 'name': 'Back', 'source': 'physical', 'camera': '192.168.1.3:8443',
+                 'bootstrap_port': 18445, 'width': 640, 'height': 480, 'detections': False},
+            ],
+        }
+
+    def test_multiple_cameras_have_independent_enrollment_and_media_routes(self):
+        public = base64.b64encode(bytes(range(32))).decode()
+        responses = [subprocess.CompletedProcess([], 0, stdout=b'private-test-key\n'),
+                     subprocess.CompletedProcess([], 0, stdout=(public+'\n').encode())]
+        with tempfile.TemporaryDirectory() as parent, patch.object(vpn.subprocess, 'run', side_effect=responses):
+            root = Path(parent)/'bundle'
+            strict_vpn.generate(root, 'camera.test', '10.77.0.1', '10.77.0.2', 'endpoint.test', public,
+                                cameras=self.camera_manifest(), recording_volume='42d890ef-5868-4f81-ab3a-fdbc08c88919')
+            control = json.loads((root/'config.json').read_text())
+            media = json.loads((root/'mediamtx.json').read_text())
+            self.assertEqual(control['viewers'][0]['camera_ids'], ['front', 'back'])
+            self.assertEqual(set(media['paths']), {'front', 'back'})
+            self.assertFalse((root/'publisher.token').exists())
+            self.assertFalse((root/'revocations.json').exists())
+            hashes = {control['viewers'][0]['token_sha256']}
+            for index, camera in enumerate(control['cameras']):
+                camera_id = camera['camera_id']
+                ingest = json.loads((root/f'ingest-{camera_id}.json').read_text())
+                token = (root/f'publisher-{camera_id}.token').read_text().strip()
+                digest = hashlib.sha256(token.encode()).hexdigest()
+                self.assertNotIn(digest, hashes)
+                hashes.add(digest)
+                publisher = control['publishers'][index]
+                self.assertEqual(publisher, dict(username=ingest['publisher_user'], camera_id=camera_id,
+                                                 token_sha256=digest))
+                self.assertEqual(camera['whep_endpoint'], f'https://camera.test:8443/{camera_id}/whep')
+                self.assertEqual(ingest['stream_path'], camera_id)
+                self.assertFalse(ingest['allow_insecure_camera_http'])
+                self.assertEqual(ingest['bootstrap']['camera_id'], camera_id)
+                self.assertEqual(ingest['bootstrap']['listen'], f'0.0.0.0:{18444+index}')
+                self.assertEqual(ingest['bootstrap']['directory'], f'/var/lib/nxrs-ingest-{camera_id}/authority')
+                self.assertEqual('detections' in ingest, index == 0)
+                self.assertTrue(media['paths'][camera_id]['record'])
+                proxy = (root/'nginx.conf').read_text()
+                self.assertIn(f'location = /{camera_id}/whep', proxy)
+                self.assertIn(f'/{camera_id}/whep/[A-Za-z0-9_-]', proxy)
+                unit = (root/f'nxrs-ingest-{camera_id}.service').read_text()
+                init = (root/f'nxrs-enroll-{camera_id}.service').read_text()
+                for text in (unit, init):
+                    self.assertIn(f'User=nxrs-ingest-{camera_id}', text)
+                    self.assertIn(f'StateDirectory=nxrs-ingest-{camera_id}', text)
+                    self.assertIn(f'/etc/nxrs-monitor/ingest-{camera_id}.json', text)
+                self.assertIn(f'/etc/nxrs-monitor/publisher-{camera_id}.token', unit)
+                self.assertIn('--require-camera-tls --check-config', unit)
+                self.assertIn('--init-bootstrap', init)
+                self.assertNotIn('--init-bootstrap', unit)
+                self.assertIn(f'Wants=nxrs-ingest-{camera_id}.service', (root/'nxrs-monitor.target').read_text())
+            self.assertNotIn('location = /reference/whep', (root/'nginx.conf').read_text())
+            self.assertEqual(json.loads((root/'deployment.json').read_text())['cameras'], ['front', 'back'])
+            for file in root.iterdir():
+                self.assertEqual(stat.S_IMODE(file.stat().st_mode), 0o600)
+
+    def test_invalid_camera_manifest_refused_before_rendering(self):
+        for update in ({'id': 'front'}, {'id': '../back'}, {'id': 'x'*20},
+                       {'bootstrap_port': 18444}, {'bootstrap_port': 8443}, {'bootstrap_port': True},
+                       {'camera': '192.168.1.2:8443'}, {'camera': '8.8.8.8:8443'},
+                       {'camera': '127.0.0.1:18444'},
+                       {'width': 319}, {'source': 'unknown'}, {'name': ''}, {'unexpected': True}):
+            manifest = self.camera_manifest()
+            manifest['cameras'][1].update(update)
+            with self.subTest(update=update), patch.object(vpn, 'generate') as base, self.assertRaises(ValueError):
+                strict_vpn.generate(Path('/unused'), 'camera.test', 'a', 'b', 'e', 'k', cameras=manifest)
+            base.assert_not_called()
+
+    def test_large_unicode_catalog_fits_the_rust_configuration_limit(self):
+        from init_reference import initialize
+        from ingest_service import camera_configurations
+        home = self.camera_manifest()
+        home['cameras'] = [
+            dict(home['cameras'][0], id=f'camera-{index}', name='📷'*128,
+                 camera=f'192.168.1.{index+1}:8443', bootstrap_port=19000+index)
+            for index in range(64)
+        ]
+        catalog, _ = camera_configurations(home)
+        with tempfile.TemporaryDirectory() as parent:
+            root = Path(parent)/'bundle'
+            path = initialize(root, 'https://camera.test:8443', catalog)
+            self.assertLessEqual(path.stat().st_size, 65536)
+            self.assertEqual(len(json.loads(path.read_text())['cameras']), 64)
+
     def test_template_drift_fails_instead_of_silently_disabling_security(self):
         with self.assertRaises(ValueError):
             strict_vpn.replace_once('no match', 'old', 'new')
