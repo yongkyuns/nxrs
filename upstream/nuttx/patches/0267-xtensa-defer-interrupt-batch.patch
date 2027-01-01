@@ -1,0 +1,47 @@
+Subject: xtensa/espressif: restore task context before dispatching remaining IRQs
+
+The interrupt decoder receives a snapshot of one interrupt level. An ISR
+can select a different task whose saved PS masks that level. Continuing
+to dispatch against the selected task's frame bypasses its interrupt
+mask and can run another ISR while it owns a critical section.
+
+End the batch when dispatch returns another register frame. The exception
+return applies the selected task's interrupt mask. Remaining hardware
+requests are still pending and will be serviced when enabled.
+
+diff --git a/arch/xtensa/src/common/espressif/esp_irq.c b/arch/xtensa/src/common/espressif/esp_irq.c
+--- a/arch/xtensa/src/common/espressif/esp_irq.c
++++ b/arch/xtensa/src/common/espressif/esp_irq.c
+@@ -528,6 +528,7 @@
+            * happens through the handler in _xt_interrupt_table.
+            */
+ 
++          uint32_t *next;
+           int irq = esp_cpuint_to_irq(bit, cpu);
+ 
+           if (irq < 0)
+@@ -563,13 +564,23 @@
+            * level context switch.
+            */
+ 
+-          regs = xtensa_irq_dispatch(irq, regs);
++          next = xtensa_irq_dispatch(irq, regs);
+ 
+           /* Clear the bit in the pending interrupt so that perhaps
+            * we can exit the look early.
+            */
+ 
+           cpuints[0] &= ~mask;
++
++          /* Return through the exception handler to restore the selected
++           * task's interrupt mask before dispatching other pending IRQs.
++           */
++
++          if (next != regs)
++            {
++              regs = next;
++              break;
++            }
+         }
+     }
+ 

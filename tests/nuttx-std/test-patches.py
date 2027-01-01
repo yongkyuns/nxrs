@@ -1104,6 +1104,38 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn("cycles=200 live_bytes=0", result.stdout)
 
+    def test_espressif_irq_batch_stops_on_context_switch(self):
+        source, upstream, _, _ = self.fixture("nuttx")
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        path = "arch/xtensa/src/common/espressif/esp_irq.c"
+        template = (ROOT / "tests/nuttx-std/esp-irq-batch.c").read_text()
+        for label, tree in (("patched", source), ("original", upstream)):
+            with self.subTest(source=label):
+                decode = function_definition(
+                    (tree / path).read_text(),
+                    "IRAM_ATTR uint32_t *xtensa_int_decode(",
+                )
+                program = self.base / f"esp-irq-batch-{label}.c"
+                binary = program.with_suffix("")
+                program.write_text(template.replace("/* FUNCTION */", decode))
+                compiled = subprocess.run(
+                    ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                     "-fsanitize=undefined", "-fno-sanitize-recover=all",
+                     str(program), "-o", str(binary)],
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                result = subprocess.run(
+                    [str(binary)], capture_output=True, text=True, timeout=10,
+                )
+                if label == "original":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("interrupt dispatched before selected context restored",
+                                  result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_esp32s3_wireless_irq_owner(self):
         source, _, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)
