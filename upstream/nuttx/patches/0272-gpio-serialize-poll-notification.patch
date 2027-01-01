@@ -1,0 +1,38 @@
+Subject: [PATCH] gpio: serialize ISR poll notification with waiter teardown
+
+GPIO poll setup and removal use the critical section, but the interrupt
+handler used the pollfd outside that section. On SMP, a waiter could
+return and release its pollfd while another CPU was notifying it.
+
+Keep the edge publication and bounded notification under the same
+IRQ-safe lock as setup and removal, even without edge timestamps.
+
+--- a/drivers/ioexpander/gpio.c
++++ b/drivers/ioexpander/gpio.c
+@@ -527,22 +527,21 @@ static int gpio_handler(FAR struct gpio_dev_s *dev, uint8_t pin)
+ #if CONFIG_DEV_GPIO_NSIGNALS > 0
+   int i;
+ #endif
++  irqstate_t flags;
+ 
+   DEBUGASSERT(dev != NULL);
+ 
++  flags = enter_critical_section();
+ #ifdef CONFIG_DEV_GPIO_EDGE_TIMESTAMP
+-  irqstate_t flags = enter_critical_section();
+   clock_systime_timespec(&dev->int_time);
+-  dev->int_count++;
+-  leave_critical_section(flags);
+-#else
+-  dev->int_count++;
+ #endif
++  dev->int_count++;
+ 
+ #if CONFIG_DEV_GPIO_NPOLLWAITERS > 0
+   poll_notify(dev->fds, CONFIG_DEV_GPIO_NPOLLWAITERS, POLLIN);
+ #endif
++  leave_critical_section(flags);
+ 
+ #if CONFIG_DEV_GPIO_NSIGNALS > 0
+   for (i = 0; i < CONFIG_DEV_GPIO_NSIGNALS; i++)
+     {
