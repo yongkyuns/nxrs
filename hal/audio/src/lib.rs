@@ -1,4 +1,16 @@
-//! Exclusive microphone capture as fixed-size blocks of mono PCM16.
+//! Capture microphone audio in fixed-size blocks of mono PCM16.
+//!
+//! The sample rate is [`SAMPLE_RATE_HZ`] and each block contains
+//! [`SAMPLES_PER_BLOCK`] samples. Open a named [`Device`] for one of three
+//! delivery patterns:
+//!
+//! - [`Capture`] fills a caller-owned block synchronously with a deadline.
+//! - [`Stream`] retains the latest complete block. Slow readers may skip blocks.
+//! - [`OrderedStream`] stops and retains a fault if a complete block cannot
+//!   be delivered in sequence.
+//!
+//! Capture is exclusive. Stop and retire the session before reopening;
+//! a timeout can retain the native device and its buffers.
 #![deny(unsafe_code)]
 
 use std::time::Instant;
@@ -6,22 +18,32 @@ use std::time::Instant;
 /// Clock used by ordered block timestamps.
 pub use acquisition::monotonic_us;
 
+/// Nominal PCM sampling rate in samples per second.
 pub const SAMPLE_RATE_HZ: u32 = 16_000;
+/// Number of mono samples captured in each complete block.
 pub const SAMPLES_PER_BLOCK: usize = 320;
 
+/// Failures of microphone acquisition or retirement.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeviceError {
+    /// The requested capture capability is not configured or supported.
     Unsupported,
+    /// Another capture session owns the microphone.
     Busy,
+    /// Native audio I/O or resource cleanup failed.
     Io,
+    /// Capture or retirement could not complete within its deadline.
     Timeout,
+    /// The device returned invalid audio data or metadata.
     InvalidData,
+    /// The capture session has been closed.
     Closed,
 }
 
 /// The permanent identity of the configured microphone. Names and aliases
 /// share this object; obtaining a reference does not start capture.
 pub trait Device: ownership::Sealed + Sync {
+    /// Return the canonical profile-selected microphone ID.
     fn id(&self) -> &'static str;
 
     /// Acquire capture through the same owner as [`open`] and [`stream`].
@@ -44,6 +66,7 @@ pub trait Device: ownership::Sealed + Sync {
     ) -> Result<impl OrderedStream, DeviceError>;
 }
 
+/// Metadata for one complete PCM block.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Frame {
     /// Offset in samples from the beginning of this capture session.
@@ -52,6 +75,7 @@ pub struct Frame {
     pub observed_at: Instant,
 }
 
+/// Exclusive synchronous microphone capture.
 pub trait Capture {
     /// Fill one complete block. Only a successful return provides valid samples.
     fn read(
@@ -67,11 +91,15 @@ pub trait Capture {
     fn stop(&mut self, until: Instant) -> Result<(), DeviceError>;
 }
 
+/// One complete owned PCM block and its observation metadata.
 pub struct Block {
+    /// Observation and source sample offset for this block.
     pub frame: Frame,
+    /// Signed mono PCM16 samples in capture order.
     pub samples: [i16; SAMPLES_PER_BLOCK],
 }
 
+/// Exclusive latest-value audio capture with an acquisition worker.
 pub trait Stream {
     /// Take the latest complete block without waiting. Slow readers may skip
     /// blocks. Sample offsets identify gaps, and a terminal error is sticky.
@@ -90,25 +118,37 @@ pub struct OrderedBlock {
     /// Completion observation on the shared monotonic acquisition clock.
     /// Includes native buffering, copy and requeue time.
     pub timestamp_us: u64,
+    /// Signed mono PCM16 samples in capture order.
     pub samples: [i16; SAMPLES_PER_BLOCK],
 }
 
+/// Reason ordered audio capture can no longer deliver consecutive samples.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OrderedFault {
     /// No complete block was supplied by the source. The extent of loss is unknown.
     Capture {
+        /// First source sample offset that could not be delivered.
         next_sample: u64,
+        /// Audio capture error explaining interruption.
         error: DeviceError,
     },
     /// The source did not produce the next contiguous block.
-    Discontinuity { expected: u64, actual: u64 },
+    Discontinuity {
+        /// Expected first sample offset of the next block.
+        expected: u64,
+        /// Observed first sample offset of the next block.
+        actual: u64,
+    },
     /// The destination rejected this block. Nothing after it is admitted.
     Delivery {
+        /// First sample offset of the rejected block.
         first_sample: u64,
+        /// Consumer rejection reason.
         error: messaging::DeliveryError,
     },
 }
 
+/// One borrowed ordered PCM block or terminal acquisition failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Event<'a> {
     /// Valid for this callback only. Copy into the destination's bounded
@@ -118,12 +158,17 @@ pub enum Event<'a> {
     Failed(OrderedFault),
 }
 
+/// Failure reported when joining or stopping ordered capture.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OrderedError {
+    /// Capture ended with a retained source or delivery fault.
     Interrupted {
+        /// Original ordered capture fault.
         fault: OrderedFault,
+        /// Additional retirement error, if cleanup also failed.
         retirement: Option<DeviceError>,
     },
+    /// Retirement itself failed without a retained capture fault.
     Retirement(DeviceError),
     /// The worker has not joined within the retirement wait budget.
     Pending,
@@ -138,6 +183,7 @@ pub trait OrderedStream {
     /// Request cancellation and wake the source. A complete in-flight read
     /// may still be offered; keep the endpoint live until joining.
     fn request_stop(&mut self);
+    /// Return whether the capture worker has finished.
     fn is_finished(&self) -> bool;
 
     /// After cancellation or terminal delivery, wait at most 500 ms. Pending
@@ -145,6 +191,7 @@ pub trait OrderedStream {
     /// retained for subsequent calls.
     fn join(&mut self) -> Result<(), OrderedError>;
 
+    /// Request cancellation and join ordered capture, preserving retained failure.
     fn stop(&mut self) -> Result<(), OrderedError> {
         self.request_stop();
         self.join()

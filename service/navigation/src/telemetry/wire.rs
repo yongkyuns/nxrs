@@ -8,7 +8,9 @@ use text::{FixedDecimal, Text};
 /// One retained wire frame. JSON snapshots and negotiated binary messages use
 /// the same publisher slot, preserving byte identity across partial writes.
 pub enum Frame<const N: usize> {
+    /// Bounded UTF-8 text-encoded telemetry.
     Text(Text<N>),
+    /// Bounded binary-encoded telemetry.
     Binary(arrayvec::ArrayVec<u8, N>),
 }
 
@@ -263,6 +265,7 @@ fn encode(
 /// means unavailable; all remaining bytes in that frame are zero.
 pub const POSITION_FRAME_BYTES: usize = 29;
 
+/// Encode one compact position advertisement, including unavailable position.
 pub fn binary_position_frame(position: Option<Position>) -> [u8; POSITION_FRAME_BYTES] {
     let mut frame = [0; POSITION_FRAME_BYTES];
     frame[0] = 0xa7;
@@ -304,8 +307,10 @@ fn build(
     Ok(frame)
 }
 
+/// Maximum encoded cellular snapshot length in bytes.
 pub const CELLULAR_FRAME_BYTES: usize = 288;
 
+/// Encode the compact textual snapshot for cellular delivery.
 pub fn cellular_frame(snapshot: &Snapshot) -> io::Result<Text<CELLULAR_FRAME_BYTES>> {
     let [first, second] = snapshot.imu.each_ref().map(reading_status);
     let utc = match snapshot.gnss {
@@ -330,6 +335,7 @@ pub fn cellular_frame(snapshot: &Snapshot) -> io::Result<Text<CELLULAR_FRAME_BYT
     Ok(frame)
 }
 
+/// Encode the textual dashboard snapshot into bounded storage.
 pub fn frame(snapshot: &Snapshot) -> io::Result<Text<768>> {
     build(
         snapshot,
@@ -342,6 +348,7 @@ pub fn frame(snapshot: &Snapshot) -> io::Result<Text<768>> {
     )
 }
 
+/// Encode a BLE dashboard snapshot with an optional map tile request.
 pub fn ble_frame(snapshot: &Snapshot, tile: Option<Key>) -> io::Result<Text<768>> {
     build(
         snapshot,
@@ -375,6 +382,7 @@ pub(crate) fn ble_frame_with_position(
     )
 }
 
+/// Encode a dashboard snapshot with raw sensor scale information for export negotiation.
 pub fn export_frame(
     snapshot: &Snapshot,
     scales: [Option<[u32; 2]>; 2],
@@ -391,6 +399,7 @@ pub fn export_frame(
     )
 }
 
+/// Write and flush one encoded dashboard snapshot to the supplied byte stream.
 pub fn write_usb(output: &mut impl io::Write, snapshot: &Snapshot) -> io::Result<()> {
     output.write_all(frame(snapshot)?.bytes())?;
     output.flush()

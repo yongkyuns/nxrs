@@ -18,51 +18,83 @@ const SEQUENCE_PREFIX: &[u8] = b"\r\nX-Sequence: ";
 const CAPTURE_PREFIX: &[u8] = b"\r\nX-Capture-Ms: ";
 const PART_END: &[u8] = b"\r\n\r\n";
 const PART_TAIL: &[u8] = b"\r\n";
+/// Maximum accepted metadata payload bytes for one multipart response.
 pub const MAX_METADATA_BYTES: usize = 4096;
 pub(crate) const HEADER_CAPACITY: usize = MAX_METADATA_BYTES + 384;
+/// Borrowed versioned metadata associated with an offered media frame.
 #[derive(Clone, Copy)]
 pub struct Metadata<'a> {
+    /// Metadata revision identifying its publication.
     pub revision: u64,
+    /// MIME content type of metadata.
     pub content_type: &'static str,
+    /// Metadata bytes to transmit.
     pub bytes: &'a [u8],
 }
 
+/// Cumulative counters for one multipart session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SessionStats {
+    /// Number of accepted frame offers.
     pub accepted: u64,
+    /// Number of frames completely written to the transport.
     pub completed: u64,
+    /// Offers rejected because output was busy.
     pub busy: u64,
+    /// Number of skipped frames.
     pub skipped: u64,
+    /// Bytes accepted by the transport writer.
     pub bytes_written: u64,
+    /// Number of session failures.
     pub failures: u64,
 }
 
+/// Reason a proposed media part failed validation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RejectReason {
+    /// The offered image is not JPEG.
     NotJpeg,
+    /// The frame dimensions are invalid.
     InvalidDimensions,
+    /// Payload length differs from the declared length.
     LengthMismatch,
+    /// The payload exceeds the configured storage capacity.
     TooLarge,
+    /// JPEG marker validation failed.
     InvalidMarkers,
+    /// The supplied metadata is invalid or exceeds its size limit.
     InvalidMetadata,
+    /// The supplied audio block is invalid.
     InvalidAudio,
 }
 
+/// Outcome of offering a frame to the multipart writer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OfferResult {
+    /// The frame was admitted into the bounded multipart output buffer.
     Accepted,
+    /// The writer retains output and cannot accept another frame.
     Busy,
+    /// The part failed validation for the specified reason.
     Rejected(RejectReason),
+    /// The session is closed.
     Closed,
 }
 
+/// Terminal error of the multipart response writer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionError {
+    /// The session has already closed.
     Closed,
+    /// The response or frame was not completely sent before its deadline.
     DeadlineExpired,
+    /// The supplied owner clock moved backwards.
     ClockWentBackwards,
+    /// The writer accepted zero bytes during a pending write.
     WriteZero,
+    /// The transport returned a fatal write error.
     Write(io::ErrorKind),
+    /// The writer reported a count greater than the supplied bytes.
     InvalidWriteCount,
 }
 
@@ -74,10 +106,14 @@ impl fmt::Display for SessionError {
 
 impl std::error::Error for SessionError {}
 
+/// Progress of one bounded multipart write poll.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PollProgress {
+    /// Number of transport write calls made by this poll.
     pub calls: u8,
+    /// Bytes accepted by the transport writer during the poll.
     pub bytes: usize,
+    /// Whether the response is ready to admit another part.
     pub ready: bool,
 }
 
@@ -149,6 +185,7 @@ impl<W: Write, B: AsRef<[u8]> + AsMut<[u8]>> MjpegSession<W, B> {
         }
     }
 
+    /// Return the current session counters.
     pub fn stats(&self) -> SessionStats {
         self.stats
     }
@@ -159,6 +196,8 @@ impl<W: Write, B: AsRef<[u8]> + AsMut<[u8]>> MjpegSession<W, B> {
     pub fn offer(&mut self, frame: Frame<'_>, now_ms: u64) -> OfferResult {
         self.offer_with_metadata(frame, now_ms, None)
     }
+    /// Offer a frame and optional metadata for bounded admission; a busy session retains its
+    /// current output.
     pub fn offer_with_metadata(
         &mut self,
         frame: Frame<'_>,
@@ -360,6 +399,7 @@ impl<W: Write, B: AsRef<[u8]> + AsMut<[u8]>> MjpegSession<W, B> {
         Ok(progress)
     }
 
+    /// Consume the session and return the writer, buffer, and retained statistics.
     pub fn into_parts(self) -> (W, B, SessionStats) {
         (self.writer, self.buffer, self.stats)
     }

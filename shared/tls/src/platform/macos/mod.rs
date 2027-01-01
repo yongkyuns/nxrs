@@ -14,6 +14,7 @@ impl Entropy for Source {
         }
     }
 }
+/// Open the macOS TLS identity with its native entropy source.
 pub fn open() -> Result<crate::Identity, crate::Error> {
     crate::Identity::generate(Source)
 }

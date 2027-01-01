@@ -1,4 +1,10 @@
 //! LSM6DSO register and tagged FIFO driver. OS and HAL policy live elsewhere.
+//!
+//! Construct [`Lsm6dso`] over embedded-hal I²C or [`Lsm6dsoSpi`] over
+//! SPI. The typed [`Config`] selects sampling rates and measurement ranges.
+//! Use the shared `peripheral::imu::Imu` contract to drain available paired
+//! measurements. The driver decodes tagged FIFO records synchronously;
+//! the caller owns readiness, acquisition timing, and delivery.
 #![forbid(unsafe_code)]
 
 mod imu;
@@ -25,21 +31,31 @@ const FIFO_WATERMARK_WORDS: u16 = 4;
 // The part has 3 KiB of ordinary FIFO storage; each uncompressed word is 7 bytes.
 const FIFO_CAPACITY_WORDS: usize = 3072 / 7;
 
+/// Failures of sensor configuration or FIFO acquisition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// Register transport failed.
     Bus,
+    /// Configuration or sensor data is invalid.
     InvalidData,
+    /// The sensor failed to become ready within its initialization limit.
     Timeout,
+    /// The FIFO overflowed or continuity was lost.
     Overflow,
 }
 
 /// Exact paired sensor output rates supported by this driver's FIFO setup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rate {
+    /// 12.5 Hz nominal sampling.
     Hz12_5,
+    /// 26 Hz nominal sampling.
     Hz26,
+    /// 52 Hz nominal sampling.
     Hz52,
+    /// 104 Hz nominal sampling.
     Hz104,
+    /// 208 Hz nominal sampling.
     Hz208,
 }
 
@@ -53,6 +69,7 @@ impl Rate {
         Self::Hz208,
     ];
 
+    /// Return the nominal output data rate in millihertz.
     pub const fn milli_hz(self) -> u32 {
         match self {
             Self::Hz12_5 => 12_500,
@@ -85,11 +102,16 @@ impl Rate {
     }
 }
 
+/// Accelerometer full-scale settings in standard gravity units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccelRange {
+    /// ±2 g.
     G2,
+    /// ±4 g.
     G4,
+    /// ±8 g.
     G8,
+    /// ±16 g.
     G16,
 }
 
@@ -125,12 +147,18 @@ impl AccelRange {
     }
 }
 
+/// Gyroscope full-scale settings in degrees per second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GyroRange {
+    /// ±125 degrees per second.
     Dps125,
+    /// ±250 degrees per second.
     Dps250,
+    /// ±500 degrees per second.
     Dps500,
+    /// ±1,000 degrees per second.
     Dps1000,
+    /// ±2,000 degrees per second.
     Dps2000,
 }
 
@@ -169,10 +197,14 @@ impl GyroRange {
     }
 }
 
+/// Paired sampling settings and FIFO delivery requirements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
+    /// Paired accelerometer and gyroscope output data rate.
     pub rate: Rate,
+    /// Accelerometer full-scale range.
     pub accel_range: AccelRange,
+    /// Gyroscope full-scale range.
     pub gyro_range: GyroRange,
 }
 
@@ -189,7 +221,9 @@ impl Default for Config {
 /// A normalized simultaneous accel/gyro observation. Timing and sequence are consumer-owned.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sample {
+    /// Sensor-axis acceleration in metres per second squared.
     pub accel_mps2: [f32; 3],
+    /// Sensor-axis angular velocity in radians per second.
     pub gyro_rps: [f32; 3],
     /// The two-bit FIFO time-slot counter shared by the source records.
     pub slot: u8,
@@ -198,9 +232,29 @@ pub struct Sample {
 /// Decoded individual tagged FIFO word. Unconfigured and control tags are retained explicitly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FifoRecord {
-    Gyroscope { slot: u8, xyz: [i16; 3] },
-    Accelerometer { slot: u8, xyz: [i16; 3] },
-    Other { tag: u8, slot: u8, xyz: [i16; 3] },
+    /// Tagged gyroscope record.
+    Gyroscope {
+        /// FIFO tag counter identifying the sample slot.
+        slot: u8,
+        /// Raw signed gyroscope axis counts.
+        xyz: [i16; 3],
+    },
+    /// Tagged accelerometer record.
+    Accelerometer {
+        /// FIFO tag counter identifying the sample slot.
+        slot: u8,
+        /// Raw signed accelerometer axis counts.
+        xyz: [i16; 3],
+    },
+    /// A record carrying another FIFO tag.
+    Other {
+        /// Raw sensor tag code.
+        tag: u8,
+        /// FIFO tag counter identifying the sample slot.
+        slot: u8,
+        /// Raw three-word record payload.
+        xyz: [i16; 3],
+    },
 }
 
 /// Decode one seven-byte FIFO word and reject a bad even-parity tag.
@@ -227,9 +281,12 @@ pub fn parse_fifo_record(bytes: [u8; 7]) -> Result<FifoRecord, Error> {
     }
 }
 
+/// LSM6DSO device using an I²C register transport.
 pub type Lsm6dso<B> = Device<I2cBus<B>>;
+/// LSM6DSO device using an SPI register transport.
 pub type Lsm6dsoSpi<S> = Device<SpiBus<S>>;
 
+/// Configured LSM6DSO retaining its transport and FIFO assembly state.
 pub struct Device<T> {
     io: T,
     config: Config,
@@ -239,10 +296,12 @@ pub struct Device<T> {
 }
 
 impl<B: I2c> Lsm6dso<B> {
+    /// Initialize the I²C device using the default sensor settings.
     pub fn open<D: DelayNs>(bus: B, address: u8, delay: D) -> Result<Self, Error> {
         Self::open_configured(bus, address, delay, Config::default())
     }
 
+    /// Initialize the I²C device at the supplied address with the requested settings.
     pub fn open_configured<D: DelayNs>(
         bus: B,
         address: u8,
@@ -253,11 +312,13 @@ impl<B: I2c> Lsm6dso<B> {
     }
 }
 impl<S: SpiDevice> Lsm6dsoSpi<S> {
+    /// Initialize the selected SPI device with the requested settings.
     pub fn open_spi(device: S, delay: impl DelayNs, config: Config) -> Result<Self, Error> {
         Self::from_interface(SpiBus::new(device), delay, config)
     }
 }
 impl<T: Registers> Device<T> {
+    /// Initialize the sensor through a register interface and hardware delay provider.
     pub fn from_interface(
         mut io: T,
         mut delay: impl DelayNs,
@@ -356,10 +417,12 @@ impl<T: Registers> Device<T> {
         Ok(())
     }
 
+    /// Return the currently applied sensor configuration.
     pub const fn config(&self) -> Config {
         self.config
     }
 
+    /// Stop sampling and disable the configured FIFO interrupt.
     pub fn stop(&mut self) -> Result<(), Error> {
         let mut first_error = None;
         let reference_state = self.reference_state;

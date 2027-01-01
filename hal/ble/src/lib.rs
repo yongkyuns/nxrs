@@ -1,4 +1,11 @@
-//! BLE contracts and OS-selected acquisition.
+//! Scan for Bluetooth Low Energy (BLE) peers or use the remote GATT interfaces.
+//!
+//! [`open`] acquires a selected provider with a task-context event sink.
+//! Drive the returned [`Controller`] with events and monotonic deadlines.
+//! The controller tracks one native operation at a time; a caller timeout
+//! does not release a still-active native operation. The provider owns
+//! native resource retirement. The `peripheral` feature adds local GATT
+//! server and connection interfaces.
 #![cfg_attr(target_os = "none", no_std)]
 #![deny(unsafe_code)]
 

@@ -1,41 +1,52 @@
 # Rust API reference
 
-Use this catalog to find the NXRS library that owns an operation. Open its
-Rustdoc for signatures, error and lifecycle contracts, implementations, and
-source. If you’re deciding which interface to use, start with
-[Interfaces and APIs](guide/overview.md#interfaces-and-apis-choose-the-rust-boundary).
+Find the NXRS library that provides the operation you need. Open its Rustdoc
+for types, functions, error and lifecycle contracts, examples, and source.
+
+Applications typically use [Device selection](#api-group-devices),
+[Capability APIs](#api-group-capabilities), and
+[Reusable services](#api-group-services). Hardware developers can also use
+[Chip protocols](#api-group-drivers) and
+[Hardware resource adapters](#api-group-resources). This reference is generated
+on a host; actual device availability follows the [product profile](guide/profiles.md).
 
 ## Find an API
 
-Use the site’s header search for guides and library names. To find a symbol
-such as `Led` or `Reconnector`, open a library below and search in Rustdoc.
-
-Declare the dependency using its Cargo package name. For example, the
-`led` crate exposes `led::Led` in Rust. Packages with hyphens use
-underscores in their Rust library names, such as `media-recording`
-(`media_recording`). The catalog shows both names when they differ.
+Search the website for a library name. Inside Rustdoc, press `/` and enter
+a symbol such as `led::Led` or `connectivity::Session`. Declare dependencies
+using their Cargo package names, shown alongside the Rust library names.
 
 <!-- api-catalog -->
 
 ## Coverage and features
 
-These pages document the website's source revision using the pinned Rust toolchain on a host, with capability bindings unselected. Product profiles supply actual hardware bindings and device instances; acquisition still reports resource availability and initialization errors. See [Profiles and overlays](guide/profiles.md) and [Testing and debugging](guide/testing.md) for target configuration and qualification.
+The public API build rejects undocumented items and broken Rustdoc links.
+This reference uses the pinned Rust toolchain on a host with capability
+bindings unselected. Product profiles supply native hardware bindings and
+named device instances. Use the profile and the component's target tests to
+determine hardware availability, timing, and resource limits.
 
-This reference retains Cargo default features, including messaging channels.
-The catalog lists any additional features selected for each library from the
-Rustdoc build record. Check the package’s own feature requirements before
-using a feature-gated API in your application.
-
-The named devices available through `device` follow the selected product profile. Capability `construction` modules serve device catalogues and qualification; applications use the catalogue's device accessors and the capability APIs. Detector model features and diagnostic probes are not enabled in this view. Private provider and build-tooling interfaces are outside the public catalog.
+The build keeps Cargo default features and selects the additional documented
+software features shown in the catalog. Device catalogue accessors vary by
+profile. Construction modules serve device catalogues and qualification;
+applications use named devices and portable capability APIs. Detector model
+features and optional diagnostic probes are excluded.
 
 ## NuttX resource interfaces
 
-The following resource types are compiled specifically for NuttX. Read their contracts and implementation alongside [NuttX device access](../docs/nuttx-device-access.md):
+Native NuttX resource types are available when building on NuttX. Read their
+contracts alongside [NuttX device access](../docs/nuttx-device-access.md):
 
-| Resource type | Contract and source |
+| Resource | Native implementation |
 | --- | --- |
-| `i2c::Bus` | [I²C adapter](../driver/i2c/README.md) · [bus implementation](../driver/i2c/src/platform/nuttx/bus.rs) |
-| `spi::Device` | [SPI adapter](../driver/spi/README.md) · [device implementation](../driver/spi/src/platform/nuttx/device.rs) |
-| `gpio::Interrupt` | [GPIO adapter](../driver/gpio/README.md) · [interrupt implementation](../driver/gpio/src/platform/nuttx/interrupt.rs) |
+| `i2c::Bus` | [I²C adapter](../driver/i2c/README.md) · [Bus](../driver/i2c/src/platform/nuttx/bus.rs) |
+| `spi::Device` | [SPI adapter](../driver/spi/README.md) · [Device](../driver/spi/src/platform/nuttx/device.rs) |
+| `gpio::Interrupt` | [GPIO adapter](../driver/gpio/README.md) · [Interrupt](../driver/gpio/src/platform/nuttx/interrupt.rs) |
+| `adc::Adc` | [ADC device access](../driver/adc/src/platform/nuttx/mod.rs) |
+| `pwm::Output` | [PWM device access](../driver/pwm/src/platform/nuttx/mod.rs) |
 
-[Drivers and HALs](guide/hardware.md) explains when to use these resource adapters, a chip protocol, or a capability. Their presence in source does not establish physical-device qualification; use the owning component's target tests and hardware evidence.
+For practical tasks, see [Getting started](guide/getting-started.md),
+[Drivers and HALs](guide/hardware.md), or [Services](guide/services.md).
+[Testing and debugging](guide/testing.md) covers target qualification.
+[Interfaces and APIs](guide/overview.md#interfaces-and-apis-choose-the-rust-boundary)
+explains how the layers fit together.

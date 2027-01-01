@@ -10,6 +10,7 @@ cfg_if::cfg_if! {
         pub mod simulation;
         pub use simulation as selected;
     } else {
+        /// Unbound provider for profiles without a selected hardware capability.
         pub mod unbound;
         pub use unbound as selected;
     }

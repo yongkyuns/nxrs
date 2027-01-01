@@ -5,6 +5,7 @@
 
 use crate::SAMPLES_PER_BLOCK;
 
+/// Encoded bytes for one 320-sample ADPCM block, including its header.
 pub const BLOCK_BYTES: usize = 4 + (SAMPLES_PER_BLOCK - 1).div_ceil(2);
 
 const STEPS: [i32; 89] = [
@@ -16,9 +17,12 @@ const STEPS: [i32; 89] = [
 ];
 const INDEX_CHANGE: [i32; 8] = [-1, -1, -1, -1, 2, 4, 6, 8];
 
+/// The encoded block cannot be decoded safely.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DecodeError {
+    /// The step index is out of range or the reserved header byte is nonzero.
     InvalidHeader,
+    /// The unused final nibble does not contain the required padding.
     InvalidPadding,
 }
 

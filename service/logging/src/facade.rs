@@ -28,6 +28,7 @@ impl Line {
         line
     }
 
+    /// Borrow the complete UTF-8 log line as bytes.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes[..self.len]
     }

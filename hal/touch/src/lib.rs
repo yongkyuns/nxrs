@@ -1,30 +1,43 @@
 //! Single-contact touch events in display coordinates.
 #![deny(unsafe_code)]
 
+/// Logical point on the display surface.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Point {
+    /// Horizontal coordinate in pixels.
     pub x: u16,
+    /// Vertical coordinate in pixels.
     pub y: u16,
 }
 
+/// Single-contact touch state transition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Event {
+    /// A new contact at the given display point.
     Pressed(Point),
+    /// The active contact moved to the given display point.
     Moved(Point),
+    /// The active contact was released.
     Released,
 }
 
+/// Touch acquisition or report validation failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
+    /// The requested device or operation is unsupported by the selected profile.
     Unsupported,
+    /// The resource is already acquired or an incompatible operation is active.
     Busy,
+    /// Native device access or cleanup failed.
     Io,
+    /// The device returned an invalid touch report.
     InvalidReport,
 }
 
 /// The permanent identity of the configured touchscreen. Names and aliases
 /// share this object; obtaining a reference does not start acquisition.
 pub trait Device: ownership::Sealed + Sync {
+    /// Return the canonical profile device ID.
     fn id(&self) -> &'static str;
 
     /// Acquire touch events through the same owner as [`open`]. The sink runs
@@ -40,8 +53,11 @@ pub trait Device: ownership::Sealed + Sync {
 /// A running acquisition. Drop requests stop; [`Session::join`] waits for sink
 /// and descriptor cleanup before the touchscreen can be acquired again.
 pub trait Session {
+    /// Return whether the acquisition worker has finished.
     fn is_finished(&self) -> bool;
+    /// Request cancellation and wake acquisition.
     fn request_stop(&mut self) -> Result<(), Error>;
+    /// Request stop and join the worker, returning its retained failure.
     fn join(&mut self) -> Result<(), Error>;
 }
 

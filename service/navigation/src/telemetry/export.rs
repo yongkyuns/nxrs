@@ -21,7 +21,9 @@ use std::sync::{
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
+/// Magic bytes identifying a binary sensor-export request.
 pub const REQUEST_PREFIX: &[u8; 4] = b"NXRS";
+/// Complete request length including the protocol version byte.
 pub const REQUEST_LEN: usize = REQUEST_PREFIX.len() + 1;
 const BATCH: usize = 16;
 const RECORD_HEADER: usize = 13;
@@ -45,6 +47,7 @@ const UTC_UNAVAILABLE: i64 = i64::MIN;
 const DELTA: u8 = 0x80;
 const COUNTS: u8 = 0x40;
 const NO_UTC: u8 = 0x20;
+/// Maximum encoded sensor-export batch size in bytes.
 pub const MAX_BYTES: usize = 4 + 8 + BATCH * IMU_BYTES;
 
 /// Admission and retained-storage choices supplied by the application.
@@ -55,24 +58,37 @@ pub const MAX_BYTES: usize = 4 + 8 + BATCH * IMU_BYTES;
 /// these declarations do not impose per-sample rate limits or disable a lane.
 /// Actual traffic exceeding the fixed pool still terminates export on overflow.
 pub struct CaptureConfig {
+    /// Optional per-IMU acceleration and gyro scale factors represented as `f32` bit patterns.
     pub scales: [Option<[u32; 2]>; 2],
+    /// Configured IMU rates in millihertz, absent for unconfigured lanes.
     pub imu_rates_millihz: [Option<u32>; 2],
+    /// Whether each IMU also emits die-temperature records.
     pub temperature_sources: [bool; 2],
+    /// Configured GNSS rate in millihertz; zero reserves no GNSS traffic.
     pub gnss_rate_millihz: u32,
+    /// Whether to reserve retained full-rate export storage at startup.
     pub reserve_export: bool,
+    /// Maximum admitted storage and required stall/burst coverage.
     pub budget: CaptureBudget,
 }
 
+/// Sensor-export wire encoding selection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Version {
+    /// Legacy fixed-width sample records.
     Fixed = 1,
+    /// Compact sample batches.
     Compact = 2,
+    /// Compact batches with time mapping.
     Timed = 3,
+    /// Extended GNSS legacy format; not selected by incoming version negotiation.
     Gnss = 4,
+    /// Versioned Protobuf sensor batches.
     Protobuf = 5,
 }
 
 impl Version {
+    /// Resolve a supported version byte from a peer's export request.
     pub fn from_request(value: u8) -> Option<Self> {
         match value {
             1 => Some(Self::Fixed),
@@ -91,6 +107,7 @@ impl Version {
         matches!(self, Self::Gnss | Self::Protobuf)
     }
 
+    /// Return the default batching wait interval for this encoding.
     pub fn batch_interval(self) -> Duration {
         Duration::from_millis(if self.timed() { 75 } else { 40 })
     }
@@ -123,8 +140,11 @@ impl BatchPlan {
     }
 }
 
+/// Output of encoding one sensor-export batch.
 pub struct Batch {
+    /// Number of valid encoded bytes.
     pub len: usize,
+    /// Whether this batch marks the terminal end of capture.
     pub terminal: bool,
 }
 
@@ -169,10 +189,12 @@ pub struct CapturePublisher {
     shared: Arc<CaptureShared>,
 }
 
+/// Read-only snapshot access to shared capture settings and clock mapping.
 #[derive(Clone)]
 pub struct CaptureView(Arc<CaptureShared>);
 
 impl CaptureView {
+    /// Read the established monotonic-to-UTC clock anchor, when available.
     pub fn clock(&self) -> Option<ClockAnchor> {
         self.0.clock.get().copied()
     }
@@ -472,6 +494,7 @@ impl CapturePublisher {
         }
     }
 
+    /// Retain a sensor source failure and notify the capture owner.
     pub fn sensor_failed(&self) {
         self.shared.sensor_failed();
     }
@@ -501,6 +524,8 @@ pub struct CaptureLog {
 }
 
 impl CaptureLog {
+    /// Create a log publication owner due for its first capture attempt at the supplied
+    /// instant.
     pub fn new(now: Instant) -> Self {
         Self {
             capturing: false,
@@ -509,14 +534,17 @@ impl CaptureLog {
         }
     }
 
+    /// Reset advertisement state when switching telemetry streams.
     pub fn reset_stream(&mut self) {
         self.advertised = false;
     }
 
+    /// Return the next scheduled capture-log offer attempt.
     pub fn next_attempt(&self) -> Instant {
         self.next_batch
     }
 
+    /// Attempt to publish a bounded sensor batch into the existing telemetry log stream.
     pub fn offer<const N: usize>(
         &mut self,
         stream: &mut ::telemetry::logs::Stream<N>,
@@ -665,18 +693,22 @@ impl Capture {
         ))
     }
 
+    /// Return a read-only view of the shared capture settings and clock anchor.
     pub fn view(&self) -> CaptureView {
         CaptureView(self.shared.clone())
     }
 
+    /// Return the configured per-IMU acceleration and gyro scale factors.
     pub fn scales(&self) -> [Option<[u32; 2]>; 2] {
         self.shared.scales
     }
 
+    /// Read the established monotonic-to-UTC clock anchor, when available.
     pub fn clock(&self) -> Option<ClockAnchor> {
         self.shared.clock.get().copied()
     }
 
+    /// Register the calling thread as the capture owner to wake on publication progress.
     pub fn register_owner(&self) {
         self.shared.register_owner();
     }
@@ -687,6 +719,7 @@ impl Capture {
         self.owner.as_mut().is_some_and(pooled::Owner::take_ready)
     }
 
+    /// Whether capture has retained a sensor or admission failure.
     pub fn failed(&self) -> bool {
         self.shared.sensor_failed.load(Ordering::Acquire)
     }
@@ -735,6 +768,7 @@ impl Capture {
         }
     }
 
+    /// Close capture admission and initiate retirement. Return the peak occupied slot count for this epoch.
     pub fn finish(&mut self) -> usize {
         self.pending_gnss = None;
         let Some(owner) = &mut self.owner else {
@@ -774,6 +808,7 @@ impl Capture {
         self.retiring
     }
 
+    /// Whether retained producer storage is still awaiting retirement.
     pub fn retirement_pending(&self) -> bool {
         self.retiring
     }
@@ -873,6 +908,8 @@ impl Capture {
         })
     }
 
+    /// Encode a bounded batch into caller-owned output when sufficient data is ready or a
+    /// deadline is due.
     pub fn take(
         &mut self,
         output: &mut [u8; MAX_BYTES],

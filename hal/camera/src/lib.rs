@@ -1,7 +1,14 @@
-//! Camera contracts and configured acquisition.
+//! Acquire images from a profile-selected camera.
 //!
-//! The optional `replay` Cargo feature adds explicit file replay independently
-//! of hardware admission. `open()` never substitutes replay for a live device.
+//! Use [`open`] or a named [`Device`] to acquire a [`Camera`] and use
+//! the capture module for bounded frame history. Each frame carries a
+//! format, actual byte count, and source timestamp. Reserve image storage
+//! according to the selected [`StreamBudget`]. Native ownership remains
+//! reserved until device cleanup can safely stop DMA.
+//!
+//! The `replay` feature supplies explicit file replay independently of
+//! hardware availability. The `software-jpeg` feature adds JPEG encoding
+//! for raw frames.
 #![no_std]
 #![deny(unsafe_code)]
 
@@ -22,12 +29,16 @@ pub use api::{Camera, Capture, DeviceError, Format, Frame, FrameSelection, JpegQ
 /// Product-selected image dimensions and encoded frame storage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamBudget {
+    /// Image width in pixels.
     pub width: u16,
+    /// Image height in pixels.
     pub height: u16,
+    /// Reserved encoded JPEG capacity in bytes.
     pub jpeg_bytes: usize,
 }
 
 impl StreamBudget {
+    /// Return bytes required for one packed two-byte-per-pixel image.
     pub const fn raw_bytes(self) -> usize {
         self.width as usize * self.height as usize * 2
     }
@@ -48,6 +59,7 @@ const fn setting(value: Option<&str>, default: usize) -> usize {
     result
 }
 
+/// Frame dimensions and encoded storage selected by the product build.
 pub const STREAM_BUDGET: StreamBudget = StreamBudget {
     width: setting(option_env!("CAMERA_STREAM_WIDTH"), 320) as u16,
     height: setting(option_env!("CAMERA_STREAM_HEIGHT"), 240) as u16,
@@ -59,7 +71,9 @@ pub const STREAM_BUDGET: StreamBudget = StreamBudget {
 /// until the handle drops after safe cleanup. If drop cannot stop DMA safely,
 /// ownership and DMA buffers remain reserved until reboot.
 pub trait Device: ownership::Sealed + Sync {
+    /// Return the canonical profile device ID.
     fn id(&self) -> &'static str;
+    /// Acquire exclusive camera access until the handle is safely retired.
     fn open(&'static self) -> Result<impl Camera + 'static, DeviceError>;
 }
 

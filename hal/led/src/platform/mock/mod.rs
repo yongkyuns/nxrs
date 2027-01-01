@@ -3,18 +3,21 @@
 
 use crate::{ownership::Lease, DeviceError, Led, LedSet};
 
+/// Independent in-memory LED fixture with a selectable supported mask.
 pub struct MockLeds {
     supported: LedSet,
     state: u32,
 }
 
 impl MockLeds {
+    /// Create a fixture with the given supported indices and all outputs initially off.
     pub const fn new(supported: LedSet) -> Self {
         Self {
             supported,
             state: 0,
         }
     }
+    /// Return the current output bitmask.
     pub fn state(&self) -> u32 {
         self.state
     }
@@ -58,6 +61,7 @@ impl Led for Acquired {
     }
 }
 
+/// Acquire the configured mock LED set exclusively.
 pub fn open() -> Result<impl crate::Led + Send + 'static, crate::DeviceError> {
     Ok(Acquired {
         leds: MockLeds::default(),

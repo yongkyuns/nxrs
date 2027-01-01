@@ -1,4 +1,10 @@
 //! MAX30208 single-conversion temperature FIFO access over I²C.
+//!
+//! Construct [`Max30208`] with the strap-selected I²C address, including
+//! its paired even address reservation. Initialize and start conversion,
+//! then use [`Max30208::try_read`] when conversion is ready. The caller
+//! owns the conversion deadline and retries. Values are signed degrees
+//! Celsius. Stop the device before releasing the bus.
 #![forbid(unsafe_code)]
 
 use embedded_hal::i2c::I2c;
@@ -17,14 +23,22 @@ const TEMP_SETUP_RESERVED: u8 = 0xc0;
 const FIFO_FLUSH: u8 = 1 << 4;
 const FIFO_READ_CLEARS_STATUS: u8 = 1 << 3;
 
+/// Failures of temperature-sensor setup, conversion, or FIFO access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error<E> {
+    /// The underlying bus operation failed.
     Bus(E),
+    /// The part identity register does not match the supported sensor.
     WrongPart(u8),
+    /// The requested startup address is invalid.
     InvalidAddress,
+    /// A conversion is already pending.
     Busy,
+    /// No conversion is pending for reading.
     NotPending,
+    /// The sensor has not completed initialization or must be initialized again.
     NotReady,
+    /// The temperature FIFO overflowed or lost continuity.
     FifoLoss,
 }
 
@@ -35,6 +49,7 @@ enum State {
     Pending,
 }
 
+/// Temperature sensor retaining its I²C transport, address and conversion state.
 pub struct Max30208<I> {
     bus: I,
     startup_address: u8,

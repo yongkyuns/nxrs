@@ -6,16 +6,26 @@ pub use messaging::{DeliveryError, Rejected};
 use radio_types::BoundedBytes;
 pub use radio_types::{OperationId, RequestId, SessionId};
 
+/// Failures reported by the selected radio provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The requested operation is unsupported.
     Unsupported,
+    /// Another incompatible operation is still active.
     Busy,
+    /// The radio or provider is currently unavailable.
     Unavailable,
+    /// Required operating-system permission was denied.
     PermissionDenied,
+    /// Association was rejected because authentication failed.
     AuthenticationFailed,
+    /// The requested network or security configuration is invalid.
     InvalidConfig,
+    /// The requested operation exceeded its deadline.
     Timeout,
+    /// The provider received an unexpected or invalid protocol response.
     Protocol,
+    /// A native radio or transport operation failed.
     Io,
 }
 
@@ -24,6 +34,7 @@ pub enum Error {
 pub struct Ssid(BoundedBytes<32>);
 
 impl Ssid {
+    /// Validate and copy 1–32 SSID bytes into bounded storage.
     pub fn new(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.is_empty() {
             return Err(Error::InvalidConfig);
@@ -33,6 +44,7 @@ impl Ssid {
             .ok_or(Error::InvalidConfig)
     }
 
+    /// Borrow the original SSID bytes without UTF-8 conversion.
     pub fn as_bytes(&self) -> &[u8] {
         self.0.as_slice()
     }
@@ -45,6 +57,7 @@ pub struct Passphrase {
 }
 
 impl Passphrase {
+    /// Validate and copy 8–63 printable ASCII passphrase bytes.
     pub fn new(value: &str) -> Result<Self, Error> {
         if !(8..=63).contains(&value.len())
             || !value.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
@@ -68,19 +81,27 @@ impl fmt::Debug for Passphrase {
     }
 }
 
+/// Reported access-point security type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Security {
+    /// Network without authentication.
     Open,
+    /// WPA2 Personal authentication.
     Wpa2Personal,
+    /// Security type outside the supported open and WPA2 Personal variants.
     Other,
 }
 
+/// Credentials supplied for a station association.
 #[derive(Debug)]
 pub enum Credentials {
+    /// Join an open access point.
     Open,
+    /// Join using the supplied WPA2 Personal passphrase.
     Wpa2Personal(Passphrase),
 }
 
+/// Policy for native storage of network credentials.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CredentialStorage {
     /// Do not save network credentials or profiles. The default for `open`.
@@ -91,44 +112,65 @@ pub enum CredentialStorage {
     SystemManaged,
 }
 
+/// Radio operations supported by the selected provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capabilities {
+    /// Whether discovery scans are supported.
     pub scan: bool,
+    /// Whether the provider admits open-network association.
     pub open_network: bool,
+    /// Whether the provider admits WPA2 Personal association.
     pub wpa2_personal: bool,
     /// Native join behavior, even when joining is disabled by the chosen policy.
     pub credential_storage: CredentialStorage,
 }
 
+/// Station commands admitted by the selected provider.
 #[derive(Debug)]
 pub enum Command {
+    /// Scan for available access points.
     Scan,
+    /// Associate with the selected network.
     Connect {
+        /// SSID bytes identifying the desired network.
         ssid: Ssid,
+        /// Credentials required by the network.
         credentials: Credentials,
     },
+    /// Disconnect the station from its current network.
     Disconnect,
 }
 
+/// One command correlated with its provider session and operation ID.
 #[derive(Debug)]
 pub struct Request {
+    /// Identity of this request within the provider session.
     pub id: RequestId,
+    /// Command to submit to the provider.
     pub command: Command,
 }
 
+/// One access-point observation from a scan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AccessPoint {
+    /// SSID, or `None` for a hidden network.
     pub ssid: Option<Ssid>,
+    /// Reported network authentication scheme.
     pub security: Security,
+    /// Received signal strength in dBm, when available.
     pub rssi_dbm: Option<i16>,
 }
 
 /// Addressed means usable IP configuration was observed, not Internet access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkState {
+    /// The provider cannot currently determine link state.
     Unknown,
+    /// No station association is established.
     Disconnected,
+    /// Station associated with an access point.
     Associated,
+    /// Station associated with an assigned IP address.
     Addressed,
 }
 
@@ -139,42 +181,64 @@ pub enum LinkState {
 /// retired. Failed retains the fault but does not establish native cleanup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderStatus {
+    /// The provider is initializing.
     Starting,
+    /// The provider can admit supported commands.
     Ready,
+    /// Retirement has started.
     Stopping,
+    /// The provider has stopped and no new commands are admitted.
     Stopped,
+    /// The provider reports a terminal error.
     Failed(Error),
 }
 
+/// Successful completion of a Wi-Fi command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Completion {
     /// `truncated` also covers a bounded native source that cannot certify an
     /// exhaustive result. `reported` counts only admitted discovery items.
     Scan {
+        /// Number of scan results reported to the caller.
         reported: u32,
+        /// Whether the provider omitted scan results due to capacity or delivery limits.
         truncated: bool,
     },
+    /// Requested association completed.
     Connected,
+    /// Requested disconnection completed.
     Disconnected,
 }
 
+/// Status, association, scan result or operation completion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {
+    /// The provider's lifecycle status changed.
     Status(ProviderStatus),
+    /// The retained station link state changed.
     LinkChanged(LinkState),
+    /// One access point found during a scan.
     ScanResult {
+        /// Identity of the scan operation that produced the result.
         operation: OperationId,
+        /// Observed access-point description.
         access_point: AccessPoint,
     },
+    /// A submitted native operation completed.
     Completed {
+        /// Operation identity within the provider session.
         operation: OperationId,
+        /// Successful completion or provider-reported error.
         result: Result<Completion, Error>,
     },
 }
 
+/// Provider event carrying its acquisition session identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Event {
+    /// Session that owns the event; reject events from retired sessions.
     pub session: SessionId,
+    /// Event payload.
     pub kind: EventKind,
 }
 
@@ -192,6 +256,7 @@ pub struct Event {
 pub trait Wifi {
     /// Immutable for this object's lifetime, including stopping/failure.
     fn session(&self) -> SessionId;
+    /// Report operations supported by the provider.
     fn capabilities(&self) -> Capabilities;
     /// OS network interface owned by this provider, when available.
     fn interface_index(&self) -> Option<core::num::NonZeroU32> {
@@ -203,6 +268,8 @@ pub trait Wifi {
     fn status(&self) -> ProviderStatus;
     /// First terminal failure, retained through Stopped and worker reclamation.
     fn fault(&self) -> Option<Error>;
+    /// Try to admit the request; return the original command and typed provider error if
+    /// rejected.
     fn submit(&mut self, request: Request) -> Result<(), Rejected<Command, Error>>;
     /// Independent of ordinary admission capacity; retryable on native failure.
     /// Stops this session, not unrelated OS-managed radio users. It does not

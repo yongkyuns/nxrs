@@ -24,6 +24,7 @@
     window.addEventListener('pagehide', () => observer.disconnect());
     window.addEventListener('pageshow', observe);
   }
+  window.addEventListener('pageshow', update);
   media.addEventListener('change', update);
   window.addEventListener('storage', event => { if (event.key === 'nxrs-theme' || event.key === null) update(); });
 })();

@@ -206,9 +206,11 @@ mod timing {
 /// these solutions must not be averaged as independent observations.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FusionSnapshot {
+    /// Independent estimates indexed by primary and optional secondary IMU.
     pub estimates: [Option<NavState>; 2],
     /// Freshness at publication; `selected()` also checks expiry when read later.
     pub fresh: [bool; 2],
+    /// Index of the selected usable estimate, when available.
     pub selected_imu: Option<usize>,
     /// Includes transitions to/from no eligible estimate.
     pub selection_changes: u64,
@@ -266,8 +268,11 @@ impl FusionSnapshot {
 /// The selected, aligned position at its processed physical epoch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SelectedPosition {
+    /// Estimated solution epoch on the shared monotonic clock, in microseconds.
     pub timestamp_us: u64,
+    /// WGS84 latitude in decimal degrees.
     pub latitude_deg: f64,
+    /// WGS84 longitude in decimal degrees.
     pub longitude_deg: f64,
     /// Zero-based IMU lane selected by the navigation owner.
     pub imu_index: usize,
@@ -305,6 +310,7 @@ pub struct PositionReader {
 }
 
 impl PositionReader {
+    /// Read the selected position if it remains current, fresh, and usable.
     pub fn latest(&mut self) -> Option<SelectedPosition> {
         let publication = self.reader.read()?;
         (!self.ingress.retired.load(Ordering::Acquire)
@@ -360,6 +366,7 @@ impl Drop for Starting {
     }
 }
 
+/// Source-owned bounded fusion input for one IMU lane.
 #[derive(Clone)]
 pub struct ImuInput {
     sender: Sender<Event>,
@@ -368,17 +375,23 @@ pub struct ImuInput {
     enabled: bool,
 }
 
+/// Source-owned bounded input for shared GNSS observations.
 #[derive(Clone)]
 pub struct GnssInput {
     sender: Sender<Event>,
     ingress: Arc<Ingress>,
 }
 
+/// Admission result of one measurement into the fusion inbox.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Submit {
+    /// The measurement was admitted.
     Accepted,
+    /// The bounded inbox was full and the measurement was dropped.
     Dropped,
+    /// The receiving fusion owner was disconnected.
     Disconnected,
+    /// The corresponding estimator lane is disabled.
     Disabled,
 }
 
@@ -443,6 +456,7 @@ impl ImuInput {
 
 impl GnssInput {
     // Preserve the original rejected value without allocating.
+    /// Translate an incoming GNSS event into fusion input or retained source failure.
     #[allow(clippy::result_large_err)]
     pub fn accept(&self, event: gnss::Event) -> messaging::DeliveryResult<gnss::Event> {
         let result = match event {
@@ -489,14 +503,19 @@ fn submit(sender: &Sender<Event>, event: Event) -> Submit {
     }
 }
 
+/// Source-specific producer endpoints for the fusion owner.
 #[derive(Clone)]
 pub struct FusionInputs {
+    /// Primary IMU input.
     pub imu: ImuInput,
+    /// Secondary IMU input; disabled if no secondary estimator was configured.
     pub secondary_imu: ImuInput,
+    /// Shared GNSS input.
     pub gnss: GnssInput,
 }
 
 impl FusionInputs {
+    /// Return the IMU producer at the selected lane index, if present.
     pub fn imu(&self, index: usize) -> Option<&ImuInput> {
         [&self.imu, &self.secondary_imu]
             .get(index)
@@ -505,13 +524,18 @@ impl FusionInputs {
     }
 }
 
+/// Fusion inbox, estimator and publication settings.
 #[derive(Clone, Copy, Debug)]
 pub struct FusionConfig {
+    /// Bounded measurement and control inbox capacity.
     pub inbox_capacity: usize,
     /// Publication cadence only; every raw input still reaches the estimator.
     pub publish_every_imu: u8,
+    /// Primary estimator configuration.
     pub primary: sensor_fusion::Config,
+    /// Optional independent configuration for the secondary IMU estimator.
     pub secondary: Option<sensor_fusion::Config>,
+    /// Maximum age of a published estimate before it becomes stale.
     pub fresh_for: Duration,
 }
 
@@ -529,6 +553,7 @@ impl Default for FusionConfig {
     }
 }
 
+/// Owns the fusion input inbox, configuration and output publishers before startup.
 pub struct FusionService {
     config: FusionConfig,
     inbox: Inbox<Event>,
@@ -539,14 +564,18 @@ pub struct FusionService {
     position: Option<latest::Publisher<Option<PositionPublication>, 1>>,
 }
 
+/// Counters for fusion worker progress and continuity recovery.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FusionStats {
+    /// Number of processed input events.
     pub inputs: u64,
+    /// Number of output publications.
     pub outputs: u64,
     /// Handled overflow notices, not the number of missing physical samples.
     pub continuity_resets: u64,
 }
 
+/// Running fusion owner with output reader and explicit retirement control.
 pub struct FusionHandle {
     control: Sender<Event>,
     ingress: Arc<Ingress>,
@@ -556,10 +585,12 @@ pub struct FusionHandle {
 }
 
 impl FusionService {
+    /// Create a fusion owner and its source endpoints using default settings.
     pub fn new() -> (Self, FusionInputs) {
         Self::with_config(FusionConfig::default())
     }
 
+    /// Create a fusion owner and bounded source endpoints using the supplied settings.
     pub fn with_config(config: FusionConfig) -> (Self, FusionInputs) {
         assert!(
             config.inbox_capacity > 0,
@@ -623,6 +654,7 @@ impl FusionService {
         })
     }
 
+    /// Start the fusion worker with its reserved execution stack and return the running handle.
     pub fn start(self) -> io::Result<FusionHandle> {
         self.start_with_wake(|| {})
     }

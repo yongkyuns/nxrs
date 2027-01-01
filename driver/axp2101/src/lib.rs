@@ -1,4 +1,10 @@
 //! Read-only AXP2101 battery measurements over I²C.
+//!
+//! Create an [`Axp2101`] with an existing embedded-hal I²C bus and the
+//! board-configured address. Read its battery gauge through the shared
+//! `peripheral::battery::Gauge` contract. The transaction is synchronous.
+//! State of charge can be absent when the gauge is disabled or reports an
+//! out-of-range value. The driver does not configure charging.
 #![forbid(unsafe_code)]
 
 use embedded_hal::i2c::I2c;
@@ -11,12 +17,14 @@ const MODULE_ENABLE: u8 = 0x18;
 const GAUGE_ENABLED: u8 = 1 << 3;
 const BATTERY_PERCENT: u8 = 0xa4;
 
+/// Battery gauge backed by an AXP2101 on an owned I²C bus.
 pub struct Axp2101<I> {
     bus: I,
     address: u8,
 }
 
 impl<I> Axp2101<I> {
+    /// Create a gauge with the board-selected seven-bit address. Performs no I/O.
     pub fn new(bus: I, address: u8) -> Self {
         Self { bus, address }
     }

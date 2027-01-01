@@ -49,11 +49,15 @@ use std::sync::Arc;
 use std::thread::Thread;
 use std::vec::Vec;
 
+/// Default number of retained scalar record slots.
 pub const CAPACITY: usize = gate::CAPACITY as usize;
+/// Maximum supported number of retained scalar record slots.
 pub const MAX_CAPACITY: usize = gate::MAX_CAPACITY as usize;
 const BITMAP_WORDS: usize = MAX_CAPACITY.div_ceil(32);
+/// Number of producer lanes supported by the pool.
 pub const SOURCES: usize = 3;
 const WORDS: usize = 9;
+/// Number of 32-bit payload words in one retained scalar record.
 pub const PAYLOAD_WORDS: usize = WORDS - 1;
 
 /// Wake an existing execution owner after readiness or terminal state is kept.
@@ -70,6 +74,7 @@ pub trait Notify: Send + Sync {
         true
     }
 
+    /// Notify the existing consumer task after publishing available work.
     fn notify(&self);
 }
 
@@ -85,13 +90,28 @@ impl Notify for Thread {
 /// storage, so stop/join and endpoint teardown belong to the composition owner.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RetainedBudget {
+    /// Maximum requested heap allocation size in bytes for retained storage.
     pub max_requested_bytes: usize,
 }
 
+/// Failure to validate or allocate the bounded capture pool.
 #[derive(Debug)]
 pub enum SetupError {
-    BudgetExceeded { required: usize, maximum: usize },
-    InvalidCapacity { requested: usize, maximum: usize },
+    /// Requested storage exceeds the declared memory budget.
+    BudgetExceeded {
+        /// Required requested allocation bytes.
+        required: usize,
+        /// Maximum requested bytes permitted by the application.
+        maximum: usize,
+    },
+    /// Requested slot count is unsupported.
+    InvalidCapacity {
+        /// Requested number of retained slots.
+        requested: usize,
+        /// Maximum supported slot count.
+        maximum: usize,
+    },
+    /// Reserving pool memory failed.
     Allocation(TryReserveError),
 }
 
@@ -155,7 +175,9 @@ pub fn required_bytes_for<W: Notify>(capacity: usize) -> Option<usize> {
 /// Source identity belongs to its exclusive publisher, never the payload.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Record {
+    /// Sequence assigned by the producer within its source stream.
     pub sequence: u32,
+    /// Fixed scalar payload in producer-defined 32-bit words.
     pub words: [u32; PAYLOAD_WORDS],
 }
 
@@ -175,9 +197,12 @@ impl Record {
     }
 }
 
+/// One retrieved record identified by its producer lane.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Captured {
+    /// Producer lane index, within the admitted lane count.
     pub source: u8,
+    /// Retained producer record.
     pub record: Record,
 }
 
@@ -324,9 +349,12 @@ pub struct Owner<W: Notify = Thread> {
     _exclusive: PhantomData<Cell<()>>,
 }
 
+/// A scalar record that could not be admitted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rejected {
+    /// Reason the scalar pool rejected admission.
     pub reason: Rejection,
+    /// Original scalar record returned to the producer.
     pub record: Record,
 }
 
@@ -557,6 +585,7 @@ impl<W: Notify> Owner<W> {
         self.shared.gate.cancel();
     }
 
+    /// Read current gate status and verify quiescent terminal storage invariants.
     pub fn status(&mut self) -> Status {
         let status = self.shared.gate.status();
         if matches!(status, Status::Overflow(_) | Status::Cancelled) {
@@ -593,6 +622,7 @@ impl<W: Notify> Owner<W> {
         self.shared.gate.high_water()
     }
 
+    /// Return the gate's occupied credits and in-flight producer obligations.
     pub fn obligations(&self) -> (u32, u32) {
         self.shared.gate.obligations()
     }
@@ -710,18 +740,28 @@ impl Storage {
     }
 }
 
+/// Breakdown of the pool storage reservation at setup.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StorageReport {
+    /// Number of retained scalar slots.
     pub capacity: usize,
+    /// Bytes of requested heap payload storage.
     pub payload_heap_bytes: usize,
+    /// Bytes of requested heap queue-index storage.
     pub index_heap_bytes: usize,
+    /// Bytes reserved for slot ownership bitmap.
     pub bitmap_bytes: usize,
+    /// Bytes reserved for lane cursor state.
     pub cursor_bytes: usize,
+    /// Bytes of inline storage for pool control state.
     pub storage_inline_bytes: usize,
+    /// Total bytes requested for the reported heap storage.
     pub requested_heap_bytes: usize,
+    /// Number of allocation requests during setup.
     pub setup_allocations: usize,
 }
 
+/// Calculate the storage breakdown for the default pool capacity and wake type.
 pub fn storage_report<W: Notify>() -> StorageReport {
     StorageReport {
         capacity: CAPACITY,

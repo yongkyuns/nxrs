@@ -1,3 +1,4 @@
+/// Named battery accessors for the unbound catalogue.
 pub mod devices {
     use crate::{Device, Error, Status};
 
@@ -9,6 +10,7 @@ pub mod devices {
         }
     }
 
+    /// Return the default unavailable battery instance.
     pub fn primary_battery() -> &'static impl Device {
         &Unavailable
     }

@@ -1,4 +1,9 @@
 //! Single-channel MAX86141 optical acquisition and tagged FIFO access.
+//!
+//! Construct [`Max86141`] with a mode-0 SPI device at up to 4 MHz. Select
+//! typed [`Config`] settings and drain the tagged FIFO using the chip
+//! operations or shared `peripheral::ppg::Ppg` contract. The caller owns
+//! IRQ readiness, deadlines, and timing estimates.
 #![forbid(unsafe_code)]
 
 use embedded_hal::spi::{Operation, SpiDevice};
@@ -32,22 +37,30 @@ const SIGNAL_FAULTS: u8 = 0x2b; // ALC, LED compliance, supply range, power loss
 const FIFO_CAPACITY: u8 = 128;
 const READ: u8 = 0x80;
 
+/// Select the MAX86141 LED current output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Led {
+    /// LED1 output.
     One = 1,
+    /// LED2 output.
     Two = 2,
+    /// LED3 output.
     Three = 3,
 }
+/// Supported single-exposure optical sample rates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Rate {
+    /// Nominal 25 Hz sampling.
     Hz25 = 0,
+    /// Nominal 50 Hz sampling.
     Hz50 = 1,
 }
 impl Rate {
     // Datasheet PPG_SR table at the nominal 32768 Hz internal clock:
     // 1311 clock cycles (24.995 Hz), 655 cycles (50.027 Hz).
+    /// Return the nominal interval from the hardware divider in microseconds.
     pub const fn nominal_interval_us(self) -> u32 {
         match self {
             Self::Hz25 => 40_009,
@@ -56,20 +69,30 @@ impl Rate {
     }
 }
 
+/// Photodiode current full-scale ADC range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum AdcRange {
+    /// 4 µA full scale.
     Ua4 = 0,
+    /// 8 µA full scale.
     Ua8 = 1,
+    /// 16 µA full scale.
     Ua16 = 2,
+    /// 32 µA full scale.
     Ua32 = 3,
 }
+/// Photodiode capacitance range used for receiver bias configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PhotodiodeBias {
+    /// 0–65 pF.
     Pf0To65 = 1,
+    /// 65–130 pF.
     Pf65To130 = 5,
+    /// 130–260 pF.
     Pf130To260 = 6,
+    /// 260–520 pF.
     Pf260To520 = 7,
 }
 
@@ -78,10 +101,15 @@ pub enum PhotodiodeBias {
 /// with 117.3 µs ADC integration, internal clock and no averaging.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
+    /// Selected LED current output.
     pub led: Led,
+    /// Raw LED drive code in the configured 31 mA full-scale range.
     pub current_code: u8,
+    /// Optical exposure sampling rate.
     pub rate: Rate,
+    /// Photodiode ADC full-scale range.
     pub adc_range: AdcRange,
+    /// Receiver bias setting for the attached photodiode capacitance.
     pub photodiode_bias: PhotodiodeBias,
 }
 
@@ -89,32 +117,56 @@ pub struct Config {
 /// this driver, so the build tooling never needs a model or field order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProfileSettings {
+    /// LED output number, 1 through 3.
     pub led: u8,
+    /// Raw LED drive code in the configured 31 mA full-scale range.
     pub current_code: u8,
+    /// Nominal optical sampling rate in hertz, 25 or 50.
     pub sample_rate_hz: u8,
+    /// ADC full-scale current in microamperes, 4, 8, 16 or 32.
     pub adc_range_ua: u8,
+    /// Photodiode capacitance in picofarads.
     pub capacitance_pf: u16,
 }
 
+/// Failures of optical sensor configuration or FIFO acquisition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error<E> {
+    /// The underlying bus operation failed.
     Bus(E),
+    /// The part identity register does not match the supported sensor.
     WrongPart(u8),
+    /// The sensor is in an incompatible active or reset state.
     Busy,
+    /// The device has not reached the required state.
     NotReady,
+    /// The caller's FIFO buffer cannot hold a valid transaction.
     InvalidBuffer,
+    /// The configured registers did not match their requested values.
     ConfigMismatch,
+    /// The hardware reported a signal or supply fault; carries status bits.
     SignalFault(u8),
-    FifoLoss { overflow: u8, available: u8 },
+    /// FIFO continuity was lost.
+    FifoLoss {
+        /// Native FIFO overflow counter.
+        overflow: u8,
+        /// Number of available FIFO words at the observation.
+        available: u8,
+    },
+    /// An unsupported FIFO tag was encountered.
     InvalidTag(u8),
 }
 
+/// A decoded word from the configured optical FIFO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Word {
+    /// 19-bit optical ADC value from the first exposure.
     Optical(u32),
+    /// Opaque 19-bit hardware sample-counter tag.
     SampleCounter(u32),
 }
 
+/// Validated FIFO words borrowed from the caller's read buffer.
 pub struct Batch<'a> {
     words: &'a [[u8; 3]],
     /// FIFO items still queued at the time the read was admitted.
@@ -143,6 +195,7 @@ enum State {
     Running,
 }
 
+/// Optical sensor owning an SPI device and its acquisition configuration.
 pub struct Max86141<S> {
     spi: S,
     state: State,
@@ -268,6 +321,7 @@ impl<S: SpiDevice<u8>> Max86141<S> {
         Ok(())
     }
 
+    /// Enable sampling after successful configuration.
     pub fn start(&mut self) -> Result<(), Error<S::Error>> {
         if self.state != State::Configured {
             return Err(Error::NotReady);

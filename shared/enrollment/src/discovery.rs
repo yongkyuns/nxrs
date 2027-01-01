@@ -1,13 +1,16 @@
 //! Untrusted LAN locator hints. Only the commissioned TLS pin authenticates a peer.
 use std::net::{SocketAddr, SocketAddrV4};
 
+/// Byte size of a discovery query or reply.
 pub const SIZE: usize = 36;
+/// Encode a local discovery query containing the expected gateway certificate pin.
 pub fn query(pin: &[u8; 32]) -> [u8; SIZE] {
     let mut packet = [0; SIZE];
     packet[..4].copy_from_slice(b"NXDQ");
     packet[4..].copy_from_slice(pin);
     packet
 }
+/// Return a matching discovery reply only for a valid query addressed to the supplied pin.
 pub fn reply(packet: &[u8], pin: &[u8; 32]) -> Option<[u8; SIZE]> {
     if packet != query(pin) {
         return None;
@@ -16,6 +19,7 @@ pub fn reply(packet: &[u8], pin: &[u8; 32]) -> Option<[u8; SIZE]> {
     result[..4].copy_from_slice(b"NXDR");
     Some(result)
 }
+/// Accept a private or loopback IPv4 address with a nonzero port as a discovery candidate.
 pub fn local_peer(peer: SocketAddr) -> Option<SocketAddrV4> {
     match peer {
         SocketAddr::V4(peer)
@@ -26,6 +30,7 @@ pub fn local_peer(peer: SocketAddr) -> Option<SocketAddrV4> {
         _ => None,
     }
 }
+/// Match a discovery reply against the expected pin and port. The result is an untrusted endpoint hint.
 pub fn candidate(
     packet: &[u8],
     peer: SocketAddr,

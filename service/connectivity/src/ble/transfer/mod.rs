@@ -23,9 +23,12 @@ const HISTORY_PROGRESS_TIMEOUT: Duration = Duration::from_secs(5);
 /// Running-program identity allocated by the authenticated Pairing handshake.
 pub type Peer = NonZeroU32;
 
+/// Authenticated product-owned command delivered by the transfer protocol.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Control {
+    /// Identity of the peer that submitted the command.
     pub peer: Peer,
+    /// Command correlation ID scoped to the peer lifetime.
     pub id: u32,
     bytes: [u8; MAX_CONTROL_BYTES],
     len: u8,
@@ -38,62 +41,97 @@ impl Control {
     }
 }
 
+/// A live sensor block lost before delivery.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LiveLoss {
+    /// Authenticated connection identity of the affected peer.
     pub peer: Peer,
+    /// Source stream identifier.
     pub stream_id: u64,
+    /// Source sample offset of the expired block.
     pub first_sample: u64,
 }
 
+/// Outcome of one bounded transfer progress call.
 #[derive(Default, Debug)]
 pub struct Turn {
     /// A read, write or flush advanced. Schedule another bounded turn after
     /// product events; when false, wait for readiness or a deadline.
     pub progressed: bool,
+    /// An admitted control command for the owner, if available.
     pub control: Option<Control>,
     /// A queued live block expired before any of its bytes were admitted.
     pub expired_live: Option<LiveLoss>,
 }
 
+/// A peer request for a chunk of retained recording history.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HistoryDemand {
+    /// Authenticated peer that issued the demand.
     pub peer: Peer,
+    /// Request identifier for matching the history reply.
     pub id: u32,
+    /// Record cursor selected by the peer.
     pub cursor: Cursor,
+    /// Byte offset in the requested record.
     pub offset: u32,
 }
 
+/// Wire status when a history chunk cannot be delivered.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HistoryStatus {
+    /// The requested record has expired from retention.
     Expired = 1,
+    /// The record has not been committed.
     NotCommitted = 2,
+    /// The record has no complete commit.
     Incomplete = 3,
+    /// Record metadata or payload validation failed.
     Corrupt = 4,
+    /// The requested history cannot establish a unique record identity.
     AmbiguousIdentity = 5,
+    /// The recording source is unavailable.
     Unavailable = 6,
+    /// The requested cursor belongs to a different history.
     WrongHistory = 7,
+    /// The requested offset does not identify valid payload bytes.
     InvalidOffset = 8,
 }
 
+/// Reason a transfer item could not be admitted for sending.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OfferError {
+    /// The item belongs to a retired or replaced peer.
     StalePeer,
+    /// The bounded admission slot is occupied.
     Busy,
+    /// The item exceeds the supported payload capacity.
     TooLarge,
+    /// The supplied item violates its wire or metadata contract.
     Invalid,
+    /// The item's delivery deadline has elapsed.
     Expired,
+    /// The transfer sequence space is exhausted.
     SequenceExhausted,
+    /// The reply no longer matches the outstanding history demand.
     StaleDemand,
 }
 
+/// Terminal transfer protocol or stream error.
 #[derive(Debug)]
 pub enum Error {
+    /// Underlying byte-stream I/O failed.
     Io(io::Error),
+    /// An incoming transfer frame is invalid.
     InvalidFrame,
+    /// An incoming sequence is repeated or out of order.
     Replay,
+    /// A history reply does not match expected demand state.
     UnexpectedHistory,
+    /// Transfer send or history progress exceeded its deadline.
     Timeout,
+    /// The authenticated peer lifetime has ended.
     PeerRetired,
 }
 

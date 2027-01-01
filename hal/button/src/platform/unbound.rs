@@ -13,6 +13,7 @@ impl Session for Unavailable {
     }
 }
 
+/// Acquire the default button; returns `Unsupported` when unbound.
 pub fn open(
     _: impl FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
 ) -> Result<impl Session, Error> {

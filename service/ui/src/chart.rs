@@ -2,20 +2,26 @@
 use crate::surface::rectangle;
 use display::{graphics::Area, Error};
 
+/// One plotted sample with coordinates for a fixed number of series.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Point<const SERIES: usize> {
+    /// Horizontal column coordinate.
     pub x: u16,
+    /// Vertical coordinate for each series.
     pub y: [u16; SERIES],
 }
 
 /// Half-open damaged columns. The default value is empty.
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
 pub struct Columns {
+    /// First included horizontal column.
     pub left: u16,
+    /// Last included horizontal column.
     pub right: u16,
 }
 
 impl Columns {
+    /// Extend the affected column interval to include the supplied range.
     pub fn include(&mut self, range: Self) {
         if range.left < range.right {
             self.left = if self.left == self.right {

@@ -5,6 +5,7 @@ use core::num::NonZeroU64;
 pub struct SessionId(NonZeroU64);
 
 impl SessionId {
+    /// Construct a session identity from a nonzero integer.
     pub const fn new(value: u64) -> Option<Self> {
         match NonZeroU64::new(value) {
             Some(value) => Some(Self(value)),
@@ -12,15 +13,18 @@ impl SessionId {
         }
     }
 
+    /// Return the nonzero numeric identity.
     pub const fn get(self) -> u64 {
         self.0.get()
     }
 }
 
+/// Nonzero operation sequence scoped to a radio provider session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OperationId(NonZeroU64);
 
 impl OperationId {
+    /// Construct an operation identity from a nonzero integer.
     pub const fn new(value: u64) -> Option<Self> {
         match NonZeroU64::new(value) {
             Some(value) => Some(Self(value)),
@@ -28,14 +32,18 @@ impl OperationId {
         }
     }
 
+    /// Return the nonzero numeric identity.
     pub const fn get(self) -> u64 {
         self.0.get()
     }
 }
 
+/// Radio request identity combining its provider session and operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RequestId {
+    /// Acquisition session that owns the request.
     pub session: SessionId,
+    /// Operation identity unique within that session.
     pub operation: OperationId,
 }
 
@@ -48,6 +56,7 @@ pub struct BoundedBytes<const N: usize> {
 }
 
 impl<const N: usize> BoundedBytes<N> {
+    /// Copy bytes into fixed-capacity storage, returning `None` if too long.
     pub fn new(bytes: &[u8]) -> Option<Self> {
         if bytes.len() > N {
             return None;
@@ -58,6 +67,7 @@ impl<const N: usize> BoundedBytes<N> {
         Some(result)
     }
 
+    /// Borrow the occupied portion of the inline byte storage.
     pub fn as_slice(&self) -> &[u8] {
         &self.bytes[..self.len as usize]
     }

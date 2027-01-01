@@ -21,6 +21,7 @@ impl<F: Fn()> Interrupt<F> {
         Self::open_rising_with_context(path, on_cleanup_failure, |notify| notify())
     }
 
+    /// Register falling-edge readiness with a task-context cleanup-failure hook.
     pub fn open_falling(path: &str, on_cleanup_failure: F) -> Result<Self, Error> {
         Self::open_with_context(path, Edge::Falling, on_cleanup_failure, |notify| notify())
     }
@@ -70,6 +71,7 @@ impl<F> Interrupt<F> {
         &self.file
     }
 
+    /// Read the current logic level of the interrupt pin.
     pub fn read(&self) -> Result<bool, Error> {
         ffi::irq_read(self.file.as_raw_fd()).map_err(|_| Error::Io)
     }

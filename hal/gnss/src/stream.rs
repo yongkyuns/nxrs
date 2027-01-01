@@ -12,11 +12,13 @@ use messaging::{
 };
 use std::time::{Duration, Instant};
 
+/// Bounded latest-fix publisher with a fixed number of readers.
 pub struct Publisher<const READERS: usize> {
     fixes: reading::Publisher<GnssFix, READERS>,
     satellites: reading::Publisher<SatelliteReport, READERS>,
     no_fix: SourceState,
 }
+/// Independent latest-fix and satellite-report reader with freshness checks.
 pub struct Reader {
     fixes: reading::Reader<GnssFix>,
     satellites: reading::Reader<SatelliteReport>,
@@ -24,6 +26,7 @@ pub struct Reader {
     fresh_for: Duration,
 }
 impl<const READERS: usize> Publisher<READERS> {
+    /// Update publication state from an incoming timestamped receiver event.
     pub fn record(&mut self, event: Received<Event>) -> bool {
         match event.value {
             Event::Fix(fix) => {
@@ -37,11 +40,13 @@ impl<const READERS: usize> Publisher<READERS> {
         }
         false
     }
+    /// Return retained fix source state, including acquisition failure.
     pub fn state(&self) -> SourceState {
         self.fixes.state()
     }
 }
 impl Reader {
+    /// Read the current fix, applying freshness at the supplied monotonic time.
     pub fn reading(&mut self, now: Instant) -> Reading<GnssFix> {
         let no_fix_before = self.no_fix.stale();
         let value = self.fixes.read(now, self.fresh_for);
@@ -54,12 +59,14 @@ impl Reader {
             value
         }
     }
+    /// Read the current satellite report with freshness checks.
     pub fn satellites(&mut self, now: Instant) -> Reading<SatelliteReport> {
         self.satellites.read_with(now, |report| {
             Duration::from_millis(2 * u64::from(report.interval_ms.max(3_000)))
         })
     }
 }
+/// Create a publisher and fixed reader set with the requested freshness interval.
 pub fn publication<const READERS: usize>(
     fresh_for: Duration,
 ) -> (Publisher<READERS>, [Reader; READERS]) {
@@ -84,6 +91,7 @@ pub fn publication<const READERS: usize>(
     )
 }
 
+/// Owned receiver acquisition session and optional aiding client.
 pub struct Handle {
     session: Option<Box<dyn Session + Send>>,
     fault: Option<SourceState>,
@@ -111,6 +119,7 @@ pub fn start_controlled(
     })?;
     Ok((handle, control))
 }
+/// Start acquisition with a bounded latest-value publisher and an ordered consumer.
 pub fn start_published<const READERS: usize>(
     device: &'static impl Device,
     mut publisher: Publisher<READERS>,
@@ -153,17 +162,21 @@ fn open(
 }
 
 impl Handle {
+    /// Take the session's optional exclusive receiver aiding handle.
     pub fn take_aiding(&mut self) -> Option<crate::AidingHandle> {
         self.session.as_mut()?.aiding()
     }
+    /// Return the number of events rejected due to a full destination.
     pub fn dropped(&self) -> u32 {
         self.session.as_ref().map_or(0, |session| session.dropped())
     }
+    /// Request cancellation and wake the acquisition task.
     pub fn request_stop(&mut self) -> Result<(), DeviceError> {
         self.session
             .as_mut()
             .map_or(Ok(()), |session| session.request_stop())
     }
+    /// Join the acquisition and retain its original failure; retry if retirement is incomplete.
     pub fn join(&mut self) -> Result<(), DeviceError> {
         let Some(session) = self.session.as_mut() else {
             return Ok(());
@@ -180,6 +193,7 @@ impl Handle {
         }
         result
     }
+    /// Join a completed acquisition without waiting for an active worker to finish.
     pub fn reap(&mut self) -> Option<DeviceError> {
         if !self
             .session
@@ -194,10 +208,12 @@ impl Handle {
         }
         Some(error)
     }
+    /// Request cancellation and join the acquisition.
     pub fn stop(&mut self) -> Result<(), DeviceError> {
         let requested = self.request_stop();
         requested.and(self.join())
     }
+    /// Whether the session's acquisition handle has been retired.
     pub fn is_quiescent(&self) -> bool {
         self.session.is_none()
     }

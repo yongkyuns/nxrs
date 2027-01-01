@@ -2,13 +2,17 @@
 use std::io;
 use std::net::SocketAddrV4;
 
+/// IPv4 endpoint and expected TLS peer pin.
 #[derive(Clone, Copy)]
 pub struct Endpoint {
+    /// Remote socket address, including port.
     pub address: SocketAddrV4,
+    /// SHA-256 fingerprint used to authenticate the remote endpoint.
     pub pin: [u8; 32],
 }
 
 impl Endpoint {
+    /// Parse an IPv4 socket address and 32-byte hexadecimal pin; reject malformed input.
     pub fn parse(address: &str, pin: &str) -> io::Result<Self> {
         let address: SocketAddrV4 = address
             .parse()

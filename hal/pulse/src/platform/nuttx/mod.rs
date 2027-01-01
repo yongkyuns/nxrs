@@ -63,6 +63,7 @@ impl Input for EdgeInput {
     }
 }
 
+/// Acquire the configured PWM output and edge observer with a task-context sink.
 pub fn open<F: FnMut(Event) -> bool + Send + 'static>(sink: F) -> Result<impl Session, Error> {
     let pwm_device = option_env!("NXRS_PULSE_PWM_DEVICE").ok_or(Error::Unsupported)?;
     let input_device = option_env!("NXRS_PULSE_INPUT_DEVICE").ok_or(Error::Unsupported)?;

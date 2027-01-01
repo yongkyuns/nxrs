@@ -2,6 +2,7 @@ use crate::Space;
 use std::{ffi::CString, io, mem::MaybeUninit, os::unix::ffi::OsStrExt, path::Path};
 
 // statvfs counters use different integer widths on the supported targets.
+/// Read available and total capacity for the filesystem containing the path.
 #[allow(unsafe_code, clippy::unnecessary_cast)]
 pub fn space(path: &Path) -> io::Result<Space> {
     let path =

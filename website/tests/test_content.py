@@ -38,6 +38,18 @@ class ContentTests(unittest.TestCase):
         self.assertEqual(sources, {key for key, _, _ in self.config['guides']})
         self.assertTrue({'overview', 'getting-started', 'status', 'examples', 'standard-library'} <= sources)
 
+    def test_public_crates_are_listed_in_api_catalog(self):
+        catalog = json.loads((ROOT / 'website/api.json').read_text())
+        documented = {package['path'] for group in catalog['groups'] for package in group['packages']}
+        expected = {'platform/device'}
+        for layer in ('hal', 'service', 'driver', 'shared'):
+            for manifest in (ROOT / layer).glob('*/Cargo.toml'):
+                package = tomllib.loads(manifest.read_text())
+                source = manifest.parent / package.get('lib', {}).get('path', 'src/lib.rs')
+                if source.is_file():
+                    expected.add(manifest.parent.relative_to(ROOT).as_posix())
+        self.assertEqual(expected, documented)
+
     def test_reading_path_links_exist(self):
         md = MarkdownIt('commonmark')
         sources = sorted((ROOT / 'website/guide').glob('*.md'))

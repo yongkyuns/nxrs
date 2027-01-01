@@ -35,7 +35,9 @@ pub mod qualification;
 /// Selected detector's execution requirements; absence means no configured detector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExecutionBudget {
+    /// Stack reservation in bytes for the detector worker.
     pub stack_bytes: usize,
+    /// Requested sampling interval in milliseconds.
     pub sample_interval_ms: u64,
 }
 mod budget;

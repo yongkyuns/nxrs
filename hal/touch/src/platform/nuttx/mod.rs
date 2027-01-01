@@ -32,6 +32,7 @@ impl Session for Touch {
     }
 }
 
+/// Acquire the configured touchscreen and deliver events in task context.
 pub fn open(sink: impl FnMut(Event) -> bool + Send + 'static) -> Result<impl Session, Error> {
     open_path(DEVICE_PATH, sink)
 }

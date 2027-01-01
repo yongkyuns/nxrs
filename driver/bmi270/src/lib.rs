@@ -1,4 +1,11 @@
 //! Reusable BMI270 protocol driver. No OS, device paths or service scheduling.
+//!
+//! Use [`Bmi270`] over embedded-hal I²C or [`Bmi270Spi`] over SPI.
+//! Supply a delay implementation for initialization and choose a supported
+//! [`Config`]. Device operations run synchronously. The normalized
+//! `peripheral::imu::Imu` contract exposes paired measurements, including
+//! FIFO drains and optional die temperature; scheduling and delivery are
+//! responsibilities of the consuming HAL.
 #![forbid(unsafe_code)]
 
 mod imu;
@@ -18,9 +25,12 @@ const SENSOR_TIME_MASK: u32 = (1 << 24) - 1;
 const SENSOR_TICKS_PER_SECOND: u32 = 25_600;
 // One complete frame is enough to raise a FIFO watermark interrupt.
 const WATERMARK_BYTES: u16 = FRAME_BYTES;
+/// BMI270 device using an I²C register transport.
 pub type Bmi270<B, D> = Device<I2cBus<B>, D>;
+/// BMI270 device using an SPI register transport.
 pub type Bmi270Spi<S, D> = Device<SpiBus<S>, D>;
 
+/// Configured BMI270 and its owned register transport and delay provider.
 pub struct Device<T, D> {
     io: T,
     delay: D,
@@ -32,8 +42,11 @@ pub struct Device<T, D> {
 /// Sensor-specific acquisition settings. Defaults preserve the established HAL behavior.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
+    /// Paired accelerometer and gyroscope output data rate.
     pub rate: Rate,
+    /// Accelerometer full-scale range.
     pub accel_range: AccelRange,
+    /// Gyroscope full-scale range.
     pub gyro_range: GyroRange,
 }
 
@@ -56,11 +69,16 @@ impl Default for Config {
     }
 }
 
+/// Supported paired output data rates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rate {
+    /// Nominal 25 Hz sampling.
     Hz25,
+    /// Nominal 50 Hz sampling.
     Hz50,
+    /// 100 Hz sampling.
     Hz100,
+    /// 200 Hz sampling.
     Hz200,
 }
 
@@ -68,6 +86,7 @@ impl Rate {
     /// Paired accelerometer/gyroscope rates supported by this driver's FIFO setup.
     pub const SUPPORTED: [Self; 4] = [Self::Hz25, Self::Hz50, Self::Hz100, Self::Hz200];
 
+    /// Return the nominal output data rate in millihertz.
     pub const fn milli_hz(self) -> u32 {
         match self {
             Self::Hz25 => 25_000,
@@ -87,11 +106,16 @@ impl Rate {
     }
 }
 
+/// Accelerometer full-scale settings in standard gravity units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccelRange {
+    /// ±2 g.
     G2,
+    /// ±4 g.
     G4,
+    /// ±8 g.
     G8,
+    /// ±16 g.
     G16,
 }
 
@@ -126,12 +150,18 @@ impl AccelRange {
     }
 }
 
+/// Gyroscope full-scale settings in degrees per second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GyroRange {
+    /// ±125 degrees per second.
     Dps125,
+    /// ±250 degrees per second.
     Dps250,
+    /// ±500 degrees per second.
     Dps500,
+    /// ±1,000 degrees per second.
     Dps1000,
+    /// ±2,000 degrees per second.
     Dps2000,
 }
 
@@ -172,11 +202,15 @@ impl GyroRange {
 /// Failures from BMI270 protocol operations, independent of any capability HAL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// Register transport failed.
     Bus,
+    /// Configuration or sensor data is invalid.
     InvalidData,
+    /// The sensor failed to become ready within its initialization limit.
     Timeout,
     /// The FIFO length and sensor clock could not be read in the same slot.
     UnstableSnapshot,
+    /// The FIFO overflowed or continuity was lost.
     Overflow,
 }
 
@@ -184,19 +218,23 @@ pub enum Error {
 pub use peripheral::imu::Measurement as Sample;
 
 impl<B: I2c, D: DelayNs> Bmi270<B, D> {
+    /// Initialize the I²C device using the default sensor settings.
     pub fn open(bus: B, address: u8, delay: D) -> Result<Self, Error> {
         Self::open_configured(bus, address, delay, Config::default())
     }
+    /// Initialize the I²C device at the supplied address with the requested settings.
     pub fn open_configured(bus: B, address: u8, delay: D, config: Config) -> Result<Self, Error> {
         Self::from_interface(I2cBus::new(bus, address)?, delay, config)
     }
 }
 impl<S: SpiDevice, D: DelayNs> Bmi270Spi<S, D> {
+    /// Initialize the selected SPI device with the requested settings.
     pub fn open_spi(device: S, delay: D, config: Config) -> Result<Self, Error> {
         Self::from_interface(SpiBus::new(device), delay, config)
     }
 }
 impl<T: Registers, D: DelayNs> Device<T, D> {
+    /// Initialize the sensor through a register interface and hardware delay provider.
     pub fn from_interface(io: T, delay: D, config: Config) -> Result<Self, Error> {
         let mut sensor = Self {
             io,
@@ -351,6 +389,7 @@ impl<T: Registers, D: DelayNs> Device<T, D> {
         Ok(23.0 + f32::from(raw) / 512.0)
     }
 
+    /// Stop sampling and disable the configured FIFO interrupt.
     pub fn stop(&mut self) -> Result<(), Error> {
         let reference = self.reference_enabled;
         let reference_stopped = if reference {

@@ -9,6 +9,7 @@ use crate::{Camera, Format};
 pub use source::ReplayCamera;
 use std::io;
 
+/// Load a bounded raw-frame file and return its replay provider and frame count.
 pub fn open(
     source: &str,
     format: Format,

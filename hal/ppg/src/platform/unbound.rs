@@ -29,7 +29,9 @@ impl Session for Unavailable {
 
 /// An absent optical device cannot acquire or fabricate measurements.
 pub mod construction {
+    /// Named optical device accessors for the unbound catalogue.
     pub mod devices {
+        /// Return the default unavailable optical sensor instance.
         pub fn primary_ppg() -> &'static impl crate::Device {
             &super::super::Unavailable
         }

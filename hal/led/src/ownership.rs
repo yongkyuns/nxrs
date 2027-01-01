@@ -28,6 +28,7 @@ impl crate::Device for Configured {
 
 /// Catalogue access to the sole configured instance; no duplicate constructor.
 pub mod construction {
+    /// Return the permanent default LED set for catalogue construction.
     #[inline]
     pub fn primary() -> &'static impl crate::Device {
         &super::PRIMARY

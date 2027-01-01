@@ -14,7 +14,9 @@ use radio_types::OperationId;
 /// A scan-local peer identity must travel with the session that issued it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Peer {
+    /// Discovery session that issued this peer identity.
     pub session: SessionId,
+    /// Peer identity assigned within that session.
     pub id: PeerId,
 }
 
@@ -23,6 +25,7 @@ pub struct Peer {
 pub struct LinkId(RequestId);
 
 impl LinkId {
+    /// Return the connect request that established this link.
     pub fn request(self) -> RequestId {
         self.0
     }
@@ -36,6 +39,7 @@ pub struct Attribute {
 }
 
 impl Attribute {
+    /// Return the connection that owns the discovered attribute.
     pub fn link(self) -> LinkId {
         self.link
     }
@@ -45,87 +49,131 @@ impl Attribute {
     }
 }
 
+/// Failures of a GATT operation or connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
+    /// Local device operation failed.
     Device(Error),
+    /// The underlying link disconnected.
     Disconnected,
+    /// The caller cancelled the operation.
     Cancelled,
     /// A remote ATT error, not a local errno or an HCI disconnect reason.
     Att(u8),
     /// The remote operation was rejected, but the OS omitted its ATT code.
     /// This does not by itself invalidate an established link.
     Remote(Error),
+    /// The driver or remote reply violated the expected protocol contract.
     Protocol,
 }
 
+/// Bounded commands for the single-link GATT client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command<const N: usize> {
+    /// Connect to a peer discovered by the current scan session.
     Connect {
+        /// Scan-local peer identity paired with its session.
         peer: Peer,
     },
     /// Resolve one characteristic by UUID; no persistent handle cache.
     Discover {
+        /// UUID of the target service.
         service: Uuid,
+        /// UUID of the characteristic within that service.
         characteristic: Uuid,
     },
     /// Read a complete bounded value, not an implicitly truncated prefix.
     /// A driver without the required long-read support must reject it.
     /// Long reads can span requests; the peer controls snapshot consistency.
     Read {
+        /// Discovered attribute belonging to the current connection.
         attribute: Attribute,
     },
     /// Acknowledged write, not write-without-response. Never silently truncate.
     Write {
+        /// Discovered attribute belonging to the current connection.
         attribute: Attribute,
+        /// Bounded characteristic value to write.
         value: Value<N>,
     },
+    /// Request disconnection of the active link.
     Disconnect,
 }
 
+/// Driver request containing its identity, link context, and command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request<const N: usize> {
+    /// Unique request identity for this operation.
     pub id: RequestId,
+    /// Active link identity, or `None` for connection establishment.
     pub link: Option<LinkId>,
+    /// Operation requested of the native driver.
     pub command: Command<N>,
 }
 
 /// Normalized native result. Only the client binds discovered handles to a link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reply<const N: usize> {
+    /// Connection established.
     Connected,
-    Discovered { handle: NonZeroU16 },
+    /// The requested characteristic was discovered.
+    Discovered {
+        /// Native nonzero attribute handle discovered on the link.
+        handle: NonZeroU16,
+    },
+    /// Characteristic data returned by the read.
     Read(Value<N>),
+    /// The write operation completed.
     Written,
+    /// Requested disconnection completed.
     Disconnected,
 }
 
+/// Application-facing successful GATT operation outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Completion<const N: usize> {
+    /// Connection established with a new link identity.
     Connected(LinkId),
+    /// Discovered attribute qualified by its connection identity.
     Discovered(Attribute),
+    /// Bounded value returned by the read operation.
     Read(Value<N>),
+    /// Characteristic write completed.
     Written,
+    /// Requested disconnection completed.
     Disconnected,
 }
 
+/// Events supplied by the native GATT adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind<const N: usize> {
+    /// One requested operation completed.
     Completed {
+        /// Identity of the completed request.
         request: RequestId,
+        /// Successful driver reply or operation failure.
         result: Result<Reply<N>, Failure>,
     },
     /// Does not imply callback quiescence. The client requests a drain barrier.
     Disconnected {
+        /// Connect request that established the lost link.
         connection: RequestId,
+        /// Native HCI disconnect reason, when available.
         reason: Option<u8>,
     },
     /// All old callbacks/requests are drained AND the old link is gone.
-    Quiescent { recovery: RequestId },
+    Quiescent {
+        /// Recovery request token identifying the quiescence barrier.
+        recovery: RequestId,
+    },
 }
 
+/// Driver event qualified by its acquisition session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Event<const N: usize> {
+    /// Session that issued the event.
     pub session: SessionId,
+    /// Native completion, disconnection or recovery notification.
     pub kind: EventKind<N>,
 }
 
@@ -154,44 +202,64 @@ pub struct Event<const N: usize> {
 /// Link events are FIFO: connection completion precedes subsequent link loss.
 /// Sessions must not be reused when a driver/client is reacquired.
 pub trait Driver<const N: usize> {
+    /// Return the unique provider session identity.
     fn session(&self) -> SessionId;
+    /// Try to admit one request; return it intact on rejection.
     fn submit(&mut self, request: Request<N>) -> Result<(), Rejected<Request<N>, Error>>;
+    /// Begin cancellation and recovery, retaining native resources until the supplied token
+    /// becomes quiescent.
     fn recover(&mut self, token: RequestId);
+    /// Take the next retained event without waiting.
     fn poll(&mut self) -> Option<Event<N>>;
 }
 
+/// Single-link GATT client lifecycle state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
+    /// No connection or pending connect operation.
     Idle,
+    /// A connection request is active.
     Connecting,
+    /// An established link with its identity.
     Connected(LinkId),
+    /// An explicit disconnect operation is active.
     Disconnecting,
+    /// Cancellation is waiting for native resources to become quiescent.
     Recovering,
     /// Recovery missed its deadline; native resources may still be retained.
     Failed,
 }
 
+/// Application-visible terminal result of a GATT operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outcome<const N: usize> {
+    /// Request identity of the reported operation.
     pub id: RequestId,
+    /// Successful completion or failure.
     pub result: Result<Completion<N>, Failure>,
 }
 
+/// Result of processing a GATT event or deadline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Update<const N: usize> {
     /// No queued event or newly expired deadline; the owner may wait.
     None,
     /// A stale event was consumed; keep draining before the owner waits.
     Ignored,
+    /// One operation reached its terminal result.
     Finished(Outcome<N>),
     /// The link is gone. An explicit Disconnect still awaits its terminal
     /// callback barrier; otherwise recovery starts. Other pending operations
     /// report Finished(Disconnected) instead of a separate link update.
     Disconnected {
+        /// Identity of the lost connection.
         link: LinkId,
+        /// Native HCI disconnect reason, when available.
         reason: Option<u8>,
     },
+    /// The recovery barrier completed and admission can resume.
     Recovered,
+    /// Recovery exceeded its deadline; the client retains a terminal fault.
     RecoveryTimedOut,
     /// A late barrier released resources, but does not clear the sticky fault
     /// or re-enable admission after RecoveryTimedOut.
@@ -246,6 +314,7 @@ pub struct Client<D, const N: usize> {
 }
 
 impl<D: Driver<N>, const N: usize> Client<D, N> {
+    /// Construct a single-link client with a nonzero recovery timeout in milliseconds.
     pub fn new(driver: D, recovery_timeout_ms: u64) -> Result<Self, ControllerError> {
         if recovery_timeout_ms == 0 {
             return Err(ControllerError::InvalidTimeout);
@@ -264,6 +333,7 @@ impl<D: Driver<N>, const N: usize> Client<D, N> {
         })
     }
 
+    /// Return the retained connection and recovery state.
     pub fn state(&self) -> State {
         if self.recovery_failed {
             State::Failed
@@ -284,13 +354,16 @@ impl<D: Driver<N>, const N: usize> Client<D, N> {
         }
     }
 
+    /// Whether a request or recovery is outstanding.
     pub fn is_busy(&self) -> bool {
         self.pending.is_some() || self.recovery.is_some()
     }
+    /// Return the retained client fault, if one occurred.
     pub fn fault(&self) -> Option<Failure> {
         self.fault
     }
 
+    /// Next active monotonic deadline in milliseconds, if any.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         self.pending.as_ref().map(|p| p.deadline).or_else(|| {
             self.recovery
@@ -300,6 +373,7 @@ impl<D: Driver<N>, const N: usize> Client<D, N> {
         })
     }
 
+    /// Try to admit a GATT command using the supplied monotonic time and operation timeout.
     pub fn submit(
         &mut self,
         command: Command<N>,
@@ -367,6 +441,7 @@ impl<D: Driver<N>, const N: usize> Client<D, N> {
         Ok(id)
     }
 
+    /// Cancel active work and begin bounded recovery using the supplied monotonic time.
     pub fn cancel(&mut self, now_ms: u64) -> Result<Update<N>, ControllerError> {
         self.check_clock(now_ms)?;
         let Some(pending) = self.pending.take() else {

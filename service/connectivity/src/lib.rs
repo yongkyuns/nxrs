@@ -1,4 +1,13 @@
-//! Portable caller-owned connectivity sessions.
+//! Manage IP connectivity and authenticated BLE sessions for an application.
+//!
+//! With the default `ip` feature, open a `Session` using `Config` and
+//! admit a route using `RoutePolicy`. Use ordinary Rust sockets over the
+//! admitted interface. The owner polls managed sessions on readiness or a
+//! deadline and rechecks admission after route changes.
+//!
+//! The `ble` feature supplies authenticated BLE communication in the
+//! `ble` module. Product profiles select Wi-Fi and cellular hardware support.
+//! Application protocols own their own peer authentication and delivery policy.
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "ble")]

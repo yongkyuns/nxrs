@@ -1,6 +1,7 @@
 use crate::{Capabilities, Control, Error};
 use std::time::SystemTime;
 
+/// Acquire system clock control; returns `Unsupported` when unbound.
 pub fn open() -> Result<impl Control, Error> {
     struct Unavailable;
 

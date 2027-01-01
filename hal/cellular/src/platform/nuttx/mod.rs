@@ -27,6 +27,7 @@ const GUARD: Duration = Duration::from_millis(1100);
 /// Whether this build can establish a cellular link.
 pub const LINK_AVAILABLE: bool = true;
 
+/// Start an exclusive cellular link using the supplied APN and one connection attempt.
 pub fn connect(apn: &str) -> Result<impl Session, Error> {
     start(apn, None)
 }

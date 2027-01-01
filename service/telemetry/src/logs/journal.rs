@@ -5,6 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+/// Maximum on-disk segment length in bytes.
 pub const MAX_SEGMENT_BYTES: u64 = 2 * 1024 * 1024;
 const LEGACY_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 pub(super) const CHECKSUM_BYTES: usize = 4;
@@ -96,6 +97,7 @@ fn index_path(directory: &Path, generation: u64) -> PathBuf {
     })
 }
 
+/// Position in the retained persistent log history.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Cursor {
     segment: Option<u32>,
@@ -413,6 +415,7 @@ pub struct Journal<const N: usize> {
 }
 
 impl<const N: usize> Journal<N> {
+    /// Open or recover the journal at the supplied directory and storage limit.
     pub fn open(directory: &Path, limit: u64) -> io::Result<Self> {
         Self::open_for(directory, limit, || false)
     }
@@ -500,6 +503,7 @@ impl<const N: usize> Journal<N> {
         Ok(journal)
     }
 
+    /// Return the sequence expected for the next appended log frame.
     pub fn next_sequence(&self) -> u64 {
         self.next
     }
@@ -507,6 +511,7 @@ impl<const N: usize> Journal<N> {
     pub fn rotated_records(&self) -> u64 {
         self.rotated
     }
+    /// Whether the journal contains writes not yet committed.
     pub fn uncommitted(&self) -> bool {
         self.active.len != self.durable
     }
@@ -521,6 +526,7 @@ impl<const N: usize> Journal<N> {
         Ok(())
     }
 
+    /// Make pending journal data durable and update the committed state.
     pub fn commit(&mut self) -> io::Result<()> {
         if self.failed {
             return Err(io::ErrorKind::Other.into());
@@ -719,6 +725,7 @@ impl<const N: usize> Journal<N> {
         result
     }
 
+    /// Append one complete encoded log frame to the bounded journal.
     pub fn append(&mut self, frame: &[u8]) -> io::Result<()> {
         if self.failed {
             return Err(io::ErrorKind::Other.into());

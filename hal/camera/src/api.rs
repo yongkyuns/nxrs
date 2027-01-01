@@ -4,21 +4,30 @@
 /// Failures reported by this capability's providers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceError {
+    /// The requested device or operation is unsupported by the selected profile.
     Unsupported,
+    /// The resource is already acquired or an incompatible operation is active.
     Busy,
+    /// The operation or source progress exceeded its allowed deadline.
     Timeout,
+    /// The device or bounded storage cannot accept additional data.
     Full,
+    /// Native device access or cleanup failed.
     Io,
+    /// The device returned invalid data or the requested settings are invalid.
     InvalidData,
 }
 
+/// Image encoding of the captured bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PixelFormat {
+    /// One grayscale byte per pixel.
     Gray8,
     /// Packed RGB565, least-significant byte first, with no row padding.
     Rgb565,
     /// Packed full-range BT.601 Y0 Cb Y1 Cr, with even row width.
     Yuyv,
+    /// Variable-length JPEG-encoded image.
     Jpeg,
 }
 
@@ -27,6 +36,7 @@ pub enum PixelFormat {
 pub struct JpegQuality(u8);
 
 impl JpegQuality {
+    /// Validate JPEG quality in the inclusive range 1–100.
     pub const fn new(value: u8) -> Result<Self, DeviceError> {
         if value >= 1 && value <= 100 {
             Ok(Self(value))
@@ -35,15 +45,20 @@ impl JpegQuality {
         }
     }
 
+    /// Return the normalized quality value.
     pub const fn get(self) -> u8 {
         self.0
     }
 }
 
+/// Frame dimensions and byte encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Format {
+    /// Image width in pixels.
     pub width: u16,
+    /// Image height in pixels.
     pub height: u16,
+    /// Encoding of bytes in the frame.
     pub pixels: PixelFormat,
 }
 
@@ -60,6 +75,8 @@ impl Format {
         }
     }
 
+    /// Test whether a nonempty frame with these dimensions can use the supplied capacity. JPEG
+    /// length is variable.
     pub fn fits(self, capacity: usize) -> bool {
         if self.width == 0 || self.height == 0 || capacity == 0 {
             return false;
@@ -70,6 +87,7 @@ impl Format {
         }
     }
 
+    /// Check nonzero JPEG length or exact packed raw-frame length for this format.
     pub fn accepts_len(self, len: usize) -> bool {
         self.width != 0
             && self.height != 0
@@ -85,15 +103,22 @@ impl Format {
 /// The source contract defines whether they describe acquisition or observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capture {
+    /// Actual captured image format.
     pub format: Format,
+    /// Number of valid bytes in the capture buffer.
     pub len: usize,
+    /// Timestamp in the owner's monotonic millisecond domain.
     pub timestamp_ms: u64,
 }
 
+/// Borrowed complete frame with capture metadata and stream sequence.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame<'a> {
+    /// Frame sequence within the capture stream.
     pub sequence: u64,
+    /// Format, byte count and timestamp of the completed capture.
     pub capture: Capture,
+    /// Borrowed valid bytes of the captured image.
     pub bytes: &'a [u8],
 }
 
@@ -101,8 +126,10 @@ pub struct Frame<'a> {
 /// newer ready frames. The latter is useful for latency-sensitive live video.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FrameSelection {
+    /// Deliver completed frames in order.
     #[default]
     Ordered,
+    /// Select the latest ready frame and permit older completed frames to be skipped.
     LatestReady,
 }
 

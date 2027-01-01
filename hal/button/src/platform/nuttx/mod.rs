@@ -19,6 +19,7 @@ impl Session for Input {
     }
 }
 
+/// Acquire the configured momentary button and deliver state in task context.
 pub fn open(
     sink: impl FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,
 ) -> Result<impl Session, Error> {

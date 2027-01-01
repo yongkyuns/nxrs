@@ -17,19 +17,33 @@ use stack_algebra::Vector;
 /// current usability is reported separately from this retained diagnostic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EstimatorIssue {
+    /// The IMU observation lacks a qualified capture timestamp.
     ImuCaptureTimeUnavailable,
+    /// The IMU measurement is invalid.
     InvalidImu,
+    /// The IMU observation arrived out of chronological order.
     ImuOutOfOrder,
+    /// IMU stream continuity was broken.
     ImuDiscontinuity,
+    /// The GNSS solution lacks a usable capture timestamp.
     GnssCaptureTimeUnavailable,
+    /// The GNSS solution has no valid ellipsoid altitude.
     GnssAltitudeUnavailable,
+    /// The GNSS solution has no usable three-dimensional velocity.
     GnssVelocityUnavailable,
+    /// GNSS accuracy information is missing or unusable.
     GnssAccuracyUnavailable,
+    /// The GNSS measurement is invalid.
     InvalidGnss,
+    /// The GNSS solution arrived out of chronological order.
     GnssOutOfOrder,
+    /// The GNSS solution is too late for the retained filter history.
     GnssTooLate,
+    /// The bounded pending GNSS buffer is full.
     GnssBufferFull,
+    /// The numerical estimator returned a runtime error.
     Filter(RuntimeError),
+    /// An acquisition source reported terminal failure.
     SourceFailed,
 }
 
@@ -40,11 +54,15 @@ pub enum EstimatorIssue {
 /// initialized instances do not expose incompatible local position anchors.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Solution {
+    /// Estimated solution epoch on the shared monotonic clock, in microseconds.
     pub timestamp_us: u64,
+    /// WGS84 latitude in decimal degrees.
     pub latitude_deg: f64,
+    /// WGS84 longitude in decimal degrees.
     pub longitude_deg: f64,
     /// WGS84 ellipsoid altitude, metres.
     pub altitude_m: f64,
+    /// North, east and down velocity in metres per second.
     pub velocity_ned_mps: [f32; 3],
     /// Scalar-first Hamilton quaternion rotating car forward/right/down to NED.
     pub car_to_ned_wxyz: [f32; 4],
@@ -54,18 +72,27 @@ pub struct Solution {
 /// after uncertainty becomes unacceptable; check the explicit readiness fields.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NavState {
+    /// Latest filter solution, when available.
     pub solution: Option<Solution>,
+    /// Current fusion initialization and operating state.
     pub state: FusionState,
+    /// Whether the navigation output currently satisfies the filter usability checks.
     pub navigation_usable: bool,
+    /// Whether roll and pitch initialization is ready.
     pub tilt_ready: bool,
+    /// Whether heading alignment is ready.
     pub yaw_ready: bool,
     /// Latest IMU sequence accepted for preprocessing.
     pub imu_sequence: u64,
     /// Latest GNSS sequence accepted for preprocessing.
     pub gnss_sequence: u64,
+    /// Count of detected IMU continuity resets.
     pub imu_discontinuities: u64,
+    /// Number of IMU observations rejected by the estimator.
     pub rejected_imu: u64,
+    /// Number of GNSS observations rejected by the estimator.
     pub rejected_gnss: u64,
+    /// Most recently retained estimator issue, when present.
     pub issue: Option<EstimatorIssue>,
 }
 

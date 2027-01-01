@@ -15,8 +15,10 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// A capability-defined report with an owned, bounded wire representation.
 pub trait Report {
+    /// Owned encoded report bytes accepted by the transport.
     type Frame: AsRef<[u8]>;
 
+    /// Encode the current report into its bounded frame representation.
     fn encode(&self) -> io::Result<Self::Frame>;
 }
 

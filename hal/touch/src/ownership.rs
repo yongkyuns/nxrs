@@ -30,6 +30,7 @@ impl crate::Device for Configured {
 
 /// Catalogue access to the sole configured touchscreen; no duplicate constructor.
 pub mod construction {
+    /// Return the permanent default touch device for catalogue construction.
     #[inline]
     pub fn primary() -> &'static impl crate::Device {
         &super::PRIMARY

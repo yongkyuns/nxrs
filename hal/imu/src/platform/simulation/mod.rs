@@ -103,9 +103,11 @@ impl crate::Device for SelectedDevice {
         .map_err(|_| DeviceError::Io)
     }
 }
+/// Named IMU accessors for the coordinated simulation.
 pub mod devices {
     pub use super::super::unbound::devices::secondary;
 
+    /// Return the canonical simulated IMU instance.
     pub fn primary_imu() -> &'static impl crate::Device {
         &super::DEVICE
     }

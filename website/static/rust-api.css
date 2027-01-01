@@ -1,9 +1,84 @@
-/* Return navigation only; rustdoc owns its typography, themes and symbol UI. */
-.nxrs-api-nav{color-scheme:light dark;display:flex;flex-wrap:wrap;gap:.6rem 1.4rem;margin:0 0 1.4rem;padding:.65rem .85rem;border:1px solid #8295a5;border-radius:8px;font-size:.9rem;line-height:1.5}
-:root[data-theme="light"] .nxrs-api-nav{color-scheme:light}
-:root[data-theme="dark"] .nxrs-api-nav,:root[data-theme="ayu"] .nxrs-api-nav{color-scheme:dark}
-.nxrs-api-nav a{font-weight:600;text-decoration:none}
-.nxrs-api-nav a:first-child{display:inline-flex;align-items:center;gap:.4rem}
-.nxrs-api-nav a:hover{text-decoration:underline}
-.nxrs-api-nav a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
-@media print{.nxrs-api-nav{display:none}}
+/* Map the shared NXRS palette onto rustdoc's native components. */
+:root[data-theme], :root:not([data-theme]) {
+  --main-background-color: var(--surface);
+  --main-color: var(--ink);
+  --sidebar-background-color: var(--bg);
+  --sidebar-background-color-hover: var(--surface-soft);
+  --sidebar-current-link-background-color: var(--surface-soft);
+  --sidebar-border-color: var(--line);
+  --headings-border-bottom-color: var(--line);
+  --border-color: var(--line);
+  --link-color: var(--blue);
+  --sidebar-link-color: var(--blue);
+  --mod-link-color: var(--blue);
+  --assoc-item-link-color: var(--blue);
+  --keyword-link-color: var(--blue);
+  --code-block-background-color: var(--surface-soft);
+  --codeblock-link-background: var(--surface);
+  --button-background-color: var(--surface);
+  --search-color: var(--ink);
+  --search-input-focused-border-color: var(--blue);
+  --search-result-link-focus-background-color: var(--surface-soft);
+  --search-result-border-color: var(--line);
+  --search-results-grey-color: var(--muted);
+  --search-tab-title-count-color: var(--muted);
+  --search-tab-button-selected-border-top-color: var(--blue);
+  --search-tab-button-selected-background: var(--surface);
+  --search-tab-button-not-selected-border-top-color: var(--line);
+  --search-tab-button-not-selected-background: var(--surface-soft);
+  --right-side-color: var(--muted);
+  --src-sidebar-background-selected: var(--surface-soft);
+  --src-sidebar-background-hover: var(--surface-soft);
+  --table-alt-row-background-color: var(--surface-soft);
+  --code-highlight-comment-color: var(--muted);
+  --code-highlight-doc-comment-color: var(--muted);
+  --sidebar-resizer-hover: var(--sky);
+  --sidebar-resizer-active: var(--blue);
+  --function-link-color: var(--orange-text);
+  --code-highlight-macro-color: var(--blue);
+  --code-highlight-number-color: #536b18;
+  --code-highlight-string-color: #536b18;
+  --code-highlight-lifetime-color: var(--orange-text);
+  --code-highlight-question-mark-color: var(--orange-text);
+  --src-line-numbers-span-color: var(--muted);
+  --font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+:root[data-theme="dark"], :root[data-theme="ayu"] {
+  --main-background-color: var(--bg);
+  --sidebar-background-color: var(--surface);
+  --code-highlight-number-color: #b0cd65;
+  --code-highlight-string-color: #b0cd65;
+}
+body.rustdoc {font-family:var(--font-family);line-height:1.65}
+.rustdoc :is(h1,h2,h3,h4,h5,h6,.sidebar,.search-input,rustdoc-toolbar,.rustdoc-breadcrumbs,.out-of-band,.sub-heading) {
+  font-family: var(--font-family);
+}
+.rustdoc :is(pre,code,kbd) {font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace}
+.rustdoc .main-heading h1 {font-size:clamp(1.65rem,3vw,2.45rem);font-weight:680;letter-spacing:-.028em;line-height:1.2}
+.rustdoc .docblock {line-height:1.72}
+.rustdoc .docblock :is(h2,h3) {font-weight:650;letter-spacing:-.015em}
+.rustdoc .docblock p {max-width:73ch}
+.rustdoc .item-decl,.rustdoc .docblock pre {border:1px solid var(--line);border-radius:6px;font-size:.88rem;line-height:1.65}
+.rustdoc .search-input {border-radius:8px}
+.rustdoc :is(a,button,input,summary):focus-visible {outline:2px solid var(--blue);outline-offset:3px}
+.nxrs-api-nav {
+  display:flex;align-items:center;flex-wrap:wrap;gap:.5rem 1.25rem;
+  margin:0 0 1.6rem;padding:.45rem 0 .8rem;border-bottom:1px solid var(--line);
+  font-size:.87rem;line-height:1.5;
+}
+.nxrs-api-nav a {font-weight:550;color:var(--muted);text-decoration:none}
+.nxrs-api-nav a:hover {color:var(--blue);text-decoration:underline}
+.nxrs-api-nav .nxrs-api-brand {display:flex;align-items:center;margin-right:.15rem}
+.nxrs-api-brand img {display:block;width:112px;height:40px;object-fit:contain}
+#nxrs-api-theme {
+  margin-left:auto;padding:.4rem .75rem;border:1px solid var(--line);border-radius:9px;
+  background:var(--surface);color:var(--muted);font:inherit;cursor:pointer;
+}
+#nxrs-api-theme:hover {color:var(--ink);border-color:var(--muted)}
+#nxrs-api-theme[hidden] {display:none}
+@media(max-width:600px) {
+  .nxrs-api-nav {gap:.5rem .9rem;margin-bottom:1rem}
+  .nxrs-api-nav .nxrs-api-brand {margin-right:auto}
+  #nxrs-api-theme {margin-left:0}
+}
+@media print {.nxrs-api-nav{display:none}}

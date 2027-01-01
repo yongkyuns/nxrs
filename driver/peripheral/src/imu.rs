@@ -7,12 +7,17 @@ pub use configuration::{select_rate, AppliedConfig, Config};
 /// belong to the consuming HAL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The requested configuration or operation is unsupported.
     Unsupported,
+    /// The sensor settings or measured data are invalid.
     InvalidData,
+    /// Sensor register access failed.
     Io,
+    /// The sensor operation exceeded its allowed duration.
     Timeout,
     /// A drain could not make a coherent observation. The caller can retry.
     WouldBlock,
+    /// Hardware buffering overflowed.
     Overflow,
 }
 
@@ -30,8 +35,11 @@ pub enum Buffering {
 /// Sensor-axis physical values with optional capture time on the caller's clock.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Measurement {
+    /// Optional capture time in microseconds on the caller's monotonic clock.
     pub capture_us: Option<u64>,
+    /// Acceleration in metres per second squared along the sensor axes.
     pub accel_mps2: [f32; 3],
+    /// Angular velocity in radians per second along the sensor axes.
     pub gyro_rps: [f32; 3],
 }
 
@@ -40,9 +48,13 @@ pub struct Measurement {
 /// Operations are synchronous and bounded by the reported hardware data; this
 /// contract creates no worker, queue, ISR callback or wait for new samples.
 pub trait Imu {
+    /// Default paired measurement settings supported by this implementation.
     const DEFAULT: Config;
+    /// Retention behavior of the configured acquisition path.
     const BUFFERING: Buffering;
+    /// Whether die temperature measurements are available.
     const TEMPERATURE_SUPPORTED: bool = false;
+    /// Concrete driver settings produced by configuration resolution.
     type Settings;
 
     /// Resolve requirements without I/O. Only driver-supported combinations may

@@ -27,7 +27,7 @@ class ApiSiteTests(unittest.TestCase):
         config_path.write_text(json.dumps(config))
         (self.root / 'website/guide/getting-started.md').write_text('# Getting started\n')
         (self.root / 'website/api.md').write_text('# Rust API reference\n\n<!-- api-catalog -->\n\n## Scope\n\nFixture.\n')
-        for name in ['api-catalog.html', 'static/rust-api.css']:
+        for name in ['api-catalog.html', 'static/rust-api.css', 'static/theme.css', 'static/rust-api-theme.js']:
             shutil.copyfile(Path(__file__).parents[1] / name, self.root / 'website' / name)
 
     def render(self, prefix='/nxrs/'):
@@ -51,7 +51,11 @@ class ApiSiteTests(unittest.TestCase):
                 ]:
                     content = (self.out / 'api' / name).read_text()
                     mark = guide.removesuffix('guide/getting-started/') + 'assets/docs/assets/nxrs-mark.svg'
-                    self.assertIn(f'href="{home}"><img src="{mark}" alt="" width="20" height="20">NXRS API reference</a>', content)
+                    site_home = guide.removesuffix('guide/getting-started/')
+                    self.assertIn(f'href="{home}">NXRS API reference</a>', content)
+                    self.assertIn(f'href="{site_home}" aria-label="NXRS home">', content)
+                    self.assertIn(f'href="{site_home}assets/theme.css"', content)
+                    self.assertIn(f'src="{site_home}assets/rust-api-theme.js"', content)
                     self.assertIn(f'<link rel="icon" type="image/svg+xml" href="{mark}">', content)
                     self.assertNotIn('href="rustdoc.svg"', content)
                     self.assertNotIn('href="rustdoc.png"', content)

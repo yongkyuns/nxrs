@@ -637,6 +637,7 @@ pub struct Connection<'a, T: Stream = TcpStream> {
     waiting_for_input: bool,
 }
 impl Identity {
+    /// Create an authenticated TLS server connection over an admitted TCP stream.
     pub fn accept<'a>(
         &'a self,
         stream: TcpStream,
@@ -703,6 +704,7 @@ impl Identity {
         )
     }
 
+    /// Create a certificate-authenticated TLS server connection over the supplied byte stream.
     pub fn accept_stream<'a, T: Stream>(
         &'a self,
         stream: T,

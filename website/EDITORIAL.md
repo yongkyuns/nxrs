@@ -75,6 +75,33 @@ durable conclusion and a test or issue link.
 
 Charts use the existing SVG generator and themes, with named units, readable values, a source and a nearby textual/table equivalent. Use a zero baseline for magnitude bars. Conceptual flow diagrams must not imply measured durations. A documentation or chart refresh never implies a new hardware run.
 
+## Public Rust API reference
+
+Keep the reference organized around the public library and its Rust items.
+Write the first sentence of each doc comment as a short, precise description
+of the operation or type. Explain parameters, outputs, valid ranges, units,
+default settings, and side effects where the signature leaves questions.
+Use links to related items and concise examples near the interface. Use
+`# Errors`, `# Panics`, and `# Safety` sections when applicable.
+
+For embedded interfaces, document ownership, event delivery and loss,
+blocking and deadline behavior, memory and buffer requirements, cancellation,
+resource reuse, and feature or profile availability. State provider-specific
+limits with their scope. Keep the reference factual and task-independent.
+Use tutorials to teach a complete workflow, how-to guides for a specific
+task, and architecture pages for design explanations.
+
+Use executable Rustdoc examples for portable operations, and link to runnable
+projects for workflows requiring target configuration. Add documentation to
+new or changed public items in the owning source. The public API build rejects
+missing Rustdoc comments. The generated HTML remains
+an output of the source-checked API build.
+
+These conventions follow [Diátaxis reference](https://diataxis.fr/reference/),
+[Google API reference code comments](https://developers.google.com/style/api-reference-comments),
+and [Google code samples](https://developers.google.com/style/code-samples),
+adapted to Rust and the embedded execution requirements of NXRS.
+
 ## Maintainable examples
 
 The runnable tutorial packages live in the repository’s `examples/` directory. `examples/basic-firmware` is an independent, dependency-free Cargo workspace. The first application and worker excerpts are checked against their source. Website CI creates an external workspace from the guide's `cargo new` command and published blocks, compiles and runs each tutorial revision, tests the worker lifecycle, and executes the documented `std-demo` commands.

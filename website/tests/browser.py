@@ -916,11 +916,17 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             expect(page.locator('[id="tymethod.set"]')).to_contain_text('fn set')
             api_nav = page.get_by_role('navigation', name='NXRS documentation')
             expect(api_nav.get_by_role('link', name='User guide', exact=True)).to_be_visible()
+            expect(api_nav.get_by_role('link', name='NXRS home')).to_be_visible()
+            # The site has an explicit light preference from the earlier theme checks.
+            expect(page.locator('html')).to_have_attribute('data-theme', 'light')
             for theme in ('light', 'dark'):
-                page.emulate_media(color_scheme=theme)
+                if page.locator('html').get_attribute('data-theme') != theme:
+                    page.locator('#nxrs-api-theme').click()
                 expect(page.locator('html')).to_have_attribute('data-theme', theme)
+                assert page.evaluate("localStorage.getItem('nxrs-theme')") == theme
+                assert page.locator('body').evaluate("(el) => getComputedStyle(el).color") == (
+                    'rgb(24, 44, 61)' if theme == 'light' else 'rgb(234, 242, 248)')
                 page.screenshot(path=str(output / f'api-led-{theme}.png'), full_page=True)
-            page.emulate_media(color_scheme='light')
             source_link = page.locator('[id="tymethod.set"] a.src')
             source_url = urljoin(page.url, source_link.get_attribute('href'))
             source_link.click()
@@ -929,11 +935,27 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             api_nav.get_by_role('link', name='NXRS API reference', exact=True).click()
             expect(page).to_have_url(url + 'api/index.html')
             expect(page.locator('h1')).to_have_text('Rust API reference')
-            report['checks'].append('API catalog, public trait and method, source link, return navigation and native themes')
+            expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
+            page.locator('#theme-toggle').click()
+            page.goto(url + 'api/led/trait.Led.html', wait_until='networkidle')
+            expect(page.locator('html')).to_have_attribute('data-theme', 'light')
+            # System theme changes still work when the user restores that preference.
+            page.goto(url + 'api/settings.html', wait_until='networkidle')
+            page.locator('input[name="theme"][value="dark"]').check()
+            expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
+            assert page.evaluate("localStorage.getItem('nxrs-theme')") == 'dark'
+            page.locator('input[name="theme"][value="system preference"]').check()
+            assert page.evaluate("localStorage.getItem('nxrs-theme')") is None
+            page.emulate_media(color_scheme='dark')
+            expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
+            page.emulate_media(color_scheme='light')
+            expect(page.locator('html')).to_have_attribute('data-theme', 'light')
+            report['checks'].append('API catalog, public trait and method, source link, shared palette and theme preference')
 
             # Check public routes for acquisition, shared I/O and protocol modules.
             for route in ('camera/capture/', 'camera/replay/', 'media_recording/recording/',
-                          'person_detection/wire/', 'media_stream/wire/'):
+                          'person_detection/wire/', 'media_stream/wire/',
+                          'connectivity/ble/', 'recording/', 'ppg/', 'temperature/'):
                 page.goto(url + 'api/' + route + 'index.html', wait_until='networkidle')
                 expect(page.locator('h1')).to_contain_text(route.rstrip('/').split('/')[-1])
                 expect(api_nav.get_by_role('link', name='NXRS API reference', exact=True)).to_be_visible()
@@ -1059,6 +1081,15 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             assert width['document'] <= width['viewport'] + 1, width
             expect(api_nav.get_by_role('link', name='NXRS API reference', exact=True)).to_be_visible()
             page.screenshot(path=str(output / 'api-led-mobile.png'), full_page=True)
+            page.set_viewport_size({'width': 320, 'height': 844})
+            page.goto(url + 'api/imu/trait.Device.html', wait_until='networkidle')
+            for theme in ('light', 'dark'):
+                if page.locator('html').get_attribute('data-theme') != theme:
+                    page.locator('#nxrs-api-theme').click()
+                expect(page.locator('html')).to_have_attribute('data-theme', theme)
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+                page.screenshot(path=str(output / f'api-imu-320-{theme}.png'), full_page=True)
+            page.emulate_media(color_scheme='light')
             api_nav.get_by_role('link', name='User guide', exact=True).click()
             expect(page).to_have_url(url + 'guide/getting-started/')
             report['checks'].append('generated API mobile layout and return to the guide')

@@ -14,6 +14,7 @@ impl Write for Unavailable {
         Err(io::ErrorKind::Unsupported.into())
     }
 }
+/// Open the configured commissioning byte stream; returns `Unsupported` when unbound.
 pub fn open() -> io::Result<impl Read + Write> {
     Err::<Unavailable, _>(io::ErrorKind::Unsupported.into())
 }
@@ -23,6 +24,7 @@ pub fn open_binary(_: Duration) -> io::Result<impl Read + Write> {
     Err::<Unavailable, _>(io::ErrorKind::Unsupported.into())
 }
 
+/// Try to acquire the configured diagnostic output; returns `Unsupported` when unbound.
 pub fn try_output() -> io::Result<impl Write> {
     Err::<Unavailable, _>(io::ErrorKind::Unsupported.into())
 }

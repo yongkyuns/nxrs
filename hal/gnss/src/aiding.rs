@@ -124,6 +124,7 @@ pub(crate) fn channel(capabilities: Capabilities, wake: Arc<dyn Wake>) -> (Aidin
 }
 
 impl AidingHandle {
+    /// Report aiding capabilities of the connected receiver.
     pub fn capabilities(&self) -> Capabilities {
         self.shared.capabilities
     }

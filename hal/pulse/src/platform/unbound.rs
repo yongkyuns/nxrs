@@ -1,5 +1,6 @@
 use crate::{Error, Event, Session, Stats, Waveform};
 
+/// Open the configured pulse session; returns `Unsupported` when unbound.
 pub fn open<F: FnMut(Event) -> bool + Send + 'static>(_: F) -> Result<impl Session, Error> {
     struct Unavailable;
     impl Session for Unavailable {

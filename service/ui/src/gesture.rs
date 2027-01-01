@@ -1,9 +1,13 @@
 use touch::{Event, Point};
 
+/// Recognized single-contact tap or vertical swipe.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Gesture {
+    /// Tap at the supplied display point.
     Tap(Point),
+    /// Downward swipe.
     Down,
+    /// Upward swipe.
     Up,
 }
 
@@ -22,6 +26,7 @@ pub struct Recognizer {
 }
 
 impl Recognizer {
+    /// Create a recognizer with tap tolerance and vertical swipe threshold in pixels.
     pub const fn new(tap_slop: u16, swipe_distance: u16) -> Self {
         Self {
             contact: None,
@@ -30,6 +35,7 @@ impl Recognizer {
         }
     }
 
+    /// Forget the current contact and its movement state.
     pub fn reset(&mut self) {
         self.contact = None;
     }

@@ -1,6 +1,7 @@
 use crate::{Error, LinkState, Route, Session, Status, WifiAuth};
 use std::{num::NonZeroU32, time::Instant};
 
+/// Open the selected Wi-Fi association with the supplied network credentials and wake callback.
 pub fn open(
     ssid: &[u8],
     auth: WifiAuth<'_>,

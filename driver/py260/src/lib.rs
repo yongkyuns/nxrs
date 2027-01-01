@@ -9,6 +9,7 @@
 
 use embedded_hal::i2c::I2c;
 
+/// Fixed seven-bit SCCB device address.
 pub const ADDRESS: u8 = 0x1f;
 const SENSOR_ID: u16 = 0x039e;
 const RESET: u16 = 0x0102;
@@ -18,26 +19,36 @@ const QUALITY: u16 = 0x012a;
 const CLOCK_DIV: u16 = 0x0200;
 const PLL_DIV: u16 = 0x0201;
 
+/// Supported PY260 firmware revisions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Revision {
+    /// Camera reporting the older supported register protocol.
     Legacy,
+    /// Camera reporting the current supported register protocol.
     Current,
 }
 
+/// Failure while probing or configuring the camera module.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error<E> {
+    /// The underlying bus operation failed.
     Bus(E),
+    /// The caller's hardware wait operation failed.
     Wait(E),
+    /// The camera revision or requested operation is unsupported.
     Unsupported,
+    /// JPEG quality is outside the supported range.
     InvalidQuality,
 }
 
+/// Camera control driver retaining its bus and detected revision.
 pub struct Py260<I> {
     bus: I,
     revision: Option<Revision>,
 }
 
 impl<I: I2c> Py260<I> {
+    /// Create the driver for the fixed SCCB address without I/O.
     pub fn new(bus: I) -> Self {
         Self {
             bus,
@@ -65,6 +76,7 @@ impl<I: I2c> Py260<I> {
         Ok(u16::from_be_bytes([high[0], low[0]]))
     }
 
+    /// Read and validate the camera firmware identity and remember its revision.
     pub fn probe(&mut self) -> Result<Revision, Error<I::Error>> {
         let id = self
             .read(0)

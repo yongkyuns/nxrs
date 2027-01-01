@@ -15,17 +15,28 @@ pub const RECORD_BYTES: usize = match option_env!("TLS_RECORD_BYTES") {
     None => 4096,
 };
 
+/// Failure of TLS setup, authentication, time validation, or transport.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// No selected TLS provider supports this operation.
     Unsupported,
+    /// The required native identity or connection resource is occupied.
     Busy,
+    /// Cryptographic entropy initialization or refresh failed.
     Entropy,
+    /// The identity has a retained failure and cannot admit new work.
     Poisoned,
+    /// Supplied identity, certificate, buffer or protocol parameters are invalid.
     InvalidInput,
+    /// The configured storage cannot hold the requested data.
     Capacity,
+    /// A native cryptographic operation failed.
     Crypto,
+    /// Peer or certificate validation failed.
     Authentication,
+    /// A trusted time source or lease is invalid or expired.
     Time,
+    /// The underlying byte transport failed.
     Io,
 }
 
@@ -61,11 +72,14 @@ fn connection_errors_preserve_the_io_failure_kind() {
 /// Progress of one bounded TLS read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadStep {
+    /// Number of plaintext bytes returned by the read.
     Bytes(usize),
+    /// Read progress awaits additional transport input or readiness.
     Pending,
     /// The last socket operation actually blocked on input. The caller still
     /// owns transport fault detection and must service the TLS deadline.
     AwaitInput {
+        /// Monotonic instant when the caller should next try to read.
         until: std::time::Instant,
     },
 }

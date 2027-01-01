@@ -17,6 +17,8 @@ impl Session for Unconfigured {
         0
     }
 }
+/// Acquire the default receiver with a task-context event sink; returns `Unsupported` when
+/// unbound.
 pub fn open<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
     _: S,
 ) -> Result<impl Session + Send + 'static, DeviceError> {

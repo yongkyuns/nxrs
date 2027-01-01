@@ -7,12 +7,14 @@ pub mod construction {
     pub use super::Instance;
 }
 
+/// Canonical replay receiver with exclusive acquisition of a recorded stream.
 pub struct Instance {
     id: &'static str,
     recording: &'static Recording,
 }
 
 impl Instance {
+    /// Create a static replay receiver using its device ID and prepared recording.
     pub const fn new(id: &'static str, recording: &'static Recording) -> Self {
         Self {
             id,

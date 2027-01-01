@@ -3,15 +3,24 @@
 
 use crate::{Camera, Capture, DeviceError, Format, Frame};
 
+/// Configuration, progress or device failures of bounded frame capture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The camera provider reported a device error.
     Device(DeviceError),
+    /// The supplied frame storage or history size is invalid.
     InvalidCapacity,
+    /// The requested or applied frame format is unsupported by the storage.
     InvalidFormat,
+    /// The returned frame does not match the admitted image format or capacity.
     InvalidFrame,
+    /// The caller supplied an earlier monotonic observation time.
     ClockWentBackwards,
+    /// A capture lifetime is already running or retiring.
     AlreadyRunning,
+    /// No active capture is available.
     NotRunning,
+    /// The frame sequence space is exhausted.
     SequenceExhausted,
 }
 
@@ -21,16 +30,23 @@ impl From<DeviceError> for Error {
     }
 }
 
+/// Capture session lifecycle state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
+    /// Capture is stopped and can start.
     Stopped,
+    /// Capture is active.
     Running,
+    /// Stop was requested and native retirement is pending.
     StopPending,
 }
 
+/// Result of one capture progress call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
+    /// No completed frame was published.
     Pending,
+    /// A complete frame was published with this sequence.
     Published(u64),
 }
 
@@ -38,7 +54,9 @@ pub enum Progress {
 /// Cursors belong to one logical stream. Reconnect a consumer to a different
 /// stream only by stopping and starting it. Source restarts do not reset IDs.
 pub trait Frames {
+    /// Return the latest published sequence, or zero before any frame.
     fn latest_sequence(&self) -> u64;
+    /// Borrow the oldest retained frame with a sequence greater than the supplied value.
     fn next_after(&self, sequence: u64) -> Option<Frame<'_>>;
 }
 
@@ -72,6 +90,7 @@ pub struct Session<D, const BYTES: usize, const HISTORY: usize, B = [u8; BYTES]>
 }
 
 impl<D: Camera, const BYTES: usize, const HISTORY: usize> Session<D, BYTES, HISTORY> {
+    /// Create a capture session with fixed inline frame storage, validating capacities.
     pub fn new(device: D) -> Result<Self, Error> {
         Self::with_buffers(device, core::array::from_fn(|_| [0; BYTES]), [0; BYTES])
     }
@@ -113,9 +132,11 @@ impl<D: Camera, const BYTES: usize, const HISTORY: usize, B: AsRef<[u8]> + AsMut
         })
     }
 
+    /// Return the current capture lifecycle state.
     pub fn state(&self) -> State {
         self.state
     }
+    /// Return the applied active image format, when available.
     pub fn format(&self) -> Option<Format> {
         self.format
     }
@@ -157,6 +178,7 @@ impl<D: Camera, const BYTES: usize, const HISTORY: usize, B: AsRef<[u8]> + AsMut
         &self.device
     }
 
+    /// Start capture for the requested format and return the applied format.
     pub fn start(&mut self, requested: Format) -> Result<Format, Error> {
         if self.state != State::Stopped {
             return Err(Error::AlreadyRunning);
@@ -182,6 +204,7 @@ impl<D: Camera, const BYTES: usize, const HISTORY: usize, B: AsRef<[u8]> + AsMut
         Ok(actual)
     }
 
+    /// Advance capture with monotonic milliseconds and publish at most one complete frame.
     pub fn poll(&mut self, now_ms: u64) -> Result<Progress, Error> {
         if self.state != State::Running {
             return Err(Error::NotRunning);
@@ -216,6 +239,7 @@ impl<D: Camera, const BYTES: usize, const HISTORY: usize, B: AsRef<[u8]> + AsMut
         Ok(Progress::Published(next))
     }
 
+    /// Stop capture and retire the device. A failed stop can retain ownership for retry.
     pub fn stop(&mut self) -> Result<(), Error> {
         if self.state == State::Stopped {
             return Ok(());

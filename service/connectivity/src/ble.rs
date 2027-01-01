@@ -20,17 +20,24 @@ pub const AVAILABLE: bool = peripheral::AVAILABLE && tls::Identity::SUPPORTS_PAI
 /// Legacy polling and notification-capable BLE byte-stream UUID triples.
 #[derive(Clone, Copy)]
 pub struct BleServices {
+    /// UUIDs for the legacy polling transport.
     pub legacy: Service,
+    /// Optional UUIDs for the notification-capable transport.
     pub notifications: Option<Service>,
 }
 
 /// BLE state only. It does not describe a collector, modem or map relay.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BleStatus {
+    /// No active peer or visible pairing code.
     Idle,
+    /// A local pairing code is available for presentation.
     Pairing,
+    /// A peer has paired previously but is currently disconnected.
     Paired,
+    /// An authenticated peer is connected.
     Connected,
+    /// The session could not open, has expired or has stopped.
     Unavailable,
 }
 
@@ -38,7 +45,9 @@ pub enum BleStatus {
 /// and Unavailable when opening fails or its owner stops.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct BleView {
+    /// Current BLE pairing presentation state.
     pub link: BleStatus,
+    /// Temporary secret for local pairing-code presentation, when explicitly shown.
     pub key: Option<[u8; 32]>,
 }
 
@@ -54,7 +63,9 @@ impl Default for BleView {
 /// Failure to open BLE or create its TLS pairing key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PairingError {
+    /// Opening the BLE listener failed.
     Ble(ble::Error),
+    /// TLS pairing-key creation or validation failed.
     Tls(tls::Error),
 }
 
@@ -69,6 +80,7 @@ impl std::fmt::Display for PairingError {
 
 impl std::error::Error for PairingError {}
 
+/// Adapter that exposes the owned BLE link as a byte stream to TLS.
 pub struct Bearer<T>(T);
 impl<T: Link> Read for Bearer<T> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -113,12 +125,15 @@ pub struct Pairing<'a, L: Listener> {
     handshake_deadline: Option<Instant>,
 }
 
+/// Open the configured peripheral service endpoints with the supplied owner wake mechanism.
 pub fn listen(services: BleServices, wake: Wake) -> Result<impl Listener, PairingError> {
     peripheral::open_services(services.legacy, services.notifications, wake)
         .map_err(PairingError::Ble)
 }
 
 impl<'a, L: Listener> Pairing<'a, L> {
+    /// Open a finite pairing lifetime with a newly generated secret and visible local pairing
+    /// code.
     pub fn new(
         listener: L,
         identity: &'a tls::Identity,
@@ -157,6 +172,8 @@ impl<'a, L: Listener> Pairing<'a, L> {
         })
     }
 
+    /// Read the current pairing presentation state without revealing a key outside pairing
+    /// mode.
     pub fn view(&self) -> BleView {
         if self.listener.is_none() || Instant::now() >= self.expires {
             BleView {
@@ -186,6 +203,8 @@ impl<'a, L: Listener> Pairing<'a, L> {
         }
     }
 
+    /// Reveal the pairing code while the listener remains valid and no authenticated peer is
+    /// connected.
     pub fn show_pairing_code(&mut self) {
         if self.peer.is_none() && self.listener.is_some() && Instant::now() < self.expires {
             self.show_code = true;
@@ -200,15 +219,19 @@ impl<'a, L: Listener> Pairing<'a, L> {
         self.peer.filter(|_| Instant::now() < self.expires)
     }
 
+    /// Whether an authenticated peer is currently connected within the pairing lifetime.
     pub fn live(&self) -> bool {
         self.authenticated_peer().is_some()
     }
+    /// Whether a transport connection is retained, including an in-progress handshake.
     pub fn active(&self) -> bool {
         self.connection.is_some()
     }
+    /// Absolute monotonic expiry of the pairing secret and listener.
     pub fn expires(&self) -> Instant {
         self.expires
     }
+    /// Whether the selected peripheral listener supplies notification-based delivery.
     pub fn notifying(&self) -> bool {
         self.listener.as_ref().is_some_and(Listener::notifying)
     }
@@ -218,20 +241,27 @@ impl<'a, L: Listener> Pairing<'a, L> {
             .as_ref()
             .and_then(Listener::notification_payload_capacity)
     }
+    /// Consume a coalesced progress hint from the listener.
     pub fn take_ready(&self) -> bool {
         self.listener.as_ref().is_some_and(Listener::take_ready)
     }
+    /// Return the polling fallback deadline if the listener needs one.
     pub fn idle_retry_at(&self) -> Option<Instant> {
         self.listener.as_ref().and_then(Listener::idle_retry_at)
     }
+    /// Return the next deadline for blocked notification progress relative to the supplied poll
+    /// instant.
     pub fn notification_retry_at(&self, poll: Instant) -> Option<Instant> {
         self.listener
             .as_ref()
             .and_then(|listener| listener.notification_retry_at(poll))
     }
+    /// Borrow the connection only while the peer is authenticated and the session is valid.
     pub fn connection(&self) -> Option<&tls::Connection<'a, Bearer<L::Transport>>> {
         self.connection.as_ref().filter(|_| self.live())
     }
+    /// Mutably borrow a currently authenticated connection, retiring it if the lifetime
+    /// expired.
     pub fn connection_mut(&mut self) -> Option<&mut tls::Connection<'a, Bearer<L::Transport>>> {
         if self.expire(Instant::now()) {
             return None;
@@ -239,6 +269,8 @@ impl<'a, L: Listener> Pairing<'a, L> {
         self.connection.as_mut().filter(|_| self.peer.is_some())
     }
 
+    /// Release the current connection and handshake state while retaining the listener until
+    /// expiry.
     pub fn retire(&mut self) {
         self.connection = None;
         self.handshake_deadline = None;
@@ -277,6 +309,7 @@ impl<'a, L: Listener> Pairing<'a, L> {
         Ok(())
     }
 
+    /// Advance acceptance, handshake, and retirement on the owner task at the given instant.
     pub fn poll(&mut self, now: Instant) -> io::Result<()> {
         if self.expire(now) {
             return Err(io::ErrorKind::TimedOut.into());

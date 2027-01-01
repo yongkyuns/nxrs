@@ -11,4 +11,5 @@ impl Report for Snapshot {
     }
 }
 
+/// Collector report queue for navigation snapshots.
 pub type Reports = ::telemetry::collector::Reports<Snapshot>;

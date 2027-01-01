@@ -7,15 +7,22 @@ use std::time::Instant;
 /// A borrowed image and its source-frame identity.
 #[derive(Clone, Copy, Debug)]
 pub struct Input<'a> {
+    /// Original borrowed image offered for a bounded inference copy.
     pub image: Image<'a>,
+    /// Source frame sequence used to match the result.
     pub sequence: u64,
+    /// Source capture time in monotonic milliseconds.
     pub captured_ms: u64,
 }
 
+/// Inference worker memory and scheduling settings.
 #[derive(Clone, Copy, Debug)]
 pub struct WorkerOptions {
+    /// Maximum admitted image payload bytes.
     pub frame_capacity: usize,
+    /// Requested minimum interval between inference submissions, in milliseconds.
     pub sample_interval_ms: u64,
+    /// Reserved worker stack size in bytes.
     pub stack_bytes: usize,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,13 +31,20 @@ pub enum Offer {
     Busy,
     NotDue,
 }
+/// Cumulative inference workload and timing observations.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WorkerStats {
+    /// Number of submitted inference jobs.
     pub submitted: u64,
+    /// Number of completed inference jobs.
     pub completed: u64,
+    /// Number of offers skipped while the worker was busy.
     pub skipped_busy: u64,
+    /// Number of failed inference jobs.
     pub failures: u64,
+    /// Cumulative inference duration in microseconds.
     pub inference_us: u64,
+    /// Maximum observed inference duration in microseconds.
     pub max_inference_us: u64,
 }
 struct Job {

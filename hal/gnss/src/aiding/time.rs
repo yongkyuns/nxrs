@@ -9,7 +9,9 @@ use std::time::Duration;
 /// cannot supply this sample.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimeSample {
+    /// UTC time in Unix milliseconds at the reported observation.
     pub unix_time_ms: i64,
+    /// Uncertainty of the UTC estimate.
     pub uncertainty: Duration,
 }
 

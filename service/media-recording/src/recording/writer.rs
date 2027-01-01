@@ -14,14 +14,17 @@ use crate::{Capture, DeviceError, Format, Frame, PixelFormat, Storage};
 
 use super::{device_error, invalid};
 
+/// Size of each recording record header in bytes.
 pub const RECORD_HEADER_BYTES: usize = crate::record::HEADER_BYTES;
 
+/// Bounds on queued recordings, individual frame size, and lifetime record quota.
 #[derive(Clone, Copy)]
 pub struct StorageLimits {
     /// Maximum records waiting behind the worker. The implementation owns one
     /// additional worker payload buffer, so at most queued_records + 1 record
     /// payloads are in flight.
     pub queued_records: usize,
+    /// Maximum admitted frame payload bytes.
     pub max_frame_bytes: usize,
     /// Lifetime acceptance quota, including records already committed.
     pub max_records: u64,
@@ -43,10 +46,14 @@ impl StorageLimits {
     }
 }
 
+/// One validated frame loaded from recording storage.
 #[derive(Debug)]
 pub struct RecordedFrame {
+    /// Stored frame sequence.
     pub sequence: u64,
+    /// Stored frame capture metadata.
     pub capture: Capture,
+    /// Owned recorded frame payload.
     pub bytes: Vec<u8>,
 }
 

@@ -31,6 +31,7 @@ impl crate::Device for Configured {
 pub mod construction {
     #[cfg(all(platform = "nuttx", feature = "native-sensor"))]
     pub use crate::platform::sensor::Slot as SensorSlot;
+    /// Return the permanent default camera instance for catalogue construction.
     #[inline]
     pub fn primary() -> &'static impl crate::Device {
         &super::PRIMARY

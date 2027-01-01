@@ -7,11 +7,16 @@ use crate::{
     LinkState, OperationId, ProviderStatus, Rejected, Request, RequestId, SessionId, Wifi,
 };
 
+/// Command tracking or provider failure reported by the radio controller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControllerError {
+    /// The provider rejected or failed an operation.
     Device(Error),
+    /// The caller supplied a monotonic time earlier than its previous observation.
     ClockWentBackwards,
+    /// The timeout is zero or its absolute deadline cannot be represented.
     InvalidTimeout,
+    /// The session's operation identity space is exhausted.
     IdExhausted,
 }
 
@@ -40,17 +45,25 @@ struct Pending {
     outcome_reported: bool,
 }
 
+/// Terminal command outcome delivered to the caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outcome {
+    /// Identity of the submitted operation.
     pub id: RequestId,
+    /// Successful completion or command error.
     pub result: Result<Completion, Error>,
 }
 
+/// Result of processing a provider event or deadline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Update {
+    /// The event or progress call did not change observable state.
     Ignored,
+    /// The retained provider state changed.
     StatusChanged,
+    /// An admitted access-point observation.
     ScanResult(AccessPoint),
+    /// An operation produced its terminal outcome.
     Finished(Outcome),
     /// An operation whose outcome was already reported has finished natively.
     Released(RequestId),
@@ -95,18 +108,23 @@ impl<D: Wifi> Controller<D> {
         }
     }
 
+    /// Return the tracked provider session identity.
     pub fn session(&self) -> SessionId {
         self.session
     }
+    /// Return the selected native interface index, when published.
     pub fn interface_index(&self) -> Option<core::num::NonZeroU32> {
         self.device.interface_index()
     }
+    /// Return the provider's supported operations.
     pub fn capabilities(&self) -> Capabilities {
         self.device.capabilities()
     }
+    /// Return the retained lifecycle state.
     pub fn status(&self) -> ProviderStatus {
         self.status
     }
+    /// Return the retained logical station link state.
     pub fn link(&self) -> LinkState {
         self.link
     }
@@ -114,6 +132,8 @@ impl<D: Wifi> Controller<D> {
     pub fn fault(&self) -> Option<Error> {
         self.fault
     }
+    /// Whether a native request remains outstanding, including one whose timeout was already
+    /// reported.
     pub fn is_busy(&self) -> bool {
         self.pending.is_some()
     }
@@ -228,6 +248,8 @@ impl<D: Wifi> Controller<D> {
         Ok(Update::Ignored)
     }
 
+    /// Process one provider event and monotonic observation time, rejecting stale event
+    /// identities.
     pub fn on_event(&mut self, event: Event, now_ms: u64) -> Result<Update, ControllerError> {
         self.check_clock(now_ms)?;
         if event.session != self.session {

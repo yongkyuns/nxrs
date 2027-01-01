@@ -5,35 +5,54 @@ const HEADER_BYTES: usize = 64;
 const IMU_BYTES: usize = 28;
 const GNSS_BYTES: usize = 64;
 
+/// Validated header of the packed sensor recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
+    /// Number of motion records in the recording.
     pub imu_records: usize,
+    /// Number of GNSS records in the recording.
     pub gnss_records: usize,
+    /// Nominal IMU sampling interval in microseconds.
     pub imu_period_us: u32,
+    /// Total recording duration in microseconds.
     pub duration_us: u32,
+    /// Original recording start timestamp in microseconds.
     pub source_start_us: u64,
     gnss_offset: usize,
 }
 
+/// One decoded motion observation in source units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImuRecord {
+    /// Capture offset from the recording start in microseconds.
     pub offset_us: u32,
+    /// Angular velocity in radians per second in sensor axes.
     pub gyro_rps: [f32; 3],
+    /// Acceleration in metres per second squared in sensor axes.
     pub accel_mps2: [f32; 3],
 }
 
+/// One decoded GNSS solution with position, velocity and uncertainty.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GnssRecord {
+    /// Capture offset from the recording start in microseconds.
     pub offset_us: u32,
+    /// WGS84 latitude in decimal degrees.
     pub latitude_deg: f64,
+    /// WGS84 longitude in decimal degrees.
     pub longitude_deg: f64,
+    /// Altitude above the WGS84 ellipsoid in metres.
     pub altitude_m: f64,
+    /// North, east and down velocity in metres per second.
     pub velocity_ned_mps: [f32; 3],
+    /// Position uncertainty along the three recorded axes in metres.
     pub position_std_m: [f32; 3],
+    /// Velocity standard deviations along the three recorded axes in metres per second.
     pub velocity_std_mps: [f32; 3],
 }
 
 impl Recording {
+    /// Decode and validate the indexed motion record and its timing.
     pub fn imu(&self, index: usize) -> Result<ImuRecord, Error> {
         let header = self.header()?;
         if index >= header.imu_records {
@@ -68,6 +87,7 @@ impl Recording {
         Ok(record)
     }
 
+    /// Decode and validate the indexed GNSS record.
     pub fn gnss(&self, index: usize) -> Result<GnssRecord, Error> {
         let header = self.header()?;
         if index >= header.gnss_records {

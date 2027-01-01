@@ -19,6 +19,7 @@ const AVAILABLE: i32 = 0;
 const ACTIVE: i32 = -1;
 static OWNER: AtomicI32 = AtomicI32::new(AVAILABLE);
 
+/// Owns a native SSH maintenance child and tracks listener readiness and retirement.
 pub struct Session {
     pid: Option<i32>,
     stopping: bool,
@@ -75,6 +76,7 @@ fn spawn() -> io::Result<Option<Session>> {
 }
 
 impl Session {
+    /// Wait for the native child to listen or report a startup deadline or failure.
     pub fn wait_ready(&mut self) -> io::Result<()> {
         self.wait_ready_until(Instant::now() + READY_TIMEOUT)
     }

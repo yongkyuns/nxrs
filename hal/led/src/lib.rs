@@ -1,4 +1,12 @@
-//! LED contract and capability-local acquisition.
+//! Control a profile-selected set of indicator LEDs.
+//!
+//! Use [`open`] for the default LED set or open a named device from the device
+//! catalogue. The [`Led`] handle owns exclusive access. Query
+//! [`Led::supported`] before setting an index.
+//!
+//! The operation is synchronous and the driver determines its execution time.
+//! Set an output explicitly if its final state matters before releasing the
+//! handle. An unbound build returns [`DeviceError::Unsupported`].
 #![no_std]
 #![deny(unsafe_code)]
 #[cfg(any(platform = "nuttx", test))]

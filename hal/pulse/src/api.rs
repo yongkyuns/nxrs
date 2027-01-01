@@ -1,14 +1,20 @@
 #![forbid(unsafe_code)]
 use std::{fmt, time::Instant};
 
+/// Failures of pulse output, edge observation, or retirement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The requested device or operation is unsupported by the selected profile.
     Unsupported,
+    /// The resource is already acquired or an incompatible operation is active.
     Busy,
+    /// The waveform configuration is invalid.
     InvalidConfig,
+    /// Native device access or cleanup failed.
     Io,
     /// Cleanup or cancellation failed; success and resource release are unproven.
     Shutdown,
+    /// The pulse session is closed.
     Closed,
 }
 
@@ -47,22 +53,28 @@ impl Waveform {
             duty_percent,
         })
     }
+    /// Return the requested waveform frequency in hertz.
     pub fn frequency_hz(self) -> u32 {
         self.frequency_hz
     }
+    /// Return the requested duty cycle in whole percent.
     pub fn duty_percent(self) -> u8 {
         self.duty_percent
     }
 }
 
+/// Edge observation or terminal pulse acquisition failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     /// Sequence of observed notifications, starting at one. received is the
     /// worker's monotonic receipt time, not an ISR or physical edge timestamp.
     Edge {
+        /// Sequence number assigned to the observed edge.
         sequence: u64,
+        /// Task-context receipt time of the edge notification.
         received: Instant,
     },
+    /// The pulse acquisition reported a fault.
     Fault(Error),
 }
 
@@ -70,7 +82,9 @@ pub enum Event {
 /// false, not missed physical pulses. Snapshots can include an in-flight callback.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
+    /// Number of edge observations seen by the task.
     pub observed: u64,
+    /// Number of observed events rejected by the destination.
     pub rejected: u64,
     /// Retained independently of whether a terminal Fault event was admitted.
     pub fault: Option<Error>,
@@ -89,9 +103,11 @@ pub struct Stats {
 /// Resources remain reserved until the worker and sink actually retire. A native
 /// cleanup failure can quarantine the selected resources until reboot.
 pub trait Session: Send + 'static {
+    /// Apply a waveform to the configured output.
     fn configure(&mut self, waveform: Waveform) -> Result<(), Error>;
     /// Stop output; already queued/in-flight edge notifications may still arrive.
     fn disable(&mut self) -> Result<(), Error>;
+    /// Return current edge observation and rejection counters.
     fn stats(&self) -> Stats;
     /// Idempotent after completion. A source fault remains an error even after
     /// successful resource cleanup. No hard shutdown deadline is promised.

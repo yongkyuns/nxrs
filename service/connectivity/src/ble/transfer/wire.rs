@@ -4,12 +4,15 @@ use recording::{Cursor, Gap, RecordMeta};
 use std::time::{Duration, Instant};
 
 pub(super) const HEADER: usize = 10;
+/// Maximum product-owned control payload bytes.
 pub const MAX_CONTROL_BYTES: usize = 64;
 pub(super) const MAX_BODY: usize = 256;
 pub(super) const META_BYTES: usize = 36;
 pub(super) const POSITION_BYTES: usize = 20;
 pub(super) const HISTORY_PREFIX: usize = POSITION_BYTES + 4 + META_BYTES;
+/// Maximum live record payload bytes per wire frame.
 pub const MAX_LIVE_BYTES: usize = MAX_BODY - META_BYTES;
+/// Maximum payload bytes in one history response chunk.
 pub const MAX_HISTORY_CHUNK_BYTES: usize = MAX_BODY - HISTORY_PREFIX;
 
 pub(super) const CONTROL: u8 = 1;

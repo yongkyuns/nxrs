@@ -6,28 +6,43 @@ use crate::{Camera, Capture, DeviceError, Format, PixelFormat};
 pub(crate) use jpeg_encoder::DefaultOperations as JpegOperations;
 use alloc::collections::VecDeque;
 
+/// Frame format produced by the default mock camera.
 pub const FORMAT: Format = Format {
     width: 2,
     height: 2,
     pixels: PixelFormat::Gray8,
 };
 
+/// Scripted acquisition result supplied by the test fixture.
 #[derive(Clone, Copy, Debug)]
 pub enum CameraAction {
+    /// Publish a frame filled with the supplied byte value.
     Frame(u8),
+    /// Return without a completed frame.
     Pending,
+    /// Fail the capture operation with the supplied device error.
     Fail(DeviceError),
+    /// Return supplied potentially invalid metadata for validation tests.
     Malformed(Capture),
 }
 
+/// Injectable scripted camera used by explicit mock fixtures.
 pub struct MockCamera {
+    /// Pending scripted results consumed by capture polling.
     pub actions: VecDeque<CameraAction>,
+    /// Override the applied image format returned at start.
     pub negotiated: Option<Format>,
+    /// Number of upcoming start attempts that should fail.
     pub start_failures: usize,
+    /// Number of upcoming stop attempts that should report Busy.
     pub stop_failures: usize,
+    /// Total start calls.
     pub starts: usize,
+    /// Total stop calls.
     pub stops: usize,
+    /// Total capture poll calls.
     pub polls: usize,
+    /// Whether mock capture is currently active.
     pub active: bool,
     actual: Format,
     // Explicit scripted fixtures remain independent of the configured camera.
@@ -43,6 +58,7 @@ impl Drop for Lease {
 }
 
 impl MockCamera {
+    /// Create an independent camera from a sequence of scripted capture results.
     pub fn new(actions: impl IntoIterator<Item = CameraAction>) -> Self {
         Self {
             actions: actions.into_iter().collect(),
@@ -113,6 +129,7 @@ impl Camera for MockCamera {
     }
 }
 
+/// Acquire the configured mock camera instance.
 pub fn open() -> Result<impl crate::Camera, crate::DeviceError> {
     crate::ownership::acquire()?;
     let mut camera = MockCamera::new([]);

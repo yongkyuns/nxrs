@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 /// Complete latest values for the configured sensors; no cross-source transaction.
 #[derive(Clone, Copy)]
 pub struct Snapshot<const IMUS: usize> {
+    /// Latest motion readings indexed by configured IMU.
     pub imu: [Reading<imu::ImuSample>; IMUS],
+    /// Latest GNSS fix reading, when a receiver is configured.
     pub gnss: Option<Reading<gnss::GnssFix>>,
 }
 
@@ -15,6 +17,7 @@ enum Input {
     Gnss(gnss::Event),
 }
 
+/// Observation received from a specific sensor and timestamped at receipt.
 pub struct Observation {
     input: Input,
     received: Instant,
@@ -23,8 +26,11 @@ pub struct Observation {
 /// A sample carried by an observation, with its original acquisition metadata.
 #[derive(Clone, Copy)]
 pub enum Measurement {
+    /// Raw motion observation with its IMU lane index.
     Imu(usize, imu::ImuSample),
+    /// Die-temperature observation with its IMU lane index.
     Temperature(usize, imu::TemperatureReading),
+    /// Raw GNSS navigation fix.
     Gnss(gnss::GnssFix),
 }
 
@@ -54,6 +60,7 @@ impl Observation {
         }
     }
 
+    /// Extract a terminal acquisition fault from this observation, when present.
     pub fn fault(&self) -> Option<SensorFault> {
         match self.input {
             Input::Imu(index, imu::Event::Failed(error)) => Some(SensorFault::Imu(index, error)),
@@ -62,6 +69,7 @@ impl Observation {
         }
     }
 
+    /// Extract a sensor measurement, if the observation contains one.
     pub fn measurement(&self) -> Option<Measurement> {
         match self.input {
             Input::Imu(index, imu::Event::Sample(sample)) => Some(Measurement::Imu(index, sample)),
@@ -74,15 +82,20 @@ impl Observation {
     }
 }
 
+/// Terminal failure originating from a sensor acquisition session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SensorFault {
+    /// IMU lane index and acquisition error.
     Imu(usize, imu::DeviceError),
+    /// GNSS acquisition error.
     Gnss(gnss::DeviceError),
 }
 
 /// Product-selected source writers. Each writer belongs to its independent service.
 pub struct ObservationPublishers<const IMUS: usize, const READERS: usize> {
+    /// Latest-motion publishers for each configured source.
     pub imu: [imu::stream::Publisher<READERS>; IMUS],
+    /// Optional latest-fix and satellite-report publisher.
     pub gnss: Option<gnss::stream::Publisher<READERS>>,
 }
 
@@ -92,12 +105,15 @@ pub struct ObservationReader<const IMUS: usize> {
     gnss: Option<gnss::stream::Reader>,
 }
 impl<const IMUS: usize> ObservationReader<IMUS> {
+    /// Read all configured motion and GNSS values with freshness evaluated at the supplied
+    /// time.
     pub fn snapshot(&mut self, now: Instant) -> Snapshot<IMUS> {
         Snapshot {
             imu: self.imu.each_mut().map(|reader| reader.reading(now)),
             gnss: self.gnss.as_mut().map(|reader| reader.reading(now)),
         }
     }
+    /// Read the latest satellite status with freshness checks.
     pub fn satellites(&mut self, now: Instant) -> Reading<gnss::SatelliteReport> {
         self.gnss
             .as_mut()

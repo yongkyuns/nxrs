@@ -2,19 +2,32 @@
 use crate::Route;
 use std::fmt;
 
+/// Portable categories for managed connectivity failures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ErrorKind {
+    /// Requested route or operation is unsupported.
     Unsupported,
+    /// Requested route is not currently available.
     Unavailable,
+    /// Network configuration is invalid.
     InvalidConfig,
+    /// An exclusive connection operation is already active.
     Busy,
+    /// The provider denied permission.
     PermissionDenied,
+    /// Network authentication failed.
     Authentication,
+    /// Operation or readiness deadline elapsed.
     Timeout,
+    /// The connection owner has stopped.
     Closed,
+    /// The previously usable link was lost.
     LinkLost,
+    /// An unexpected protocol response was received.
     Protocol,
+    /// Native connectivity I/O failed.
     Io,
+    /// Retirement requires resource recovery before the device can reopen.
     RecoveryRequired,
 }
 
@@ -36,15 +49,19 @@ enum Cause {
 pub struct Error(Cause);
 
 impl Error {
+    /// Create an unsupported-operation error associated with the given route.
     pub const fn unsupported(route: Route) -> Self {
         Self(Cause::Unsupported(route))
     }
+    /// Create a route-independent unavailable error.
     pub const fn unavailable() -> Self {
         Self(Cause::Unavailable)
     }
+    /// Create a route-independent timeout error.
     pub const fn timeout() -> Self {
         Self(Cause::Timeout)
     }
+    /// Create a route-independent closed error.
     pub const fn closed() -> Self {
         Self(Cause::Closed)
     }
@@ -60,6 +77,7 @@ impl Error {
         Self(Cause::Cellular(error))
     }
 
+    /// Return the portable error classification.
     pub fn kind(self) -> ErrorKind {
         match self.0 {
             Cause::Unsupported(_) => ErrorKind::Unsupported,

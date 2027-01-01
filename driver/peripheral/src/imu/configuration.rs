@@ -6,6 +6,7 @@ use super::Error;
 pub struct Config {
     /// Inclusive nominal rate limits in millihertz.
     pub min_rate_millihz: u32,
+    /// Maximum allowed paired sampling rate in millihertz.
     pub max_rate_millihz: u32,
     /// Exact accelerometer full scale in multiples of standard gravity.
     pub accel_range_g: u16,
@@ -19,6 +20,7 @@ pub struct Config {
 /// Nominal settings accepted by a driver; hardware construction verifies them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AppliedConfig {
+    /// Applied paired sampling rate in millihertz.
     pub rate_millihz: u32,
     /// Exact accelerometer full scale in multiples of standard gravity.
     pub accel_range_g: u16,

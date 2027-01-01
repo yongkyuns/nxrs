@@ -1,4 +1,13 @@
-//! GNSS contract and capability-local acquisition.
+//! Receive satellite navigation fixes, time reports, and receiver events.
+//!
+//! Select a named receiver through the device catalogue and open it using
+//! [`Device`]. The [`GnssFix`] uses WGS84 coordinates, includes a monotonic
+//! measurement epoch shared with other sensors, and may carry receiver UTC.
+//! A [`Event::NoFix`] reports loss of a solution while acquisition continues.
+//!
+//! Deliver events to a bounded, nonblocking task-context sink. The
+//! [`Session`] retains failure and counts full-destination rejections.
+//! Request cancellation and join before reopening the receiver.
 #![cfg_attr(target_os = "none", no_std)]
 #![deny(unsafe_code)]
 #[cfg(not(target_os = "none"))]

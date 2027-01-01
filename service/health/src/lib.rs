@@ -1,4 +1,11 @@
-//! Experimental wearable activity and pulse processing in caller task context.
+//! Estimate experimental wearable activity and pulse in the caller's task.
+//!
+//! [`ActivityTracker`] consumes motion observations and [`Pulse`] processes
+//! optical observations with motion evidence. The `sources` feature
+//! integrates timestamped sensor sources. Estimates carry timestamps and
+//! explicit [`Unavailable`] reasons so missing or stale inputs cannot appear
+//! as fresh measurements. This library provides experimental wellness
+//! processing.
 #![forbid(unsafe_code)]
 
 mod activity;
@@ -11,18 +18,28 @@ pub use pulse::Pulse;
 /// Source data or processing state cannot support a current estimate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unavailable {
+    /// The observation or its timestamp is invalid.
     Invalid,
+    /// Input sample continuity was broken.
     Gap,
+    /// Insufficient valid history for a current estimate.
     WarmingUp,
+    /// Movement prevents the estimate from being admitted.
     Motion,
+    /// Available motion evidence cannot establish stationary operation.
     MotionUnknown,
+    /// Optical or other sensor signal is insufficient.
     NoSignal,
+    /// The observation has exceeded its freshness window.
     Stale,
 }
 
+/// Timestamped successful estimate or explicit unavailability.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Observation<T> {
+    /// Observation time in microseconds on the shared device clock.
     pub timestamp_us: u64,
+    /// Estimated value or reason it is unavailable.
     pub value: Result<T, Unavailable>,
 }
 
@@ -30,16 +47,22 @@ pub struct Observation<T> {
 /// and is an experimental activity estimate; gaps count lost continuity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Activity {
+    /// Detected steps since tracker construction, excluding unobserved intervals.
     pub observed_steps: u32,
+    /// Whether the activity estimator reports movement.
     pub moving: bool,
+    /// Number of detected input continuity gaps.
     pub gaps: u32,
 }
 
 /// Motion evidence for one optical observation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MotionState {
+    /// Sufficient continuous stationary evidence.
     Stationary,
+    /// Movement was observed within the relevant interval.
     Moving,
+    /// Motion evidence is absent, invalid or stale.
     #[default]
     Unknown,
 }
@@ -53,6 +76,7 @@ pub struct MotionWindow {
 }
 
 impl MotionWindow {
+    /// Update stationary evidence from a timestamped activity estimate.
     pub fn observe(&mut self, observation: Observation<Activity>) {
         if self
             .last
@@ -80,6 +104,7 @@ impl MotionWindow {
         self.last = Some(observation);
     }
 
+    /// Clear previous activity and stationary interval evidence.
     pub fn clear(&mut self) {
         *self = Self::default();
     }
@@ -124,16 +149,24 @@ impl MotionWindow {
 /// units. A missing or invalid optical sample carries `None` rather than zero.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PulseInput {
+    /// Optical sample sequence within its acquisition stream.
     pub sequence: u64,
+    /// Optical sample time on the shared monotonic clock, in microseconds.
     pub timestamp_us: u64,
+    /// Nominal optical sampling interval in microseconds.
     pub sample_interval_us: u32,
+    /// Relative optical intensity, or `None` when the source cannot supply a valid value.
     pub value: Option<f32>,
 }
 
+/// Latest timestamped experimental wearable estimates.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Snapshot {
+    /// Current activity observation, when available.
     pub activity: Option<Observation<Activity>>,
+    /// Current pulse estimate in beats per minute, when available.
     pub pulse_bpm: Option<Observation<u16>>,
+    /// Current local skin-contact temperature estimate in degrees Celsius, when available.
     pub skin_temperature_c: Option<Observation<f32>>,
 }
 
@@ -264,6 +297,7 @@ impl Health {
 
 /// Maximum age of a capture-time activity observation on the device clock.
 pub const ACTIVITY_MAX_AGE_US: u64 = 200_000;
+/// Maximum age of the published pulse estimate in microseconds.
 pub const PULSE_MAX_AGE_US: u64 = 200_000;
 const TEMP_AGE_US: u64 = 15_000_000;
 

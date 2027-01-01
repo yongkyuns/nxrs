@@ -7,7 +7,9 @@ use std::time::Instant;
 /// Whether the selected provider implements BLE peripheral operation.
 pub const AVAILABLE: bool = crate::platform::PERIPHERAL_AVAILABLE;
 
+/// Owned nonblocking BLE peripheral byte transport.
 pub trait Link: Read + Write {
+    /// Abort the connection and request native retirement.
     fn abort(&mut self);
 
     /// Confirm that the current connection has no input bytes at this instant.
@@ -17,8 +19,11 @@ pub trait Link: Read + Write {
     }
 }
 
+/// Listener that admits peripheral connections for caller-owned byte I/O.
 pub trait Listener {
+    /// Transport produced for an accepted peer.
     type Transport: Link;
+    /// Take an admitted connection if one is ready, without waiting.
     fn accept(&mut self) -> Result<Option<Self::Transport>, Error>;
     /// Whether the central has subscribed to the egress characteristic.
     fn notifying(&self) -> bool {
@@ -54,8 +59,11 @@ pub trait Listener {
 /// UUIDs for one version of the byte-stream service, in display byte order.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Service {
+    /// Advertised service UUID.
     pub uuid: Uuid,
+    /// Characteristic UUID used for bytes entering the peripheral.
     pub ingress: Uuid,
+    /// Characteristic UUID used for bytes leaving the peripheral.
     pub egress: Uuid,
 }
 
@@ -63,7 +71,9 @@ pub struct Service {
 /// and must return without waiting on the listener. The thread variant avoids
 /// a callback allocation for the common parked owner.
 pub enum Wake {
+    /// Wake the existing owner task by unparking its thread.
     Thread(std::thread::Thread),
+    /// Invoke a task-context wake callback that returns promptly.
     Callback(Box<dyn Fn() + Send + Sync + 'static>),
 }
 

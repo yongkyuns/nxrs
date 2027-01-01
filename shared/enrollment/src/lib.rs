@@ -3,9 +3,13 @@
 use std::io::{self, Read, Write};
 pub mod discovery;
 
+/// Wire prefix for the initial camera enrollment request.
 pub const MAGIC: &[u8; 4] = b"NXB1";
+/// Wire prefix for enrollment renewal.
 pub const RENEW_MAGIC: &[u8; 4] = b"NXR1";
+/// Maximum admitted certificate signing request size in bytes.
 pub const MAX_CSR: usize = 1024;
+/// Maximum admitted enrollment response payload bytes.
 pub const MAX_ENROLLMENT: usize = 33792;
 
 fn invalid() -> io::Error {
@@ -16,14 +20,20 @@ fn invalid() -> io::Error {
 pub struct Commission {
     /// Last-known endpoint; an unspecified IP requests LAN discovery only.
     pub gateway: std::net::SocketAddrV4,
+    /// SHA-256 fingerprint of the exact gateway bootstrap certificate.
     pub certificate_sha256: [u8; 32],
     token: [u8; 32],
+    /// Commissioned site identifier.
     pub site: String,
+    /// Commissioned camera identifier.
     pub camera: String,
+    /// Identifier of the authorized gateway.
     pub gateway_id: String,
 }
 impl Commission {
+    /// Maximum byte length of the encoded commission record.
     pub const MAX_BYTES: usize = 4 + 6 + 64 + 3 * 65;
+    /// Construct and validate a commissioning record from its endpoint, pin and identities.
     pub fn new(
         gateway: std::net::SocketAddrV4,
         certificate_sha256: [u8; 32],
@@ -59,6 +69,7 @@ impl Commission {
         }
         Ok(())
     }
+    /// Validate and serialize the bounded commissioning record into owned bytes.
     pub fn encode(&self) -> io::Result<Vec<u8>> {
         self.validate()?;
         let mut out = Vec::with_capacity(
@@ -75,6 +86,8 @@ impl Commission {
         }
         Ok(out)
     }
+    /// Decode and validate a serialized commissioning record, rejecting trailing or invalid
+    /// data.
     pub fn decode(mut bytes: &[u8]) -> io::Result<Self> {
         if bytes.len() < 74 || bytes.len() > Self::MAX_BYTES || take(&mut bytes, 4)? != b"NXC1" {
             return Err(invalid());
@@ -101,15 +114,19 @@ impl Commission {
         result.validate()?;
         Ok(result)
     }
+    /// Write a bounded initial enrollment request containing the certificate signing request.
     pub fn request(&self, output: &mut impl Write, csr: &[u8]) -> io::Result<()> {
         request(output, &self.token, csr)
     }
+    /// Write a bounded renewal request containing the certificate signing request.
     pub fn renew(&self, output: &mut impl Write, csr: &[u8]) -> io::Result<()> {
         renew(output, &self.token, csr)
     }
+    /// Construct the commissioned camera's expected identity URI.
     pub fn own_uri(&self) -> String {
         format!("urn:nxrs:camera:{}:{}", self.site, self.camera)
     }
+    /// Construct the authorized gateway's expected identity URI.
     pub fn peer_uri(&self) -> String {
         format!(
             "urn:nxrs:ingest:{}:{}:{}",
@@ -117,6 +134,7 @@ impl Commission {
         )
     }
 }
+/// Test whether the value satisfies the protocol identifier length and character rules.
 pub fn identifier(value: &str) -> bool {
     (1..=64).contains(&value.len())
         && value
@@ -131,15 +149,23 @@ fn take<'a>(bytes: &mut &'a [u8], length: usize) -> io::Result<&'a [u8]> {
 
 /// Public enrollment material; identities are checked against commissioning.
 pub struct Enrollment {
+    /// SHA-256 fingerprint of the expected issuing certificate.
     pub issuer_sha256: [u8; 32],
+    /// Expected URI identity of the enrolled camera.
     pub own_uri: String,
+    /// Expected URI identity of the enrolled gateway.
     pub peer_uri: String,
+    /// Camera certificate bytes.
     pub own: Vec<u8>,
+    /// Trusted issuer certificate bytes.
     pub issuer: Vec<u8>,
+    /// Exact approved gateway peer certificate bytes.
     pub approved_peer: Vec<u8>,
+    /// Issuer-provided certificate revocation information.
     pub revocations: Vec<u8>,
 }
 impl Enrollment {
+    /// Validate and serialize a bounded enrollment record.
     pub fn encode(&self) -> io::Result<Vec<u8>> {
         if [&self.own_uri, &self.peer_uri]
             .iter()
@@ -168,6 +194,7 @@ impl Enrollment {
         }
         Ok(out)
     }
+    /// Decode and validate an enrollment record and its length bounds.
     pub fn decode(bytes: &[u8]) -> io::Result<Self> {
         if !(48..=MAX_ENROLLMENT).contains(&bytes.len()) {
             return Err(invalid());
@@ -230,6 +257,7 @@ fn write_request(
     output.write_all(&(csr.len() as u16).to_be_bytes())?;
     output.write_all(csr)
 }
+/// Write a successful enrollment response with the supplied UTC timestamp and payload.
 pub fn response(output: &mut impl Write, unix_seconds: u64, enrollment: &[u8]) -> io::Result<()> {
     if enrollment.len() > MAX_ENROLLMENT {
         return Err(invalid());
@@ -239,6 +267,7 @@ pub fn response(output: &mut impl Write, unix_seconds: u64, enrollment: &[u8]) -
     output.write_all(&(enrollment.len() as u16).to_be_bytes())?;
     output.write_all(enrollment)
 }
+/// Read the UTC timestamp and bounded enrollment response from the authenticated stream.
 pub fn read_response(input: &mut impl Read) -> io::Result<(u64, Vec<u8>)> {
     let mut header = [0; 14];
     input.read_exact(&mut header)?;

@@ -6,8 +6,11 @@ const VIEWPORT_TILES: usize = 4;
 /// Projected point within a tile: fractional east/south offsets are in `0..1`.
 #[derive(Clone, Copy, Debug)]
 pub struct Position {
+    /// Raster map tile containing the position.
     pub key: Key,
+    /// Fractional eastward position within the tile.
     pub east: f64,
+    /// Fractional southward position within the tile.
     pub south: f64,
 }
 
@@ -63,9 +66,13 @@ impl Position {
 /// order. This hint does not replace an already pending visible request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Direction {
+    /// Northward map displacement.
     North,
+    /// Southward map displacement.
     South,
+    /// Eastward map displacement.
     East,
+    /// Westward map displacement.
     West,
 }
 

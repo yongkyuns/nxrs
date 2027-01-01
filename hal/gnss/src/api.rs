@@ -4,18 +4,26 @@
 /// Failures reported by this capability's providers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceError {
+    /// The requested device or operation is unsupported by the selected profile.
     Unsupported,
+    /// The resource is already acquired or an incompatible operation is active.
     Busy,
+    /// The operation or source progress exceeded its allowed deadline.
     Timeout,
     /// No new navigation report arrived within the configured cadence.
     ReportTimeout,
+    /// The device or bounded storage cannot accept additional data.
     Full,
+    /// Native device access or cleanup failed.
     Io,
+    /// The device returned invalid data or the requested settings are invalid.
     InvalidData,
 }
 
+/// One valid navigation solution from the receiver.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GnssFix {
+    /// Sequence within the fix stream.
     pub sequence: u64,
     /// Microseconds on the monotonic device clock shared with other streams.
     pub timestamp_us: u64,
@@ -25,6 +33,7 @@ pub struct GnssFix {
     pub receiver_utc_ms: Option<i64>,
     /// WGS84 geodetic coordinates. Local map projection belongs to navigation.
     pub latitude_deg: f64,
+    /// WGS84 longitude in degrees.
     pub longitude_deg: f64,
     /// WGS84 ellipsoid altitude in metres, absent without a valid 3D solution.
     /// Mean-sea-level height is not interchangeable with this value.
@@ -32,6 +41,7 @@ pub struct GnssFix {
     /// North, east and down velocity in metres per second, when available.
     /// Positive down means descending; do not infer it from ground speed.
     pub velocity_ned_mps: Option<[f32; 3]>,
+    /// Ground speed in metres per second.
     pub speed_mps: f32,
     /// Movement course, absent when the receiver cannot determine it.
     pub course_rad: Option<f32>,
@@ -60,6 +70,7 @@ pub struct TimeReport {
 /// UTC label and device-clock timestamp of one matched GNSS pulse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PpsTime {
+    /// Unix whole-second UTC label associated with the pulse.
     pub unix_seconds: i64,
     /// Microseconds on the same monotonic device clock as the sensor streams.
     pub timestamp_us: u64,
@@ -68,12 +79,17 @@ pub struct PpsTime {
 /// Receiver estimates and satellite usage at the solution epoch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FixQuality {
+    /// Number of satellites used by the receiver for this solution.
     pub satellites_used: u8,
+    /// Receiver-estimated horizontal accuracy in metres.
     pub horizontal_accuracy_m: f32,
+    /// Receiver-estimated vertical accuracy in metres.
     pub vertical_accuracy_m: f32,
+    /// Receiver-estimated speed accuracy in metres per second.
     pub speed_accuracy_mps: f32,
     /// Position dilution of precision (PDOP), a dimensionless factor.
     pub position_dop: Option<f32>,
+    /// Most recently available satellite status.
     pub satellites: Option<SatelliteStatus>,
 }
 
@@ -90,32 +106,47 @@ pub struct SatelliteStatus {
     pub age_ms: u32,
 }
 
+/// Navigation satellite system represented in a receiver report.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Constellation {
+    /// United States GPS.
     Gps,
+    /// European Galileo.
     Galileo,
+    /// Chinese BeiDou.
     Beidou,
+    /// Russian GLONASS.
     Glonass,
+    /// Satellite-based augmentation system.
     Sbas,
+    /// Japanese QZSS.
     Qzss,
+    /// Indian NavIC.
     Navic,
+    /// Other or unrecognized system.
     #[default]
     Other,
 }
 
+/// Signal observation for one satellite.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SatelliteSignal {
+    /// Navigation system that identifies the satellite.
     pub constellation: Constellation,
     /// Satellite identifier within its constellation.
     pub id: u8,
+    /// Carrier-to-noise-density ratio in whole dB-Hz.
     pub cn0_db_hz: u8,
 }
 
 /// Low-rate receiver report independent of position fixes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SatelliteReport {
+    /// Number of visible or tracked satellites reported by the receiver.
     pub visible: u8,
+    /// Number of satellites with synchronized code or carrier lock.
     pub tracked: u8,
+    /// Mean carrier-to-noise-density ratio in whole dB-Hz, when reported.
     pub mean_cn0_db_hz: Option<u8>,
     /// Nominal receiver report spacing. Zero means unknown.
     pub interval_ms: u32,
@@ -126,6 +157,8 @@ pub struct SatelliteReport {
 }
 
 impl SatelliteReport {
+    /// Construct a bounded satellite report, retaining at most the supported number of signal
+    /// entries.
     pub fn new(
         visible: u8,
         tracked: u8,
@@ -159,15 +192,19 @@ impl SatelliteReport {
 /// Normalized task-context delivery. Faults also remain observable through join().
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
+    /// A valid navigation fix at a receiver solution epoch.
     Fix(GnssFix),
     /// The receiver has no current solution; acquisition continues normally.
     NoFix,
+    /// A validated time report, which may arrive independently of position.
     Time(TimeReport),
+    /// A satellite observation report.
     Satellites(SatelliteReport),
     /// Recoverable rejected wire frame; parsing continues at the next frame.
     InvalidFrame,
     /// A retained aiding result is ready. Reconcile the session's aiding handle.
     AidingReady,
+    /// Terminal acquisition failure retained by the session.
     Failed(DeviceError),
 }
 
@@ -183,8 +220,13 @@ pub trait Session {
     fn aiding(&mut self) -> Option<crate::AidingHandle> {
         None
     }
+    /// Request cancellation and wake the receiver worker.
     fn request_stop(&mut self) -> Result<(), DeviceError>;
+    /// Request stop and wait for retirement. Returns the retained worker error.
+    /// If cancellation cannot wake an active worker, returns `Io` and retains
+    /// the handle for retry.
     fn join(&mut self) -> Result<(), DeviceError>;
+    /// Report whether the worker has finished. Call `join` to reclaim it.
     fn is_finished(&self) -> bool;
     /// Events rejected because the destination was full, saturated at u32::MAX.
     fn dropped(&self) -> u32;
@@ -192,7 +234,16 @@ pub trait Session {
 
 /// A permanent configured receiver, separate from an active acquisition session.
 pub trait Device: Sealed + Sync {
+    /// Return the canonical profile device ID.
     fn id(&self) -> &'static str;
+    /// Acquire the receiver and deliver events in task context.
+    /// A full destination can lose events; inspect [`Session::dropped`].
+    /// A closed destination ends acquisition.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Unsupported` if the receiver is unavailable, `Busy` if already
+    /// acquired, or a typed setup failure.
     fn open<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
         &'static self,
         sink: S,

@@ -25,14 +25,17 @@ impl<Sample, Frame> Default for Publisher<Sample, Frame> {
 }
 
 impl<Sample, Frame: AsRef<[u8]>> Publisher<Sample, Frame> {
+    /// Replace the waiting sample while preserving any in-flight encoded frame.
     pub fn offer(&mut self, sample: Sample) {
         self.latest = Some(sample);
     }
 
+    /// Whether both the in-flight frame and waiting sample slots are empty.
     pub fn is_idle(&self) -> bool {
         self.pending.is_none() && self.latest.is_none()
     }
 
+    /// Whether an encoded frame is retained for delivery.
     pub fn in_flight(&self) -> bool {
         self.pending.is_some()
     }

@@ -6,11 +6,16 @@ use crate::{
     Rejected, Request, RequestId, SessionId,
 };
 
+/// Command tracking or provider failure reported by the radio controller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControllerError {
+    /// The provider rejected or failed an operation.
     Device(Error),
+    /// The caller supplied a monotonic time earlier than its previous observation.
     ClockWentBackwards,
+    /// The timeout is zero or its absolute deadline cannot be represented.
     InvalidTimeout,
+    /// The session's operation identity space is exhausted.
     IdExhausted,
 }
 
@@ -43,19 +48,29 @@ struct Pending {
     mismatched_completion: bool,
 }
 
+/// Terminal command outcome delivered to the caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Outcome {
+    /// Identity of the submitted operation.
     pub id: RequestId,
+    /// Successful completion or command error.
     pub result: Result<Completion, Error>,
 }
 
+/// Result of processing a provider event or deadline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Update {
+    /// The event or progress call did not change observable state.
     Ignored,
+    /// The retained provider state changed.
     StatusChanged,
+    /// A discovery event was admitted for consumption.
     Event(EventKind),
+    /// An operation produced its terminal outcome.
     Finished(Outcome),
+    /// Native completion did not match the expected command; the controller is faulted.
     MismatchedCompletion(RequestId),
+    /// A previously reported operation has released its native resources.
     Released(RequestId),
 }
 
@@ -72,6 +87,7 @@ pub struct Controller<D> {
 }
 
 impl<D: Ble> Controller<D> {
+    /// Create a controller from a provider and observe its existing session state.
     pub fn new(device: D) -> Self {
         let status = device.status();
         let session = device.session();
@@ -93,22 +109,30 @@ impl<D: Ble> Controller<D> {
             finished: false,
         }
     }
+    /// Return the tracked provider session identity.
     pub fn session(&self) -> SessionId {
         self.session
     }
+    /// Return the provider's supported operations.
     pub fn capabilities(&self) -> Capabilities {
         self.device.capabilities()
     }
+    /// Return the retained lifecycle state.
     pub fn status(&self) -> ProviderStatus {
         self.status
     }
+    /// Return the retained provider fault, if any.
     pub fn fault(&self) -> Option<Error> {
         self.fault
     }
+    /// Whether a native request remains outstanding, including one whose timeout was already
+    /// reported.
     pub fn is_busy(&self) -> bool {
         self.pending.is_some()
     }
 
+    /// Admit a single command using monotonic milliseconds and a positive timeout; return its
+    /// request ID or the original command on rejection.
     pub fn submit(
         &mut self,
         command: Command,
@@ -181,12 +205,14 @@ impl<D: Ble> Controller<D> {
         ))
     }
 
+    /// Return the next unreported operation deadline in monotonic milliseconds.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         self.pending
             .as_ref()
             .filter(|p| !p.outcome_reported)
             .map(|p| p.deadline_ms)
     }
+    /// Report a newly expired deadline without retiring the still-active native operation.
     pub fn advance(&mut self, now_ms: u64) -> Result<Update, ControllerError> {
         self.check_clock(now_ms)?;
         if let Some(pending) = &mut self.pending {
@@ -200,9 +226,12 @@ impl<D: Ble> Controller<D> {
         }
         Ok(Update::Ignored)
     }
+    /// Reconcile retained provider state with a fresh status observation.
     pub fn reconcile(&mut self) -> Result<Update, ControllerError> {
         Ok(self.observe_status(self.device.status()))
     }
+    /// Process one provider event and monotonic observation time, rejecting stale event
+    /// identities.
     pub fn on_event(&mut self, event: Event, now_ms: u64) -> Result<Update, ControllerError> {
         self.check_clock(now_ms)?;
         if event.session != self.session {
@@ -307,6 +336,7 @@ impl<D: Ble> Controller<D> {
             Update::Ignored
         }
     }
+    /// Request provider shutdown.
     pub fn request_stop(&mut self) -> Result<(), Error> {
         if matches!(
             self.status,
@@ -318,6 +348,7 @@ impl<D: Ble> Controller<D> {
         self.status = ProviderStatus::Stopping;
         Ok(())
     }
+    /// Complete provider retirement; report failure if native resources cannot be released.
     pub fn finish(&mut self) -> Result<(), Error> {
         if self.status != ProviderStatus::Stopped {
             return Err(Error::Busy);

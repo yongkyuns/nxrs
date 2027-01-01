@@ -8,6 +8,7 @@ pub mod construction {
     pub use crate::platform::unbound::devices::secondary as unavailable_secondary;
 }
 
+/// Canonical replay IMU owning the exclusive lifetime of a recorded stream.
 pub struct Instance {
     id: &'static str,
     recording: &'static Recording,
@@ -15,6 +16,7 @@ pub struct Instance {
 }
 
 impl Instance {
+    /// Create a static replay device using its ID and prepared recording.
     pub const fn new(
         id: &'static str,
         recording: &'static Recording,

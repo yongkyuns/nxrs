@@ -7,9 +7,13 @@ use crate::telemetry::ClockAnchor;
 /// distinct from the receiver's raw GNSS fix, and the IMU number is one-based.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Position {
+    /// Estimated solution epoch on the shared monotonic clock, in microseconds.
     pub timestamp_us: u64,
+    /// WGS84 latitude in decimal degrees.
     pub latitude_deg: f64,
+    /// WGS84 longitude in decimal degrees.
     pub longitude_deg: f64,
+    /// IMU lane index of the selected estimate.
     pub imu: u8,
     /// Qualified vehicle heading clockwise from north, in degrees (0–359).
     pub heading_deg: Option<u16>,
@@ -20,8 +24,11 @@ pub struct Position {
 /// Unconfigured sources have no live data and are represented as waiting.
 #[derive(Clone, Copy)]
 pub struct Snapshot {
+    /// Latest readings from the two possible motion sources.
     pub imu: [Reading<imu::ImuSample>; 2],
+    /// Latest GNSS position reading with current availability.
     pub gnss: Reading<gnss::GnssFix>,
+    /// Optional estimated UTC mapping for sensor telemetry.
     pub clock: Option<ClockAnchor>,
 }
 

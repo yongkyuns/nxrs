@@ -46,8 +46,11 @@ impl Default for Zoom {
 /// accepting coordinates from a caller; the wire receiver validates them too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
+    /// Supported map tile zoom level.
     pub zoom: Zoom,
+    /// Horizontal tile index in the Web Mercator grid.
     pub x: u32,
+    /// Vertical tile index in the Web Mercator grid.
     pub y: u32,
 }
 
@@ -83,7 +86,9 @@ impl Key {
 /// bounded by 14,450 bytes in blocks no larger than 1,024 bytes; row offsets and
 /// vector metadata are accounted separately. Decoding a row does not allocate.
 pub struct Tile {
+    /// Tile identity supplied by the provider.
     pub key: Key,
+    /// Sixteen packed RGB565 palette entries for indexed raster pixels.
     pub palette: [u16; 16],
     pixels: Pixels,
 }
@@ -265,7 +270,9 @@ impl Default for Receiver {
 
 /// A complete tile or an explicit unavailable reply from the peer.
 pub enum Response {
+    /// Successfully decoded tile response.
     Tile(Tile),
+    /// Requested tile is unavailable.
     Unavailable(Key),
 }
 

@@ -172,7 +172,7 @@ fn append_accessors(
     capability: &str,
     instances: &std::collections::BTreeMap<&str, String>,
 ) -> Result<()> {
-    source.push_str("pub mod devices {\n");
+    source.push_str("/// Named devices selected by the resolved profile.\npub mod devices {\n");
     let accessors = graph.accessors(catalogs, capability)?;
     // The SDK catalogue supplies this fallback. Product catalogues generate
     // only the physical device and alias accessors they declare.
@@ -182,12 +182,12 @@ fn append_accessors(
             .is_some_and(|catalogue| catalogue.name == "device")
         && !accessors.contains_key("secondary")
     {
-        source.push_str("pub use super::unavailable_secondary as secondary;\n");
+        source.push_str("/// Unavailable secondary IMU accessor when the profile has no secondary alias.\npub use super::unavailable_secondary as secondary;\n");
     }
     for (accessor, id) in accessors {
         if graph.native_endpoints.contains_key(id) {
             source.push_str(&format!(
-                "pub use ::{capability}::construction::primary as r#{accessor};\n"
+                "/// Return the configured device `{id}`.\npub use ::{capability}::construction::primary as r#{accessor};\n"
             ));
             continue;
         }
@@ -195,7 +195,7 @@ fn append_accessors(
             .get(id)
             .ok_or("accessor references an inactive device")?;
         source.push_str(&format!(
-            "pub fn r#{accessor}() -> &'static impl super::Device {{ &super::{instance} }}\n"
+            "/// Return the configured device `{id}`. Aliases share the same instance.\npub fn r#{accessor}() -> &'static impl super::Device {{ &super::{instance} }}\n"
         ));
     }
     source.push_str("}\n");
@@ -281,6 +281,8 @@ mod tests {
         catalogs.insert("fixture", package.clone()).unwrap();
         let generated = render_instances(&graph, &catalogs, "fixture").unwrap();
         assert_eq!(generated.matches("declare_device!(").count(), 2);
+        assert!(generated.contains("/// Named devices selected by the resolved profile."));
+        assert!(generated.contains("Aliases share the same instance."));
         assert!(!generated.contains("imu"));
         assert!(!generated.contains("gnss"));
 

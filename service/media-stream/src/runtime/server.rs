@@ -14,6 +14,7 @@ const WRITE_BUDGET: usize = 4096;
 // deliberately single-client server while the image connection is admitted.
 const VIEWER: &[u8] = b"<!doctype html><html><head><link rel=\"icon\" href=\"data:,\"></head><body><img src=\"/stream\"></body></html>";
 
+/// HTTP request, send deadline, freshness and write-budget configuration.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
     /// Absolute request deadline from accept; defaults to 2000 milliseconds.
@@ -42,13 +43,16 @@ impl Default for Options {
     }
 }
 
+/// Cumulative server counters and most recent completion and error.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ServerStats {
     /// Admitted clients, including HTTP requests that do not start a stream.
     pub accepted: u64,
     /// Closed admitted clients; busy rejections are counted separately.
     pub disconnected: u64,
+    /// Number of extra clients rejected while the single-client server was busy.
     pub rejected_busy: u64,
+    /// Number of complete frames accepted by transport writers across connections.
     pub frames_completed: u64,
     /// Latest complete image accepted by the transport writer. Retained across
     /// reconnects; consumers must check freshness. This is not remote decoding.
@@ -59,35 +63,58 @@ pub struct ServerStats {
     pub last_failure: Option<Failure>,
 }
 
+/// Identity and timing of one frame completely written to transport.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompletedFrame {
+    /// Source frame sequence.
     pub sequence: u64,
+    /// Source capture epoch on the owner monotonic clock, in milliseconds.
     pub captured_ms: u64,
+    /// Transport completion time on the same monotonic clock, in milliseconds.
     pub completed_ms: u64,
 }
 
+/// Reason an admitted HTTP connection or media response failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
+    /// The owner's monotonic time went backwards.
     Clock,
+    /// The HTTP request did not complete before its deadline.
     RequestDeadline,
+    /// The HTTP response did not complete before its deadline.
     ResponseDeadline,
+    /// The connection exceeded its output-idle limit.
     IdleDeadline,
+    /// The incoming HTTP request was invalid.
     InvalidRequest,
+    /// The offered video frame was invalid.
     InvalidFrame,
+    /// The offered audio block was invalid.
     InvalidAudio,
+    /// Unexpected input arrived during the response.
     UnexpectedInput,
+    /// Configuring the admitted socket failed.
     Configure(io::ErrorKind),
+    /// Reading HTTP request bytes failed.
     Read(io::ErrorKind),
+    /// Writing HTTP response bytes failed.
     Write(io::ErrorKind),
+    /// The bounded multipart response failed.
     Stream(SessionError),
 }
 
+/// Progress during one server or HTTP session poll.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Progress {
+    /// Whether a client connection remains active.
     pub active: bool,
+    /// Bytes written during this poll.
     pub bytes_written: usize,
+    /// Whether a frame was admitted for delivery.
     pub frame_accepted: bool,
+    /// Whether an audio block was admitted for delivery.
     pub audio_accepted: bool,
+    /// Number of completed frames reported by this poll.
     pub frames_completed: u64,
 }
 
@@ -208,6 +235,8 @@ pub struct Server<B> {
     session: HttpSession<TcpStream, B>,
 }
 impl<B: AsRef<[u8]> + AsMut<[u8]>> Server<B> {
+    /// Create a single-client nonblocking TCP server using caller-supplied frame storage and
+    /// options.
     pub fn new(listener: TcpListener, buffer: B, options: Options) -> io::Result<Self> {
         listener.set_nonblocking(true)?;
         Ok(Self {
@@ -215,18 +244,24 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Server<B> {
             session: HttpSession::new(buffer, options)?,
         })
     }
+    /// Return the TCP listener's bound address.
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
         self.listener.local_addr()
     }
+    /// Return retained HTTP server counters and the latest completion/failure.
     pub fn stats(&self) -> ServerStats {
         self.session.stats()
     }
+    /// Retire the active connection without closing the listener.
     pub fn disconnect(&mut self) {
         self.session.disconnect();
     }
+    /// Advance bounded HTTP progress using the latest optional frame and monotonic
+    /// milliseconds.
     pub fn poll(&mut self, now_ms: u64, latest: Option<Frame<'_>>) -> io::Result<Progress> {
         self.poll_with_metadata(now_ms, latest, None)
     }
+    /// Advance bounded HTTP progress with the latest frame and its optional metadata.
     pub fn poll_with_metadata(
         &mut self,
         now_ms: u64,
@@ -275,6 +310,8 @@ pub struct HttpSession<W, B> {
 }
 
 impl<W: Read + Write, B: AsRef<[u8]> + AsMut<[u8]>> HttpSession<W, B> {
+    /// Construct an HTTP session with reusable caller-provided frame storage and validated
+    /// options.
     pub fn new(mut buffer: B, options: Options) -> io::Result<Self> {
         if buffer.as_ref().is_empty()
             || buffer.as_ref().len() != buffer.as_mut().len()
@@ -302,6 +339,7 @@ impl<W: Read + Write, B: AsRef<[u8]> + AsMut<[u8]>> HttpSession<W, B> {
         })
     }
 
+    /// Return retained HTTP server counters and the latest completion/failure.
     pub fn stats(&self) -> ServerStats {
         self.stats
     }
@@ -460,6 +498,7 @@ impl<W: Read + Write, B: AsRef<[u8]> + AsMut<[u8]>> HttpSession<W, B> {
     pub fn poll(&mut self, now_ms: u64, latest: Option<Frame<'_>>) -> Progress {
         self.poll_with_metadata(now_ms, latest, None)
     }
+    /// Advance the admitted HTTP transport with optional media and metadata.
     pub fn poll_with_metadata(
         &mut self,
         now_ms: u64,

@@ -25,6 +25,8 @@ pub struct ReplayCamera {
 }
 
 impl ReplayCamera {
+    /// Load whole packed frames with the specified period and byte limit. This performs
+    /// blocking file I/O at setup.
     pub fn load(
         path: impl AsRef<Path>,
         format: Format,
@@ -66,10 +68,12 @@ impl ReplayCamera {
         })
     }
 
+    /// Return the number of complete frames loaded from the file.
     pub fn frame_count(&self) -> usize {
         self.frame_count
     }
 
+    /// Whether the replay cursor has reached the final frame.
     pub fn exhausted(&self) -> bool {
         self.cursor == self.frame_count
     }

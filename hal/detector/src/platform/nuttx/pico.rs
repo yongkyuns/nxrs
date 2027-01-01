@@ -46,6 +46,7 @@ pub(crate) fn kernel() -> Result<impl crate::model::pico::Kernel, crate::DeviceE
         failed: false,
     })
 }
+/// Acquire the configured PICO detector and verify the requested capabilities.
 pub fn open(config: crate::Config) -> Result<impl crate::Detector, crate::DeviceError> {
     crate::model::pico::with_kernel(config, kernel()?)
 }

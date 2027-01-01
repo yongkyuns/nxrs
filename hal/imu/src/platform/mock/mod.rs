@@ -91,7 +91,9 @@ impl crate::Device for SelectedDevice {
         .map_err(|_| DeviceError::Io)
     }
 }
+/// Named IMU accessors for the explicit mock fixture.
 pub mod devices {
+    /// Return the canonical primary mock IMU instance.
     pub fn primary_imu() -> &'static impl crate::Device {
         &super::PRIMARY
     }

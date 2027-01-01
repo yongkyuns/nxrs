@@ -4,6 +4,7 @@ use std::{fs::File, os::fd::AsRawFd};
 #[allow(unsafe_code)]
 mod ffi;
 
+/// Open the configured NuttX settings store for ordinary application records.
 pub fn open() -> Result<impl Store, Error> {
     open_nvs()
 }

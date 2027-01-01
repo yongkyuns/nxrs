@@ -24,13 +24,20 @@ use crate::{EventKind, Presence};
 pub use session::{Session, Snapshot};
 pub use worker::{Input, WorkerOptions, WorkerStats};
 
+/// Failures of person-inference configuration, frame submission or worker lifecycle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The detector or presence policy configuration is invalid.
     Configuration,
+    /// The input image or frame metadata is invalid.
     Frame,
+    /// Detector inference failed or is unavailable.
     Model,
+    /// The caller's capture or owner clock violates ordering requirements.
     Clock,
+    /// The inference worker failed or could not start.
     Worker,
+    /// The inference session has stopped.
     Stopped,
 }
 
@@ -45,23 +52,36 @@ impl From<detector::DeviceError> for Error {
         }
     }
 }
+/// Successful inference observation tied to its source frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observation {
+    /// Sequence of the original captured frame.
     pub sequence: u64,
+    /// Capture epoch in monotonic milliseconds.
     pub captured_ms: u64,
+    /// Measured inference duration in microseconds.
     pub inference_us: u64,
+    /// Quantized image-level person confidence.
     pub score: Score,
+    /// Bounded localized detections if the model supports them.
     pub objects: Detections,
 }
 
+/// Thresholds, confirmation count, and freshness limits for person presence.
 #[derive(Clone, Copy, Debug)]
 pub struct Policy {
+    /// Person-entry confidence threshold in permille.
     pub enter_permille: u16,
+    /// Person-exit confidence threshold in permille.
     pub leave_permille: u16,
     /// Minimum score of a localized box published by this service.
     pub minimum_box_permille: u16,
+    /// Number of consecutive qualifying observations needed for a presence transition.
     pub confirmation_samples: u8,
+    /// Maximum observation age in milliseconds.
     pub max_age_ms: u64,
+    /// Maximum permitted gap between observations used for consecutive confirmation, in
+    /// milliseconds.
     pub max_confirmation_gap_ms: u64,
 }
 impl Default for Policy {

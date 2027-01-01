@@ -5,24 +5,37 @@ use std::{collections::TryReserveError, fmt, io};
 /// Capture setup retains the exact budget or allocation failure inline.
 #[derive(Debug)]
 pub enum CaptureSetupError {
+    /// A configured source rate is invalid.
     InvalidRate,
+    /// The required retention exceeds the fixed pool capacity.
     TooManyRecords {
+        /// Required number of records for the declared traffic and stall interval.
         required: u64,
+        /// Required communications stall coverage in milliseconds.
         stall_ms: u32,
+        /// Additional records reserved for burst delivery.
         burst_records: u32,
     },
+    /// The required capacity falls outside the supported pool range.
     InvalidCapacity(usize),
+    /// Preallocating the Protobuf encoder workspace failed.
     ProtobufWorkspace {
+        /// Requested Protobuf workspace size in bytes.
         bytes: usize,
+        /// Allocation reservation error.
         cause: TryReserveError,
     },
+    /// Allocating or admitting the fixed scalar pool failed.
     Pool {
+        /// Requested number of pool slots.
         capacity: usize,
+        /// Retained pool setup error.
         cause: pooled::SetupError,
     },
 }
 
 impl CaptureSetupError {
+    /// Classify the setup failure as an ordinary I/O error kind.
     pub fn kind(&self) -> io::ErrorKind {
         match self {
             Self::ProtobufWorkspace { .. } => io::ErrorKind::OutOfMemory,
@@ -65,8 +78,11 @@ impl std::error::Error for CaptureSetupError {
 /// workspace, transport buffers and task stacks remain separate. An admitted arena remains reserved while idle.
 #[derive(Clone, Copy, Debug)]
 pub struct CaptureBudget {
+    /// Maximum requested Rust allocation bytes for the retained pool.
     pub max_requested_bytes: usize,
+    /// Required stall coverage in milliseconds.
     pub stall_ms: u32,
+    /// Additional records reserved for burst delivery.
     pub burst_records: u32,
 }
 
