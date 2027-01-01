@@ -6,6 +6,9 @@
 
 #include "../../../hal/wifi/src/platform/macos/ffi/status.h"
 
+/* Rust-only error has no matching CoreWLAN status. Preserve it in the test ABI. */
+enum { NXRS_WIFI_RESOURCE_EXHAUSTED = 10 };
+
 struct nxrs_host_wifi_ap {
   uint32_t ssid_length;
   uint32_t security; /* 0 open, 1 WPA2 Personal, 2 other */

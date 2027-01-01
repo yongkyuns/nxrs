@@ -218,13 +218,27 @@ class EspMbedtlsAllocatorTests(unittest.TestCase):
             originals.append(path)
         for name in ("0009-c23-static-atomic-initializers.patch",
                      "0010-gpio-pair-isr-table-allocator.patch",
-                     "0011-ipc-run-local-callbacks-during-boot.patch"):
+                     "0011-ipc-run-local-callbacks-during-boot.patch",
+                     "0013-wpa-association-object-pools.patch"):
             patch = (patch_dir / name).read_text()
             for relative in re.findall(r"^\+\+\+ b/(.+)$", patch, re.MULTILINE):
                 path = self.source_root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(source_preimage(patch, relative, expected_lines=None))
                 originals.append(path)
+        # 0014 changes sdkconfig.h after 0006 has inserted its watchdog
+        # settings. Extend the sparse preimage in that intermediate state,
+        # then reverse 0006 so the real applicator still tests the full series.
+        sdkconfig = "nuttx/esp32s3/include/sdkconfig.h"
+        timer_patch = patch_dir / "0014-nuttx-esp32s3-timer-stack-size.patch"
+        watchdog_patch = patch_dir / "0006-esp32s3-inherit-watchdog-user-handoff.patch"
+        apply_watchdog = ["git", "apply", "--include=" + sdkconfig, str(watchdog_patch)]
+        subprocess.run(apply_watchdog, cwd=self.source_root, check=True, capture_output=True)
+        path = self.source_root / sdkconfig
+        path.write_text(source_preimage(timer_patch.read_text(), sdkconfig, expected_lines=None,
+                                        preimage=path.read_text()))
+        subprocess.run([*apply_watchdog, "--reverse"], cwd=self.source_root,
+                       check=True, capture_output=True)
         self.original_sources = {path: path.read_bytes() for path in originals}
         for name, contents in STUBS.items():
             path = self.root / "include" / name
