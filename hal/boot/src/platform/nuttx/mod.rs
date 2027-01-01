@@ -1,6 +1,6 @@
 use crate::{
     control::{Backend, Owner},
-    Control, DeviceError, ImageVersion, ResetCause, State,
+    DeviceError, ImageVersion, ResetCause, State,
 };
 use core::cell::Cell;
 use core::marker::PhantomData;
@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 mod ffi;
 
 static TAKEN: AtomicBool = AtomicBool::new(false);
-struct Provider {
+pub(crate) struct Provider {
     _not_sync: PhantomData<Cell<()>>,
 }
 impl Drop for Provider {
@@ -42,7 +42,8 @@ impl Backend for Provider {
     }
 }
 /// Acquire the exclusive boot-control owner for trial image operations.
-pub fn open() -> Result<impl Control, DeviceError> {
+pub(crate) type Controller = Owner<Provider>;
+pub(crate) fn open() -> Result<Controller, DeviceError> {
     if option_env!("BOOT_UPDATE_CONTROL").is_none() {
         return Err(DeviceError::Unsupported);
     }

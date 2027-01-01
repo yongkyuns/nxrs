@@ -407,14 +407,12 @@ pub fn run<C: Camera>(
                     .map_err(|e| Failure::Boot("confirmed reboot", e))? {}
             }
             Outcome::Update => {
-                use boot::Control;
-                let mut boot = boot::open().map_err(|e| Failure::Boot("update boot", e))?;
                 let mut quiet = wifi::open_for_quiescence()
                     .map_err(|e| Failure::Wifi("update maintenance", e))?;
-                update
+                let mut boot = update
                     .take()
                     .ok_or(Failure::State("missing update"))?
-                    .stage(&mut boot, &mut quiet)
+                    .activate(&mut quiet)
                     .map_err(|e| Failure::Startup("update stage", e))?;
                 drop(quiet);
                 match boot
@@ -429,10 +427,8 @@ pub fn run<C: Camera>(
 fn update_info() -> Result<(u32, [u8; 8]), Failure> {
     use boot::Control;
     let mut boot = boot::open().map_err(|e| Failure::Boot("update capacity open", e))?;
-    // Bound reception RAM independently of the selected storage geometry.
     let capacity = boot
         .update_capacity()
-        .map(|bytes| bytes.min(2 * 1024 * 1024))
         .map_err(|e| Failure::Boot("update capacity", e))?;
     let version = boot
         .current_version()

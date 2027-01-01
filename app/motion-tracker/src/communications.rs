@@ -163,7 +163,7 @@ pub struct Config {
     pub pair_on_start: bool,
     pub resume_on_start: bool,
     pub remembered: Option<Arc<crate::pairing::Key>>,
-    pub update: Option<firmware_update::Upload>,
+    pub update: Option<firmware_update::Upload<boot::Staged>>,
     pub firmware_version: Option<[u8; 8]>,
     pub retire_radio: bool,
     allow_ble: bool,
@@ -728,9 +728,16 @@ fn serve(
                                 return Err(io::ErrorKind::InvalidData.into());
                             }
                             log::info!("motion-tracker firmware upload started");
-                            update.receive(connection, |_, deadline, stalled| {
-                                check(deadline, stalled)
-                            })?;
+                            update.receive(
+                                connection,
+                                |_, deadline, stalled| check(deadline, stalled),
+                                |reader, length| {
+                                    boot::stage(reader, length).map_err(|error| {
+                                        log::warn!("motion-tracker firmware staging: {error:?}");
+                                        error.into()
+                                    })
+                                },
+                            )?;
                             log::info!("motion-tracker firmware upload committed");
                             Ok(())
                         },

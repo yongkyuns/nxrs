@@ -4,7 +4,9 @@ use crate::DeviceError;
 pub(crate) trait Slot {
     fn capacity(&self) -> u32;
     fn alignment(&self) -> u32;
-    fn erase(&mut self) -> Result<(), DeviceError>;
+    fn erase_size(&self) -> u32;
+    fn erase_metadata(&mut self) -> Result<(), DeviceError>;
+    fn erase_sector(&mut self, offset: u32) -> Result<(), DeviceError>;
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), DeviceError>;
     fn read(&mut self, offset: u32, data: &mut [u8]) -> Result<(), DeviceError>;
 }
@@ -15,7 +17,14 @@ pub(crate) fn copy(
     length: u32,
 ) -> Result<(), DeviceError> {
     let align = slot.alignment();
-    if align == 0 || !align.is_power_of_two() || align > 256 {
+    let erase = slot.erase_size();
+    if align == 0
+        || !align.is_power_of_two()
+        || align > 256
+        || !erase.is_power_of_two()
+        || erase < align
+        || !slot.capacity().is_multiple_of(erase)
+    {
         return Err(DeviceError::InvalidState);
     }
     if length < 32 {
@@ -25,17 +34,23 @@ pub(crate) fn copy(
     if padded > slot.capacity() {
         return Err(DeviceError::Capacity);
     }
-    slot.erase()?;
+    // Clear the prior candidate's boot metadata before receiving any data.
+    // Erase only sectors used by this payload; each receives transport progress
+    // between native erase and write operations.
+    slot.erase_metadata()?;
     let mut expected = [0xff; 256];
     let mut actual = [0; 256];
     let mut offset = 0;
     while offset < length {
-        let count = (length - offset).min(256) as usize;
+        let count = (length - offset).min(256).min(erase - offset % erase) as usize;
         let span = (count + align as usize - 1) & !(align as usize - 1);
         expected.fill(0xff);
         source
             .read_exact(&mut expected[..count])
             .map_err(|_| DeviceError::Io)?;
+        if offset.is_multiple_of(erase) {
+            slot.erase_sector(offset)?;
+        }
         slot.write(offset, &expected[..span])?;
         slot.read(offset, &mut actual[..span])?;
         if actual[..span] != expected[..span] {
@@ -78,12 +93,26 @@ pub(crate) mod tests {
         fn alignment(&self) -> u32 {
             32
         }
-        fn erase(&mut self) -> Result<(), DeviceError> {
+        fn erase_size(&self) -> u32 {
+            256
+        }
+        fn erase_metadata(&mut self) -> Result<(), DeviceError> {
             self.erased = true;
             if self.fail == 1 {
                 return Err(DeviceError::Io);
             }
-            self.bytes.fill(0xff);
+            self.bytes[768..].fill(0xff);
+            Ok(())
+        }
+        fn erase_sector(&mut self, offset: u32) -> Result<(), DeviceError> {
+            assert!(self.erased);
+            assert_eq!(offset % 256, 0);
+            assert!(offset < 768);
+            if self.fail == 5 {
+                return Err(DeviceError::Io);
+            }
+            let offset = offset as usize;
+            self.bytes[offset..offset + 256].fill(0xff);
             Ok(())
         }
         fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), DeviceError> {
@@ -93,7 +122,12 @@ pub(crate) mod tests {
             if self.fail == 2 {
                 return Err(DeviceError::Io);
             }
-            self.bytes[offset as usize..offset as usize + data.len()].copy_from_slice(data);
+            let destination = &mut self.bytes[offset as usize..offset as usize + data.len()];
+            assert!(destination
+                .iter()
+                .zip(data)
+                .all(|(old, new)| old & new == *new));
+            destination.copy_from_slice(data);
             Ok(())
         }
         fn read(&mut self, offset: u32, data: &mut [u8]) -> Result<(), DeviceError> {
@@ -130,7 +164,12 @@ pub(crate) mod tests {
             )
             .unwrap();
             assert_eq!(&slot.bytes[..length], &data[..length]);
-            assert!(slot.bytes[length..].iter().all(|byte| *byte == 0xff));
+            let erased_end = length.div_ceil(256) * 256;
+            assert!(slot.bytes[length..erased_end]
+                .iter()
+                .all(|byte| *byte == 0xff));
+            assert!(slot.bytes[erased_end..768].iter().all(|byte| *byte == 0x5a));
+            assert!(slot.bytes[768..].iter().all(|byte| *byte == 0xff));
         }
     }
     #[test]
@@ -141,9 +180,10 @@ pub(crate) mod tests {
             Err(DeviceError::Io)
         );
         assert_eq!(&slot.bytes[..256], &[0x39; 256]);
-        assert_eq!(&slot.bytes[256..768], &[0xff; 512]);
+        assert_eq!(&slot.bytes[256..768], &[0x5a; 512]);
         copy(&mut slot, &mut &[0x51; 512][..], 512).unwrap();
         assert_eq!(&slot.bytes[..512], &[0x51; 512]);
+        assert_eq!(&slot.bytes[512..768], &[0x5a; 256]);
         assert_eq!(&slot.bytes[768..], &[0xff; 256]);
     }
     #[test]
@@ -164,7 +204,7 @@ pub(crate) mod tests {
                 Err(error)
             );
         }
-        for fail in 1..=4 {
+        for fail in 1..=5 {
             let mut slot = Memory::new();
             slot.fail = fail;
             assert_eq!(copy(&mut slot, &mut &[0; 32][..], 32), Err(DeviceError::Io));

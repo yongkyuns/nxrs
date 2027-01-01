@@ -9,4 +9,5 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use selected::{open, reset_cause};
+pub use selected::reset_cause;
+pub(crate) use selected::{open, Controller};

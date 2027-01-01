@@ -110,20 +110,6 @@ pub trait Control {
         source: &mut dyn std::io::Read,
         length: u32,
     ) -> Result<(), DeviceError>;
-    /// Stage a complete retained image and admit it for a trial. The caller
-    /// must establish the platform's required hardware quiescence first.
-    fn stage_trial(&mut self, image: &[u8]) -> Result<(), DeviceError> {
-        if self.state()? != State::Stable {
-            return Err(DeviceError::Busy);
-        }
-        let length = u32::try_from(image.len()).map_err(|_| DeviceError::Capacity)?;
-        self.stage_update(&mut &*image, length)?;
-        self.request_trial()?;
-        if self.state()? != State::Pending {
-            return Err(DeviceError::InvalidState);
-        }
-        Ok(())
-    }
     /// Admit only an image successfully staged by this owner. A reopened owner
     /// must stage again before requesting trial.
     fn request_trial(&mut self) -> Result<(), DeviceError>;
@@ -138,4 +124,46 @@ cfg_if::cfg_if! {
     }
 }
 mod platform;
-pub use platform::{open, reset_cause};
+pub use platform::reset_cause;
+
+/// Acquire exclusive control of the current boot state.
+pub fn open() -> Result<impl Control, DeviceError> {
+    platform::open()
+}
+
+/// Retains the exclusive boot owner after verified staging. This token can be
+/// handed to the application after transport retirement without reopening or
+/// repeating flash writes.
+pub struct Staged(platform::Controller);
+
+/// Stream an exact signed container to the inactive slot. The transport must
+/// supply a bounded reader and the target must qualify concurrent flash writes.
+pub fn stage(source: &mut dyn std::io::Read, length: u32) -> Result<Staged, DeviceError> {
+    let mut controller = platform::open()?;
+    controller.stage_update(source, length)?;
+    Ok(Staged(controller))
+}
+
+impl Staged {
+    /// Admit the verified inactive image after the application joins its owners.
+    pub fn request_trial(&mut self) -> Result<(), DeviceError> {
+        self.0.request_trial()
+    }
+
+    pub fn reboot(&mut self) -> Result<core::convert::Infallible, DeviceError> {
+        self.0.reboot()
+    }
+}
+
+impl From<DeviceError> for std::io::Error {
+    fn from(error: DeviceError) -> Self {
+        use std::io::ErrorKind;
+        match error {
+            DeviceError::Unsupported => ErrorKind::Unsupported,
+            DeviceError::Busy => ErrorKind::WouldBlock,
+            DeviceError::InvalidInput | DeviceError::Capacity => ErrorKind::InvalidInput,
+            DeviceError::InvalidState | DeviceError::Io => ErrorKind::Other,
+        }
+        .into()
+    }
+}

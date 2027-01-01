@@ -68,8 +68,8 @@ The [signed CoreS3 tracker profile](../../docs/firmware-updates.md#motion-tracke
 uses the shared MCUboot and firmware upload implementation. Pair the iPhone,
 stop any recording and select a signed image in **Firmware update**. Keep the
 device powered until the phone verifies the running version after reboot.
-Updates are explicit maintenance operations with bounded RAM staging and
-joined hardware retirement; interrupted uploads can be retried. Existing
+Updates stream to the inactive flash slot with fixed-size buffers and
+join hardware owners before trial admission; interrupted uploads can be retried. Existing
 unsigned installations need a one-time USB installation of the matching
 loader and confirmed image before wireless updates are available.
 

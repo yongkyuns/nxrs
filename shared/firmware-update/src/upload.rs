@@ -1,5 +1,5 @@
-//! One bounded RAM upload, shared between the authenticated receiver and the
-//! application owner that retires its resources before staging.
+//! One bounded upload admission, shared between the authenticated receiver and
+//! the application owner that retires resources before activating the staged image.
 use std::io::{self, Read, Write};
 use std::sync::{
     atomic::{AtomicU8, Ordering},
@@ -11,13 +11,18 @@ const EMPTY: u8 = 0;
 const RECEIVING: u8 = 1;
 const READY: u8 = 2;
 
-#[derive(Clone)]
-pub struct Upload(Arc<Shared>);
-struct Shared {
+pub struct Upload<S>(Arc<Shared<S>>);
+struct Shared<S> {
     state: AtomicU8,
-    image: Mutex<Option<Vec<u8>>>,
+    staged: Mutex<Option<S>>,
     maximum: u32,
     timeout: Duration,
+}
+
+impl<S> Clone for Upload<S> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
 }
 
 struct Progress<'a, T> {
@@ -52,19 +57,25 @@ impl<T> Progress<'_, T> {
     }
 }
 
-impl Upload {
-    /// Allocate only the mailbox. The admitted image is allocated once, to its
-    /// validated length, during a maintenance upload.
+impl<S> Upload<S> {
+    /// Reserve only the admission and staged owner mailbox. The receiver
+    /// streams into the supplied staging operation with bounded workspace.
     pub fn new(maximum: u32, timeout: Duration) -> io::Result<Self> {
         if maximum < 32 || timeout.is_zero() || timeout > Duration::from_secs(900) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        Ok(Self(Arc::new(Shared {
+        let shared = Arc::new(Shared {
             state: AtomicU8::new(EMPTY),
-            image: Mutex::new(None),
+            staged: Mutex::new(None),
             maximum,
             timeout,
-        })))
+        });
+        // Some standard-library mutex providers initialize storage on their
+        // first lock. Establish it during setup, before admitting an upload.
+        {
+            let _initial = shared.staged.lock().map_err(|_| io::ErrorKind::Other)?;
+        }
+        Ok(Self(shared))
     }
 
     pub fn ready(&self) -> bool {
@@ -72,15 +83,14 @@ impl Upload {
     }
 
     /// REQUEST has already been consumed. Only one authenticated receiver may
-    /// own the upload. A failed transfer releases admission and its buffer.
-    /// The check supplies cancellation, authentication refresh and transport
-    /// readiness. Its final argument indicates that the last I/O would block;
-    /// wait only on those turns rather than delaying every successful read.
+    /// stage an image. A failed transfer releases admission and the staging
+    /// owner. The check owns cancellation, authentication and transport waits.
     #[inline(never)]
     pub fn receive<T: Read + Write>(
         &self,
         io: &mut T,
         mut check: impl FnMut(&mut T, Instant, bool) -> io::Result<()>,
+        stage: impl FnOnce(&mut dyn Read, u32) -> io::Result<S>,
     ) -> io::Result<()> {
         self.0
             .state
@@ -101,42 +111,48 @@ impl Upload {
             last: Instant::now(),
             stalled: false,
         };
-        let image = super::receive(&mut progress, self.0.maximum, |progress| {
-            if Instant::now() >= deadline || progress.last.elapsed() >= Duration::from_secs(15) {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            check(progress.io, deadline, progress.stalled)?;
-            if Instant::now() >= deadline {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            Ok(())
-        })?;
-        *self.0.image.lock().map_err(|_| io::ErrorKind::Other)? = Some(image);
+        let staged = super::receive_staged(
+            &mut progress,
+            self.0.maximum,
+            |progress| {
+                if Instant::now() >= deadline || progress.last.elapsed() >= Duration::from_secs(15)
+                {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                check(progress.io, deadline, progress.stalled)?;
+                if Instant::now() >= deadline {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                Ok(())
+            },
+            stage,
+        )?;
+        *self.0.staged.lock().map_err(|_| io::ErrorKind::Other)? = Some(staged);
         self.0.state.store(READY, Ordering::Release);
         Ok(())
     }
 
-    /// All receiver handles must have retired before the image can be taken.
-    pub fn into_image(self) -> io::Result<Vec<u8>> {
+    /// All receiver handles must have retired before activation can begin.
+    pub fn into_staged(self) -> io::Result<S> {
         let shared = Arc::try_unwrap(self.0).map_err(|_| io::ErrorKind::WouldBlock)?;
         if shared.state.load(Ordering::Acquire) != READY {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         shared
-            .image
+            .staged
             .into_inner()
             .map_err(|_| io::ErrorKind::Other)?
             .ok_or_else(|| io::ErrorKind::InvalidInput.into())
     }
 
-    /// Renew the mailbox only after joined retirement, preserving a committed
-    /// upload even when the owning application needs to restart a session.
-    pub fn renew(self) -> io::Result<Self> {
-        let shared = Arc::try_unwrap(self.0).map_err(|_| io::ErrorKind::WouldBlock)?;
+    /// Reuse an empty mailbox after joined receiver retirement. A committed
+    /// owner can only be taken through `into_staged`.
+    pub fn renew(mut self) -> io::Result<Self> {
+        let shared = Arc::get_mut(&mut self.0).ok_or(io::ErrorKind::WouldBlock)?;
         if shared.state.load(Ordering::Acquire) != EMPTY {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        Self::new(shared.maximum, shared.timeout)
+        Ok(self)
     }
 }
 
@@ -173,23 +189,35 @@ mod tests {
             output: Vec::new(),
         }
     }
+    fn stage(source: &mut dyn Read, length: u32) -> io::Result<u32> {
+        assert_eq!(length, 32);
+        let mut block = [0; 32];
+        source.read_exact(&mut block)?;
+        assert_eq!(block, [42; 32]);
+        assert_eq!(source.read(&mut block)?, 0);
+        Ok(length)
+    }
 
     #[test]
-    fn interrupted_receipt_releases_admission_and_committed_image_requires_join() {
+    fn interrupted_receipt_releases_admission_and_staged_owner_requires_join() {
         let upload = Upload::new(32, Duration::from_secs(1)).unwrap();
         let receiver = upload.clone();
         assert!(receiver
-            .receive(&mut peer(false), |_, _, _| Ok(()))
+            .receive(&mut peer(false), |_, _, _| Ok(()), stage)
             .is_err());
         assert!(!upload.ready());
-        receiver.receive(&mut peer(true), |_, _, _| Ok(())).unwrap();
+        receiver
+            .receive(&mut peer(true), |_, _, _| Ok(()), stage)
+            .unwrap();
         assert!(upload.ready());
         assert_eq!(
-            upload.clone().into_image().unwrap_err().kind(),
+            upload.clone().into_staged().unwrap_err().kind(),
             io::ErrorKind::WouldBlock
         );
-        assert!(receiver.receive(&mut peer(true), |_, _, _| Ok(())).is_err());
+        assert!(receiver
+            .receive(&mut peer(true), |_, _, _| Ok(()), stage)
+            .is_err());
         drop(receiver);
-        assert_eq!(upload.into_image().unwrap(), [42; 32]);
+        assert_eq!(upload.into_staged().unwrap(), 32);
     }
 }

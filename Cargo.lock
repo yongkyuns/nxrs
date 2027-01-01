@@ -2194,6 +2194,9 @@ version = "0.1.0"
 [[package]]
 name = "firmware-update"
 version = "0.1.0"
+dependencies = [
+ "nxrs-allocation-probe",
+]
 
 [[package]]
 name = "flash"

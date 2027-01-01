@@ -90,7 +90,7 @@ pub(super) fn current_version() -> Result<ImageVersion, DeviceError> {
     })
 }
 
-pub(super) struct Secondary {
+pub(crate) struct Secondary {
     area: NonNull<FlashArea>,
     size: u32,
     capacity: u32,
@@ -118,11 +118,12 @@ impl Secondary {
             result(flash_area_get_sector(area.as_ptr(), 0, &mut sector))?;
             let alignment = flash_area_align(area.as_ptr());
             if sector.offset != 0
-                || sector.size == 0
-                || slot.size % sector.size != 0
+                || !sector.size.is_power_of_two()
+                || !slot.size.is_multiple_of(sector.size)
                 || alignment == 0
                 || !alignment.is_power_of_two()
                 || alignment > 256
+                || sector.size < alignment
             {
                 return Err(DeviceError::InvalidState);
             }
@@ -130,14 +131,15 @@ impl Secondary {
                 .size
                 .checked_sub(boot_trailer_sz(alignment))
                 .ok_or(DeviceError::InvalidState)?
-                & !(alignment - 1);
+                / sector.size
+                * sector.size;
             slot.alignment = alignment;
             slot.erase_size = sector.size;
             Ok(slot)
         }
     }
     pub(super) fn update_capacity(&self) -> u32 {
-        self.capacity / self.erase_size * self.erase_size
+        self.capacity
     }
     fn checked(&self, offset: u32, length: usize) -> Result<u32, DeviceError> {
         let length = u32::try_from(length).map_err(|_| DeviceError::Capacity)?;
@@ -162,9 +164,39 @@ impl Slot for Secondary {
     fn alignment(&self) -> u32 {
         self.alignment
     }
-    fn erase(&mut self) -> Result<(), DeviceError> {
-        // SAFETY: only the inactive SDK area, with validated whole-sector size.
-        unsafe { result(flash_area_erase(self.area.as_ptr(), 0, self.size)) }
+    fn erase_size(&self) -> u32 {
+        self.erase_size
+    }
+    fn erase_metadata(&mut self) -> Result<(), DeviceError> {
+        // Clear the boot flags in the final sector first. The remaining trailer
+        // is outside the validated payload capacity.
+        let mut offset = self.size;
+        while offset > self.capacity {
+            offset -= self.erase_size;
+            // SAFETY: within the inactive slot, with whole-sector bounds.
+            unsafe {
+                result(flash_area_erase(
+                    self.area.as_ptr(),
+                    offset,
+                    self.erase_size,
+                ))?
+            };
+        }
+        Ok(())
+    }
+    fn erase_sector(&mut self, offset: u32) -> Result<(), DeviceError> {
+        self.checked(offset, self.erase_size as usize)?;
+        if !offset.is_multiple_of(self.erase_size) {
+            return Err(DeviceError::InvalidInput);
+        }
+        // SAFETY: checked whole-sector range in the inactive payload area.
+        unsafe {
+            result(flash_area_erase(
+                self.area.as_ptr(),
+                offset,
+                self.erase_size,
+            ))
+        }
     }
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), DeviceError> {
         let length = self.checked(offset, data.len())?;

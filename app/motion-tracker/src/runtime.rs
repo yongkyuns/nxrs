@@ -413,9 +413,7 @@ pub(super) fn run(
                     let mut configure = || -> Result<_, Error> {
                         Ok((
                             firmware_update::Upload::new(
-                                boot.update_capacity()
-                                    .map_err(Error::Boot)?
-                                    .min(2 * 1024 * 1024),
+                                boot.update_capacity().map_err(Error::Boot)?,
                                 Duration::from_secs(900),
                             )?,
                             boot.current_version().map_err(Error::Boot)?.bytes(),
@@ -672,7 +670,7 @@ fn track(
     mut timer: Option<&mut dyn watchdog::RuntimeWatchdog>,
     quiescent: &mut bool,
     observe_pairing: &mut impl FnMut(&[u8; 32]),
-    firmware: Option<(firmware_update::Upload, [u8; 8])>,
+    firmware: Option<(firmware_update::Upload<boot::Staged>, [u8; 8])>,
     trial: bool,
 ) -> Result<(), Error> {
     if trial {
@@ -1207,18 +1205,17 @@ fn track(
         if !*quiescent {
             return Err(Error::ShutdownIncomplete);
         }
-        // Drop all cloned admission handles after joined retirement. No radio
-        // or sensor worker may borrow the image during flash maintenance.
+        // The receiver retains the staged boot owner. Join and drop all
+        // admission handles before writing trial metadata.
         drop(link_config);
         drop(communications);
-        let image = update
+        let mut boot = update
             .unwrap()
-            .into_image()
+            .into_staged()
             .map_err(|_| Error::Boot(boot::DeviceError::Busy))?;
-        let mut boot = boot::open().map_err(Error::Boot)?;
         let mut quiet = wifi::open_for_quiescence().map_err(Error::UpdateWifi)?;
         quiet.quiesce().map_err(Error::UpdateWifi)?;
-        let staged = boot.stage_trial(&image).map_err(Error::Boot);
+        let staged = boot.request_trial().map_err(Error::Boot);
         let resumed = quiet.resume().map_err(Error::UpdateWifi);
         staged?;
         resumed?;
