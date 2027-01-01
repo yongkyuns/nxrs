@@ -144,7 +144,7 @@ class CameraStopTests(unittest.TestCase):
         self.cases('esp32s3_camera_stop', (6, 7, 8))
 
     def test_frame_high_jpeg_defers_publication_and_recycles_descriptors(self):
-        self.cases('esp32s3_camera_stop', (14, 15), current='frame-high')
+        self.cases('esp32s3_camera_stop', (14, 15, 16), current='frame-high')
 
     def test_staged_capture_waits_for_physical_edge(self):
         self.cases('esp32s3_camera_stop', (9, 10, 11))

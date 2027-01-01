@@ -329,10 +329,10 @@ index c4b4362..d840934 100644
 +  struct esp32s3_cam_s *priv = arg;
 +  irqstate_t flags;
 +
-+  flags = rspin_lock_irqsave(&priv->lock);
++  flags = rspin_lock_irqsave_nopreempt(&priv->lock);
 +  if (priv->jpeg_running)
 +    {
-+      rspin_unlock_irqrestore(&priv->lock, flags);
++      rspin_unlock_irqrestore_nopreempt(&priv->lock, flags);
 +      return;
 +    }
 +
@@ -366,7 +366,7 @@ index c4b4362..d840934 100644
 +                             cam_jpeg_worker, priv, 1) == OK)
 +                {
 +                  priv->jpeg_running = false;
-+                  rspin_unlock_irqrestore(&priv->lock, flags);
++                  rspin_unlock_irqrestore_nopreempt(&priv->lock, flags);
 +                  return;
 +                }
 +            }
@@ -393,11 +393,11 @@ index c4b4362..d840934 100644
 +      buffer = priv->fb;
 +      capacity = priv->fb_size;
 +      priv->jpeg_pending = false;
-+      rspin_unlock_irqrestore(&priv->lock, flags);
++      rspin_unlock_irqrestore_nopreempt(&priv->lock, flags);
 +
 +      received = cam_jpeg_receive(priv, first, last, buffer, capacity);
 +
-+      flags = rspin_lock_irqsave(&priv->lock);
++      flags = rspin_lock_irqsave_nopreempt(&priv->lock);
 +      if (!priv->capturing || priv->jpeg_fault)
 +        {
 +          continue;
@@ -434,7 +434,7 @@ index c4b4362..d840934 100644
 +    }
 +
 +  cam_jpeg_worker_done(priv);
-+  rspin_unlock_irqrestore(&priv->lock, flags);
++  rspin_unlock_irqrestore_nopreempt(&priv->lock, flags);
 +}
 +
 +/* Constant-time interrupt work: record the hardware EOF descriptor
