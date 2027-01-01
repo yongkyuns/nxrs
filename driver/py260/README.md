@@ -29,6 +29,19 @@ zero invalid frames and zero DMA faults. The measured worst EOF interrupt
 work was 114,661 cycles (0.48 ms at 240 MHz), and no per-frame rearm is needed.
 Capture cadence and client delivery cadence are distinct.
 
+In a matched 25 FPS scene, a later TLS probe traced skipped sequences to
+the device writer. Capture generated frames faster than the occupied handoff
+could accept them; the gateway reader, publisher and encoder kept pace.
+CamS3 now selects 8 KiB TLS records and the larger GCM table. On the same
+scene, the clean signed firmware with PICO enabled sustained 24.95 decoded
+FPS from 25.04 captured FPS over 60 seconds (seven missing sequences, all
+1,493 rendered frames annotated, 55 fresh detection observations). The
+instrumented build measured 26,032 of 32,544 bytes used in the TLS worker
+stack and about 28 KiB more allocated heap than the compact settings.
+See [TLS resource sizing](../../shared/tls/README.md) for the allocation
+trade-offs. The sensor can itself run at 12.5 FPS in other operating
+conditions.
+
 The common NuttX sensor adapter in the camera HAL registers the selected
 driver with the native video subsystem. The BSP selects and initializes the
 capture controller independently. NuttX owns DMA and interrupts, and the

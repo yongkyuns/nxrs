@@ -1585,6 +1585,11 @@
       "additionalProperties": false,
       "description": "TLS memory budget.",
       "properties": {
+        "large-gcm-table": {
+          "default": false,
+          "description": "Use the faster GCM multiplication table, with 3840 additional bytes per active GCM context.",
+          "type": "boolean"
+        },
         "record-bytes": {
           "default": 4096,
           "description": "TLS record capacity in bytes.",
