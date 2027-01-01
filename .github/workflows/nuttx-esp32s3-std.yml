@@ -177,6 +177,21 @@ jobs:
         run: |
           source target/qemu-tools/environment.sh
           python3 tests/nuttx-std/run.py --image target/nuttx-esp32s3-std/nuttx/nuttx --esp32-image target/nuttx-esp32s3-std/nuttx/nuttx.merged.bin --output target/nuttx-esp32s3-std
+      - name: Verify radio callbacks against the native heap in QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          source target/qemu-tools/environment.sh
+          out=target/radio-pool-qemu
+          mkdir -p "$out"
+          python3 tests/host/test_esp32s3_radio_pool.py --emit-native "$out/radio-pool-native.c"
+          cargo nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \
+            --profile esp32s3-devkit-qemu --bin radio-pool --command radio_pool --stack-size 8192 \
+            --target-c-source "$out/radio-pool-native.c" \
+            --kconfig-enable SCHED_INSTRUMENTATION --kconfig-enable SCHED_INSTRUMENTATION_HEAP \
+            --kconfig-enable MM_ALLOC_REQUEST_TRACE --kconfig-enable DRIVERS_NOTE \
+            --out "$out" 2>&1 | tee "$out/build.log"
+          python3 tests/nuttx-std/resources/radio-pool.py "$out"
       - name: Verify retained fatal causes through warm resets
         shell: bash
         run: |
@@ -218,6 +233,10 @@ jobs:
             target/audio-device/nuttx/nuttx.map
             target/audio-device/nuttx/nuttx.bin
             target/audio-device/nuttx/.config
+            target/radio-pool-qemu/build.log
+            target/radio-pool-qemu/console-*.log
+            target/radio-pool-qemu/results.json
+            target/radio-pool-qemu/resolved.config
             target/retained-crash-build.log
             target/retained-crash/console.log
             target/retained-crash/resolved.config

@@ -1,9 +1,10 @@
 """Exercise the fixed radio slot allocator from the applied native patch."""
+import json
 import os
 import re
-import shutil
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -36,6 +37,32 @@ static inline void spin_unlock_irqrestore(spinlock_t *lock, int flags) {
 ''')
 
 
+def callback_source(folder):
+    adapter = folder / ADAPTER
+    adapter.parent.mkdir(parents=True)
+    revision = json.loads((ROOT / "upstream/nuttx/release.json").read_text())["revision"]
+    adapter.write_bytes(subprocess.check_output(
+        ["git", "-C", str(ROOT / "external/nuttx"), "show", f"{revision}:{ADAPTER}"]))
+    subprocess.run(["git", "apply", "--include=" + ADAPTER, str(PATCH)],
+                   cwd=folder, check=True, capture_output=True)
+    source = adapter.read_text()
+    # Compile the actual patched allocator callbacks, omitting the
+    # unrelated radio driver and its vendor hardware dependencies.
+    names = ("esp_malloc", "esp_free", "esp_malloc_internal",
+             "esp_realloc_internal", "esp_calloc_internal",
+             "esp_wifi_malloc", "esp_wifi_realloc", "esp_wifi_calloc",
+             "esp_wifi_zalloc", "esp_event_post_wrapper")
+    functions = [re.search(r"^static [^\n]*\b" + name +
+                           r"\([^;]*?\)\n\{.*?^\}", source,
+                           re.MULTILINE | re.DOTALL).group()
+                 for name in names]
+    helpers = source[source.index("static atomic_t g_wifi_runtime;"):
+                     source.index("#endif /* CONFIG_ESP32S3_RADIO_BUFFER_POOLS */")]
+    return (
+        "\n".join(function.split("\n{", 1)[0] + ";" for function in functions)
+        + "\n" + helpers + "\n" + "\n".join(functions))
+
+
 class RadioPoolTests(unittest.TestCase):
     def test_wpa_allocator_family_is_selected_together(self):
         patch = ROOT / "upstream/esp-hal-3rdparty/patches/0013-wpa-association-object-pools.patch"
@@ -66,33 +93,16 @@ class RadioPoolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="nxrs-radio-callbacks-") as directory:
             folder = Path(directory)
             prepare_pool_headers(folder)
-            adapter = folder / ADAPTER
-            adapter.parent.mkdir(parents=True)
-            shutil.copyfile(ROOT / "external/nuttx" / ADAPTER, adapter)
-            subprocess.run(["git", "apply", "--include=" + ADAPTER, str(PATCH)],
-                           cwd=folder, check=True, capture_output=True)
-            source = adapter.read_text()
-            # Compile the actual patched allocator callbacks, omitting the
-            # unrelated radio driver and its vendor hardware dependencies.
-            names = ("esp_malloc", "esp_free", "esp_malloc_internal",
-                     "esp_realloc_internal", "esp_calloc_internal",
-                     "esp_wifi_malloc", "esp_wifi_realloc", "esp_wifi_calloc",
-                     "esp_wifi_zalloc", "esp_event_post_wrapper")
-            functions = [re.search(r"^static [^\n]*\b" + name +
-                                   r"\([^;]*?\)\n\{.*?^\}", source,
-                                   re.MULTILINE | re.DOTALL).group()
-                         for name in names]
-            helpers = source[source.index("static atomic_t g_wifi_runtime;"):
-                             source.index("#endif /* CONFIG_ESP32S3_RADIO_BUFFER_POOLS */")]
-            (folder / "callbacks.h").write_text(
-                "\n".join(function.split("\n{", 1)[0] + ";" for function in functions)
-                + "\n" + helpers + "\n" + "\n".join(functions))
+            (folder / "callbacks.h").write_text(callback_source(folder))
             output = folder / "callbacks"
-            subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Werror",
-                            "-pthread", "-fsanitize=undefined", "-fno-sanitize-recover=undefined", "-I", str(folder),
-                            str(ROOT / "tests/host/esp32s3_radio_callbacks.c"),
-                            "-o", str(output)], check=True)
-            subprocess.run([str(output)], check=True)
+            for count in (8, 32):
+                subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Werror",
+                                "-pthread", "-fsanitize=undefined",
+                                "-fno-sanitize-recover=undefined", "-I", str(folder),
+                                f"-DCONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM={count}",
+                                str(ROOT / "tests/host/esp32s3_radio_callbacks.c"),
+                                "-o", str(output)], check=True)
+                subprocess.run([str(output)], check=True)
 
     def test_exhaustion_reuse_alignment_and_concurrent_ownership(self):
         with tempfile.TemporaryDirectory(prefix="nxrs-radio-pool-") as directory:
@@ -182,4 +192,10 @@ int main(int argc, char **argv) {
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--emit-native":
+        with tempfile.TemporaryDirectory(prefix="nxrs-radio-native-") as directory:
+            fixture = (ROOT / "tests/host/esp32s3_radio_callbacks.c").read_text()
+            Path(sys.argv[2]).write_text(fixture.replace(
+                '#include "callbacks.h"', callback_source(Path(directory))))
+    else:
+        unittest.main()

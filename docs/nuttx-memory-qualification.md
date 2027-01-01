@@ -345,11 +345,14 @@ heap during active radio operation. The measurements qualify the selected
 CoreS3 WPA2/BLE workload and the exercised failure paths. Allocation counters
 also observe native calls outside these callbacks.
 
-The native callback regression exercises all request sizes through 2,048
+The radio callback regression exercises every request size through 2,048
 bytes, initialization, cross-class resizing, exhaustion, release and
-station/AP state transitions against the pinned NuttX adapter. The shared
-heap request counter must remain unchanged while a radio is active.
-The QEMU Motion Tracker tests exercise the production BLE, PPP/TLS and
+station/AP state transitions against the pinned NuttX adapter. The host
+test covers both 8- and 32-slot RX configurations. The ESP32-S3 QEMU
+test runs three start/stop cycles with the actual NuttX fixed-pool locks
+and allocator request counters. It verifies that startup allocations are
+counted and that runtime requests remain at zero. The QEMU Motion Tracker
+tests also exercise the production BLE, PPP/TLS and
 sensor code with native allocation tracing. The ESP32-S3 QEMU model lacks
 Wi-Fi hardware, so physical association, traffic and recovery tests are
 required to qualify its vendor driver. The new static-TX settings require
