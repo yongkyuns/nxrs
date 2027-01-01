@@ -355,8 +355,16 @@ counted and that runtime requests remain at zero. The QEMU Motion Tracker
 tests also exercise the production BLE, PPP/TLS and
 sensor code with native allocation tracing. The ESP32-S3 QEMU model lacks
 Wi-Fi hardware, so physical association, traffic and recovery tests are
-required to qualify its vendor driver. The new static-TX settings require
-matched physical qualification for each affected resource budget.
+required to qualify its vendor driver.
+
+With the shared static-TX configuration, the CoreS3 Motion Tracker
+reserves 20,064 additional internal-RAM bytes compared with the previous
+matched run. Free internal RAM (56,936 bytes) and PSRAM (8,096,400 bytes)
+were unchanged between seconds 20 and 200. All 2,632 heap requests came
+from the diagnostic fixture. Three Wi-Fi/DHCP reconnects, an injected
+BLE controller packet failure and two orderly BLE reconnects passed,
+with full-rate contiguous export in the healthy sessions. Camera and
+other product memory budgets require their own qualification.
 
 ### Capture a measured window
 
