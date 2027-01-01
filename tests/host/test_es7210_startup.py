@@ -1,9 +1,9 @@
-"""Compile the pinned ES7210 startup routines with fault-injected native calls.
+"""Compile the pinned ES7210 startup and lifetime routines with fault injection.
 
 Use a pristine NuttX tree, not a build tree with the Nxrs patches already applied.
 The dedicated CI job requires the complete pinned source. Other host-only runs
-may skip when the optional submodule is absent. These are behavioral witnesses,
-not evidence of target ABI, physical audio, or DMA/stop correctness.
+may skip when the optional submodule is absent. These tests cover codec behavior
+at the native boundaries; target ABI and physical DMA need separate qualification.
 """
 from pathlib import Path
 import hashlib
@@ -17,6 +17,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "upstream/nuttx/patches/0230-es7210-startup-errors.patch"
+LIFETIME_PATCH = ROOT / "upstream/nuttx/patches/0274-es7210-capture-lifetime.patch"
 PINNED_BLOB = "10591f85038df00227d9415830a58de7d676d891"
 
 HARNESS = r'''
@@ -49,6 +50,7 @@ struct es7210_dev_s {
   struct { uint32_t frequency; uint8_t address; } lower;
   uint32_t samprate;
   uint8_t nchannels, bpsamp;
+  bool stopping, paused, error_reported;
   volatile bool running;
   volatile int result;
 };
@@ -150,7 +152,7 @@ int main(int argc, char **argv) {
 
 def function(source, name):
     """Select a real definition, never a prototype or a handwritten model."""
-    match = re.search(r"static\s+int\s+" + name + r"\([^;{]+\n\{", source)
+    match = re.search(r"static\s+(?:int|void)\s+" + name + r"\([^;{]+\n\{", source)
     if match is None:
         raise ValueError(f"missing native definition: {name}")
     opening = source.index("{", match.start())
@@ -162,7 +164,7 @@ def function(source, name):
     if depth:
         raise ValueError(f"unbalanced native definition: {name}")
     text = source[match.start():end]
-    if name == "es7210_start":
+    if name in ("es7210_start", "es7210_stop", "es7210_release"):
         # The two signature alternatives share the same body in the SDK.
         if "#else" not in text or "#endif" not in text:
             raise ValueError("ES7210 session signature changed")
@@ -208,8 +210,13 @@ class Es7210StartupTests(unittest.TestCase):
                        capture_output=True, text=True, timeout=10)
         subprocess.run(["git", "apply", str(PATCH)], cwd=root, check=True,
                        capture_output=True, text=True, timeout=10)
-        header = (source_root / "drivers/audio/es7210.h").read_text()
+        before_lifetime = target.read_text()
+        target.with_suffix(".h").write_bytes((source_root / "drivers/audio/es7210.h").read_bytes())
+        subprocess.run(["git", "apply", str(LIFETIME_PATCH)], cwd=root, check=True,
+                       capture_output=True, text=True, timeout=10)
+        header = target.with_suffix(".h").read_text()
         cls.binaries = {}
+        cls.lifecycle_binaries = {}
         for patched, source in ((False, data.decode()), (True, target.read_text())):
             for multi in (False, True):
                 label = f"{'patched' if patched else 'original'}-{'multi' if multi else 'single'}"
@@ -224,6 +231,23 @@ class Es7210StartupTests(unittest.TestCase):
                 subprocess.run(command + [str(cfile), "-o", str(binary)], check=True,
                                capture_output=True, text=True, timeout=30)
                 cls.binaries[patched, multi] = binary
+        names = ("es7210_processbegin", "es7210_processdone", "es7210_stop",
+                 "es7210_enqueuebuffer", "es7210_release", "es7210_returnbuffers",
+                 "es7210_worker")
+        fixture = Path(__file__).with_name("es7210-lifecycle.c").read_text()
+        for patched, source in ((False, before_lifetime), (True, target.read_text())):
+            routines = "\n\n".join(function(source, name) for name in names)
+            for multi in (False, True):
+                label = f"lifecycle-{int(patched)}-{int(multi)}"
+                cfile, binary = root / (label + ".c"), root / label
+                cfile.write_text(fixture.replace("@@SOURCE@@", routines))
+                command = compiler + ["-std=c11", "-Wall", "-Wextra", "-Werror",
+                                      "-Wno-unused-parameter", "-Wno-unused-function"]
+                if multi:
+                    command += ["-DCONFIG_AUDIO_MULTI_SESSION=1"]
+                subprocess.run(command + [str(cfile), "-o", str(binary)], check=True,
+                               capture_output=True, text=True, timeout=30)
+                cls.lifecycle_binaries[patched, multi] = binary
 
     def run_case(self, patched, multi, fail_at, error, success):
         return subprocess.run([str(self.binaries[patched, multi]), str(fail_at),
@@ -261,6 +285,20 @@ class Es7210StartupTests(unittest.TestCase):
                 result = self.run_case(False, multi, 1, 5, 0)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("check failed", result.stderr)
+
+
+    def test_lifecycle_regressions(self):
+        for multi in (False, True):
+            for scenario in ("lower-stop", "submit-stop", "queued-stop", "worker-stop", "receive-error"):
+                for patched in (False, True):
+                    with self.subTest(multi=multi, scenario=scenario, patched=patched):
+                        result = subprocess.run([str(self.lifecycle_binaries[patched, multi]), scenario],
+                                                capture_output=True, text=True, timeout=5)
+                        if patched:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                        else:
+                            self.assertEqual(result.returncode, 1, result.stderr)
+                            self.assertIn("check failed", result.stderr)
 
 
 if __name__ == "__main__":
