@@ -176,6 +176,12 @@ impl<I: I2c> peripheral::camera::Sensor for Py260<I> {
         Ok(())
     }
 
+    fn startup_minimum_fps(&self) -> Option<u16> {
+        // The current module can latch a half-rate pixel clock at startup
+        // even when the commanded clock dividers read back correctly.
+        (self.revision == Some(Revision::Current)).then_some(20)
+    }
+
     fn set_jpeg_quality(&mut self, quality: u8) -> Result<(), peripheral::camera::Error> {
         let revision = self.revision.ok_or(peripheral::camera::Error::Io)?;
         Py260::set_jpeg_quality(self, revision, quality).map_err(sensor_error)

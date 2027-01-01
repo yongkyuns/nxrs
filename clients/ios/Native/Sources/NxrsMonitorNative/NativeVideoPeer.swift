@@ -6,6 +6,11 @@ public struct FrameSnapshot: Sendable {
     public let count: UInt64
     public let width: Int
     public let height: Int
+    public let rotation: Int
+    public var displayAspectRatio: Double? {
+        guard width > 0, height > 0 else { return nil }
+        return rotation == 90 || rotation == 270 ? Double(height) / Double(width) : Double(width) / Double(height)
+    }
     public let lastArrival: TimeInterval?
     public let videoMetadata: VideoDetectionFrame?
 }
@@ -16,6 +21,7 @@ private final class FrameCounter: NSObject, RTCVideoRenderer, @unchecked Sendabl
     private var count: UInt64 = 0
     private var width = 0
     private var height = 0
+    private var rotation = 0
     private var stamp: Int64?
     private var arrival: TimeInterval?
     private var latest: RTCVideoFrame?
@@ -32,6 +38,7 @@ private final class FrameCounter: NSObject, RTCVideoRenderer, @unchecked Sendabl
             count &+= 1
             width = Int(frame.width)
             height = Int(frame.height)
+            rotation = frame.rotation.rawValue
             arrival = ProcessInfo.processInfo.systemUptime
             latest = frame
             videoMetadata = annotation
@@ -40,7 +47,7 @@ private final class FrameCounter: NSObject, RTCVideoRenderer, @unchecked Sendabl
     }
     func snapshot() -> FrameSnapshot {
         lock.lock(); defer { lock.unlock() }
-        return FrameSnapshot(count: count, width: width, height: height, lastArrival: arrival, videoMetadata: videoMetadata)
+        return FrameSnapshot(count: count, width: width, height: height, rotation: rotation, lastArrival: arrival, videoMetadata: videoMetadata)
     }
     func capture() throws -> VideoFrameReference {
         lock.lock(); defer { lock.unlock() }

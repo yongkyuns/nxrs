@@ -7,11 +7,43 @@ use std::fs::{File, OpenOptions};
 use std::os::fd::{AsRawFd, IntoRawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+// The single native sensor adapter publishes its configured startup requirement
+// before the camera endpoint begins capture. Native sensors that do not supply
+// a timing contract leave it at zero.
+static SENSOR_STARTUP_MIN_FPS: AtomicU32 = AtomicU32::new(0);
+
+const STARTUP_RETRIES: u8 = 2;
+
+struct StartupCadence {
+    minimum_fps: u32,
+    first: Option<(u32, u64)>,
+}
+
+impl StartupCadence {
+    fn observe(&mut self, sequence: u32, timestamp_ms: u64) -> Option<bool> {
+        let (first_sequence, first_ms) = *self.first.get_or_insert((sequence, timestamp_ms));
+        let intervals = sequence.wrapping_sub(first_sequence);
+        if intervals < 3 {
+            return None;
+        }
+        let elapsed = timestamp_ms.saturating_sub(first_ms);
+        Some(
+            intervals <= 32
+                && elapsed != 0
+                && elapsed.saturating_mul(u64::from(self.minimum_fps))
+                    <= u64::from(intervals) * 1000,
+        )
+    }
+}
 
 mod ffi;
 use self::ffi::{
     camera_buffers, camera_dequeue, camera_dma_alloc_internal, camera_dma_free_internal,
-    camera_format, camera_open_flags, camera_quality, camera_queue, camera_stream, rc_nx_close,
+    camera_format, camera_open_flags, camera_quality, camera_queue, camera_stream,
+    camera_wait_ready, rc_nx_close,
 };
 #[cfg(feature = "vector-jpeg")]
 pub(crate) use ffi::vector::VectorOperations as JpegOperations;
@@ -141,6 +173,8 @@ struct ReadyFrame {
     index: usize,
     bytes: usize,
     timestamp_ms: u64,
+    native_timestamp_ms: u64,
+    sequence: u32,
 }
 
 impl LiveCamera {
@@ -315,6 +349,7 @@ impl LiveCamera {
         for _ in 0..limit {
             let (mut index, mut address, mut capacity, mut bytes, mut flags) = (0, 0, 0, 0, 0);
             let mut age_ms = 0;
+            let mut native_timestamp_ms = u64::MAX;
             let mut sequence = 0;
             // SAFETY: fixed-width outputs; O_NONBLOCK prevents waiting for a frame.
             let code = unsafe {
@@ -326,6 +361,7 @@ impl LiveCamera {
                     &mut bytes,
                     &mut flags,
                     &mut age_ms,
+                    &mut native_timestamp_ms,
                     &mut sequence,
                 )
             };
@@ -379,12 +415,15 @@ impl LiveCamera {
                 self.next_poll_ms = None;
                 return Err(DeviceError::InvalidData);
             }
+            // Map the native monotonic age into the caller clock. Clamp
+            // small scheduling/rounding differences to preserve order.
+            let timestamp_ms = now_ms.saturating_sub(age_ms).max(self.last_capture_ms);
             if let Some(previous) = self.ready.replace(ReadyFrame {
                 index,
                 bytes: bytes as usize,
-                // Map the native monotonic age into the caller clock. Clamp
-                // small scheduling/rounding differences to preserve order.
-                timestamp_ms: now_ms.saturating_sub(age_ms).max(self.last_capture_ms),
+                timestamp_ms,
+                native_timestamp_ms,
+                sequence,
             }) {
                 self.recycle(previous.index)?;
                 self.superseded_frames = self.superseded_frames.saturating_add(1);
@@ -394,6 +433,48 @@ impl LiveCamera {
             self.next_poll_ms = Some(now_ms.saturating_add(5));
         }
         Ok(self.ready)
+    }
+
+    fn qualify_startup(&mut self, minimum_fps: u32) -> Result<bool, DeviceError> {
+        let start = Instant::now();
+        let deadline = Duration::from_secs(2);
+        let mut cadence = StartupCadence {
+            minimum_fps,
+            first: None,
+        };
+        loop {
+            let remaining = deadline.saturating_sub(start.elapsed());
+            if remaining.is_zero() {
+                return Ok(false);
+            }
+            let fd = self.file.as_ref().ok_or(DeviceError::Io)?.as_raw_fd();
+            // Poll waits for native capture readiness; startup has a fixed deadline.
+            let result = unsafe { camera_wait_ready(fd, remaining.as_millis().max(1) as i32) };
+            if result == 1 {
+                continue;
+            }
+            if result == -3 {
+                return Ok(false);
+            }
+            status(result)?;
+            let Some(frame) = self.dequeue_ready(start.elapsed().as_millis() as u64)? else {
+                continue;
+            };
+            self.ready = None;
+            self.recycle(frame.index)?;
+            if frame.native_timestamp_ms == u64::MAX {
+                return Err(DeviceError::InvalidData);
+            }
+            if let Some(qualified) = cadence.observe(frame.sequence, frame.native_timestamp_ms) {
+                // Qualification uses its own clock origin. Normal delivery
+                // starts with the caller's independent monotonic time domain.
+                self.last_poll_ms = None;
+                self.next_poll_ms = Some(0);
+                self.discarded_frames = 0;
+                self.superseded_frames = 0;
+                return Ok(qualified);
+            }
+        }
     }
 }
 
@@ -428,11 +509,25 @@ impl Camera for LiveCamera {
         if let Some(error) = self.close_error {
             return Err(error);
         }
-        if let Err(error) = self.configure(requested) {
-            self.stop()?;
-            return Err(error);
+        for _ in 0..=STARTUP_RETRIES {
+            if let Err(error) = self.configure(requested) {
+                self.stop()?;
+                return Err(error);
+            }
+            let minimum_fps = SENSOR_STARTUP_MIN_FPS.load(Ordering::Acquire);
+            if minimum_fps == 0 {
+                return Ok(requested);
+            }
+            match self.qualify_startup(minimum_fps) {
+                Ok(true) => return Ok(requested),
+                Ok(false) => self.stop()?,
+                Err(error) => {
+                    self.stop()?;
+                    return Err(error);
+                }
+            }
         }
-        Ok(requested)
+        Err(DeviceError::Timeout)
     }
 
     fn poll_frame(

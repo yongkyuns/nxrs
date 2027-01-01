@@ -5,8 +5,14 @@ implements the I²C register protocol and the shared synchronous camera-sensor
 contract. Both documented module revisions support the qualified 320 × 240
 JPEG mode and JPEG quality control.
 
-The CamS3's reference XCLK is 20 MHz. The mode's declared 15 FPS is nominal,
-and the observed sensor cadence varies between operating conditions.
+The CamS3's reference XCLK is 20 MHz. The native capture driver applies the
+clock configuration before releasing sensor reset. The mode's declared 15 FPS
+is nominal. With the qualified 20 MHz QVGA configuration, the current
+PY260 revision can latch half-rate pixel timing even when the clock registers
+read back correctly. It requests a 20 FPS minimum startup cadence. The camera
+HAL checks native capture timestamps during start. It allows up to two
+seconds of frame readiness per attempt and up to three complete sensor
+initializations. Legacy modules retain their original startup behavior.
 
 For active-high VSYNC JPEG, NuttX keeps GDMA running across frame boundaries.
 DMA owns a bounded ring of aligned chunks in PSRAM. The EOF interrupt records
@@ -39,8 +45,8 @@ FPS from 25.04 captured FPS over 60 seconds (seven missing sequences, all
 instrumented build measured 26,032 of 32,544 bytes used in the TLS worker
 stack and about 28 KiB more allocated heap than the compact settings.
 See [TLS resource sizing](../../shared/tls/README.md) for the allocation
-trade-offs. The sensor can itself run at 12.5 FPS in other operating
-conditions.
+trade-offs. Earlier startup sequences occasionally produced 12.5 Hz physical
+VSYNC despite matching clock-divider readback.
 
 The common NuttX sensor adapter in the camera HAL registers the selected
 driver with the native video subsystem. The BSP selects and initializes the

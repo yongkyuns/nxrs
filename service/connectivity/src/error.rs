@@ -98,7 +98,7 @@ impl Error {
                 };
                 match device {
                     wifi::Error::Unsupported => ErrorKind::Unsupported,
-                    wifi::Error::Busy => ErrorKind::Busy,
+                    wifi::Error::Busy | wifi::Error::ResourceExhausted => ErrorKind::Busy,
                     wifi::Error::Unavailable => ErrorKind::Unavailable,
                     wifi::Error::PermissionDenied => ErrorKind::PermissionDenied,
                     wifi::Error::AuthenticationFailed => ErrorKind::Authentication,

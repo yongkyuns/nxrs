@@ -184,7 +184,7 @@ private struct CameraCard: View {
                         .accessibilityLabel(settings.preferences.personalization(for: camera).favorite ? "Remove camera favorite" : "Favorite camera")
                 }.padding(12)
             }
-            .aspectRatio(compact ? 16.0 / 9.0 : 4.0 / 3.0, contentMode: .fit)
+            .aspectRatio(session.videoAspectRatio, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                 VStack(alignment: .leading, spacing: 4) {

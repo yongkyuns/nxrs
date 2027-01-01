@@ -1,0 +1,876 @@
+From: nxrs contributors
+Subject: [PATCH] ESP32-S3: reuse bounded internal radio buffers
+
+Reserve aligned fixed slots for recurring radio and WPA allocations. Reject
+pool exhaustion and unreserved sizes after controller initialization.
+Preserve paired allocation, resize and release, and keep diagnostics bounded.
+
+--- a/arch/xtensa/src/esp32s3/Kconfig
++++ b/arch/xtensa/src/esp32s3/Kconfig
+@@ -3107,4 +3107,14 @@
+ 
+ endmenu # ESP32S3_AES_ACCELERATOR
+ 
++config ESP32S3_RADIO_BUFFER_POOLS
++	bool "Reserve frequently used radio buffers"
++	default n
++	depends on ESPRESSIF_WIFI || ESPRESSIF_BLE
++	---help---
++		Reserve fixed internal-RAM slots for frequent ESP32-S3 Wi-Fi and
++		Bluetooth controller allocations. Exhausted slots fail allocation.
++		Unreserved allocation sizes are allowed during controller startup
++		and rejected once the corresponding radio starts.
++
+ endif # ARCH_CHIP_ESP32S3
+--- a/arch/xtensa/src/esp32s3/esp32s3_wifi_adapter.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_wifi_adapter.c
+@@ -54,6 +54,12 @@
+ #include "espressif/esp_wifi_utils.h"
+ 
+ #include "esp32s3_wifi_adapter.h"
++
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++#  include <nuttx/mm/fixed_pool.h>
++#  include <nuttx/atomic.h>
++#  include "esp_wifi.h"
++#endif
+ #include "periph_ctrl.h"
+ 
+ #ifdef CONFIG_PM
+@@ -1580,8 +1586,325 @@
+  *
+  ****************************************************************************/
+ 
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++/* Coexistence messages, management frames and association objects use
++ * separate classes so an RX burst cannot consume their workspace.
++ * The RX pool reserves the selected driver's maximum dynamic RX count.
++ */
++
++static atomic_t g_wifi_runtime;
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++static atomic_t g_wifi_denied;
++#endif
++
++static bool wifi_runtime(void)
++{
++  return atomic_read_acquire(&g_wifi_runtime) != 0;
++}
++
++/* Large, nonreserved objects belong to controller initialization. */
++
++static bool wifi_heap_allowed(void)
++{
++  if (!wifi_runtime())
++    {
++      return true;
++    }
++
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++  atomic_add_relaxed(&g_wifi_denied, 1);
++#endif
++  return false;
++}
++
++FIXED_POOL_DEFINE(g_wifi_small, 9, 32);
++FIXED_POOL_DEFINE(g_wifi_frame, 9, 128);
++FIXED_POOL_DEFINE(g_wifi_assoc, 10, 512);
++#if CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM > 0 && \
++    CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM <= 32
++FIXED_POOL_DEFINE(g_wifi_rx, CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM,
++                   1712);
++#endif
++
++FIXED_POOL_DEFINE(g_wifi_crypto_small, 2, 32);
++FIXED_POOL_DEFINE(g_wifi_crypto_context, 3, 288);
++/* The selected WPA2 PSA implementation initializes one retained key-slot
++ * table on the first handshake, even if the station is already started.
++ */
++FIXED_POOL_DEFINE(g_wifi_crypto_keys, 1, 704);
++
++void *esp32s3_wifi_crypto_calloc(size_t n, size_t size)
++{
++  if (n != 0 && size > SIZE_MAX / n)
++    {
++      return NULL;
++    }
++
++  size_t bytes = n * size;
++  if ((bytes != 0 && bytes <= 288) || bytes == 704)
++    {
++      struct fixed_pool_s *pool = bytes == 704 ? &g_wifi_crypto_keys :
++                                  bytes <= 32 ? &g_wifi_crypto_small :
++                                                &g_wifi_crypto_context;
++      void *ptr = fixed_pool_alloc(pool, bytes);
++      if (ptr != NULL)
++        {
++          memset(ptr, 0, bytes);
++        }
++
++      return ptr;
++    }
++
++  return wifi_heap_allowed() ? calloc(n, size) : NULL;
++}
++
++bool esp32s3_wifi_crypto_free(void *ptr)
++{
++  struct fixed_pool_s *pool = &g_wifi_crypto_small;
++  size_t size = fixed_pool_size(pool, ptr);
++  if (size == 0)
++    {
++      pool = &g_wifi_crypto_context;
++      size = fixed_pool_size(pool, ptr);
++    }
++
++  if (size == 0)
++    {
++      pool = &g_wifi_crypto_keys;
++      size = fixed_pool_size(pool, ptr);
++    }
++
++  if (size == 0)
++    {
++      return false;
++    }
++
++  /* Keep keys and cipher state out of a subsequent allocation.  The caller
++   * retains exclusive ownership until the slot is released.
++   */
++  explicit_bzero(ptr, size);
++  return fixed_pool_free(pool, ptr);
++}
++
++static struct fixed_pool_s * const g_wifi_pools[] =
++{
++  &g_wifi_small, &g_wifi_frame, &g_wifi_assoc,
++#if CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM > 0 && \
++    CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM <= 32
++  &g_wifi_rx,
++#endif
++};
++
++static struct fixed_pool_s *wifi_pool_select(size_t size)
++{
++  if (size == 0)
++    {
++      return NULL;
++    }
++  if (size <= 32)
++    {
++      return &g_wifi_small;
++    }
++  if (size <= 128)
++    {
++      return &g_wifi_frame;
++    }
++  if (size <= 512)
++    {
++      return &g_wifi_assoc;
++    }
++#if CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM > 0 && \
++    CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM <= 32
++  if (size > 1536 && size <= 1712)
++    {
++      return &g_wifi_rx;
++    }
++#endif
++  return NULL;
++}
++
++static void *wifi_pool_zalloc(struct fixed_pool_s *pool, size_t size)
++{
++  void *ptr = fixed_pool_alloc(pool, size);
++  if (ptr != NULL)
++    {
++      memset(ptr, 0, size);
++    }
++
++  return ptr;
++}
++
++static bool wifi_pool_free(void *ptr)
++{
++  for (unsigned int i = 0; i < sizeof(g_wifi_pools) / sizeof(g_wifi_pools[0]); i++)
++    {
++      size_t size = fixed_pool_size(g_wifi_pools[i], ptr);
++      if (size != 0)
++        {
++          /* Association slots may contain key material. RX packet slots
++           * retain the driver's existing release behavior.
++           */
++
++          if (size <= 512)
++            {
++              explicit_bzero(ptr, size);
++            }
++
++          return fixed_pool_free(g_wifi_pools[i], ptr);
++        }
++    }
++
++  return false;
++}
++
++static size_t wifi_pool_size(void *ptr)
++{
++  for (unsigned int i = 0; i < sizeof(g_wifi_pools) / sizeof(g_wifi_pools[0]); i++)
++    {
++      size_t size = fixed_pool_size(g_wifi_pools[i], ptr);
++      if (size != 0)
++        {
++          return size;
++        }
++    }
++
++  return 0;
++}
++
++static void *wifi_pool_realloc(void *ptr, size_t old_size, size_t size,
++                               void *(*allocate)(size_t))
++{
++  if (size == 0)
++    {
++      wifi_pool_free(ptr);
++      return NULL;
++    }
++
++  void *next = allocate(size);
++  if (next != NULL)
++    {
++      memcpy(next, ptr, MIN(old_size, size));
++      wifi_pool_free(ptr);
++    }
++  return next;
++}
++
++void *esp32s3_wpa_malloc(size_t size)
++{
++  return esp_wifi_malloc(size);
++}
++
++void *esp32s3_wpa_calloc(size_t n, size_t size)
++{
++  return esp_wifi_calloc(n, size);
++}
++
++void *esp32s3_wpa_realloc(void *ptr, size_t size)
++{
++  return esp_wifi_realloc(ptr, size);
++}
++
++void esp32s3_wpa_free(void *ptr)
++{
++  esp_free(ptr);
++}
++
++char *esp32s3_wpa_strdup(const char *str)
++{
++  size_t size = strlen(str) + 1;
++  char *copy = esp_wifi_malloc(size);
++  if (copy != NULL)
++    {
++      memcpy(copy, str, size);
++    }
++
++  return copy;
++}
++
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++uint32_t esp32s3_wifi_pool_denied(void)
++{
++  return atomic_read(&g_wifi_denied);
++}
++
++/* Positive control for the actual callbacks after radio initialization. */
++
++bool esp32s3_wifi_pool_rejects_unreserved(void)
++{
++  void *ptr = esp_wifi_malloc(513);
++  if (ptr != NULL)
++    {
++      esp_free(ptr);
++      return false;
++    }
++
++  ptr = esp32s3_wifi_crypto_calloc(1, 289);
++  if (ptr != NULL)
++    {
++      free(ptr);
++      return false;
++    }
++
++  return true;
++}
++
++void esp32s3_wifi_pool_exhaust_next(unsigned int index)
++{
++  struct fixed_pool_s *pool = NULL;
++  switch (index)
++    {
++      case 0: pool = &g_wifi_small; break;
++      case 1: pool = &g_wifi_frame; break;
++      case 2: pool = &g_wifi_assoc; break;
++      case 3: pool = &g_wifi_crypto_small; break;
++      case 4: pool = &g_wifi_crypto_context; break;
++#if CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM > 0 && \
++    CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM <= 32
++      case 5: pool = &g_wifi_rx; break;
++#endif
++    }
++
++  if (pool != NULL)
++    {
++      fixed_pool_exhaust_next(pool);
++    }
++}
++
++void esp32s3_wifi_pool_stats(uint32_t out[35])
++{
++  fixed_pool_stats(&g_wifi_small, out);
++  fixed_pool_stats(&g_wifi_frame, out + 5);
++#if CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM > 0 && \
++    CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM <= 32
++  fixed_pool_stats(&g_wifi_rx, out + 10);
++#else
++  memset(out + 10, 0, 5 * sizeof(uint32_t));
++#endif
++  fixed_pool_stats(&g_wifi_crypto_small, out + 15);
++  fixed_pool_stats(&g_wifi_crypto_context, out + 20);
++  fixed_pool_stats(&g_wifi_assoc, out + 25);
++  fixed_pool_stats(&g_wifi_crypto_keys, out + 30);
++}
++#endif
++#endif /* CONFIG_ESP32S3_RADIO_BUFFER_POOLS */
++
+ static void *esp_malloc(size_t size)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  if (wifi_runtime())
++    {
++      struct fixed_pool_s *pool = wifi_pool_select(size);
++      if (pool != NULL)
++        {
++          return fixed_pool_alloc(pool, size);
++        }
++
++      if (!wifi_heap_allowed())
++        {
++          return NULL;
++        }
++    }
++#endif
+   return kmm_malloc(size);
+ }
+ 
+@@ -1601,6 +1924,12 @@
+ 
+ static void esp_free(void *ptr)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  if (wifi_pool_free(ptr))
++    {
++      return;
++    }
++#endif
+ #ifdef CONFIG_XTENSA_IMEM_USE_SEPARATE_HEAP
+   if (xtensa_imm_heapmember(ptr))
+     {
+@@ -1818,6 +2147,27 @@
+                                       size_t event_data_size,
+                                       uint32_t ticks_to_wait)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  if (event_base == WIFI_EVENT)
++    {
++      if (event_id == WIFI_EVENT_STA_START)
++        {
++          atomic_or_release(&g_wifi_runtime, 1);
++        }
++      else if (event_id == WIFI_EVENT_AP_START)
++        {
++          atomic_or_release(&g_wifi_runtime, 2);
++        }
++      else if (event_id == WIFI_EVENT_STA_STOP)
++        {
++          atomic_and_release(&g_wifi_runtime, ~1);
++        }
++      else if (event_id == WIFI_EVENT_AP_STOP)
++        {
++          atomic_and_release(&g_wifi_runtime, ~2);
++        }
++    }
++#endif
+   return (int32_t)esp_event_post(event_base,
+                                  event_id,
+                                  event_data,
+@@ -2722,6 +3072,18 @@
+ 
+ static void *esp_malloc_internal(size_t size)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  struct fixed_pool_s *pool = wifi_pool_select(size);
++  if (pool != NULL)
++    {
++      return fixed_pool_alloc(pool, size);
++    }
++
++  if (!wifi_heap_allowed())
++    {
++      return NULL;
++    }
++#endif
+ #ifdef CONFIG_MM_KERNEL_HEAP
+   return kmm_malloc(size);
+ #elif defined(CONFIG_XTENSA_IMEM_USE_SEPARATE_HEAP)
+@@ -2759,6 +3121,30 @@
+ 
+ static void *esp_realloc_internal(void *ptr, size_t size)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  size_t old = wifi_pool_size(ptr);
++  if (old != 0)
++    {
++      return wifi_pool_realloc(ptr, old, size, esp_malloc_internal);
++    }
++
++  if (wifi_runtime())
++    {
++      if (size == 0)
++        {
++          esp_free(ptr);
++          return NULL;
++        }
++
++      if (ptr == NULL)
++        {
++          return esp_malloc_internal(size);
++        }
++
++      wifi_heap_allowed();
++      return NULL;
++    }
++#endif
+ #ifdef CONFIG_MM_KERNEL_HEAP
+   return kmm_realloc(ptr, size);
+ #elif defined(CONFIG_XTENSA_IMEM_USE_SEPARATE_HEAP)
+@@ -2811,6 +3197,24 @@
+ 
+ static void *esp_calloc_internal(size_t n, size_t size)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  if (n != 0 && size > SIZE_MAX / n)
++    {
++      return NULL;
++    }
++
++  size_t bytes = n * size;
++  struct fixed_pool_s *pool = wifi_pool_select(bytes);
++  if (pool != NULL)
++    {
++      return wifi_pool_zalloc(pool, bytes);
++    }
++
++  if (!wifi_heap_allowed())
++    {
++      return NULL;
++    }
++#endif
+ #ifdef CONFIG_MM_KERNEL_HEAP
+   return kmm_calloc(n, size);
+ #elif defined(CONFIG_XTENSA_IMEM_USE_SEPARATE_HEAP)
+@@ -2883,6 +3287,18 @@
+ 
+ static void *esp_wifi_malloc(size_t size)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  struct fixed_pool_s *pool = wifi_pool_select(size);
++  if (pool != NULL)
++    {
++      return fixed_pool_alloc(pool, size);
++    }
++
++  if (!wifi_heap_allowed())
++    {
++      return NULL;
++    }
++#endif
+   return kmm_malloc(size);
+ }
+ 
+@@ -2903,6 +3319,30 @@
+ 
+ static void *esp_wifi_realloc(void *ptr, size_t size)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  size_t old = wifi_pool_size(ptr);
++  if (old != 0)
++    {
++      return wifi_pool_realloc(ptr, old, size, esp_wifi_malloc);
++    }
++
++  if (wifi_runtime())
++    {
++      if (size == 0)
++        {
++          esp_free(ptr);
++          return NULL;
++        }
++
++      if (ptr == NULL)
++        {
++          return esp_wifi_malloc(size);
++        }
++
++      wifi_heap_allowed();
++      return NULL;
++    }
++#endif
+   return kmm_realloc(ptr, size);
+ }
+ 
+@@ -2923,6 +3363,24 @@
+ 
+ static void *esp_wifi_calloc(size_t n, size_t size)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  if (n != 0 && size > SIZE_MAX / n)
++    {
++      return NULL;
++    }
++
++  size_t bytes = n * size;
++  struct fixed_pool_s *pool = wifi_pool_select(bytes);
++  if (pool != NULL)
++    {
++      return wifi_pool_zalloc(pool, bytes);
++    }
++
++  if (!wifi_heap_allowed())
++    {
++      return NULL;
++    }
++#endif
+   return kmm_calloc(n, size);
+ }
+ 
+@@ -2942,6 +3400,18 @@
+ 
+ static void *esp_wifi_zalloc(size_t size)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  struct fixed_pool_s *pool = wifi_pool_select(size);
++  if (pool != NULL)
++    {
++      return wifi_pool_zalloc(pool, size);
++    }
++
++  if (!wifi_heap_allowed())
++    {
++      return NULL;
++    }
++#endif
+   return kmm_zalloc(size);
+ }
+ 
+--- a/arch/xtensa/src/esp32s3/esp32s3_ble_adapter.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_ble_adapter.c
+@@ -77,6 +77,11 @@
+ #include "soc/clk_tree_defs.h"
+ 
+ #include "esp32s3_ble_adapter.h"
++
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++#  include <nuttx/mm/fixed_pool.h>
++#  include <nuttx/atomic.h>
++#endif
+ 
+ /****************************************************************************
+  * Pre-processor Definitions
+@@ -1472,8 +1477,63 @@
+  *
+  ****************************************************************************/
+ 
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++/* The controller's ordinary HCI packet payload is at most 251 B.  Reserve
++ * complete aligned slots while preserving the original larger allocations.
++ */
++
++FIXED_POOL_DEFINE(g_ble_packets, 20, 256);
++static atomic_t g_ble_runtime;
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++static atomic_t g_ble_denied;
++#endif
++
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++uint32_t esp32s3_ble_pool_denied(void)
++{
++  return atomic_read(&g_ble_denied);
++}
++
++bool esp32s3_ble_pool_rejects_unreserved(void)
++{
++  void *ptr = malloc_internal_wrapper(257);
++  if (ptr != NULL)
++    {
++      free_wrapper(ptr);
++      return false;
++    }
++
++  return true;
++}
++
++void esp32s3_ble_pool_exhaust_next(void)
++{
++  fixed_pool_exhaust_next(&g_ble_packets);
++}
++
++void esp32s3_ble_pool_stats(uint32_t out[5])
++{
++  fixed_pool_stats(&g_ble_packets, out);
++}
++#endif
++#endif
++
+ static void *malloc_internal_wrapper(size_t size)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  if (size != 0 && size <= 256)
++    {
++      return fixed_pool_alloc(&g_ble_packets, size);
++    }
++
++  if (atomic_read_acquire(&g_ble_runtime))
++    {
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++      atomic_add_relaxed(&g_ble_denied, 1);
++#endif
++      return NULL;
++    }
++#endif
+   void * p = kmm_malloc(size);
+ 
+   if (p != NULL)
+@@ -1498,6 +1558,12 @@
+ 
+ static void free_wrapper(void *p)
+ {
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  if (fixed_pool_free(&g_ble_packets, p))
++    {
++      return;
++    }
++#endif
+   kmm_free(p);
+ }
+ 
+@@ -3293,6 +3359,9 @@
+ 
+   coex_pti_v2();
+ 
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  atomic_set_release(&g_ble_runtime, 1);
++#endif
+   g_btdm_controller_status = ESP_BT_CONTROLLER_STATUS_ENABLED;
+ 
+   return ret;
+@@ -3362,6 +3431,10 @@
+     }
+ 
+   btdm_controller_disable();
++
++#ifdef CONFIG_ESP32S3_RADIO_BUFFER_POOLS
++  atomic_set_release(&g_ble_runtime, 0);
++#endif
+ 
+   async_wakeup_request_end(BTDM_ASYNC_WAKEUP_SRC_DISA);
+ 
+--- /dev/null
++++ b/include/nuttx/mm/fixed_pool.h
+@@ -0,0 +1,186 @@
++/****************************************************************************
++ * include/nuttx/mm/fixed_pool.h
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ ****************************************************************************/
++
++#ifndef __INCLUDE_NUTTX_MM_FIXED_POOL_H
++#define __INCLUDE_NUTTX_MM_FIXED_POOL_H
++
++#include <nuttx/config.h>
++#include <nuttx/compiler.h>
++#include <nuttx/spinlock.h>
++#include <assert.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stddef.h>
++
++/* Fixed aligned slots owned by a subsystem.
++ * There is no blocking wait or extension. The caller decides how to
++ * handle exhaustion.
++ */
++
++struct fixed_pool_s
++{
++  FAR uint8_t *data;
++  FAR uint16_t *lengths;
++  uint16_t blocksize;
++  uint8_t count;
++  spinlock_t lock;
++  uint32_t used;
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++  uint32_t hits;
++  uint32_t misses;
++  uint32_t peak;
++  bool exhaust_next;
++#endif
++};
++
++#define FIXED_POOL_DEFINE(name, slots, bytes) \
++  _Static_assert((slots) > 0 && (slots) <= 32 && \
++                 (bytes) > 0 && (bytes) <= UINT16_MAX && \
++                 (bytes) % 16 == 0, \
++                 "fixed pool dimensions"); \
++  static uint8_t name##_data[(slots) * (bytes)] aligned_data(16); \
++  static uint16_t name##_lengths[slots]; \
++  static struct fixed_pool_s name = \
++  { \
++    .data = name##_data, .lengths = name##_lengths, \
++    .blocksize = (bytes), .count = (slots), .lock = SP_UNLOCKED \
++  }
++
++static inline FAR void *fixed_pool_alloc(FAR struct fixed_pool_s *pool,
++                                         size_t size)
++{
++  irqstate_t flags;
++  uint32_t available;
++  unsigned int index;
++
++  if (size == 0 || size > pool->blocksize)
++    {
++      return NULL;
++    }
++
++  flags = spin_lock_irqsave(&pool->lock);
++  available = ~pool->used & (UINT32_MAX >> (32 - pool->count));
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++  if (pool->exhaust_next)
++    {
++      pool->exhaust_next = false;
++      available = 0;
++    }
++#endif
++  if (available == 0)
++    {
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++      pool->misses++;
++#endif
++      spin_unlock_irqrestore(&pool->lock, flags);
++      return NULL;
++    }
++
++  index = __builtin_ctz(available);
++  pool->used |= UINT32_C(1) << index;
++  pool->lengths[index] = size;
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++  pool->hits++;
++  unsigned int live = __builtin_popcount(pool->used);
++  if (live > pool->peak)
++    {
++      pool->peak = live;
++    }
++#endif
++  spin_unlock_irqrestore(&pool->lock, flags);
++  return pool->data + index * pool->blocksize;
++}
++
++static inline bool fixed_pool_index(FAR struct fixed_pool_s *pool,
++                                    FAR const void *ptr,
++                                    FAR unsigned int *index)
++{
++  uintptr_t offset = (uintptr_t)ptr - (uintptr_t)pool->data;
++  if (offset >= (size_t)pool->count * pool->blocksize)
++    {
++      return false;
++    }
++
++  if (offset % pool->blocksize != 0)
++    {
++      PANIC();
++      return false;
++    }
++
++  *index = offset / pool->blocksize;
++  return true;
++}
++
++/* The caller owns the allocation while looking up its requested length. */
++
++static inline size_t fixed_pool_size(FAR struct fixed_pool_s *pool,
++                                     FAR const void *ptr)
++{
++  unsigned int index;
++  if (!fixed_pool_index(pool, ptr, &index))
++    {
++      return 0;
++    }
++
++  irqstate_t flags = spin_lock_irqsave(&pool->lock);
++  size_t size = pool->lengths[index];
++  spin_unlock_irqrestore(&pool->lock, flags);
++  if (size == 0)
++    {
++      PANIC();
++    }
++  return size;
++}
++
++static inline bool fixed_pool_free(FAR struct fixed_pool_s *pool,
++                                   FAR void *ptr)
++{
++  unsigned int index;
++  if (!fixed_pool_index(pool, ptr, &index))
++    {
++      return false;
++    }
++
++  irqstate_t flags = spin_lock_irqsave(&pool->lock);
++  if ((pool->used & (UINT32_C(1) << index)) == 0)
++    {
++      spin_unlock_irqrestore(&pool->lock, flags);
++      PANIC();
++      return true;
++    }
++
++  pool->lengths[index] = 0;
++  pool->used &= ~(UINT32_C(1) << index);
++  spin_unlock_irqrestore(&pool->lock, flags);
++  return true;
++}
++
++#ifdef CONFIG_MM_ALLOC_REQUEST_TRACE
++/* Exercise the actual allocation failure path without taking ownership
++ * away from any live caller.
++ */
++
++static inline void fixed_pool_exhaust_next(FAR struct fixed_pool_s *pool)
++{
++  irqstate_t flags = spin_lock_irqsave(&pool->lock);
++  pool->exhaust_next = true;
++  spin_unlock_irqrestore(&pool->lock, flags);
++}
++
++static inline void fixed_pool_stats(FAR struct fixed_pool_s *pool,
++                                    uint32_t out[5])
++{
++  irqstate_t flags = spin_lock_irqsave(&pool->lock);
++  out[0] = pool->count;
++  out[1] = __builtin_popcount(pool->used);
++  out[2] = pool->peak;
++  out[3] = pool->hits;
++  out[4] = pool->misses;
++  spin_unlock_irqrestore(&pool->lock, flags);
++}
++#endif
++
++#endif /* __INCLUDE_NUTTX_MM_FIXED_POOL_H */

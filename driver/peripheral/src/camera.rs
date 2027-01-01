@@ -49,6 +49,13 @@ pub trait Sensor {
     fn probe(&mut self) -> Result<(), Error>;
     /// Apply the native output mode using the caller's millisecond wait function.
     fn configure(&mut self, wait_ms: impl FnMut(u32) -> Result<(), Error>) -> Result<(), Error>;
+
+    /// Minimum measured frame rate required to admit the configured sensor
+    /// after startup. None leaves startup cadence unconstrained.
+    fn startup_minimum_fps(&self) -> Option<u16> {
+        None
+    }
+
     /// Change JPEG quality when supported by the sensor.
     fn set_jpeg_quality(&mut self, _quality: u8) -> Result<(), Error> {
         Err(Error::Unsupported)

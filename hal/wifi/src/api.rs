@@ -13,6 +13,8 @@ pub enum Error {
     Unsupported,
     /// Another incompatible operation is still active.
     Busy,
+    /// The native radio has exhausted its available working resources.
+    ResourceExhausted,
     /// The radio or provider is currently unavailable.
     Unavailable,
     /// Required operating-system permission was denied.

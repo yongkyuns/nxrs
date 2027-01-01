@@ -57,8 +57,8 @@ def services(include_ingest=False, camera_tls=False):
     return units
 
 
-def media_config(address, ports=vpn.PORTS, management_port=MANAGEMENT_PORT):
-    config = vpn.media_config(address, ports)
+def media_config(address, ports=vpn.PORTS, management_port=MANAGEMENT_PORT, stream_paths=('reference',)):
+    config = vpn.media_config(address, ports, stream_paths)
     config.update(api=True, apiAddress=f'127.0.0.1:{management_port}')
     return config
 
@@ -66,13 +66,21 @@ def media_config(address, ports=vpn.PORTS, management_port=MANAGEMENT_PORT):
 def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
              width=640, height=480, allow_insecure_camera_http=False, source_kind='synthetic',
              camera_detections=False, camera_tls=None, camera_audio=False, recording_volume=None,
-             recording_privacy=False):
+             recording_privacy=False, cameras=None):
     if recording_privacy and recording_volume is None:
         raise ValueError('guarded recording requires an encrypted recording volume')
     if recording_volume is not None:
         import recording_service
         recording_service.volume_id(recording_volume)
     ingest = None
+    catalog, camera_configs = None, {}
+    if cameras is not None:
+        import ingest_service
+        if (camera is not None or allow_insecure_camera_http or camera_tls is not None
+                or camera_detections or camera_audio or source_kind != 'synthetic'
+                or (width, height) != (640, 480)):
+            raise ValueError('choose a camera manifest or single-camera options')
+        catalog, camera_configs = ingest_service.camera_configurations(cameras)
     if camera is not None:
         import ingest_service
         ingest = ingest_service.configuration(camera, width, height, allow_insecure_camera_http, camera_detections,
@@ -82,10 +90,14 @@ def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
     if source_kind not in ['synthetic', 'physical'] or (source_kind == 'physical' and camera is None):
         raise ValueError('source classification requires an explicit camera')
     # Validate before creating keys/files. Base refuses an existing destination.
-    vpn.generate(directory, host, gateway, peer, endpoint, peer_key)
+    if catalog is None:
+        vpn.generate(directory, host, gateway, peer, endpoint, peer_key)
+    else:
+        vpn.generate(directory, host, gateway, peer, endpoint, peer_key, cameras=catalog)
+    stream_paths = tuple(camera_configs) if camera_configs else ('reference',)
     files = {
         **services(include_ingest=ingest is not None, camera_tls=camera_tls is not None),
-        'mediamtx.json': json.dumps(media_config(gateway), indent=2) + '\n',
+        'mediamtx.json': json.dumps(media_config(gateway, stream_paths=stream_paths), indent=2) + '\n',
         'security.json': json.dumps({'revocations_file': STATE,
             'media_api': f'127.0.0.1:{MANAGEMENT_PORT}',
             'media_api_token': secrets.token_hex(32)}, indent=2) + '\n',
@@ -98,6 +110,10 @@ def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
         catalog['cameras'][0]['name'] = ('Configured nxrs camera' if source_kind == 'physical'
                                         else 'SYNTHETIC Rust camera-stream reference')
         files['config.json'] = json.dumps(catalog, indent=2) + '\n'
+    for camera_id, config in camera_configs.items():
+        files[f'ingest-{camera_id}.json'] = json.dumps(config, indent=2) + '\n'
+        files.update(ingest_service.bootstrap_services(camera_id))
+        files['nxrs-monitor.target'] += f'\n[Unit]\nWants=nxrs-ingest-{camera_id}.service\n'
     if recording_volume is not None:
         files.update(recording_service.files(recording_volume, files['nxrs-media.service'],
                                              files['mediamtx.json'], recording_privacy=recording_privacy))
@@ -107,7 +123,9 @@ def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
     # Written last: partial output is never a completed strict deployment.
     with open(directory / 'deployment.json', 'x', opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
         manifest = {'version': 1, 'mode': 'strict', 'target': 'nxrs-monitor.target',
-                    'state_must_be_provisioned_once': STATE, 'includes_ingest': ingest is not None}
+                    'state_must_be_provisioned_once': STATE, 'includes_ingest': ingest is not None or bool(camera_configs)}
+        if camera_configs:
+            manifest['cameras'] = list(camera_configs)
         if recording_volume is not None:
             manifest['recording_volume'] = recording_volume
         json.dump(manifest, f)
@@ -152,6 +170,7 @@ def main():
     render.add_argument('--peer', default='10.77.0.2')
     render.add_argument('--endpoint', required=True)
     render.add_argument('--peer-public-key', required=True)
+    render.add_argument('--cameras', type=Path, help='JSON home camera manifest with separate bootstrap ports')
     render.add_argument('--camera', help='optional literal private IPv4:port; one existing /stream reader')
     render.add_argument('--width', type=int, default=640)
     render.add_argument('--height', type=int, default=480)
@@ -178,11 +197,20 @@ def main():
                 camera_tls = json.loads(encoded)
                 if camera_tls is None:
                     raise ValueError('TLS enrollment object required')
+            cameras = None
+            if args.cameras is not None:
+                with args.cameras.open() as manifest:
+                    encoded = manifest.read(65537)
+                if len(encoded) > 65536:
+                    raise ValueError('camera manifest exceeds bound')
+                cameras = json.loads(encoded)
+                if cameras is None:
+                    raise ValueError('camera manifest object required')
             generate(args.directory, args.host, args.gateway, args.peer, args.endpoint, args.peer_public_key,
                      camera=args.camera, width=args.width, height=args.height,
                      allow_insecure_camera_http=args.allow_insecure_camera_http, source_kind=args.source_kind,
                      camera_detections=args.camera_detections, camera_tls=camera_tls, camera_audio=args.camera_audio,
-                     recording_volume=args.recording_volume, recording_privacy=args.recording_privacy)
+                     recording_volume=args.recording_volume, recording_privacy=args.recording_privacy, cameras=cameras)
         else:
             initialize_state(args.directory)
     except (ValueError, OSError, subprocess.SubprocessError):

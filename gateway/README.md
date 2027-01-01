@@ -6,6 +6,7 @@ acquisition, HALs, drivers or the root Cargo workspace.
 
 For an integrated opt-in Linux deployment with durable denial and fail-stop
 supervision, use [strict HTTPS/WireGuard services](deploy/strict-services.md).
+For multiple cameras, use the [camera manifest deployment](deploy/ingest-services.md#deploy-multiple-cameras).
 It reuses the [base network/proxy profile](deploy/README.md) and explicitly enables
 [revocation mode](deploy/revocation.md). The original `vpn.py` generator remains
 the legacy development profile; the new `strict_vpn.py` renders strict units and
