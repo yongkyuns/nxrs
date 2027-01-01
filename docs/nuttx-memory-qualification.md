@@ -177,7 +177,17 @@ in `/proc/meminfo` counts allocator entries since heap initialization, even
 when tracing is stopped. It includes failed requests, retries, and backing
 allocations within other allocator calls. Taking a snapshot can itself use OS
 memory. A slot taken from an already reserved application pool does not enter
-the OS allocator.
+the OS allocator. Use the native request counters in a diagnostic SIL build to
+check zero requests across an explicitly defined steady-state workload. Test
+that a temporary allocation increments the counter, even when it is freed.
+The [recorded navigation SIL regression](../tests/nuttx-std/tracker-sim/README.md#cortex-m33-stack-and-navigation-regression)
+checks the acquisition and fusion tasks separately from diagnostic tasks that
+use the same heap. The [full tracker replay](../tests/nuttx-std/tracker-sim/README.md#gnss-outage-with-ble-and-ppptls-in-qemu)
+also attributes requests while the production application runs BLE, display,
+PPP and TLS through a recorded outage and repeated reconnects. Keep connection
+setup, steady operation and retirement in explicit measurement windows. Use
+separate hardware or device-boundary simulations for peripherals absent from
+the emulator.
 
 ```sh
 python3 tools/nuttx-trace-to-perfetto.py console.txt diagnostic-trace.json \

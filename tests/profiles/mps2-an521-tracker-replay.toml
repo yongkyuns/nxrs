@@ -11,6 +11,9 @@ mode = "qualification"
 [build]
 abi-profile = "minimal"
 size-optimized = true
+diagnostics = true
+# Only request counts are needed. Keep the optional recorder reservation small.
+diagnostics-trace-bytes = 4096
 
 [kconfig.values]
 ARCH_FPU = false

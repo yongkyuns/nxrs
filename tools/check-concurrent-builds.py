@@ -167,7 +167,13 @@ def _prepared(case: str, ctx: Context) -> tuple[dict[str, str], dict]:
             and receipt["profile"] == PROFILE and receipt["target"] == TARGET
             and receipt["os"] == "nuttx", "wrong resolved profile context")
     overlays = [str(ctx.original_source / OVERLAY)] if case == "lsm6dso" else []
-    require(receipt["cli_overlays"] == ([OVERLAY] if case == "lsm6dso" else []), "wrong ordered overlays")
+    # The frontend may resolve a CLI overlay against the selected workspace.
+    # Preserve the expected file identity and order after relocating evidence.
+    cli_overlays = receipt["cli_overlays"]
+    require(isinstance(cli_overlays, list) and all(isinstance(value, str) for value in cli_overlays),
+            "overlay receipt must be an array of path strings")
+    require([ctx.source_file(str(ctx.original_source / value)) for value in cli_overlays]
+            == [ctx.source_file(path) for path in overlays], "wrong ordered overlays")
     require(receipt.get("product_manifest") == str(ctx.original_source / "app/event-demo/Cargo.toml"),
             "wrong product manifest context")
     graph = expected_graph(case)

@@ -45,10 +45,14 @@ def main(image, activity, optical, history):
         marker = b"SMARTWATCH ACTIVITY PASS native BMI270 steps, fault and touch retirement"
     else:
         marker = b"SMARTWATCH PASS native LCDDEV pixels, UINPUT tabs and joined touch retirement"
+    # The native optical model timestamps GPIO edges against guest time. Slow
+    # the guest clock so host scheduling jitter does not fabricate late sensor
+    # interrupts. The device cadence and all guest timing checks remain intact.
+    arguments = ("--sim-rt-ratio=25",) if optical else ()
     with tempfile.TemporaryDirectory(prefix="nxrs-smartwatch-") as directory:
-        with console(image, directory) as process:
+        with console(image, directory, *arguments) as process:
             for _ in range(2):
-                output = command(process, b"smartwatch_qualification", timeout=15 if optical else 10)
+                output = command(process, b"smartwatch_qualification", timeout=60 if optical else 10)
                 assert marker in output
                 assert b"watch-test:0\n" in command(process, b"echo watch-test:$?")
 

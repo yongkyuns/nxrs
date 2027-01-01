@@ -1,5 +1,6 @@
 # Keep the modem on UART2 and connect the virtual H4 controller through NuttX RAM UART.
 extends = "esp32s3-qemu-tracker-upload"
+overlays = ["../../platform/nuttx/esp32s3/cores3/profiles/tracker-network-resources.overlay.toml"]
 hal = { ble = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx" }
 
 [build]

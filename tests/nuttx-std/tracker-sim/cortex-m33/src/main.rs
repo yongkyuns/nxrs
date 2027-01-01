@@ -13,7 +13,7 @@ static IMU: imu::construction::playback::Instance =
 static GNSS: gnss::construction::playback::Instance =
     gnss::construction::playback::Instance::new("navigation", &RECORDING);
 
-fn report(handle: &mut FusionHandle) {
+fn report(handle: &mut FusionHandle) -> bool {
     if let Some(snapshot) = handle.latest().unwrap() {
         if let Some(estimate) = snapshot.estimates[0] {
             log::info!(
@@ -31,12 +31,16 @@ fn report(handle: &mut FusionHandle) {
                 estimate.rejected_gnss,
                 estimate.issue,
             );
+            return estimate.imu_sequence > 0 && estimate.gnss_sequence > 0;
         }
     }
+    false
 }
 
 unsafe extern "C" {
     fn replay_cpu_sample(values: *mut u64) -> i32;
+    fn replay_heap_begin() -> i32;
+    fn replay_heap_sample(values: *mut u64) -> i32;
 }
 
 fn measure() {
@@ -80,13 +84,27 @@ fn main() {
         std::fs::read_to_string("/proc/meminfo").unwrap()
     );
     measure();
+    let mut allocation_start = None;
+    let mut steady_requests = None;
     for second in 0..=duration.as_secs() {
         std::thread::sleep(
             (origin + Duration::from_secs(second)).saturating_duration_since(Instant::now()),
         );
-        report(&mut fusion);
+        if report(&mut fusion) && allocation_start.is_none() {
+            // The playback workers have both delivered data. Start the native
+            // request window after initialization and first use.
+            assert_eq!(unsafe { replay_heap_begin() }, 0);
+            allocation_start = Some(origin.elapsed());
+        }
         if second % 10 == 0 && second > 0 && second < duration.as_secs() {
             measure();
+        }
+        if second + 1 == duration.as_secs() {
+            // Stop the steady window while both recorded sources are live.
+            // EOF causes the acquisition tasks to retire independently.
+            let mut requests = [0_u64; 4];
+            assert_eq!(unsafe { replay_heap_sample(requests.as_mut_ptr()) }, 0);
+            steady_requests = Some((origin.elapsed(), requests));
         }
     }
     // The acquisition barrier owns the replay epoch. The command's own clock
@@ -114,6 +132,29 @@ fn main() {
         assert!(Instant::now() < deadline, "recorded input did not drain");
         std::thread::sleep(Duration::from_millis(10));
     }
+    let started = allocation_start.expect("both sources delivered during replay");
+    let (ended, requests) = steady_requests.expect("steady allocation window");
+    let mut drained = [0_u64; 4];
+    assert_eq!(unsafe { replay_heap_sample(drained.as_mut_ptr()) }, 0);
+    println!(
+        "REPLAY_ALLOC begin_ms={} end_ms={} imu={} gnss={} fusion={} total={}",
+        started.as_millis(),
+        ended.as_millis(),
+        requests[0],
+        requests[1],
+        requests[2],
+        requests[3],
+    );
+    let retired: [u64; 4] = std::array::from_fn(|index| drained[index] - requests[index]);
+    println!(
+        "REPLAY_ALLOC_EOF imu={} gnss={} fusion={} total={}",
+        retired[0], retired[1], retired[2], retired[3],
+    );
+    assert_eq!(
+        &requests[..3],
+        &[0, 0, 0],
+        "native allocation during steady replay"
+    );
     measure();
     let (imu_dropped, gnss_dropped) = (imu.dropped(), gnss.dropped());
     imu.join().unwrap();
