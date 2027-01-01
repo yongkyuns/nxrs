@@ -676,6 +676,34 @@ int main(void)
                         str(program), '-o', str(binary)], check=True, timeout=30)
         subprocess.run([str(binary)], check=True, timeout=10)
 
+    def test_gpio_poll_waiter_lifetime(self):
+        source, _, _, _ = self.fixture("nuttx", ("fs/vfs/fs_poll.c",))
+        applied = self.apply("nuttx", source)
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        gpio = source / "drivers/ioexpander/gpio.c"
+        fixed = gpio.read_text()
+        patch = ROOT / "upstream/nuttx/patches/0272-gpio-serialize-poll-notification.patch"
+        subprocess.run(["patch", "-R", "-p1", "-i", str(patch)], cwd=source,
+                       check=True, capture_output=True)
+        notify = function_definition((source / "fs/vfs/fs_poll.c").read_text(),
+                                     "void poll_notify(")
+        template = (ROOT / "tests/nuttx-std/gpio-poll-lifetime.c").read_text()
+        for corrected, native in ((False, gpio.read_text()), (True, fixed)):
+            functions = "\n\n".join((notify, function_definition(native, "static int gpio_handler("),
+                                      function_definition(native, "static int gpio_poll(")))
+            program = self.base / "gpio-poll-lifetime.c"
+            program.write_text(template.replace("/* FUNCTIONS */", functions))
+            for timestamps in (False, True):
+                with self.subTest(corrected=corrected, timestamps=timestamps):
+                    binary = self.base / "gpio-poll-lifetime"
+                    defines = ["-DCONFIG_DEV_GPIO_EDGE_TIMESTAMP"] if timestamps else []
+                    subprocess.run(["cc", "-std=c11", "-pthread", "-Wall", "-Wextra", "-Werror",
+                                    "-Wno-unused-parameter", *defines, str(program), "-o", str(binary)],
+                                   check=True, timeout=30)
+                    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0 if corrected else 1, result.stderr)
+                    self.assertIn("protected" if corrected else "retired poll waiter", result.stdout)
+
     def test_camera_clock_drive_applies_at_probe_and_capture(self):
         source, _, _, _ = self.fixture("nuttx", (
             "arch/xtensa/src/common/espressif/esp_gpio.h",))
