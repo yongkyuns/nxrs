@@ -180,13 +180,18 @@ static int esp_teardown_irq_on_cpu(int source, int owner)
 static void kmm_free(void *p) { if (p) frees++; }
 #ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
 static uintptr_t jpeg_desc;
+static unsigned scheduler_locks;
+static irqstate_t rspin_lock_irqsave_nopreempt(int *lock)
+{ irqstate_t flags = rspin_lock_irqsave(lock); ++scheduler_locks; return flags; }
+static void rspin_unlock_irqrestore_nopreempt(int *lock, irqstate_t f)
+{ assert(scheduler_locks > 0); rspin_unlock_irqrestore(lock, f); --scheduler_locks; }
 static uint32_t esp32s3_dma_get_interrupt(int ch, bool tx)
 { assert(ch == 2 && !tx); return DMA_IN_SUC_EOF_CH0_INT_ST_M; }
 static uintptr_t esp32s3_dma_get_desc_addr(int ch, bool tx)
 { assert(ch == 2 && !tx); return jpeg_desc; }
 static void cam_ll_enable_stop_signal(struct hw_s *hw, bool on) { (void)hw; (void)on; }
 static void kumm_free(void *p) { kmm_free(p); }
-static int nxsem_post(sem_t *sem) { ++*sem; return 0; }
+static int nxsem_post(sem_t *sem) { assert(scheduler_locks > 0); ++*sem; return 0; }
 static int nxsem_wait_uninterruptible(sem_t *sem)
 { assert(*sem > 0); --*sem; return 0; }
 static int work_queue(int queue, struct work_s *work, void (*callback)(void *),
@@ -195,7 +200,7 @@ static int work_queue(int queue, struct work_s *work, void (*callback)(void *),
 static int work_cancel_sync(int queue, struct work_s *work)
 { (void)queue; work->callback = NULL; return 0; }
 static void run_work(struct work_s *work)
-{ void (*callback)(void *) = work->callback; assert(callback); work->callback = NULL; callback(work->arg); }
+{ void (*callback)(void *) = work->callback; assert(callback); work->callback = NULL; callback(work->arg); assert(scheduler_locks == 0); }
 #endif
 static int esp32s3_cam_stop_capture(struct imgdata_s *data);
 #include "camera_stop.inc"
@@ -208,6 +213,9 @@ static void capture_done(int error, uint32_t len, const struct timeval *ts, void
   (void)ts;
 #endif
   struct esp32s3_cam_s *p = arg;
+#ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
+  if (p->jpeg_running) assert(scheduler_locks > 0);
+#endif
   callbacks++;
   last_error = error;
   if (stop_from_callback) assert(esp32s3_cam_stop_capture(&p->data) == 0);
@@ -402,6 +410,13 @@ int main(int argc, char **argv)
           }
         break;
       }
+    case 16: /* Posting the worker's join notification must defer preemption. */
+      p.capturing = false;
+      p.jpeg_scheduled = p.jpeg_waiting = true;
+      cam_jpeg_worker(&p);
+      assert(p.jpeg_idle == 1 && !p.jpeg_waiting && !p.jpeg_running);
+      assert(!p.jpeg_scheduled && scheduler_locks == 0);
+      break;
 #endif
 #endif
     default: return 2;
