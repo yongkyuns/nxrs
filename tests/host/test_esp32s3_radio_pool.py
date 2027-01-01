@@ -89,7 +89,7 @@ class RadioPoolTests(unittest.TestCase):
                 + "\n" + helpers + "\n" + "\n".join(functions))
             output = folder / "callbacks"
             subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Werror",
-                            "-pthread", "-fsanitize=undefined", "-I", str(folder),
+                            "-pthread", "-fsanitize=undefined", "-fno-sanitize-recover=undefined", "-I", str(folder),
                             str(ROOT / "tests/host/esp32s3_radio_callbacks.c"),
                             "-o", str(output)], check=True)
             subprocess.run([str(output)], check=True)
@@ -174,7 +174,7 @@ int main(int argc, char **argv) {
 ''')
             binary = folder / "pool-test"
             subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra",
-                            "-Werror", "-pthread", "-fsanitize=undefined",
+                            "-Werror", "-pthread", "-fsanitize=undefined", "-fno-sanitize-recover=undefined",
                             "-I", str(folder), str(fixture), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
             for invalid in ("double-free", "unaligned-free"):
