@@ -61,6 +61,8 @@ class Stamp:
         self.buffer = bytearray()
         self.data_mode = False
         self.escape = False
+        self.escapes = []
+        self.refuse_escape_once = False
         self.lcp = False
         self.ipcp = False
         self.echoes = []
@@ -94,9 +96,15 @@ class Stamp:
             else:
                 self.buffer.append(byte ^ 0x20 if self.escape else byte)
                 self.escape = False
-                if self.buffer == b'+++':
-                    self.data_mode = False
+                # Escape is a modem control outside a framed PPP packet.
+                # An MCU reset may leave a partial, unframed AT probe here.
+                if self.buffer.endswith(b'+++') and not self.buffer.startswith(b'\xff\x03'):
+                    self.escapes.append(bytes(self.buffer[:-3]))
                     self.buffer.clear()
+                    if self.refuse_escape_once:
+                        self.refuse_escape_once = False
+                        continue
+                    self.data_mode = False
                     self.wire.sendall(b'\r\nOK\r\n')
 
     def command(self, line):
@@ -231,8 +239,12 @@ class WithholdReadback:
             self.wire.sendall(packet)
 
 
-def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_readiness=False):
+def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *,
+              gnss_readiness=False, modem_cancel=False):
     stamp = Stamp(modem_wire)
+    # A processor-only reset does not necessarily reset the external modem.
+    stamp.data_mode = not gnss_readiness
+    stamp.refuse_escape_once = not (gnss_readiness or modem_cancel)
     peer = WithholdReadback(gnss_wire) if gnss_readiness else gnss_wire
     gnss = NeoM9n(peer)
     console = process.stdout.fileno()
@@ -294,6 +306,8 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_re
     start = time.monotonic()
     if gnss_readiness:
         send(b'tracker_sim_qualification gnss-readiness')
+    elif modem_cancel:
+        send(b'tracker_sim_qualification modem-cancel')
     else:
         send(b'tracker_sim_qualification')
         guest_ms, = until(rb'^CELLULAR_CLOCK (\d+)\n')
@@ -304,6 +318,12 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_re
     suite_elapsed = time.monotonic() - start
     assert status == b'0', (transcript.decode(errors='replace'), gnss.writes, stamp.commands, stamp.negotiation)
     assert not re.search(rb'PANIC|panicked at|Assertion failed', transcript), transcript
+    if modem_cancel:
+        assert re.findall(rb'^CELLULAR RECOVERY CANCEL PASS$', transcript, re.M)
+        assert stamp.escapes == [b'AT\r'] and stamp.commands == [b'ATH'], (stamp.escapes, stamp.commands)
+        assert not stamp.data_mode and stamp.dials == 0
+        print('PASS: stop during retained modem recovery joins without dialing')
+        return
     assert re.findall(rb'^TRACKER_GNSS_PROGRESS_TIMEOUT$', transcript, re.M) == [b'TRACKER_GNSS_PROGRESS_TIMEOUT']
     if gnss_readiness:
         assert jitter_step == 2
@@ -316,11 +336,13 @@ def run_guest(process, modem_wire, gnss_wire, transcript, shift, log, *, gnss_re
         return
     assert re.findall(rb'^TRACKER_DEVICES PASS$', transcript, re.M) == [b'TRACKER_DEVICES PASS']
     assert re.findall(rb'^CELLULAR_UDP (\d) PASS$', transcript, re.M) == [b'1', b'2']
-    assert re.findall(rb'^CELLULAR (.+) PASS$', transcript, re.M) == [b'REJECTED', b'LINK LOST']
+    assert re.findall(rb'^CELLULAR (.+) PASS$', transcript, re.M) == [
+        b'RETAINED RECOVERY TIMEOUT', b'REJECTED', b'LINK LOST']
     assert stamp.retried and stamp.terminate_ack, stamp.negotiation
     assert stamp.echoes == [b'nxrs\x01', b'nxrs\x02'], stamp.echoes
     expected = [b'AT', b'ATE0', b'AT+CGDCONT=1,"IP","nxrs.test"', b'ATD*99#', b'ATH']
-    assert stamp.commands == expected[:-1] + expected * 2, stamp.commands
+    assert stamp.escapes[:2] == [b'AT\r', b'ATH\rAT\rAT\r'], stamp.escapes
+    assert stamp.commands == [b'ATH'] + expected[1:-1] + expected * 2, stamp.commands
     assert gnss.fix_sent and gnss.writes == [1, 7, 1, 7], gnss.writes
     if shift is not None:
         assert elapsed < int(guest_ms) / 1000, (guest_ms, elapsed)
@@ -346,7 +368,9 @@ def parser(description, *, build=False):
 
 def main():
     cli = parser(__doc__, build=True)
-    cli.add_argument('--gnss-readiness', action='store_true', help='check GNSS readiness faults')
+    scenario = cli.add_mutually_exclusive_group()
+    scenario.add_argument('--gnss-readiness', action='store_true', help='check GNSS readiness faults')
+    scenario.add_argument('--modem-cancel', action='store_true', help='stop during retained modem recovery')
     args = cli.parse_args()
     if (args.image is None) == (args.build_dir is None):
         cli.error("choose an existing image or --build-dir")
@@ -359,7 +383,8 @@ def main():
         args.log = (args.build_dir or Path('target/tracker-sim')) / 'console.log'
     if args.wall_clock:
         args.shift = None
-    run(args, partial(run_guest, gnss_readiness=True) if args.gnss_readiness else None)
+    run(args, partial(run_guest, gnss_readiness=args.gnss_readiness,
+                      modem_cancel=args.modem_cancel))
 
 
 if __name__ == '__main__':

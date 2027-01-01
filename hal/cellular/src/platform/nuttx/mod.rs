@@ -152,7 +152,7 @@ fn attempt_on(
     };
     let mut dialed = false;
     let result = (|| {
-        modem.command(b"AT\r", Reply::Ok, COMMAND)?;
+        modem.command_mode()?;
         modem.command(b"ATE0\r", Reply::Ok, COMMAND)?;
         modem.command(context.as_bytes(), Reply::Ok, COMMAND)?;
         let response = modem.command(sim7080::DIAL, Reply::Connect, DIAL);
@@ -171,19 +171,10 @@ fn attempt_on(
     }
     if dialed {
         modem.cancel = None;
-        // SIM7080G uses guarded escape to leave online data mode on this
-        // two-wire UART. Do not release the modem until AT mode is verified.
-        thread::sleep(GUARD);
+        // Do not release a connection we dialed until command mode is verified.
         modem
-            .write(b"+++", Instant::now() + COMMAND)
+            .leave_data_mode()
             .map_err(|_| Error::RecoveryRequired)?;
-        thread::sleep(GUARD);
-        let _ = modem.response(Reply::Ok, Instant::now() + COMMAND);
-        if modem.command(b"ATH\r", Reply::Ok, COMMAND).is_err()
-            && modem.command(b"AT\r", Reply::Ok, COMMAND).is_err()
-        {
-            return Err(Error::RecoveryRequired);
-        }
     }
     result
 }
@@ -194,6 +185,34 @@ struct Modem<'a> {
 }
 
 impl Modem<'_> {
+    fn command_mode(&mut self) -> Result<(), Error> {
+        match self.command(b"AT\r", Reply::Ok, COMMAND) {
+            Err(Error::Timeout) if !self.cancelled() => {
+                // The external modem may retain PPP mode across an MCU reset.
+                // Complete the bounded escape once started, even during stop.
+                let cancel = self.cancel.take();
+                let result = self.leave_data_mode();
+                self.cancel = cancel;
+                // A peer that is still booting or unpowered can be retried:
+                // this attempt has not established a new data connection.
+                result
+            }
+            result => result,
+        }
+    }
+
+    fn leave_data_mode(&mut self) -> Result<(), Error> {
+        // SIM7080G uses guarded escape on the two-wire UART.
+        thread::sleep(GUARD);
+        self.write(b"+++", Instant::now() + COMMAND)?;
+        thread::sleep(GUARD);
+        let _ = self.response(Reply::Ok, Instant::now() + COMMAND);
+        if self.command(b"ATH\r", Reply::Ok, COMMAND).is_err() {
+            self.command(b"AT\r", Reply::Ok, COMMAND)?;
+        }
+        Ok(())
+    }
+
     fn cancelled(&self) -> bool {
         self.cancel
             .is_some_and(|(flag, _)| flag.load(Ordering::Acquire))

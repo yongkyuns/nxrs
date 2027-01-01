@@ -242,14 +242,32 @@ fn wait_for(link: &impl Session, expected: Status) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("gnss-readiness") {
-        return gnss_readiness();
+    match std::env::args().nth(1).as_deref() {
+        Some("gnss-readiness") => return gnss_readiness(),
+        Some("modem-cancel") => {
+            let mut link = cellular::connect("nxrs.test").map_err(io::Error::other)?;
+            // The first AT has timed out; cancellation arrives during the
+            // pre-escape guard. The peer checks retirement without a dial.
+            std::thread::sleep(Duration::from_millis(2500));
+            link.stop().map_err(io::Error::other)?;
+            assert_eq!(link.status(), Status::Stopped);
+            println!("CELLULAR RECOVERY CANCEL PASS");
+            return Ok(());
+        }
+        _ => {}
     }
     let start = Instant::now();
     std::thread::sleep(Duration::from_secs(10));
     assert!(start.elapsed() >= Duration::from_secs(10));
     println!("CELLULAR_CLOCK {}", start.elapsed().as_millis());
     devices()?;
+    // The retained external modem ignores its first escape. A failed
+    // startup probe must allow another session to attempt recovery.
+    let mut unavailable = cellular::connect("nxrs.test").map_err(io::Error::other)?;
+    wait_for(&unavailable, Status::Failed(Error::Timeout))?;
+    assert_eq!(unavailable.stop(), Err(Error::Timeout));
+    println!("CELLULAR RETAINED RECOVERY TIMEOUT PASS");
+
     let mut rejected = cellular::connect("nxrs.test").map_err(io::Error::other)?;
     wait_for(&rejected, Status::Failed(Error::Rejected))?;
     assert_eq!(rejected.stop(), Err(Error::Rejected));
