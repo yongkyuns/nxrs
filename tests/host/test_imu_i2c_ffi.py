@@ -20,12 +20,16 @@ class ImuI2cBridgeTests(unittest.TestCase):
                 "sys/ioctl.h": "int ioctl(int, int, ...);\n",
                 "nuttx/i2c/i2c_master.h": """
  #include <stdint.h>
+ #define FAR
  #define I2C_M_READ 1
  #define I2C_M_NOSTOP 64
  #define I2CIOC_TRANSFER 123
  struct i2c_msg_s { uint32_t frequency; uint16_t addr, flags;
                      uint8_t *buffer; int length; };
  struct i2c_transfer_s { struct i2c_msg_s *msgv; int msgc; };
+ struct i2c_master_s { int id; };
+ int fake_controller_transfer(struct i2c_master_s *, struct i2c_msg_s *, int);
+ #define I2C_TRANSFER(master, messages, count) fake_controller_transfer(master, messages, count)
 """,
             }
             for name, source in headers.items():
@@ -41,12 +45,11 @@ class ImuI2cBridgeTests(unittest.TestCase):
 #include <stdint.h>
 #include <nuttx/i2c/i2c_master.h>
 int i2c_resource_transfer(int, uint8_t, uint32_t, const uint8_t *, size_t, uint8_t *, size_t);
+int i2c_controller_transfer(struct i2c_master_s *, uint8_t, uint32_t, const uint8_t *, size_t, uint8_t *, size_t);
 static int mode, calls;
-int ioctl(int fd, int request, ...) {
-  assert(fd == 42 && request == I2CIOC_TRANSFER); calls++;
-  va_list args; va_start(args, request);
-  struct i2c_transfer_s *t = (void *)(uintptr_t)va_arg(args, unsigned long);
-  va_end(args);
+static struct i2c_master_s controller = { .id = 42 };
+static void check_messages(struct i2c_transfer_s *t) {
+  calls++;
   assert(t->msgc == (mode == 0 ? 2 : 1));
   for (int i = 0; i < t->msgc; i++) {
     assert(t->msgv[i].frequency == 400000 && t->msgv[i].addr == 0x68);
@@ -60,8 +63,21 @@ int ioctl(int fd, int request, ...) {
   } else {
     assert(t->msgv[0].flags == (mode == 2 ? I2C_M_READ : 0));
   }
+}
+int ioctl(int fd, int request, ...) {
+  assert(fd == 42 && request == I2CIOC_TRANSFER);
+  va_list args; va_start(args, request);
+  struct i2c_transfer_s *t = (void *)(uintptr_t)va_arg(args, unsigned long);
+  va_end(args);
+  check_messages(t);
   if (mode == 3) { errno = ETIMEDOUT; return -1; }
   return 0;
+}
+int fake_controller_transfer(struct i2c_master_s *bus, struct i2c_msg_s *messages, int count) {
+  assert(bus == &controller);
+  struct i2c_transfer_s transfer = { .msgv = messages, .msgc = count };
+  check_messages(&transfer);
+  return mode == 3 ? -ETIMEDOUT : 0;
 }
 int main(void) {
   uint8_t reg = 0x21, data = 0;
@@ -72,6 +88,15 @@ int main(void) {
   assert(errno == ETIMEDOUT && calls == 4);
   assert(i2c_resource_transfer(42, 0x68, 400000, &reg, 65, 0, 0) == -1 && errno == EINVAL);
   assert(i2c_resource_transfer(42, 0x68, 400000, 0, 0, 0, 0) == 0 && calls == 4);
+
+  mode = 0; data = 0;
+  assert(i2c_controller_transfer(&controller, 0x68, 400000, &reg, 1, &data, 1) == 0 && data == 1);
+  mode = 1; assert(i2c_controller_transfer(&controller, 0x68, 400000, &reg, 1, 0, 0) == 0);
+  mode = 2; assert(i2c_controller_transfer(&controller, 0x68, 400000, 0, 0, &data, 1) == 0);
+  mode = 3; assert(i2c_controller_transfer(&controller, 0x68, 400000, &reg, 1, 0, 0) == -ETIMEDOUT);
+  assert(calls == 8);
+  assert(i2c_controller_transfer(&controller, 0x68, 400000, &reg, 65, 0, 0) == -1);
+  assert(i2c_controller_transfer(&controller, 0x68, 400000, 0, 0, 0, 0) == 0 && calls == 8);
 }
 """)
             executable = work / "check"
