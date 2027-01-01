@@ -26,3 +26,9 @@ name = "retained-crash"
 path = "src/bin/retained-crash.rs"
 test = false
 bench = false
+
+[[bin]]
+name = "radio-pool"
+path = "src/bin/radio-pool.rs"
+test = false
+bench = false

@@ -1,0 +1,7 @@
+# Reserve recurring native Wi-Fi and DHCP storage on ESP32-S3 station profiles.
+[kconfig.values]
+ESP32S3_RADIO_BUFFER_POOLS = true
+# The native Wi-Fi driver owns its fixed-size transmit buffers.
+ESPRESSIF_WIFI_STATIC_TX_BUFFER = true
+ESPRESSIF_WIFI_DYNAMIC_TX_BUFFER = false
+NETUTILS_DHCPC_PREALLOC_CLIENTS = 1

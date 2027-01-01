@@ -143,6 +143,20 @@ class FirmwareFrontendTests(unittest.TestCase):
                 actual = native_settings(PLATFORM_CONFIG.resolve(name))
                 self.assertEqual({key: actual[key] for key in expected}, expected)
 
+    def test_esp32s3_station_profiles_share_radio_reservations(self):
+        for name in ("m5stack-cores3-dual-imu", "m5stack-cores3-tracker",
+                     "esp32s3-camera-stream-startup", "m5stack-cores3-camera",
+                     "m5stack-cams3-5mp"):
+            with self.subTest(profile=name):
+                self.assert_native(native_settings(PLATFORM_CONFIG.resolve(name)),
+                                   "ESP32S3_RADIO_BUFFER_POOLS=y",
+                                   "ESPRESSIF_WIFI_STATIC_TX_BUFFER=y",
+                                   "ESPRESSIF_WIFI_DYNAMIC_TX_BUFFER=n",
+                                   "NETUTILS_DHCPC_PREALLOC_CLIENTS=1")
+        ble_only = native_settings(PLATFORM_CONFIG.resolve("m5stack-cores3-microduck"))
+        self.assertNotIn("ESP32S3_RADIO_BUFFER_POOLS", ble_only)
+        self.assertNotIn("NETUTILS_DHCPC_PREALLOC_CLIENTS", ble_only)
+
     def test_emulator_profiles_reuse_native_device_composition(self):
         physical = "esp32s3-devkit-imu-qualification"
         emulated = "esp32s3-devkit-imu-qemu"

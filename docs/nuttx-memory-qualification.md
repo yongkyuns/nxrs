@@ -211,10 +211,14 @@ paired outcomes. In the viewer, **Failed calls** selects explicit failures;
 for the recording-identity requirement and nested-call accounting.
 Separate heap events retain native operation observations and used-byte samples.
 
-### CoreS3 radio allocation budgets
+### ESP32-S3 radio allocation budgets
 
-The dual-IMU CoreS3 profile selects `ESP32S3_RADIO_BUFFER_POOLS` and reserves
-one DHCP client through `NETUTILS_DHCPC_PREALLOC_CLIENTS`. A shared fixed-slot
+The shared `wifi-reservations.overlay.toml` enables
+`ESP32S3_RADIO_BUFFER_POOLS`, native static TX buffers and one reserved DHCP
+client for station profiles. Board profiles select the buffer counts to match
+their workload. The driver allocates its static RX and TX packet buffers at
+initialization, preserving the recurring RX slots for active traffic.
+A shared fixed-slot
 primitive provides aligned native storage, bounded acquisition and release,
 and diagnostic occupancy counters. Each existing native owner controls its
 slots. ESP event, timer and DHCP objects use their reservations throughout
@@ -226,7 +230,7 @@ A reserved class always returns allocation failure on exhaustion. The WPA
 crypto owner reserves the retained PSA key-slot table before the first
 handshake, so its first use needs no shared heap allocation.
 
-The matched physical test runs the normal Motion Tracker pipeline with
+The original dynamic-TX qualification ran the normal Motion Tracker pipeline with
 recorded sensor input, both cores, PSRAM, display, native BLE and three
 WPA2 reconnects with DHCP. Native allocator requests are counted between
 20 and 200 seconds, after startup. An independent Mac BLE peer verifies
@@ -340,6 +344,27 @@ and Bluetooth allocation callbacks. No pool path falls back to the shared
 heap during active radio operation. The measurements qualify the selected
 CoreS3 WPA2/BLE workload and the exercised failure paths. Allocation counters
 also observe native calls outside these callbacks.
+
+The radio callback regression exercises every request size through 2,048
+bytes, initialization, cross-class resizing, exhaustion, release and
+station/AP state transitions against the pinned NuttX adapter. The host
+test covers both 8- and 32-slot RX configurations. The ESP32-S3 QEMU
+test runs three start/stop cycles with the actual NuttX fixed-pool locks
+and allocator request counters. It verifies that startup allocations are
+counted and that runtime requests remain at zero. The QEMU Motion Tracker
+tests also exercise the production BLE, PPP/TLS and
+sensor code with native allocation tracing. The ESP32-S3 QEMU model lacks
+Wi-Fi hardware, so physical association, traffic and recovery tests are
+required to qualify its vendor driver.
+
+With the shared static-TX configuration, the CoreS3 Motion Tracker
+reserves 20,064 additional internal-RAM bytes compared with the previous
+matched run. Free internal RAM (56,936 bytes) and PSRAM (8,096,400 bytes)
+were unchanged between seconds 20 and 200. All 2,632 heap requests came
+from the diagnostic fixture. Three Wi-Fi/DHCP reconnects, an injected
+BLE controller packet failure and two orderly BLE reconnects passed,
+with full-rate contiguous export in the healthy sessions. Camera and
+other product memory budgets require their own qualification.
 
 ### Capture a measured window
 
