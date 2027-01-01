@@ -2114,6 +2114,7 @@ dependencies = [
  "npm1300",
  "peripheral",
  "ppg",
+ "py260",
  "spi",
  "temperature",
  "touch",
@@ -2640,6 +2641,14 @@ dependencies = [
 
 [[package]]
 name = "pwm"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+ "nxrs-build-support",
+]
+
+[[package]]
+name = "py260"
 version = "0.1.0"
 dependencies = [
  "embedded-hal",

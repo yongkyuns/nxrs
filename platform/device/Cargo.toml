@@ -48,6 +48,7 @@ button = { path = "../../hal/button", optional = true }
 [target.'cfg(target_os = "nuttx")'.dependencies]
 delay = { path = "../../shared/delay", optional = true }
 axp2101 = { path = "../../driver/axp2101", optional = true }
+py260 = { path = "../../driver/py260", optional = true }
 max86141 = { path = "../../driver/max86141", optional = true }
 max30208 = { path = "../../driver/max30208", optional = true }
 bmi270 = { path = "../../driver/bmi270", optional = true }

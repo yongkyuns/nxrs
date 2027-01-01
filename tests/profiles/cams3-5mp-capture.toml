@@ -1,0 +1,6 @@
+# Capture-only USB qualification of the same CamS3-5MP wiring.
+extends = "esp32s3-camera"
+overlays = ["../../platform/nuttx/esp32s3/cams3/profiles/py260.overlay.toml"]
+
+[build]
+abi-profile = "minimal"

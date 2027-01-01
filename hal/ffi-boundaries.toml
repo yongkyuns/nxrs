@@ -320,3 +320,8 @@ reason = "Fixed-size ESP32-S3 vector dot product and signed quantization instruc
 path = "hal/camera/src/platform/nuttx/ffi/chips/unbound/vector.c"
 kind = "abi"
 reason = "No vector instructions on other NuttX chips."
+
+[[bridge]]
+path = "driver/py260/src/platform/nuttx/ffi/sensor.c"
+kind = "abi"
+reason = "Native imgsensor callbacks and I2C message translation for the Rust PY260 driver."
