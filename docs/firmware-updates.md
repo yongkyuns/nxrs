@@ -161,8 +161,11 @@ owner. Staging leaves the running image stable. Only that owner can request a
 trial after successful staging. Reopening the controller discards admission,
 so an interrupted update cannot activate an earlier inactive image without
 staging again. The source owns I/O deadlines; MCUboot enforces the signed
-target class before execution. Startup health remains caller policy. Confirm
-only after startup health passes.
+target class before execution. Both apps currently request installation
+immediately after a committed transfer. A future deferred installation can
+retain the staged owner during the current uptime and request the trial later.
+A restart discards that admission. No extra copy of the image is required.
+Startup health remains caller policy. Confirm only after startup health passes.
 The stream snapshot records the latest fully written image's sequence, capture
 time and completion time, so startup policy can reject stale delivery. It
 proves transport write completion, not receipt or decoding on the phone.
