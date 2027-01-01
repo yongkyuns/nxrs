@@ -1,7 +1,7 @@
 //! Read, program, and erase a dedicated raw NOR flash partition.
 //!
 //! Use [`open`] to acquire the configured data partition. A boot provider can
-//! supply a separate, authorized [`Partition`] through its native flash map.
+//! acquire a separate, authorized [`Partition`] through [`construction::open_mapped`].
 //! Use [`Partition::geometry`] for capacity and alignment, and `std::fs` for files.
 //! Operations are synchronous and may block on the flash driver. A program
 //! or erase error can leave a partially modified range. Recovery belongs to
@@ -69,3 +69,10 @@ pub trait Partition {
 
 mod platform;
 pub use platform::open;
+
+/// Construction for an exclusive native partition-map owner.
+/// The owner supplies the trusted native device path and mapped capacity.
+/// Applications use [`crate::open`] for their configured data partition.
+pub mod construction {
+    pub use crate::platform::open_mapped;
+}

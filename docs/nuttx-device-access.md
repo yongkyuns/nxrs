@@ -345,9 +345,11 @@ descriptor ownership](nuttx-device-access.md#descriptor-ownership).
   `flash::open()` acquires the configured data partition, using `File` for seek,
   read and synchronous direct programming. Geometry, erase and cache invalidation
   use target ioctls. The data partition must be separate from firmware slots,
-  boot metadata and other consumers. The MCUboot provider supplies its exclusively
-  acquired inactive partition through the same `Partition` contract using the
-  native boot flash map. The boot HAL reserves the trailer and admits the trial.
+  boot metadata and other consumers. The MCUboot provider obtains the slot path
+  and capacity from the native boot map, then opens that partition through the
+  same flash HAL and `File` provider. The boot HAL reserves the trailer using
+  the native metadata alignment and admits the trial. Signed boot profiles bind
+  `flash` without requiring a data `flash.device` when only the boot slots are used.
   Respect the reported program and erase sizes. A flash operation can stall
   other work while the chip is busy.
 

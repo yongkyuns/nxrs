@@ -39,6 +39,44 @@ fn flash_reset(write: bool) {
     println!("FLASH RESET PASS bytes={}", pattern.len());
 }
 
+// SIM-only fixture for the independent boot-map construction contract.
+fn mapped_flash() {
+    use flash::construction::open_mapped;
+    const PATH: &str = "/dev/peripheral-mapped";
+    const CAPACITY: u32 = 64 * 1024;
+    assert!(matches!(
+        open_mapped("/dev/peripheral-flash", CAPACITY),
+        Err(flash::Error::Busy)
+    ));
+    assert!(matches!(
+        open_mapped(PATH, CAPACITY - 1),
+        Err(flash::Error::Unsupported)
+    ));
+    let mut data = flash::open().unwrap();
+    let mut data_before = [0; 3];
+    data.read(0, &mut data_before).unwrap();
+    let mut mapped = open_mapped(PATH, CAPACITY).unwrap();
+    assert!(matches!(
+        open_mapped(PATH, CAPACITY),
+        Err(flash::Error::Busy)
+    ));
+    let geometry = mapped.geometry();
+    let pattern = vec![0x39; geometry.program_size as usize];
+    mapped.erase(0, geometry.erase_size).unwrap();
+    mapped.program(0, &pattern).unwrap();
+    drop(mapped);
+    let mut mapped = open_mapped(PATH, CAPACITY).unwrap();
+    let mut observed = [0; 3];
+    mapped.read(0, &mut observed).unwrap();
+    assert_eq!(observed, [0x39; 3]);
+    // Reopen the other partition so a cached read cannot hide overlap.
+    drop(data);
+    let mut data = flash::open().unwrap();
+    data.read(0, &mut observed).unwrap();
+    assert_eq!(observed, data_before);
+    println!("MAPPED FLASH PASS");
+}
+
 fn main() {
     match std::env::args().nth(1).as_deref() {
         #[cfg(target_os = "nuttx")]
@@ -46,6 +84,10 @@ fn main() {
             command @ ("io" | "gpio-readback" | "gpio-loop" | "gpio-irq" | "pwm-loop" | "adc" | "adc-scan" | "adc-scan-values"),
         ) => {
             io::run(command, std::env::args().skip(2));
+            return;
+        }
+        Some("mapped-flash") => {
+            mapped_flash();
             return;
         }
         Some("cause") => {

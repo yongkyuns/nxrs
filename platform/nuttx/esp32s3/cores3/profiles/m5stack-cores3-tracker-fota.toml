@@ -1,5 +1,6 @@
 # Signed CoreS3 tracker with the existing two-core sensor/radio composition.
 extends = "m5stack-cores3-tracker"
+hal = { flash = "nuttx" }
 image-class = "1f493a42-d0df-4e8d-9d89-16b02500ce49"
 boot-watchdog-ms = 180000
 

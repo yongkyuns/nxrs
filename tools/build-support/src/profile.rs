@@ -1685,6 +1685,10 @@ impl Profile {
             return Err("pulse resource configuration requires its NuttX binding".into());
         }
         self.network_initialization()?;
+        let boot_flash = self.binding("boot") == "nuttx" && self.data.get("mcuboot").is_some();
+        if boot_flash && self.binding("flash") != "nuttx" {
+            return Err("MCUboot update control requires the NuttX flash capability".into());
+        }
         for &capability in NUTTX_ENDPOINTS {
             let field = if capability == "wifi" {
                 "interface"
@@ -1693,6 +1697,11 @@ impl Profile {
             };
             let value = &self.data[capability];
             if self.binding(capability) == "nuttx" {
+                // MCUboot supplies its slot paths at runtime from the native
+                // flash map. A separate data partition remains optional.
+                if capability == "flash" && boot_flash && value.is_null() {
+                    continue;
+                }
                 if value.is_null() {
                     return Err(format!("{capability} requires a valid profile {field}"));
                 }
@@ -1877,6 +1886,10 @@ impl Profile {
                         .into(),
                 );
             }
+            "flash" if self.binding("flash") == "nuttx"
+                && self.binding("boot") == "nuttx"
+                && self.data.get("mcuboot").is_some()
+                && self.data["flash"].is_null() => {}
             "watchdog" | "rtc" | "flash"
                 if self.binding(capability) == "nuttx" =>
             {
@@ -2508,6 +2521,18 @@ mod tests {
             profile.data["wifi"]["exclusive-station"] = json!("true");
             assert!(profile.validate_resources().is_err());
         }
+    }
+
+    #[test]
+    fn signed_boot_uses_the_flash_capability_without_a_data_partition() {
+        let root = root();
+        let mut profile = Profile::resolve(&root, "m5stack-cores3-tracker-fota").unwrap();
+        assert_eq!(profile.binding("flash"), "nuttx");
+        assert!(profile.data["flash"].is_null());
+        assert!(profile.cargo_output(&root, "flash", "nuttx").unwrap().iter()
+            .all(|line| !line.contains("FLASH_DEVICE=")));
+        profile.data["hal"]["flash"] = json!("none");
+        assert!(profile.validate_resources().is_err());
     }
 
     #[test]

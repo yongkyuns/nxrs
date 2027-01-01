@@ -317,10 +317,10 @@ class FirmwareFrontendTests(unittest.TestCase):
                             "esp32s3-camera": {"camera": "nuttx"},
                             "esp32s3-camera-stream": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx"},
                             "esp32s3-camera-stream-single-core": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx"},
-                            "esp32s3-camera-stream-mcuboot": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx"},
-                            "esp32s3-camera-stream-startup": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx", "watchdog": "nuttx", "settings": "nuttx", "console": "nuttx", "execution": "nuttx"},
-                            "esp32s3-camera-stream-ssh": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx", "watchdog": "nuttx", "settings": "nuttx", "ssh": "nuttx"},
-                            "esp32s3-camera-stream-protected-build": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "none"},
+                            "esp32s3-camera-stream-mcuboot": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx", "flash": "nuttx"},
+                            "esp32s3-camera-stream-startup": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx", "flash": "nuttx", "watchdog": "nuttx", "settings": "nuttx", "console": "nuttx", "execution": "nuttx"},
+                            "esp32s3-camera-stream-ssh": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "nuttx", "flash": "nuttx", "watchdog": "nuttx", "settings": "nuttx", "ssh": "nuttx"},
+                            "esp32s3-camera-stream-protected-build": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx", "tls": "nuttx", "boot": "none", "flash": "none"},
                             "esp32s3-camera-stream-vww": {"camera": "nuttx", "wifi": "nuttx", "detector": "nuttx"},
                             "esp32s3-camera-stream-video": {"camera": "nuttx", "wifi": "nuttx", "detector": "none"},
                             "esp32s3-camera-tls": {"camera": "nuttx", "wifi": "nuttx", "detector": "none", "tls": "nuttx"},
@@ -338,7 +338,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                     **expected["esp32s3-camera-stream-startup"], "audio": "nuttx",
                 }
                 expected["m5stack-cores3-tracker"] = expected["m5stack-cores3-dual-imu"]
-                expected["m5stack-cores3-tracker-fota"] = expected["m5stack-cores3-tracker"]
+                expected["m5stack-cores3-tracker-fota"] = {
+                    **expected["m5stack-cores3-tracker"], "flash": "nuttx",
+                }
                 expected["cores3-syslog-qualification"] = expected["m5stack-cores3-dual-imu"]
                 expected["cores3-syslog-allocations"] = expected["cores3-syslog-qualification"]
                 expected["cores3-main-radio-replay"] = expected["m5stack-cores3-dual-imu"]
@@ -411,7 +413,7 @@ class FirmwareFrontendTests(unittest.TestCase):
                 }
                 expected["m5stack-cores3-camera"] = {
                     **expected["cores3-camera-qualification"],
-                    **dict.fromkeys(("boot", "settings", "watchdog"), "nuttx"),
+                    **dict.fromkeys(("boot", "flash", "settings", "watchdog"), "nuttx"),
                 }
                 expected["cores3-camera-pil"] = expected["m5stack-cores3-camera"]
                 expected["mps2-an521-camera-pil"] = {"camera": "mock"}

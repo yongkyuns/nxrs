@@ -19,6 +19,7 @@ def main(image):
                 (b"", (b"RTC PASS", b"PERIPHERAL_WATCHDOG start=5000",
                         b"PERIPHERAL_WATCHDOG feed", b"PERIPHERAL_WATCHDOG stop",
                         b"WATCHDOG PASS", b"FLASH PASS")),
+                (b" mapped-flash", (b"MAPPED FLASH PASS",)),
                 (b" gpio-readback /dev/gpio1", (b"GPIO READBACK PASS levels=128 opens=4",)),
                 (b" gpio-irq /dev/gpio4 /dev/gpio5", (b"GPIO IRQ PASS edges=4 opens=2",)),
                 (b" io /dev/gpio1 /dev/pwm0",

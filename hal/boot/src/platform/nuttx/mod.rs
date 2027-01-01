@@ -19,11 +19,22 @@ impl Drop for Provider {
     }
 }
 impl Provider {
-    /// Acquire the profile's inactive raw partition via the MCUboot flash map.
-    fn secondary(&self) -> Result<(ffi::Secondary, u32), DeviceError> {
-        let partition = ffi::Secondary::open()?;
-        let trailer = ffi::trailer_size(partition.geometry().program_size);
-        Ok((partition, trailer))
+    /// Acquire the requested slot through the flash HAL using the native map.
+    fn slot(&self, slot: core::ffi::c_int) -> Result<(impl Partition, u32), DeviceError> {
+        let area = ffi::mapped_area(slot)?;
+        let partition = flash::construction::open_mapped(area.path, area.capacity)
+            .map_err(staging::flash_error)?;
+        // The MTD's full program block may be larger than the bootloader's
+        // metadata alignment. Payload padding follows the former, while the
+        // trailer format is determined by the latter.
+        if !partition
+            .geometry()
+            .program_size
+            .is_multiple_of(area.alignment)
+        {
+            return Err(DeviceError::InvalidState);
+        }
+        Ok((partition, ffi::trailer_size(area.alignment)))
     }
 }
 impl Backend for Provider {
@@ -31,10 +42,21 @@ impl Backend for Provider {
         ffi::reboot()
     }
     fn current_version(&mut self) -> Result<ImageVersion, DeviceError> {
-        ffi::current_version()
+        let (mut primary, _) = self.slot(0)?;
+        let mut header = [0_u8; 32];
+        primary.read(0, &mut header).map_err(staging::flash_error)?;
+        if header[..4] != [0x3d, 0xb8, 0xf3, 0x96] {
+            return Err(DeviceError::InvalidState);
+        }
+        Ok(ImageVersion {
+            major: header[20],
+            minor: header[21],
+            revision: u16::from_le_bytes(header[22..24].try_into().unwrap()),
+            build: u32::from_le_bytes(header[24..28].try_into().unwrap()),
+        })
     }
     fn update_capacity(&mut self) -> Result<u32, DeviceError> {
-        let (partition, trailer) = self.secondary()?;
+        let (partition, trailer) = self.slot(1)?;
         staging::payload_capacity(partition.geometry(), trailer)
     }
     fn stage_update(
@@ -42,7 +64,7 @@ impl Backend for Provider {
         source: &mut dyn std::io::Read,
         length: u32,
     ) -> Result<(), DeviceError> {
-        let (mut partition, trailer) = self.secondary()?;
+        let (mut partition, trailer) = self.slot(1)?;
         staging::copy(&mut partition, trailer, source, length)
     }
     fn state(&mut self) -> Result<State, DeviceError> {

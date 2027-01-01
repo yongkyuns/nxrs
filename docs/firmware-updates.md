@@ -131,11 +131,18 @@ PSRAM and partition-table use. Ordinary unencrypted builds keep their existing
 driver selection; no extra memory or flash operation is introduced.
 
 The shared boot controller calls its provider to stage an exact `Read` stream.
-The NuttX MCUboot provider acquires the exclusive inactive `flash::Partition`
-and supplies its trailer size to the NOR staging algorithm. `hal/flash` owns
-raw NOR geometry and range validation; boot owns the payload limit, trailer
-protection, verified staging and trial admission. The MCUboot flash-area API
-retains the native partition map, alignment and encrypted-write behavior.
+The signed NuttX profiles bind the flash capability for their firmware slots.
+MCUboot's native map identifies the slot path, capacity and metadata alignment.
+The boot provider closes that SDK map handle and supplies the selected path and
+capacity to `flash::construction::open_mapped`. The flash HAL uses the same
+exclusive `std::fs::File` provider for firmware and configured data partitions.
+It uses `Read`, `Write` and `Seek` for data, direct synchronous open flags, and
+native ioctls for geometry, erase and cache invalidation. The slot capacity must match
+the native map. Boot reserves the trailer using MCUboot's alignment, even when
+the flash driver's payload program block is larger. It owns the payload limit,
+verified staging and trial admission. MCUboot retains its own metadata operations
+and boot-time authentication and recovery. Encrypted runtime control remains
+excluded until its interrupted-write qualification passes.
 
 A provider using regular files or block storage can stage with `std::fs::File`,
 `Read`, `Write`, `Seek` and `sync_all`, then use its own boot-selection and
