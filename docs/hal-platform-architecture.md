@@ -346,6 +346,11 @@ join before releasing the resource. Failed cleanup retains the first terminal fa
 lease until successful retirement. Persistent failure requires recovery or reset; Drop requests
 cleanup without claiming completion.
 
+On NuttX, stopping a Wi-Fi provider releases its IP lease and may leave the station
+associated. If a profile grants exclusive station use, the next explicit Connect can
+retire that retained association before applying credentials and obtaining a fresh lease.
+A shared station or an owner with an active lease still requires explicit disassociation.
+
 BLE discovery is bounded and best-effort. Peer identifiers expire with the scanning session and
 discovered attributes with the connection generation. The GATT client integrates bounded
 requests and replies into the caller’s event loop using `poll` and the next deadline. Drain

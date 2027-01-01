@@ -31,6 +31,7 @@ pub(super) struct Native {
     scan_buffer: Vec<u8>,
 }
 
+#[cfg(not(test))]
 fn open_interface() -> Result<(UdpSocket, CString), Error> {
     let interface = CString::new(env!("WIFI_INTERFACE")).map_err(|_| Error::InvalidConfig)?;
     let socket = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)).map_err(io_error)?;
@@ -46,6 +47,7 @@ pub(super) struct QuiescenceInterface {
 }
 
 impl QuiescenceInterface {
+    #[cfg(not(test))]
     pub(super) fn open() -> Result<Self, Error> {
         // Only the qualified native driver/execution configuration is admitted.
         if unsafe { wifi_quiescence_available() } != 1 {
@@ -91,6 +93,7 @@ impl super::quiescence::Interface for QuiescenceInterface {
 }
 
 impl Native {
+    #[cfg(not(test))]
     pub(super) fn open() -> Result<Self, Error> {
         let (socket, interface) = open_interface()?;
         Ok(Self {
@@ -156,9 +159,14 @@ impl Driver for Native {
         }
     }
     fn connect(&mut self, ssid: &Ssid, credentials: &Credentials) -> Result<(), Error> {
-        // Do not overwrite another OS client's live association.
         if self.associated()? {
-            return Err(Error::Busy);
+            // A retired session leaves its link associated but gives up its
+            // address. A new exclusive owner may replace that link on Connect.
+            // Preserve other OS users and the current owner's active lease.
+            if !self.exclusive_station || self.owns_address {
+                return Err(Error::Busy);
+            }
+            self.disconnect()?;
         }
         let password = match credentials {
             Credentials::Open => &[][..],
@@ -388,3 +396,7 @@ pub(super) fn initialize_network() -> i32 {
     // SAFETY: synchronous SDK setup; the caller serializes and retains failures.
     unsafe { wifi_initialize_network() }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/support/nuttx_native.rs"]
+mod tests;
