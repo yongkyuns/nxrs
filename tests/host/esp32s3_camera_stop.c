@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/time.h>
 #include <syslog.h>
 #include <time.h>
@@ -22,7 +23,11 @@ static void clock_systime_timespec(struct timespec *ts)
 #define ESP32S3_DMA_CTRL_OWN (1u << 31)
 #define ESP32S3_DMA_CTRL_BUFLEN_S 0
 #define ESP32S3_DMA_CTRL_BUFLEN_V 4095
+#ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
+#define ESP32S3_DMA_CTRL_DATALEN_S 12
+#else
 #define ESP32S3_DMA_CTRL_DATALEN_S 0
+#endif
 #define ESP32S3_DMA_CTRL_DATALEN_V 4095
 #define IMGDATA_PIX_FMT_JPEG 1
 #define LCD_CAM_CAM_VSYNC_INT_ST_M 1
@@ -44,7 +49,18 @@ static void clock_systime_timespec(struct timespec *ts)
 typedef unsigned irqstate_t;
 struct imgdata_s { int unused; };
 typedef void (*imgdata_capture_t)(int, uint32_t, const struct timeval *, void *);
-struct esp32s3_dmadesc_s { uint32_t ctrl; struct esp32s3_dmadesc_s *next; };
+struct esp32s3_dmadesc_s { uint32_t ctrl; struct esp32s3_dmadesc_s *next; uint8_t *pbuf; };
+#ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
+#define ESP32S3_DMA_CTRL_EOF (1u << 30)
+#define ESP32S3_DMA_CTRL_ERREOF (1u << 28)
+#define CAM_JPEG_DMA_ERRORS (DMA_IN_DSCR_EMPTY_CH0_INT_ST_M | DMA_IN_DSCR_ERR_CH0_INT_ST_M | DMA_IN_ERR_EOF_CH0_INT_ST_M)
+#define CAM_JPEG_DMA_IRQS (CAM_JPEG_DMA_ERRORS | DMA_IN_SUC_EOF_CH0_INT_ST_M)
+#define LPWORK 0
+#define SET_GDMA_CH_BITS(reg, ch, bits) ((void)0)
+#define CLR_GDMA_CH_BITS(reg, ch, bits) ((void)0)
+struct work_s { void (*callback)(void *); void *arg; };
+typedef int sem_t;
+#endif
 struct hw_s {
   struct { unsigned cam_vsync_int_ena; uint32_t val; } lc_dma_int_ena;
   struct { unsigned cam_vs_eof_en, cam_update; } cam_ctrl;
@@ -53,6 +69,15 @@ struct esp32s3_cam_s {
   struct imgdata_s data;
   struct hw_s *hw;
   bool irq_registered, vsync_irq_registered, gpio_vsync, jpeg_eof;
+#ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
+  uint8_t *jpeg_ring;
+  unsigned jpeg_nodes, jpeg_desc_capacity, jpeg_read, jpeg_end;
+  struct timeval jpeg_timestamp;
+  struct work_s jpeg_work;
+  bool jpeg_pending, jpeg_scheduled, jpeg_running, jpeg_joining, jpeg_waiting;
+  bool jpeg_abort_retry, jpeg_publishing, jpeg_sync, jpeg_fault;
+  sem_t jpeg_idle;
+#endif
   bool capturing, stop_pending;
   int cpuint, dma_channel, lock;
   int dma_irq_cpu, copy_channel, copy_irq_cpu;
@@ -73,6 +98,7 @@ struct esp32s3_cam_s {
 static unsigned park, fifo, reset_fifo, reads, resets, releases, frees;
 static unsigned callbacks, enables, irq_teardowns, stop_commands;
 static int last_error;
+static uint32_t last_length;
 static unsigned cpu, irq_registrations;
 static int irq_cpu = -1;
 static bool stop_from_callback, continue_from_callback;
@@ -125,6 +151,7 @@ static void esp32s3_dma_load(void *desc, int ch, bool tx) { (void)desc; (void)ch
 static void esp32s3_dma_enable(int ch, bool tx) { (void)ch; (void)tx; enables++; }
 static bool esp32s3_ptr_extram(void *p) { (void)p; return false; }
 static void up_invalidate_dcache(uintptr_t p, uintptr_t end) { (void)p; (void)end; }
+static void up_flush_dcache(uintptr_t p, uintptr_t end) { (void)p; (void)end; }
 static unsigned cam_jpeg_length(void *p, unsigned len) { (void)p; return len; }
 static int esp32s3_cam_dmasetup(struct esp32s3_cam_s *p) { p->dma_channel = 2; return 0; }
 static int esp_setup_irq(int source, int priority, int trigger,
@@ -151,11 +178,30 @@ static void esp_teardown_irq(int p, int irq)
 static int esp_teardown_irq_on_cpu(int source, int owner)
 { (void)source; (void)owner; return 0; }
 static void kmm_free(void *p) { if (p) frees++; }
+#ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
+static uintptr_t jpeg_desc;
+static uint32_t esp32s3_dma_get_interrupt(int ch, bool tx)
+{ assert(ch == 2 && !tx); return DMA_IN_SUC_EOF_CH0_INT_ST_M; }
+static uintptr_t esp32s3_dma_get_desc_addr(int ch, bool tx)
+{ assert(ch == 2 && !tx); return jpeg_desc; }
+static void cam_ll_enable_stop_signal(struct hw_s *hw, bool on) { (void)hw; (void)on; }
+static void kumm_free(void *p) { kmm_free(p); }
+static int nxsem_post(sem_t *sem) { ++*sem; return 0; }
+static int nxsem_wait_uninterruptible(sem_t *sem)
+{ assert(*sem > 0); --*sem; return 0; }
+static int work_queue(int queue, struct work_s *work, void (*callback)(void *),
+                      void *arg, int delay)
+{ (void)queue; (void)delay; assert(!work->callback); work->callback = callback; work->arg = arg; return 0; }
+static int work_cancel_sync(int queue, struct work_s *work)
+{ (void)queue; work->callback = NULL; return 0; }
+static void run_work(struct work_s *work)
+{ void (*callback)(void *) = work->callback; assert(callback); work->callback = NULL; callback(work->arg); }
+#endif
 static int esp32s3_cam_stop_capture(struct imgdata_s *data);
 #include "camera_stop.inc"
 static void capture_done(int error, uint32_t len, const struct timeval *ts, void *arg)
 {
-  (void)len;
+  last_length = len;
 #ifdef TEST_STAGED
   assert(ts && ts->tv_sec == 3 && ts->tv_usec == 250000);
 #else
@@ -321,25 +367,42 @@ int main(int argc, char **argv)
       cam_gpio_interrupt(&p);
       assert(enables == 2 && p.vsync_cnt == 1 && matrix_calls == 0);
       break;
-    case 14: /* A physical JPEG boundary alone cannot publish a partial DMA node. */
-      park = DMA_INLINK_PARK_CH0;
-      p.gpio_vsync = true;
-      p.pixfmt = IMGDATA_PIX_FMT_JPEG;
-      stop_from_callback = true;
-      cam_gpio_interrupt(&p);
-      assert(callbacks == 0 && p.vsync_cnt == 2);
-      cam_gpio_interrupt(&p);
-      assert(callbacks == 1 && last_error == EIO && !p.capturing);
-      break;
-    case 15: /* If DMA completes first, the physical JPEG boundary releases it. */
-      park = DMA_INLINK_PARK_CH0;
-      p.gpio_vsync = true;
-      p.pixfmt = IMGDATA_PIX_FMT_JPEG;
-      p.jpeg_eof = true;
-      stop_from_callback = true;
-      cam_gpio_interrupt(&p);
-      assert(callbacks == 1 && last_error == 0 && !p.capturing);
-      break;
+#ifdef CONFIG_ESP32S3_CAM_VSYNC_FRAME_HIGH
+    case 14: /* EOF schedules one worker; first complete extent is discarded. */
+    case 15: /* A later EOF publishes only in the worker and can stop there. */
+      {
+        struct esp32s3_dmadesc_s ring[2] = {0};
+        uint8_t jpeg[2 * ESP32S3_CAM_RAW_NODE] = {0};
+        park = DMA_INLINK_PARK_CH0;
+        p.dmadesc = ring;
+        p.jpeg_ring = jpeg;
+        p.jpeg_nodes = 2;
+        p.pixfmt = IMGDATA_PIX_FMT_JPEG;
+        cam_jpeg_reset_ring(&p);
+        ring[0].ctrl = ESP32S3_DMA_CTRL_EOF | (8u << ESP32S3_DMA_CTRL_DATALEN_S);
+        jpeg_desc = (uintptr_t)&ring[0];
+        assert(cam_raw_interrupt(0, NULL, &p) == 0);
+        assert(callbacks == 0 && p.jpeg_pending && p.jpeg_scheduled);
+        assert(!(ring[0].ctrl & ESP32S3_DMA_CTRL_OWN));
+        run_work(&p.jpeg_work);
+        assert(ring[0].ctrl & ESP32S3_DMA_CTRL_OWN);
+        assert(callbacks == 0 && p.capturing && p.jpeg_sync && !p.jpeg_scheduled);
+        if (atoi(argv[1]) == 15)
+          {
+            jpeg[ESP32S3_CAM_RAW_NODE] = 0x5a;
+            ring[1].ctrl = ESP32S3_DMA_CTRL_EOF | (8u << ESP32S3_DMA_CTRL_DATALEN_S);
+            jpeg_desc = (uintptr_t)&ring[1];
+            assert(cam_raw_interrupt(0, NULL, &p) == 0);
+            assert(callbacks == 0 && p.jpeg_scheduled);
+            stop_from_callback = true;
+            run_work(&p.jpeg_work);
+            assert(callbacks == 1 && last_error == 0 && last_length == 8);
+            assert(buffer[0] == 0x5a && (ring[1].ctrl & ESP32S3_DMA_CTRL_OWN));
+            assert(!p.capturing && !p.jpeg_scheduled && !p.jpeg_running);
+          }
+        break;
+      }
+#endif
 #endif
     default: return 2;
   }
