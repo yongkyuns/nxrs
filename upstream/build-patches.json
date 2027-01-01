@@ -232,7 +232,8 @@
       "0269-bluetooth-reuse-connection-tx-worker.patch",
       "0270-esp32s3-timer-task-stack-size.patch",
       "0271-esp32s3-initialize-rtc-before-clock.patch",
-      "0272-gpio-serialize-poll-notification.patch"
+      "0272-gpio-serialize-poll-notification.patch",
+      "0273-ft5x06-release-empty-report.patch"
     ]
   },
   "mcuboot": {

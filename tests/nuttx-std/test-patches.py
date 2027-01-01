@@ -2409,8 +2409,9 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
         subprocess.run([str(executable)], check=True, timeout=10)
 
     def test_esp32s3_spi_and_touchscreen_lifecycle(self):
-        source, _, _, _ = self.fixture("nuttx")
+        source, _, _, _ = self.fixture("nuttx", ("drivers/input/ft5x06.h",))
         result = self.apply("nuttx", source)
+        shutil.copy2(source / "drivers/input/ft5x06.h", self.base / "ft5x06-native.h")
         self.assertEqual(result.returncode, 0, result.stderr)
         spi = (source / "arch/xtensa/src/esp32s3/esp32s3_spi.c").read_text()
         (self.base / "esp32s3-spi-checked-functions.h").write_text("\n\n".join(
@@ -2428,21 +2429,34 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                  ("static int touch_open(", "static int touch_close(",
                   "static int touch_ioctl(")),
                 ("drivers/input/ft5x06.c",
-                 ("static void ft5x06_data_worker(", "static void ft5x06_poll_timeout(")),
+                 ("static ssize_t ft5x06_sample(", "static void ft5x06_notify(",
+                  "static void ft5x06_data_worker(", "static void ft5x06_poll_timeout(",
+                  "int ft5x06_register(")),
             ),
         }
         for name, files in cases.items():
-            functions = [function_definition((source / path).read_text(), signature)
-                         for path, signatures in files for signature in signatures]
-            (self.base / f"{name}-functions.h").write_text("\n\n".join(functions))
-            binary = self.base / name
-            subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                "-I", str(self.base), str(ROOT / "tests/nuttx-std" / f"{name}.c"),
-                "-o", str(binary),
-            ], check=True, timeout=30)
-            subprocess.run([str(binary)], check=True, timeout=10)
+            touchscreen = name == "touchscreen-recovery"
+            for corrected in ((True, False) if touchscreen else (True,)):
+                with self.subTest(name=name, corrected=corrected):
+                    if not corrected:
+                        patch = ROOT / "upstream/nuttx/patches/0273-ft5x06-release-empty-report.patch"
+                        subprocess.run(["patch", "-R", "-p1", "-i", str(patch)],
+                                       cwd=source, check=True, capture_output=True)
+                    functions = [function_definition((source / path).read_text(), signature)
+                                 for path, signatures in files for signature in signatures]
+                    (self.base / f"{name}-functions.h").write_text("\n\n".join(functions))
+                    binary = self.base / name
+                    subprocess.run([
+                        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        *(["-Wno-unused-parameter"] if touchscreen else []),
+                        "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                        "-I", str(self.base), str(ROOT / "tests/nuttx-std" / f"{name}.c"),
+                        "-o", str(binary),
+                    ], check=True, timeout=30)
+                    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0 if corrected else 1, result.stderr)
+                    if not corrected:
+                        self.assertIn("zero-touch report failed to release the contact", result.stdout)
 
     def test_fake_audio_monotonic_pacing(self):
         relative = "drivers/audio/audio_fake.c"
