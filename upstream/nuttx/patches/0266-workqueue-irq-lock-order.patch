@@ -1,0 +1,181 @@
+Subject: sched/wqueue: protect queue and watchdog with one critical section
+
+A caller may enqueue work with the global IRQ lock already held (for
+example DMA interrupt delivery). Delayed enqueue and cancellation used
+to take a private queue lock before starting or canceling the watchdog,
+which takes the global IRQ lock. This inverted ordering can deadlock SMP.
+
+Use the same global critical section for the pending and expired lists
+and their watchdog. Preserve scheduler locking around worker notifications;
+run callbacks and wait for synchronous cancellation outside the section.
+
+diff --git a/sched/wqueue/kwork_queue.c b/sched/wqueue/kwork_queue.c
+--- a/sched/wqueue/kwork_queue.c
++++ b/sched/wqueue/kwork_queue.c
+@@ -85,7 +85,7 @@
+   work->arg    = arg;    /* Callback argument */
+   work->qtime += delay;  /* Expected time based on last expiration time */
+ 
+-  flags = spin_lock_irqsave(&wqueue->lock);
++  flags = enter_critical_section();
+ 
+   if (delay)
+     {
+@@ -106,7 +106,7 @@
+       list_add_tail(&wqueue->expired, &work->node);
+     }
+ 
+-  spin_unlock_irqrestore(&wqueue->lock, flags);
++  leave_critical_section(flags);
+ 
+   if (!delay)
+     {
+@@ -170,11 +170,11 @@
+ 
+   expected = clock_delay2abstick(delay);
+ 
+-  /* Interrupts are disabled so that this logic can be called from with
+-   * task logic or from interrupt handling logic.
++  /* Queue changes and watchdog operations share the global critical
++   * section.  A caller may already hold it, including in an interrupt.
+    */
+ 
+-  flags = spin_lock_irqsave(&wqueue->lock);
++  flags = enter_critical_section();
+ 
+   /* Ensure the work has been removed. */
+ 
+@@ -211,7 +211,7 @@
+       work_timer_reset(wqueue);
+     }
+ 
+-  spin_unlock_irqrestore(&wqueue->lock, flags);
++  leave_critical_section(flags);
+ 
+   if (!delay)
+     {
+diff --git a/sched/wqueue/kwork_cancel.c b/sched/wqueue/kwork_cancel.c
+--- a/sched/wqueue/kwork_cancel.c
++++ b/sched/wqueue/kwork_cancel.c
+@@ -58,7 +58,7 @@
+    * new work is typically added to the work queue from interrupt handlers.
+    */
+ 
+-  flags = spin_lock_irqsave(&wqueue->lock);
++  flags = enter_critical_section();
+ 
+   if (!work_available(work))
+     {
+@@ -95,7 +95,7 @@
+         }
+     }
+ 
+-  spin_unlock_irqrestore(&wqueue->lock, flags);
++  leave_critical_section(flags);
+ 
+   if (sync_wait)
+     {
+diff --git a/sched/wqueue/kwork_thread.c b/sched/wqueue/kwork_thread.c
+--- a/sched/wqueue/kwork_thread.c
++++ b/sched/wqueue/kwork_thread.c
+@@ -35,6 +35,7 @@
+ #include <assert.h>
+ #include <nuttx/debug.h>
+ 
++#include <nuttx/irq.h>
+ #include <nuttx/list.h>
+ #include <nuttx/wqueue.h>
+ #include <nuttx/kthread.h>
+@@ -88,7 +89,6 @@
+     LIST_INITIAL_VALUE(g_hpwork.wq.pending),
+     SEM_INITIALIZER(0),
+     SEM_INITIALIZER(0),
+-    SP_UNLOCKED,
+     CONFIG_SCHED_HPNTHREADS,
+   }
+ };
+@@ -105,7 +105,6 @@
+     LIST_INITIAL_VALUE(g_lpwork.wq.pending),
+     SEM_INITIALIZER(0),
+     SEM_INITIALIZER(0),
+-    SP_UNLOCKED,
+     CONFIG_SCHED_LPNTHREADS,
+   }
+ };
+@@ -211,7 +210,8 @@
+        * so ourselves, and (2) there will be no changes to the work queue
+        */
+ 
+-       flags = spin_lock_irqsave_nopreempt(&wqueue->lock);
++      flags = enter_critical_section();
++      sched_lock();
+ 
+       /* If the wqueue timer is expired and non-active, it indicates that
+        * there might be expired work in the pending queue.
+@@ -246,14 +246,16 @@
+ 
+           kworker->work = work;
+ 
+-          spin_unlock_irqrestore_nopreempt(&wqueue->lock, flags);
++          leave_critical_section(flags);
++          sched_unlock();
+ 
+           /* Do the work.  Re-enable interrupts while the work is being
+            * performed... we don't have any idea how long this will take!
+            */
+ 
+           CALL_WORKER(worker, arg);
+-          flags = spin_lock_irqsave_nopreempt(&wqueue->lock);
++          flags = enter_critical_section();
++          sched_lock();
+ 
+           /* Mark the thread un-busy */
+ 
+@@ -268,7 +270,8 @@
+             }
+         }
+ 
+-      spin_unlock_irqrestore_nopreempt(&wqueue->lock, flags);
++      leave_critical_section(flags);
++      sched_unlock();
+ 
+       /* Wait for the semaphore to be posted by the wqueue timer. */
+ 
+@@ -428,7 +431,6 @@
+   nxsem_init(&wqueue->sem, 0, 0);
+   nxsem_init(&wqueue->exsem, 0, 0);
+   wqueue->nthreads = nthreads;
+-  spin_lock_init(&wqueue->lock);
+ 
+   /* Create the work queue thread pool */
+ 
+diff --git a/sched/wqueue/wqueue.h b/sched/wqueue/wqueue.h
+--- a/sched/wqueue/wqueue.h
++++ b/sched/wqueue/wqueue.h
+@@ -35,7 +35,6 @@
+ #include <nuttx/clock.h>
+ #include <nuttx/list.h>
+ #include <nuttx/wqueue.h>
+-#include <nuttx/spinlock.h>
+ 
+ #ifdef CONFIG_SCHED_WORKQUEUE
+ 
+@@ -77,7 +76,6 @@
+   struct list_node pending;   /* The queue of pending work. */
+   sem_t            sem;       /* The counting semaphore of the wqueue */
+   sem_t            exsem;     /* Sync waiting for thread exit */
+-  spinlock_t       lock;      /* Spinlock */
+   uint8_t          nthreads;  /* Number of worker threads */
+   bool             exit;      /* A flag to request the thread to exit */
+   struct wdog_s    timer;     /* Timer to pending. */
+diff --git a/sched/wqueue/kwork_notifier.c b/sched/wqueue/kwork_notifier.c
+--- a/sched/wqueue/kwork_notifier.c
++++ b/sched/wqueue/kwork_notifier.c
+@@ -37,6 +37,7 @@
+ #include <nuttx/arch.h>
+ #include <nuttx/kmalloc.h>
+ #include <nuttx/wqueue.h>
++#include <nuttx/spinlock.h>
+ 
+ #include "wqueue/wqueue.h"
+ 
