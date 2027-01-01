@@ -1,0 +1,188 @@
+Subject: [PATCH] esp32s3: retire USB serial IRQ routes on their allocating CPU
+
+Serial opens and closes may execute on different CPUs. Allocation itself
+can migrate the task, so use the CPU reported by the allocator for both
+enable and release. Mask USB serial RX and TX before freeing the route.
+Keep a failed release for retry before allocating another route. Apply
+the same allocator-owner rule to the regular UART's existing close path.
+
+The USB serial transmit-empty check must use the serial endpoint's
+availability after WR_DONE, not the JTAG FIFO. Both byte and optional
+batch writes commit their packet before returning.
+
+See ESP32-S3 Technical Reference Manual, chapter USB Serial/JTAG Controller,
+USB_SERIAL_JTAG_EP1_CONF_REG:
+https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf#page=1256
+
+--- a/arch/xtensa/src/esp32s3/esp32s3_usbserial.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_usbserial.c
+@@ -263,6 +263,29 @@
+ }
+ 
+ /****************************************************************************
++ * Name: esp32s3_release_irq
++ ****************************************************************************/
++
++static int esp32s3_release_irq(struct esp32s3_priv_s *priv)
++{
++  int ret;
++
++  /* Mask the serial source even if the route cannot be retired. */
++
++  modifyreg32(USB_SERIAL_JTAG_INT_ENA_REG,
++              USB_SERIAL_JTAG_SERIAL_IN_EMPTY_INT_ENA |
++              USB_SERIAL_JTAG_SERIAL_OUT_RECV_PKT_INT_ENA, 0);
++
++  ret = esp_teardown_irq_on_cpu(priv->periph, priv->cpu);
++  if (ret == OK)
++    {
++      priv->cpuint = -ENOMEM;
++    }
++
++  return ret;
++}
++
++/****************************************************************************
+  * Name: esp32s3_attach
+  *
+  * Description:
+@@ -283,24 +306,33 @@
+   struct esp32s3_priv_s *priv = dev->priv;
+   int ret;
+ 
+-  DEBUGASSERT(priv->cpuint == -ENOMEM);
+-
+-  /* Try to attach the IRQ to a CPU int */
+-
+-  priv->cpu = this_cpu();
+-  priv->cpuint = esp_setup_irq(priv->periph,
+-                               ESP32S3_INT_PRIO_DEF,
+-                               ESP_IRQ_TRIGGER_LEVEL,
+-                               esp32s3_interrupt,
+-                               dev);
++  /* Retry a route retained by an unsuccessful close or attach. */
++
++  if (priv->cpuint >= 0)
++    {
++      ret = esp32s3_release_irq(priv);
++      if (ret < 0)
++        {
++          return ret;
++        }
++    }
++
++  priv->cpuint = esp_setup_irq_get_cpu(priv->periph,
++                                      ESP32S3_INT_PRIO_DEF,
++                                      ESP_IRQ_TRIGGER_LEVEL,
++                                      esp32s3_interrupt, dev, &priv->cpu);
+   if (priv->cpuint < 0)
+     {
+-      return priv->cpuint;
+-    }
+-
+-  /* Enable the IRQ */
+-
+-  up_enable_irq(priv->irq);
++      ret = priv->cpuint;
++      priv->cpuint = -ENOMEM;
++      return ret;
++    }
++
++  if (esp_intr_enable(esp_get_handle(priv->cpu, priv->irq)) != ESP_OK)
++    {
++      esp32s3_release_irq(priv);
++      return -EIO;
++    }
+ 
+   return OK;
+ }
+@@ -319,12 +351,9 @@
+ {
+   struct esp32s3_priv_s *priv = dev->priv;
+ 
+-  DEBUGASSERT(priv->cpuint != -ENOMEM);
+-
+-  up_disable_irq(priv->irq);
+-  esp_teardown_irq(priv->periph, priv->cpuint);
+-
+-  priv->cpuint = -ENOMEM;
++  DEBUGASSERT(priv->cpuint >= 0);
++
++  esp32s3_release_irq(priv);
+ }
+ 
+ /****************************************************************************
+@@ -354,11 +383,12 @@
+ 
+ static bool esp32s3_txempty(struct uart_dev_s *dev)
+ {
+-  uint32_t regval;
+-
+-  regval = getreg32(USB_SERIAL_JTAG_JFIFO_ST_REG);
+-
+-  return regval & USB_SERIAL_JTAG_OUT_FIFO_EMPTY;
++  /* Both byte and batch sends commit WR_DONE before returning. The serial
++   * IN endpoint stays busy until the host reads the committed packet.
++   * The JTAG FIFO status is unrelated to serial transmission.
++   */
++
++  return esp32s3_txready(dev);
+ }
+ 
+ /****************************************************************************
+--- a/arch/xtensa/src/esp32s3/esp32s3_serial.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_serial.c
+@@ -547,31 +547,39 @@
+ static int esp32s3_attach(struct uart_dev_s *dev)
+ {
+   struct esp32s3_uart_s *priv = dev->priv;
++  int owner;
++  int ret;
+ 
+   /* If last close could not detach, finish releasing that route first. */
+ 
+   if (priv->cpuint >= 0)
+     {
+-      int ret = esp_teardown_irq_on_cpu(priv->periph, priv->cpu);
++      esp32s3_lowputc_disable_all_uart_int(priv, NULL);
++      ret = esp_teardown_irq_on_cpu(priv->periph, priv->cpu);
+       if (ret < 0)
+         {
+           return ret;
+         }
+-    }
+-
+-  /* Set up to receive peripheral interrupts on the current CPU */
+-
+-  priv->cpu = this_cpu();
+-  priv->cpuint = esp_setup_irq(priv->periph, priv->int_pri,
+-                               ESP_IRQ_TRIGGER_LEVEL, uart_handler, dev);
++
++      priv->cpuint = -ENOMEM;
++    }
++
++  priv->cpuint = esp_setup_irq_get_cpu(priv->periph, priv->int_pri,
++                                      ESP_IRQ_TRIGGER_LEVEL, uart_handler,
++                                      dev, &owner);
+   if (priv->cpuint < 0)
+     {
+-      /* Failed to allocate a CPU interrupt of this type */
+-
+-      return priv->cpuint;
+-    }
+-
+-  up_enable_irq(priv->irq);
++      ret = priv->cpuint;
++      priv->cpuint = -ENOMEM;
++      return ret;
++    }
++
++  priv->cpu = owner;
++  if (esp_intr_enable(esp_get_handle(priv->cpu, priv->irq)) != ESP_OK)
++    {
++      esp32s3_detach(dev);
++      return -EIO;
++    }
+ 
+   return OK;
+ }

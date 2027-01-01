@@ -1169,6 +1169,72 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_esp32s3_serial_irq_owner_and_usb_drain(self):
+        source = self.base / "nuttx"
+        revision = json.loads((ROOT / "upstream/nuttx/release.json").read_text())["revision"]
+        usb = "arch/xtensa/src/esp32s3/esp32s3_usbserial.c"
+        uart = "arch/xtensa/src/esp32s3/esp32s3_serial.c"
+        for path in (usb, uart):
+            filename = source / path
+            filename.parent.mkdir(parents=True, exist_ok=True)
+            filename.write_bytes(subprocess.check_output([
+                "git", "-C", str(ROOT / "external/nuttx"), "show", f"{revision}:{path}",
+            ]))
+        patches = ROOT / "upstream/nuttx/patches"
+        env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(self.base)}
+        for path, patch in (
+            (uart, "0161-esp32s3-uart-detach-on-owner-cpu.patch"),
+            (usb, "0171-esp32s3-usbserial-rx-buffer.patch"),
+            (usb, "0173-esp32s3-opt-in-usbserial-tx-batching.patch"),
+        ):
+            subprocess.run(["git", "apply", "--no-index", f"--include={path}", str(patches / patch)],
+                           cwd=source, env=env, check=True, capture_output=True)
+        template = (ROOT / "tests/nuttx-std/esp32s3-serial-owner.c").read_text()
+        for fixed in (False, True):
+            if fixed:
+                subprocess.run(["git", "apply", "--no-index",
+                                str(patches / "0275-esp32s3-serial-irq-owner.patch")],
+                               cwd=source, env=env, check=True, capture_output=True)
+            for path in (usb, uart):
+                usb_serial = path == usb
+                with self.subTest(fixed=fixed, usb=usb_serial):
+                    native = (source / path).read_text()
+                    signatures = ["static int esp32s3_attach(", "static void esp32s3_detach("]
+                    if usb_serial:
+                        if fixed:
+                            signatures.insert(0, "static int esp32s3_release_irq(")
+                        signatures.extend([
+                            "static bool esp32s3_txready(", "static bool esp32s3_txempty(",
+                            "static void esp32s3_send(", "static ssize_t esp32s3_sendbuf(",
+                        ])
+                    functions = "\n\n".join(function_definition(native, sig) for sig in signatures)
+                    program = self.base / "esp32s3-serial-owner.c"
+                    binary = program.with_suffix("")
+                    program.write_text(template.replace("/* FUNCTIONS */", functions))
+                    subprocess.run([
+                        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-Wno-unused-function", "-Wno-unused-parameter",
+                        *(["-Wno-unused-variable"] if usb_serial and not fixed else []),
+                        "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                        *(["-DUSB_SERIAL"] if usb_serial else []),
+                        str(program), "-o", str(binary),
+                    ], check=True, timeout=30)
+                    cases = [
+                        ("migration", "serial attach used caller CPU instead of allocator CPU"),
+                        ("close", "serial close left its route on the allocating CPU" if usb_serial else ""),
+                    ]
+                    if usb_serial:
+                        cases.append(("endpoint", "serial drain used unrelated JTAG FIFO status"))
+                    if fixed:
+                        cases.append(("recovery", ""))
+                    for case, baseline_error in cases:
+                        result = subprocess.run([str(binary), case], capture_output=True,
+                                                text=True, timeout=10)
+                        expected = 1 if not fixed and baseline_error else 0
+                        self.assertEqual(result.returncode, expected, result.stderr)
+                        if expected:
+                            self.assertIn(baseline_error, result.stdout)
+
     def test_esp32s3_wireless_irq_owner(self):
         source, _, _, _ = self.fixture("nuttx")
         applied = self.apply("nuttx", source)
