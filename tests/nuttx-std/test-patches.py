@@ -2430,7 +2430,8 @@ struct imgsensor_s *ov3660_initialize(struct i2c_master_s *);
                   "static int touch_ioctl(")),
                 ("drivers/input/ft5x06.c",
                  ("static ssize_t ft5x06_sample(", "static void ft5x06_notify(",
-                  "static void ft5x06_data_worker(", "static void ft5x06_poll_timeout(")),
+                  "static void ft5x06_data_worker(", "static void ft5x06_poll_timeout(",
+                  "int ft5x06_register(")),
             ),
         }
         for name, files in cases.items():

@@ -33,6 +33,11 @@
 #define POLL_INCREMENT 1
 #define MIN(a,b) ((a) < (b) ? (a) : (b))
 #define HPWORK 0
+#define DEV_NAMELEN 16
+#define DEV_FORMAT "/dev/input%d"
+#define CONFIG_FT5X06_SAMPLE_NBUFFER 1
+#define iinfo(...) ((void)0)
+#define ierr(...) ((void)0)
 
 typedef uintptr_t wdparm_t;
 typedef int mutex_t;
@@ -113,14 +118,16 @@ static int lower_close(struct touch_lowerhalf_s *lower)
 static int lower_control(struct touch_lowerhalf_s *lower, int cmd, unsigned long arg)
 { (void)lower; (void)cmd; (void)arg; assert(!upper.lock); return -EIO; }
 
-struct ft5x06_config_s { struct touch_lowerhalf_s lower; int address; };
+struct ft5x06_config_s { struct touch_lowerhalf_s lower; int address, frequency; };
+struct i2c_master_s { int unused; };
 struct i2c_msg_s { int frequency, addr, flags; uint8_t *buffer; size_t length; };
 struct touch_point_s { uint8_t id, flags; int16_t x, y, h, w; uint16_t pressure; };
 struct touch_sample_s { int npoints; struct touch_point_s point[1]; };
 struct ft5x06_dev_s
 {
   struct ft5x06_config_s config;
-  int devlock, frequency, i2c, work, polltimer;
+  int devlock, frequency, work, polltimer;
+  struct i2c_master_s *i2c;
   uint8_t touchbuf[FT5X06_TOUCH_DATA_LEN];
   bool valid;
   unsigned int users, delay;
@@ -136,7 +143,7 @@ static const uint8_t g_event_map[4] = {
   TOUCH_MOVE | TOUCH_ID_VALID | TOUCH_POS_VALID,
   TOUCH_ID_VALID
 };
-static int transfer(int i2c, struct i2c_msg_s *msg, int count)
+static int transfer(struct i2c_master_s *i2c, struct i2c_msg_s *msg, int count)
 {
   (void)i2c; assert(count == 2);
   assert(msg[1].length == sizeof(next_report));
@@ -160,67 +167,92 @@ static void wd_start(int *timer, unsigned delay, void (*fn)(wdparm_t), wdparm_t 
 static int work_queue(int queue, int *work, void (*fn)(void *), void *arg, int delay)
 { (void)queue; (void)work; (void)fn; (void)arg; (void)delay; return queue_error; }
 static void ft5x06_poll_timeout(wdparm_t arg);
+#define ft5x06_bringup lower_open
+#define ft5x06_shutdown lower_close
+#define ft5x06_ioctl lower_control
+static struct ft5x06_dev_s *registered;
+static int touch_register(struct touch_lowerhalf_s *lower, const char *path, int count)
+{
+  assert(!registered && strcmp(path, "/dev/input0") == 0 && count == 1);
+  registered = (struct ft5x06_dev_s *)((char *)lower - offsetof(struct ft5x06_dev_s, config.lower));
+  return OK;
+}
 #include "touchscreen-recovery-functions.h"
 
 static int contact_release(void)
 {
-  struct ft5x06_dev_s device = { .users = 1, .delay = POLL_MAXDELAY,
-      .lastevent = FT5X06_INVALID };
+  struct i2c_master_s i2c = {0};
+  const struct ft5x06_config_s config = { .frequency = 400000 };
+  assert(ft5x06_register(&i2c, &config, 0) == OK);
+  struct ft5x06_dev_s *device = registered;
+  device->users = 1;
   reports = releases = 0;
+
+  /* Registration must initialize contact state before the initial sample,
+   * even without the polled bring-up reset used on first open.
+   */
+  next_report = (struct ft5x06_touch_data_s){0};
+  ft5x06_data_worker(device);
+  assert(reports == 0 && releases == 0);
+
   next_report = (struct ft5x06_touch_data_s){ .tdstatus = 1, .touch = {{
       .xh = FT5X06_CONTACT << 6, .xl = 20, .yh = 3 << 4, .yl = 30 }} };
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   assert(reports == 1 && releases == 0 && last_report.id == 3);
   assert(last_report.flags == (TOUCH_MOVE | TOUCH_ID_VALID | TOUCH_POS_VALID));
 
   /* A missed UP leaves stale contact coordinates in a zero-touch report. */
   next_report.tdstatus = 0;
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   if (releases != 1)
     {
       puts("zero-touch report failed to release the contact");
+      nxmutex_destroy(&device->devlock);
+      kmm_free(device);
       return 1;
     }
 
   assert(last_report.id == 3 && last_report.x == 20 && last_report.y == 30);
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   assert(reports == 1 && releases == 1);
 
   /* Even if an idle report contains a different stale DOWN, it has no contact. */
   next_report.touch[0].xh = FT5X06_DOWN << 6;
   next_report.touch[0].yh = 4 << 4;
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   assert(reports == 1 && releases == 1);
   next_report.tdstatus = 1;
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   assert(reports == 2 && releases == 1 && last_report.id == 4);
   assert(last_report.flags == (TOUCH_DOWN | TOUCH_ID_VALID | TOUCH_POS_VALID));
 
   /* A reserved status byte or event is not a valid absence of touch. */
   memset(&next_report, 0xff, sizeof(next_report));
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   next_report.tdstatus = 0x10;
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   next_report.tdstatus = 1;
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   assert(reports == 2 && releases == 1);
 
   /* A genuine empty report releases the remembered ID despite invalid fields. */
   next_report.tdstatus = 0;
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   assert(reports == 2 && releases == 2 && last_report.id == 4);
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   assert(reports == 2 && releases == 2);
 
-  /* Normal explicit UP remains a release. */
+  /* Explicit UP can coexist with a nonzero count for another contact. */
   next_report = (struct ft5x06_touch_data_s){ .tdstatus = 1, .touch = {{
       .xh = FT5X06_DOWN << 6, .yh = 4 << 4 }} };
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   assert(reports == 3 && releases == 2);
-  next_report.tdstatus = 0;
   next_report.touch[0].xh = FT5X06_UP << 6;
-  ft5x06_data_worker(&device);
+  ft5x06_data_worker(device);
   assert(reports == 3 && releases == 3 && last_report.id == 4);
+  nxmutex_destroy(&device->devlock);
+  kmm_free(device);
+  assert(!allocs);
   return 0;
 }
 
