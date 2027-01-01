@@ -234,7 +234,8 @@
       "0271-esp32s3-initialize-rtc-before-clock.patch",
       "0272-gpio-serialize-poll-notification.patch",
       "0273-ft5x06-release-empty-report.patch",
-      "0274-es7210-capture-lifetime.patch"
+      "0274-es7210-capture-lifetime.patch",
+      "0275-esp32s3-serial-irq-owner.patch"
     ]
   },
   "mcuboot": {
