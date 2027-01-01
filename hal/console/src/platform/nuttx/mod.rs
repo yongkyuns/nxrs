@@ -10,6 +10,8 @@ use std::{
 mod ffi;
 
 /// Acquire the configured commissioning console for exclusive byte-stream access.
+/// An active owner reports `WouldBlock`. Failed mode setup or restoration
+/// quarantines the console and future acquisitions report `Other`.
 pub fn open() -> io::Result<Console> {
     Console::open()
 }
