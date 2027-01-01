@@ -26,7 +26,8 @@ pub trait Listener {
     /// Take an admitted connection if one is ready, without waiting.
     fn accept(&mut self) -> Result<Option<Self::Transport>, Error>;
     /// Stop advertising and wait for native link retirement before a caller
-    /// enters hardware maintenance. Ordinary Drop remains best effort.
+    /// enters hardware maintenance. A successful shutdown retires this
+    /// listener permanently. Ordinary Drop remains best effort.
     fn shutdown(&mut self, _deadline: Instant) -> Result<(), Error> {
         Err(Error::Unsupported)
     }

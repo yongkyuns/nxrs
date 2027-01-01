@@ -262,6 +262,8 @@ startup without a chip reset, and the trial confirmed. Synchronous fixture
 console writes could exhaust the trial deadline before camera initialization.
 The [camera PIL fixture](../tests/nuttx-std/camera-pil/README.md) now reports its
 startup result from task context and bounds each console diagnostic write.
+The corrected fixture confirmed a signed trial with every USB reader closed
+through the forward swap, and resumed gateway video.
 
 ### Motion Tracker BLE delivery
 
