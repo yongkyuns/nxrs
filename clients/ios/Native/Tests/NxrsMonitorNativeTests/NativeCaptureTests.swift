@@ -19,6 +19,20 @@ final class NativeCaptureTests: XCTestCase {
             rotation: RTCVideoRotation(rawValue: rotation)!, timeStampNs: stamp)
     }
 
+    func testFrameSnapshotDisplayAspectRatio() {
+        for (width, height, rotation, ratio) in [(320, 240, 0, 4.0 / 3.0),
+                                                 (1920, 1080, 0, 16.0 / 9.0),
+                                                 (320, 240, 90, 3.0 / 4.0),
+                                                 (320, 240, 180, 4.0 / 3.0),
+                                                 (320, 240, 270, 3.0 / 4.0)] {
+            let frame = FrameSnapshot(count: 1, width: width, height: height, rotation: rotation,
+                                      lastArrival: nil, videoMetadata: nil)
+            XCTAssertEqual(frame.displayAspectRatio, ratio)
+        }
+        XCTAssertNil(FrameSnapshot(count: 0, width: 0, height: 0, rotation: 0,
+                                   lastArrival: nil, videoMetadata: nil).displayAspectRatio)
+    }
+
     func testSnapshotIsARealJPEGWithRotationPreserved() throws {
         let data = try NativeFrameImage.jpeg(VideoFrameReference(frame(rotation: 90)))
         let image = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))

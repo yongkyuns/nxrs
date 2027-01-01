@@ -121,6 +121,10 @@ struct CameraLiveCanvas: View {
                 offset = bounded(CGSize(width: previousOffset.width + value.translation.width,
                                         height: previousOffset.height + value.translation.height), in: geometry.size)
             }.onEnded { _ in previousOffset = offset }, including: interactive ? .all : .none)
+            .onChange(of: geometry.size) { size in
+                offset = bounded(offset, in: size)
+                previousOffset = bounded(previousOffset, in: size)
+            }
             .onAppear { onscreen = true }
             .onDisappear { onscreen = false }
             .onChange(of: session.videoID) { _ in zoom = 1; previousZoom = 1; offset = .zero; previousOffset = .zero }
@@ -207,7 +211,7 @@ struct FullScreenCameraView: View {
                 if landscape {
                     HStack(spacing: 20) {
                         Group { if let session = model.selectedSession { CameraLiveCanvas(session: session, isPreview: model.isPreview, resume: { model.reconnect() }, interactive: true) } }
-                            .aspectRatio(4.0 / 3.0, contentMode: .fit)
+                            .aspectRatio(model.selectedSession?.videoAspectRatio ?? 4.0 / 3.0, contentMode: .fit)
                         ScrollView {
                             VStack(spacing: 12) {
                                 Button { model.takeSnapshot() } label: { Label("Snapshot", systemImage: "camera") }
@@ -224,7 +228,7 @@ struct FullScreenCameraView: View {
                     }.padding(.horizontal, 22)
                 } else {
                     Group { if let session = model.selectedSession { CameraLiveCanvas(session: session, isPreview: model.isPreview, resume: { model.reconnect() }, interactive: true) } }
-                        .aspectRatio(4.0 / 3.0, contentMode: .fit).frame(maxHeight: .infinity)
+                        .aspectRatio(model.selectedSession?.videoAspectRatio ?? 4.0 / 3.0, contentMode: .fit).frame(maxHeight: .infinity)
                 }
                 Spacer(minLength: 0)
                 if !landscape { CameraCaptureControls(model: model, dark: true).padding(.horizontal, 22) }
