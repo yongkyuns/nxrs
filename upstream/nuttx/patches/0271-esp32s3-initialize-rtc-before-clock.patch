@@ -1,0 +1,16 @@
+From: nxrs contributors
+Subject: [PATCH] xtensa/esp32s3: initialize RTC power before setting CPU clock
+
+Use the SDK startup sequence to load per-chip LDO calibration before
+selecting the CPU clock, as the other Espressif startup paths do.
+
+--- a/arch/xtensa/src/esp32s3/esp32s3_start.c
++++ b/arch/xtensa/src/esp32s3/esp32s3_start.c
+@@ -360,6 +360,7 @@ noinstrument_function void noreturn_function IRAM_ATTR __esp32s3_start(void)
+   esp_flash_app_init();
+ 
+   /* Initialize RTC controller and set CPU frequency */
+ 
++  esp_rtc_init();
+   esp_clk_init();
+ 
