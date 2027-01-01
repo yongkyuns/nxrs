@@ -1,0 +1,13 @@
+diff --git a/nuttx/esp32s3/include/sdkconfig.h b/nuttx/esp32s3/include/sdkconfig.h
+index adfd2c8..3668fe2 100644
+--- a/nuttx/esp32s3/include/sdkconfig.h
++++ b/nuttx/esp32s3/include/sdkconfig.h
+@@ -526,7 +526,7 @@
+ #endif
+ 
+ #define CONFIG_ESP_TIMER_TASK_AFFINITY 0
+-#define CONFIG_ESP_TIMER_TASK_STACK_SIZE 4096
++/* CONFIG_ESP_TIMER_TASK_STACK_SIZE is selected by NuttX. */
+ #define CONFIG_ESP_TIMER_ISR_AFFINITY_CPU0 1
+ 
+ #define CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ CONFIG_ESP32S3_DEFAULT_CPU_FREQ_MHZ

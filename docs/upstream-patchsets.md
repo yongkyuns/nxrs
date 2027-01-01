@@ -116,6 +116,8 @@ and retired investigation tools are not silently renumbered.
 | Bluetooth UART shim packet ownership | 0206 | Keep receive polling nonblocking, use a blocking transmit descriptor, and hold one per-device mutex until the complete H4 packet is written. |
 | BLE notification admission | 0184 | Distinguish I/O buffer, packet metadata, and transmit queue pressure without discarding a pending notification. |
 | ESP32-S3 radio buffer reuse | 0268 | Reuse a small fixed-slot primitive for Wi-Fi messages, management and association buffers, receive buffers, WPA crypto workspace and Bluetooth controller packets. Keep paired operations and reject unreserved runtime allocation and pool exhaustion. |
+| BLE connection TX worker | 0269 | Reserve the connection worker and its stack at host initialization and reuse them after link retirement. |
+| ESP32-S3 timer callback stack | 0270 | Select the SDK timer task stack size from native Kconfig, retaining the existing default and SDK-supported range. |
 | ESP32-S3 wireless cache interrupt | 0185 | Serialize first and last users and scope CPU 0 affinity to the shared software interrupt registration. Board radio bring-up can run on either CPU. |
 | ESP32-S3 SPI master DMA | 0186 | Share the existing bounded internal staging buffer between transmit and receive, including unaligned and in-place exchanges. Allocate, enable and release interrupts on their recorded CPU and guard completion against late interrupts. |
 | Message queue initialization | 0168 | Allocate the backing queue before publishing its inode and release it if inode reservation fails. |
@@ -329,6 +331,7 @@ application HAL patches target this source.
 | [0011](../upstream/esp-hal-3rdparty/patches/0011-ipc-run-local-callbacks-during-boot.patch) | Allow synchronous same-core IPC during early GPIO initialization while refusing remote IPC before the scheduler starts. |
 | [0012](../upstream/esp-hal-3rdparty/patches/0012-wpa-reuse-crypto-workspace.patch) | Reuse the selected ESP32-S3 Wi-Fi crypto workspace and retained PSA key table for the vendor default calloc/free pair, preserving other configured memory modes. |
 | [0013](../upstream/esp-hal-3rdparty/patches/0013-wpa-association-object-pools.patch) | Reuse the Wi-Fi allocator pairs for WPA handshake objects and fixed slots for ESP events and timer objects. Reject exhaustion and release asynchronous objects after their existing dispatch lifetime. |
+| [0014](../upstream/esp-hal-3rdparty/patches/0014-nuttx-esp32s3-timer-stack-size.patch) | Consume the native NuttX timer task stack setting in the ESP32-S3 SDK configuration header. |
 
 The mbedTLS pairing fixed by 0001 triggered the NuttX adapter's cross-heap warning and
 fallback on ESP SoftAP startup. The resulting log flood interrupted shell

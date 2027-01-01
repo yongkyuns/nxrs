@@ -279,8 +279,17 @@ mod physical {
                                             );
                                         }
                                     }
-                                    if matches!(name, "fusion-service" | "tracker-comms")
-                                        || persistent
+                                    if matches!(
+                                        name,
+                                        "fusion-service"
+                                            | "tracker-comms"
+                                            | "BT_HCI_Tx"
+                                            | "BT_Conn_Tx"
+                                            | "btController"
+                                            | "esp_timer"
+                                            | "hpwork"
+                                            | "lpwork"
+                                    ) || persistent
                                     {
                                         if let Ok(stack) =
                                             std::fs::read_to_string(path.join("stack"))
