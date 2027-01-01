@@ -5,16 +5,29 @@ implements the I²C register protocol and the shared synchronous camera-sensor
 contract. Both documented module revisions support the qualified 320 × 240
 JPEG mode and JPEG quality control.
 
-The CamS3's reference XCLK is 20 MHz. The mode's declared 15 FPS is nominal.
-Capture-only qualification measured 12.5 falling VSYNC edges/s at 20 MHz
-and 6.25 at 10 MHz. In both cases every second edge missed DMA rearming.
-The instrumented Home Cam product measured about 25 edges/s, with
-120 valid JPEGs and 120 late rearms for every 240 edges, giving 12.52 FPS.
-JPEG marker parsing took up to 0.59 ms at 240 MHz in the interrupt path;
-frame completion and rearming took up to 1.20 ms. The next driver
-improvement is continuous capture with task-context JPEG validation.
-The source edge cadence also varied between configurations, so the
-reference clock alone does not establish a fixed physical frame rate.
+The CamS3's reference XCLK is 20 MHz. The mode's declared 15 FPS is nominal,
+and the observed sensor cadence varies between operating conditions.
+
+For active-high VSYNC JPEG, NuttX keeps GDMA running across frame boundaries.
+DMA owns a bounded ring of aligned chunks in PSRAM. The EOF interrupt records
+the completed descriptor and device timestamp, and the existing low-priority
+work queue copies and validates JPEG data before publishing a V4L2 buffer.
+At QVGA the ring holds two maximum-sized frames (300 KiB of PSRAM); it reuses
+the native descriptor allocation when it fits. A DMA ownership violation
+halts capture before storage can be reused. The worker attempts recovery
+after the DMA abort acknowledges idle. Persistent abort failure requires
+explicit stop/reopen; Home Cam already retries after five seconds without a
+new frame.
+
+With the previous driver, the capture-only fixture delivered 6.26 FPS at
+12.5 sensor edges/s. Continuous capture delivered 12.53 FPS with no
+superseded frames in the same fixture. The signed Home Cam product with the
+PICO detector enabled reached 25.04 captured FPS in a 60-second run; the Mac
+decoded 12.98 FPS. An instrumented product counted 961 physical VSYNC edges
+and 961 DMA EOFs, with 960 valid JPEGs after discarding the initial fragment,
+zero invalid frames and zero DMA faults. The measured worst EOF interrupt
+work was 114,661 cycles (0.48 ms at 240 MHz), and no per-frame rearm is needed.
+Capture cadence and client delivery cadence are distinct.
 
 The common NuttX sensor adapter in the camera HAL registers the selected
 driver with the native video subsystem. The BSP selects and initializes the

@@ -13,6 +13,8 @@
 #define ESP32S3_CAM_RAW_NODE 3840
 #define ESP32S3_CAM_STAGE_SIZE (ESP32S3_CAM_RAW_NODE * 8)
 #define ESP32S3_DMA_CTRL_OWN (1u << 31)
+#define ESP32S3_DMA_CTRL_EOF (1u << 30)
+#define ESP32S3_DMA_CTRL_ERREOF (1u << 28)
 #define ESP32S3_DMA_CTRL_BUFLEN_S 0
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define LCD_CAM_CAM_VSYNC_INT_CLR_M 4
@@ -24,8 +26,9 @@
 #define CAM_V_SYNC_IDX 3
 #define CAM_H_ENABLE_IDX 4
 #define GPIO_MATRIX_CONST_ZERO_INPUT 0x3c
-#define ESP32S3_DMA_CTRL_DATALEN_S 0
+#define ESP32S3_DMA_CTRL_DATALEN_S 12
 #define ESP32S3_DMA_CTRL_DATALEN_V 0xfff
+#define DMA_LENGTH(n) ((uint32_t)(n) << ESP32S3_DMA_CTRL_DATALEN_S)
 #define IMGDATA_PIX_FMT_JPEG 1
 #define IMGDATA_FMT_MAIN 0
 #define ESP32S3_CAM_DMA_ALIGN 64
@@ -55,6 +58,7 @@ struct esp32s3_cam_s {
   bool stop_pending;
   bool gpio_vsync, staged, copy_failed, rx_done;
   uint32_t raw_eof_bytes, raw_nodes, captured_nodes, copied_nodes, staging_size;
+  unsigned int jpeg_nodes;
   uint8_t *staging;
   uint8_t vsync_cnt;
   uint8_t *fb;
@@ -246,6 +250,7 @@ static uint32_t esp32s3_dma_setup(struct esp32s3_dmadesc_s *desc, int count,
 /* GATING */
 
 /* FUNCTION */
+/* JPEG_RING */
 
 /* Staged paths have independent ownership and edge regressions. Direct
  * capture must never call them. */
@@ -280,8 +285,49 @@ static void boundary(struct esp32s3_cam_s *camera)
   assert(!camera->lock);
 }
 
+static void test_jpeg_ring(void)
+{
+  uint8_t chunks[3][ESP32S3_CAM_RAW_NODE] = {{0}};
+  uint8_t frame[ESP32S3_CAM_RAW_NODE + 16];
+  struct esp32s3_dmadesc_s desc[3] = {
+    { .pbuf = chunks[0], .ctrl = ESP32S3_DMA_CTRL_EOF | DMA_LENGTH(4) | ESP32S3_CAM_RAW_NODE },
+    { .pbuf = chunks[1], .ctrl = ESP32S3_DMA_CTRL_OWN | ESP32S3_CAM_RAW_NODE },
+    { .pbuf = chunks[2], .ctrl = DMA_LENGTH(ESP32S3_CAM_RAW_NODE) | ESP32S3_CAM_RAW_NODE },
+  };
+  struct esp32s3_cam_s camera = { .dmadesc = desc, .jpeg_nodes = 3 };
+  const uint8_t header[] = {0xff, 0xd8, 0xff, 0xda, 0, 2};
+
+  memcpy(chunks[2], header, sizeof(header));
+  chunks[0][0] = 0xff;
+  chunks[0][1] = 0xd9;
+  external_memory = false;
+  dma_enabled = true; /* Frame copy never requires stopping the DMA ring. */
+  assert(cam_jpeg_receive(&camera, 2, 0, frame, sizeof(frame)) ==
+         ESP32S3_CAM_RAW_NODE + 2);
+  assert(memcmp(frame, header, sizeof(header)) == 0);
+  assert(frame[ESP32S3_CAM_RAW_NODE] == 0xff);
+  assert(frame[ESP32S3_CAM_RAW_NODE + 1] == 0xd9);
+  assert(desc[1].ctrl == (ESP32S3_DMA_CTRL_OWN | ESP32S3_CAM_RAW_NODE));
+
+  /* Coalesced EOF, wrong owner, insufficient destination, and corrupt
+   * extent must never publish another frame or clear hardware ownership.
+   */
+  desc[2].ctrl |= ESP32S3_DMA_CTRL_EOF;
+  assert(cam_jpeg_receive(&camera, 2, 0, frame, sizeof(frame)) == 0);
+  desc[2].ctrl = ESP32S3_DMA_CTRL_OWN | DMA_LENGTH(ESP32S3_CAM_RAW_NODE) | ESP32S3_CAM_RAW_NODE;
+  assert(cam_jpeg_receive(&camera, 2, 0, frame, sizeof(frame)) == UINT32_MAX);
+  desc[2].ctrl = DMA_LENGTH(ESP32S3_CAM_RAW_NODE) | ESP32S3_CAM_RAW_NODE;
+  assert(cam_jpeg_receive(&camera, 2, 0, frame, ESP32S3_CAM_RAW_NODE) == 0);
+  desc[0].ctrl = DMA_LENGTH(4) | ESP32S3_CAM_RAW_NODE;
+  assert(cam_jpeg_receive(&camera, 2, 0, frame, sizeof(frame)) == 0);
+  desc[0].ctrl |= ESP32S3_DMA_CTRL_EOF | ESP32S3_DMA_CTRL_ERREOF;
+  assert(cam_jpeg_receive(&camera, 2, 0, frame, sizeof(frame)) == 0);
+  dma_enabled = false;
+}
+
 int main(void)
 {
+  test_jpeg_ring();
   struct fake_hw hw = {0};
   struct esp32s3_cam_s camera = { .hw = &hw };
   sync_hw = &hw;
@@ -412,7 +458,7 @@ int main(void)
   data[13] = 1;
   assert(cam_jpeg_length(data, sizeof(data)) == 0);
 
-  struct esp32s3_dmadesc_s descriptor = { .ctrl = 24 };
+  struct esp32s3_dmadesc_s descriptor = { .ctrl = DMA_LENGTH(24) | 256 };
   camera.dmadesc = &descriptor;
   memcpy(dma_frame, jpeg, sizeof(jpeg));
   camera.fb = dma_frame;
@@ -454,7 +500,7 @@ int main(void)
   camera.pixfmt = 0;
   camera.width = 2;
   camera.height = 6;
-  descriptor.ctrl = 23;
+  descriptor.ctrl = DMA_LENGTH(23) | 256;
   expected_size = 23;
   expected_error = EIO;
   stop_at = 5;
