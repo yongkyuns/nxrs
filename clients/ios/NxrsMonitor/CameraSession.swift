@@ -19,6 +19,7 @@ import NxrsMonitorNative
     @Published private(set) var recordingSince: Date?
     @Published private(set) var finalizingClip = false
     @Published private(set) var resolution = ""
+    @Published private(set) var videoAspectRatio: CGFloat = 4.0 / 3.0
     @Published private(set) var framesPerSecond = 0
     @Published private(set) var active = false
     private(set) var retiring = false
@@ -205,6 +206,9 @@ import NxrsMonitorNative
                     let frames = currentPeer.frames
                     if frames.count != count {
                         count = frames.count
+                        if let ratio = frames.displayAspectRatio, videoAspectRatio != CGFloat(ratio) {
+                            videoAspectRatio = CGFloat(ratio)
+                        }
                         lifecycle.decodedFrame(session: sessionID, now: now)
                         stalledAt = nil
                     }
