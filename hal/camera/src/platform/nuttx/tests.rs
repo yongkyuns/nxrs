@@ -30,6 +30,7 @@ struct Driver {
     dequeue_override: Option<Dequeued>,
     pending: bool,
     age_ms: u64,
+    native_timestamps: VecDeque<u64>,
     queue_calls: u32,
     queue_count: u32,
     queue_error_at_call: Option<u32>,
@@ -97,7 +98,9 @@ extern "C" fn camera_quality(_: i32, quality: u8) -> i32 {
 extern "C" fn camera_buffers(_: i32, count: u32, ring: u8) -> i32 {
     assert_eq!(ring, 0); // The two-buffer fixture retains FIFO ownership.
     assert_eq!(count, BUFFER_COUNT as u32);
-    driver().setup_calls.push("buffers");
+    let mut state = driver();
+    state.setup_calls.push("buffers");
+    state.queue_order.clear();
     0
 }
 
@@ -135,6 +138,7 @@ unsafe extern "C" fn camera_dequeue(
     bytes: *mut u32,
     flags: *mut u32,
     age_ms: *mut u64,
+    capture_ms: *mut u64,
     sequence: *mut u32,
 ) -> i32 {
     let mut state = driver();
@@ -161,9 +165,16 @@ unsafe extern "C" fn camera_dequeue(
         *bytes = result.bytes;
         *flags = result.flags;
         *age_ms = state.age_ms;
+        *capture_ms = state.native_timestamps.pop_front().unwrap_or(u64::MAX);
         *sequence = state.dequeue_count - 1;
     }
     0
+}
+
+#[no_mangle]
+extern "C" fn camera_wait_ready(_: i32, timeout_ms: i32) -> i32 {
+    assert!(timeout_ms > 0);
+    if driver().pending { -3 } else { 0 }
 }
 
 #[no_mangle]
@@ -607,6 +618,61 @@ fn fifo_buffer_ownership_validation_and_cleanup() {
         camera.poll_frame(0, &mut output).unwrap().unwrap();
         assert_eq!(output, [2, 1, 4, 3, 6, 5, 8, 7]);
         camera.stop().unwrap();
+    }
+
+    // Startup timing uses absolute native timestamps, even when the
+    // caller's own clock starts later. A slow source must be reopened.
+    {
+        let mut camera = camera();
+        SENSOR_STARTUP_MIN_FPS.store(20, Ordering::Release);
+        driver().native_timestamps = VecDeque::from([100, 180, 260, 340, 400, 440, 480, 520]);
+        assert_eq!(camera.start(JPEG_FORMAT), Ok(JPEG_FORMAT));
+        assert_eq!(driver().stream_on_count, 2);
+        assert_eq!(driver().stream_off_count, 1);
+        assert_eq!(driver().close_count, 1);
+        let mut output = [0; 8];
+        assert!(camera.poll_frame(0, &mut output).unwrap().is_some());
+        camera.stop().unwrap();
+        SENSOR_STARTUP_MIN_FPS.store(0, Ordering::Release);
+    }
+    // Repeated half-rate initializations exhaust the bounded start retries.
+    {
+        let mut camera = camera();
+        SENSOR_STARTUP_MIN_FPS.store(20, Ordering::Release);
+        driver().native_timestamps = (0..12).map(|i| 100 + i * 80).collect();
+        assert_eq!(camera.start(JPEG_FORMAT), Err(DeviceError::Timeout));
+        assert_eq!(driver().stream_on_count, 3);
+        assert_eq!(driver().stream_off_count, 3);
+        assert!(camera.buffers.iter().all(Option::is_none));
+        SENSOR_STARTUP_MIN_FPS.store(0, Ordering::Release);
+    }
+    // A missing readiness event exhausts the same bounded startup attempts.
+    {
+        let mut camera = camera();
+        SENSOR_STARTUP_MIN_FPS.store(20, Ordering::Release);
+        driver().pending = true;
+        assert_eq!(camera.start(JPEG_FORMAT), Err(DeviceError::Timeout));
+        assert_eq!(driver().stream_on_count, 3);
+        assert_eq!(driver().stream_off_count, 3);
+        assert_eq!(driver().close_count, 3);
+        assert!(camera.buffers.iter().all(Option::is_none));
+        SENSOR_STARTUP_MIN_FPS.store(0, Ordering::Release);
+    }
+
+    // Native sequence gaps still represent elapsed source frames, and
+    // unavailable timestamps cannot be mistaken for high-rate capture.
+    {
+        let mut cadence = StartupCadence {
+            minimum_fps: 20,
+            first: None,
+        };
+        assert_eq!(cadence.observe(10, 5000), None);
+        assert_eq!(cadence.observe(13, 5120), Some(true));
+        let mut camera = camera();
+        SENSOR_STARTUP_MIN_FPS.store(20, Ordering::Release);
+        assert_eq!(camera.start(JPEG_FORMAT), Err(DeviceError::InvalidData));
+        assert_eq!(driver().stream_off_count, 1);
+        SENSOR_STARTUP_MIN_FPS.store(0, Ordering::Release);
     }
 
     // Keep this last: unknown DMA quiescence intentionally reserves ownership

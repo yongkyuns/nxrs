@@ -7,7 +7,12 @@ JPEG mode and JPEG quality control.
 
 The CamS3's reference XCLK is 20 MHz. The native capture driver applies the
 clock configuration before releasing sensor reset. The mode's declared 15 FPS
-is nominal; measure physical VSYNC to determine the actual sensor cadence.
+is nominal. With the qualified 20 MHz QVGA configuration, the current
+PY260 revision can latch half-rate pixel timing even when the clock registers
+read back correctly. It requests a 20 FPS minimum startup cadence. The camera
+HAL checks native capture timestamps during start. It allows up to two
+seconds of frame readiness per attempt and up to three complete sensor
+initializations. Legacy modules retain their original startup behavior.
 
 For active-high VSYNC JPEG, NuttX keeps GDMA running across frame boundaries.
 DMA owns a bounded ring of aligned chunks in PSRAM. The EOF interrupt records

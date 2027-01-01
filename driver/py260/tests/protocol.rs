@@ -93,6 +93,13 @@ fn both_revisions_configure_jpeg_and_scale_quality() {
             if revision == Revision::Legacy { 0 } else { 12 },
         ));
         assert_eq!(*events.borrow(), expected);
+
+        let (mut configured, _) = sensor(Some(revision), None);
+        peripheral::camera::Sensor::configure(&mut configured, |_| Ok(())).unwrap();
+        assert_eq!(
+            peripheral::camera::Sensor::startup_minimum_fps(&configured),
+            (revision == Revision::Current).then_some(20)
+        );
     }
 }
 
