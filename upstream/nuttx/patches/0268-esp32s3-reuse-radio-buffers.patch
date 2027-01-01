@@ -1,7 +1,8 @@
 From: nxrs contributors
 Subject: [PATCH] ESP32-S3: reuse bounded internal radio buffers
 
-Reserve aligned fixed slots for recurring radio and WPA allocations. Reject
+Reserve aligned fixed slots for recurring radio and WPA allocations. Keep
+static receive and transmit buffers in the driver's startup heap. Reject
 pool exhaustion and unreserved sizes after controller initialization.
 Preserve paired allocation, resize and release, and keep diagnostics bounded.
 
@@ -170,7 +171,7 @@ Preserve paired allocation, resize and release, and keep diagnostics bounded.
 +    }
 +#if CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM > 0 && \
 +    CONFIG_ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM <= 32
-+  if (size > 1536 && size <= 1712)
++  if (wifi_runtime() && size > 1536 && size <= 1712)
 +    {
 +      return &g_wifi_rx;
 +    }

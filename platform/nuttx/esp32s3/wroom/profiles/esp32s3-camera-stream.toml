@@ -1,5 +1,6 @@
 # Freenove OV3660 + station Wi-Fi, no Bluetooth or boot-time credentials.
 extends = "esp32s3-camera"
+overlays = ["../../profiles/wifi-reservations.overlay.toml"]
 cpus = 2
 hal = { wifi = "nuttx", detector = "nuttx", console = "nuttx", execution = "nuttx" }
 

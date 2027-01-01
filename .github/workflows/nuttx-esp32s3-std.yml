@@ -50,6 +50,8 @@ on:
       - 'tests/host/test_mcuboot_build.py'
       - 'tests/host/test_netdev_lifecycle.py'
       - 'tests/host/test_smp_affinity.py'
+      - 'tests/host/test_esp32s3_radio_pool.py'
+      - 'tests/host/esp32s3_radio_callbacks.c'
       - 'tests/host/netdev_lifecycle.c'
       - 'tests/host/test_camera_stop.py'
       - 'tests/host/test_work_queue_lock.py'
@@ -104,6 +106,7 @@ jobs:
           python3 -m unittest discover -s tests/host -p test_mcuboot_build.py -v
           python3 tests/host/test_netdev_lifecycle.py -v
           python3 tests/host/test_smp_affinity.py -v
+          python3 tests/host/test_esp32s3_radio_pool.py -v
           python3 tests/host/test_camera_stop.py -v
           python3 tests/host/test_work_queue_lock.py -v
           python3 tests/host/test_esp_i2s_rx_enqueue.py -v

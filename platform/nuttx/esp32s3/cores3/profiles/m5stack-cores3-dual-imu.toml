@@ -1,6 +1,6 @@
 # CoreS3 with M135, both CPUs, PSRAM, display and concurrent BLE/Wi-Fi.
 extends = "m5stack-cores3-gnss"
-overlays = ["dual-imu-battery.overlay.toml", "tracker-network-resources.overlay.toml"]
+overlays = ["dual-imu-battery.overlay.toml", "tracker-network-resources.overlay.toml", "../../profiles/wifi-reservations.overlay.toml"]
 cpus = 2
 iram-layout = "platform/nuttx/esp32s3/linker/esp32s3-navigation-numerics.ld"
 hal = { wifi = "nuttx", display = "nuttx", touch = "nuttx", settings = "nuttx", ble = "nuttx", tls = "nuttx", battery = "nuttx", execution = "nuttx", boot = "nuttx", watchdog = "nuttx", console = "nuttx", syslog = "nuttx", time = "nuttx" }
@@ -82,7 +82,6 @@ NET_IPv4 = true
 NET_UDP = true
 NET_TCP = true
 NETUTILS_DHCPC = true
-NETUTILS_DHCPC_PREALLOC_CLIENTS = 1
 NETUTILS_NETINIT = true
 NET_BROADCAST = true
 NETDB_DNSCLIENT = true
@@ -186,8 +185,7 @@ NET_SEND_BUFSIZE = 4096
 NET_MAX_SEND_BUFSIZE = 4096
 ESPRESSIF_WIFI_STATIC_RX_BUFFER_NUM = 4
 ESPRESSIF_WIFI_DYNAMIC_RX_BUFFER_NUM = 8
-ESPRESSIF_WIFI_DYNAMIC_TX_BUFFER_NUM = 8
-ESP32S3_RADIO_BUFFER_POOLS = true
+ESPRESSIF_WIFI_STATIC_TX_BUFFER_NUM = 8
 ESPRESSIF_WIFI_RX_BA_WIN = 4
 ESPRESSIF_WIFI_TX_BA_WIN = 4
 NET_ETH_PKTSIZE = 1514
