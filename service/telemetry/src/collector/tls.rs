@@ -12,7 +12,9 @@ const SESSION_LIFETIME: Duration = Duration::from_secs(3600);
 /// does not allocate or discard an I/O error's native code and source chain.
 #[derive(Debug)]
 pub enum UploadError {
+    /// TLS setup or peer authentication failed.
     Tls(tls::Error),
+    /// Underlying collector transport I/O failed.
     Io(io::Error),
 }
 

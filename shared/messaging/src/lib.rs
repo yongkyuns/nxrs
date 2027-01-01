@@ -30,13 +30,18 @@ pub mod control;
 /// Rejection returns the original owned value to its producer.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Rejected<T, E> {
+    /// Original value whose admission was rejected.
     pub value: T,
+    /// Typed rejection reason.
     pub error: E,
 }
 
+/// Bounded task-context delivery admission failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeliveryError {
+    /// The destination has no room for this event.
     Full,
+    /// The destination is no longer accepting events.
     Closed,
 }
 

@@ -15,10 +15,12 @@ impl RuntimeWatchdog for Unavailable {
     }
 }
 
+/// Adopt an inherited watchdog; returns `Unsupported` when unbound.
 pub fn adopt() -> Result<impl ArmedWatchdog, DeviceError> {
     Err::<Unavailable, _>(DeviceError::Unsupported)
 }
 
+/// Arm a runtime watchdog; returns `Unsupported` when unbound.
 pub fn arm(_: Duration) -> Result<impl RuntimeWatchdog, DeviceError> {
     Err::<Unavailable, _>(DeviceError::Unsupported)
 }

@@ -6,11 +6,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Owned wake pipe used to cancel a native readiness wait.
 pub struct Cancel {
+    /// Shared read endpoint borrowed by the acquisition poll.
     pub reader: std::sync::Arc<File>,
     writer: File,
 }
 impl Cancel {
+    /// Create a cancellation pipe using the native pipe constructor.
     pub fn new(pipe: fn() -> io::Result<(File, File)>) -> io::Result<Self> {
         let (reader, writer) = pipe()?;
         Ok(Self {
@@ -32,6 +35,7 @@ impl crate::Wake for Cancel {
         }
     }
 }
+/// Wait through interrupted native polls until device readiness, cancellation or a fatal error.
 pub fn wait(
     device: &File,
     cancel: &File,

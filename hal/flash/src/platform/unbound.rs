@@ -1,5 +1,7 @@
 use crate::{Error, Geometry, Partition};
 
+/// Acquire exclusive access to the configured raw NOR partition.
+/// Returns `Unsupported` when the profile does not configure this capability.
 pub fn open() -> Result<impl Partition, Error> {
     struct Unavailable;
 

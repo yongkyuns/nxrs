@@ -163,6 +163,7 @@ pub struct Relay {
 }
 
 impl Relay {
+    /// Admit a relay connection to the supplied IPv4 socket address.
     pub fn open(&mut self, address: SocketAddrV4) -> io::Result<RelayStream> {
         if self.pipe.is_some() {
             return Err(io::ErrorKind::WouldBlock.into());
@@ -173,14 +174,17 @@ impl Relay {
         Ok(RelayStream(pipe))
     }
 
+    /// Whether the relay has capacity for another stream.
     pub fn has_slot(&self) -> bool {
         self.pipe.is_none()
     }
 
+    /// Whether relay output bytes remain pending.
     pub fn writing(&self) -> bool {
         self.pipe.as_ref().is_some_and(|pipe| pipe.borrow().writing)
     }
 
+    /// Whether a partial relay input frame is awaiting completion.
     pub fn pending_read(&self) -> bool {
         self.header_len != 0
     }
@@ -250,6 +254,7 @@ impl Relay {
         Ok(())
     }
 
+    /// Advance pending output to the connection and report whether progress occurred.
     pub fn send(&mut self, connection: &mut impl Write) -> io::Result<bool> {
         let Some(handle) = self.pipe.as_ref() else {
             return Ok(false);
@@ -263,6 +268,7 @@ impl Relay {
         Ok(sent)
     }
 
+    /// Retire the relay's pending I/O and connection state.
     pub fn reset(&mut self) {
         if let Some(pipe) = self.pipe.take() {
             let mut pipe = pipe.borrow_mut();

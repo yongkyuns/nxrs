@@ -75,12 +75,15 @@ impl Replay {
         self.pending.is_some()
     }
 
+    /// Reset send and acknowledgement progress while retaining the pending archive batch.
     pub fn restart(&mut self) {
         self.sent = 0;
         self.received = 0;
         self.deadline = None;
     }
 
+    /// Advance bounded archive transfer or acknowledgement using the supplied connection and
+    /// monotonic instant.
     pub fn service(
         &mut self,
         connection: &mut (impl Read + Write),
@@ -309,9 +312,11 @@ impl Recorder {
         ))
     }
 
+    /// Whether the recording worker has finished.
     pub fn is_finished(&self) -> bool {
         self.task.as_ref().is_none_or(JoinHandle::is_finished)
     }
+    /// Request cancellation of the persistent logging worker.
     pub fn request_stop(&self) {
         self.stop.store(true, Ordering::Release);
         if let Some(task) = &self.task {
@@ -324,6 +329,8 @@ impl Recorder {
         self.stop_until(Instant::now() + STOP_TIMEOUT)
     }
 
+    /// Request stop and wait until the supplied deadline. Return the number of
+    /// rotated records on retirement. A timeout retains the worker handle for retry.
     pub fn stop_until(&mut self, until: Instant) -> io::Result<u64> {
         self.request_stop();
         while !self.is_finished() {

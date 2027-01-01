@@ -380,6 +380,7 @@ impl<'a, L: Listener> Output<'a, L> {
         Self::start_with_key(listener, identity, product, None)
     }
 
+    /// Start the authenticated tracker output using an existing commissioned pairing key.
     pub fn start_with_key(
         listener: L,
         identity: &'a tls::Identity,
@@ -433,6 +434,7 @@ impl<'a, L: Listener> Output<'a, L> {
         self.pairing.live() && self.export.relay_requested()
     }
 
+    /// Open a relay stream to the supplied IPv4 address through the paired peer.
     pub fn open_relay(&mut self, address: SocketAddrV4) -> io::Result<RelayStream> {
         if !self.relay_ready() {
             return Err(io::ErrorKind::NotConnected.into());
@@ -440,6 +442,7 @@ impl<'a, L: Listener> Output<'a, L> {
         self.relay.open(address)
     }
 
+    /// Whether the authenticated peer currently admits another relay connection.
     pub fn relay_available(&self) -> bool {
         self.relay_ready() && self.relay.has_slot()
     }

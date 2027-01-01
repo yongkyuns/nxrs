@@ -3,13 +3,20 @@ use super::{publication::Publication, worker::Worker};
 use crate::{EVENT_HISTORY, Event, EventKind, Presence};
 use detector::Detector;
 
+/// Current detector result, presence policy state and retained counters.
 #[derive(Clone, Copy, Debug)]
 pub struct Snapshot {
+    /// Current freshness-aware presence state.
     pub presence: Presence,
+    /// Most recent valid inference observation, when available.
     pub latest: Option<Observation>,
+    /// Cumulative inference worker counters.
     pub worker: WorkerStats,
+    /// Number of inference or session failures.
     pub failures: u64,
+    /// Total number of presence events emitted by the session.
     pub event_count: u64,
+    /// Bounded recent presence event history.
     pub events: [Option<Event>; EVENT_HISTORY],
 }
 
@@ -24,6 +31,8 @@ pub struct Session {
     publication: Publication,
 }
 impl Session {
+    /// Start the inference owner with the supplied detector, worker options and presence
+    /// policy.
     pub fn start<D: Detector + 'static>(
         options: WorkerOptions,
         policy: Policy,
@@ -48,6 +57,7 @@ impl Session {
         self.worker.frame_capacity()
     }
 
+    /// Return the current retained presence and inference snapshot.
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             presence: self.monitor.presence(),
@@ -112,6 +122,7 @@ impl Session {
         self.publication
             .update(&snapshot, self.worker.capabilities().localization, now_ms);
     }
+    /// Request cancellation and join the worker, returning retirement failure.
     pub fn stop(&mut self) -> Result<(), Error> {
         let result = self.worker.stop();
         if result.is_err() {
@@ -121,6 +132,7 @@ impl Session {
         result
     }
 
+    /// Whether the inference session has stopped.
     pub fn stopped(&self) -> bool {
         self.worker.stopped()
     }

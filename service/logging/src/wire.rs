@@ -38,8 +38,10 @@ pub use protobuf::{
 #[cfg(feature = "telemetry")]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Encoding {
+    /// JSON-encoded structured diagnostic record.
     #[default]
     Json,
+    /// Protobuf-encoded structured diagnostic record.
     Protobuf,
 }
 

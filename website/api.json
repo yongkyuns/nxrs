@@ -14,80 +14,125 @@
     "device/display",
     "device/touch",
     "device/audio",
-    "device/camera"
+    "device/camera",
+    "device/button",
+    "device/ppg",
+    "device/temperature",
+    "ble/peripheral",
+    "wifi/managed",
+    "connectivity/ble-transfer",
+    "connectivity/wifi",
+    "connectivity/cellular",
+    "imu/playback",
+    "gnss/playback",
+    "health/sources",
+    "telemetry/persistent-logs",
+    "logging/telemetry",
+    "camera/software-jpeg"
   ],
   "groups": [
     {
       "id": "capabilities",
       "title": "Capability APIs",
       "packages": [
-        {"package": "led", "crate": "led", "path": "hal/led", "summary": "Synchronous LED controls, supported indices, and configured acquisition."},
-        {"package": "time", "crate": "time", "path": "hal/time", "summary": "Exclusive system wall-clock mutation and gradual correction."},
+        {"package": "audio", "crate": "audio", "path": "hal/audio", "summary": "Named microphone access, exclusive PCM capture, latest-block streaming, and retained native cleanup."},
+        {"package": "battery", "crate": "battery", "path": "hal/battery", "summary": "Battery charge and power source snapshots."},
+        {"package": "ble", "crate": "ble", "path": "hal/ble", "summary": "BLE commands, GATT operations, events, and lifecycle control."},
+        {"package": "boot", "crate": "boot", "path": "hal/boot", "summary": "Reset diagnostics, image staging, trial requests, confirmation, and reboot control."},
+        {"package": "button", "crate": "button", "path": "hal/button", "summary": "Named momentary-button state, event-driven acquisition, and joined shutdown."},
+        {"package": "camera", "crate": "camera", "path": "hal/camera", "summary": "Named camera acquisition, bounded frame history, and explicit file replay."},
+        {"package": "cellular", "crate": "cellular", "path": "hal/cellular", "summary": "Exclusive IPv4 cellular sessions, route generations, and link recovery."},
+        {"package": "console", "crate": "console", "path": "hal/console", "summary": "An exclusively owned commissioning byte stream."},
+        {"package": "detector", "crate": "detector", "path": "hal/detector", "summary": "Detection inputs, results, capabilities, and configured execution budgets."},
+        {"package": "display", "crate": "display", "path": "hal/display", "summary": "Exclusive display ownership and synchronous RGB565 rectangle output."},
         {"package": "execution", "crate": "execution", "path": "hal/execution", "summary": "Calling-thread scheduling, memory placement and resource observations."},
+        {"package": "flash", "crate": "flash", "path": "hal/flash", "summary": "Exclusive raw NOR partition access, geometry, and aligned program and erase operations."},
+        {"package": "gnss", "crate": "gnss", "path": "hal/gnss", "summary": "GNSS devices, fixes, events, and acquisition sessions."},
+        {"package": "imu", "crate": "imu", "path": "hal/imu", "summary": "IMU device configuration, samples, and acquisition sessions."},
+        {"package": "led", "crate": "led", "path": "hal/led", "summary": "Synchronous LED controls, supported indices, and configured acquisition."},
+        {"package": "ppg", "crate": "ppg", "path": "hal/ppg", "summary": "Optical pulse samples, acquisition deadlines, and retained capture faults."},
+        {"package": "pulse", "crate": "pulse", "path": "hal/pulse", "summary": "Configured PWM output with bounded task-context GPIO observations and joined acquisition shutdown."},
+        {"package": "rtc", "crate": "rtc", "path": "hal/rtc", "summary": "Hardware real-time clock read and set operations."},
+        {"package": "settings", "crate": "settings", "path": "hal/settings", "summary": "Settings storage for small persistent records, such as Wi-Fi settings and device enrollment."},
         {"package": "storage", "crate": "storage", "path": "hal/storage", "summary": "Mounted filesystem capacity through native operating-system queries."},
         {"package": "syslog", "crate": "syslog", "path": "hal/syslog", "summary": "Bounded native diagnostic publication and exclusive system-log reading."},
+        {"package": "temperature", "crate": "temperature", "path": "hal/temperature", "summary": "Cooperative temperature conversion and shared device-clock timestamps."},
+        {"package": "time", "crate": "time", "path": "hal/time", "summary": "Exclusive system wall-clock mutation and gradual correction."},
         {"package": "timer", "crate": "timer", "path": "hal/timer", "summary": "One-shot and periodic task-context callbacks with joined cancellation."},
-        {"package": "pulse", "crate": "pulse", "path": "hal/pulse", "summary": "Configured PWM output with bounded task-context GPIO observations and joined acquisition shutdown."},
-        {"package": "console", "crate": "console", "path": "hal/console", "summary": "An exclusively owned commissioning byte stream."},
-        {"package": "wifi", "crate": "wifi", "path": "hal/wifi", "summary": "Wi-Fi commands, link events, station lifecycle, and reconnection."},
-        {"package": "ble", "crate": "ble", "path": "hal/ble", "summary": "BLE commands, GATT operations, events, and lifecycle control."},
-        {"package": "camera", "crate": "camera", "path": "hal/camera", "summary": "Named camera acquisition, bounded frame history, and explicit file replay."},
-        {"package": "audio", "crate": "audio", "path": "hal/audio", "summary": "Named microphone access, exclusive PCM capture, latest-block streaming, and retained native cleanup."},
-        {"package": "detector", "crate": "detector", "path": "hal/detector", "summary": "Detection inputs, results, capabilities, and configured execution budgets."},
-        {"package": "imu", "crate": "imu", "path": "hal/imu", "summary": "IMU device configuration, samples, and acquisition sessions."},
-        {"package": "gnss", "crate": "gnss", "path": "hal/gnss", "summary": "GNSS devices, fixes, events, and acquisition sessions."},
-        {"package": "battery", "crate": "battery", "path": "hal/battery", "summary": "Battery charge and power source snapshots."},
-        {"package": "settings", "crate": "settings", "path": "hal/settings", "summary": "Settings storage for small persistent records, such as Wi-Fi settings and device enrollment."},
-        {"package": "boot", "crate": "boot", "path": "hal/boot", "summary": "Reset diagnostics, image staging, trial requests, confirmation, and reboot control."},
+        {"package": "touch", "crate": "touch", "path": "hal/touch", "summary": "Named touchscreen access, exclusive event acquisition, and joined shutdown."},
         {"package": "watchdog", "crate": "watchdog", "path": "hal/watchdog", "summary": "Inherited watchdog cancellation and explicit runtime watchdog control."},
-        {"package": "display", "crate": "display", "path": "hal/display", "summary": "Exclusive display ownership and synchronous RGB565 rectangle output."},
-        {"package": "button", "crate": "button", "path": "hal/button", "summary": "Named momentary-button state, event-driven acquisition, and joined shutdown."},
-        {"package": "touch", "crate": "touch", "path": "hal/touch", "summary": "Named touchscreen access, exclusive event acquisition, and joined shutdown."}
+        {"package": "wifi", "crate": "wifi", "path": "hal/wifi", "summary": "Wi-Fi commands, link events, station lifecycle, and reconnection."}
       ]
     },
     {
       "id": "services",
       "title": "Reusable services",
       "packages": [
-        {"package": "media-stream", "crate": "media_stream", "path": "service/media-stream", "summary": "Bounded multipart media streaming, HTTP sessions, and the versioned A/V contract."},
-        {"package": "person-detection", "crate": "person_detection", "path": "service/person-detection", "summary": "Bounded person inference sessions, presence policy, and versioned detection metadata."},
-        {"package": "navigation", "crate": "navigation", "path": "service/navigation", "summary": "Navigation observations, sensor fusion, estimation and optional bounded telemetry."},
+        {"package": "connectivity", "crate": "connectivity", "path": "service/connectivity", "summary": "Caller-owned IP routes, authenticated BLE sessions, and route admission."},
         {"package": "health", "crate": "health", "path": "service/health", "summary": "Experimental wearable activity and pulse processing with timestamped observations and freshness."},
-        {"package": "telemetry", "crate": "telemetry", "path": "service/telemetry", "summary": "Bounded typed publication, Protobuf and system-log streams, report cadence and optional TLS delivery."},
-        {"package": "ui", "crate": "ui", "path": "service/ui", "summary": "Synchronous strip rendering, bitmap text, gestures and bounded chart history."},
+        {"package": "logging", "crate": "logging", "path": "service/logging", "summary": "Diagnostic routing, bounded log archiving and native system-log access."},
         {"package": "media-recording", "crate": "media_recording", "path": "service/media-recording", "summary": "Bounded frame recording, synchronous append and rollback, and queued file publication."},
-        {"package": "logging", "crate": "logging", "path": "service/logging", "summary": "Diagnostic routing, bounded log archiving and native system-log access."}
+        {"package": "media-stream", "crate": "media_stream", "path": "service/media-stream", "summary": "Bounded multipart media streaming, HTTP sessions, and the versioned A/V contract."},
+        {"package": "navigation", "crate": "navigation", "path": "service/navigation", "summary": "Navigation observations, sensor fusion, estimation and optional bounded telemetry."},
+        {"package": "person-detection", "crate": "person_detection", "path": "service/person-detection", "summary": "Bounded person inference sessions, presence policy, and versioned detection metadata."},
+        {"package": "recording", "crate": "recording", "path": "service/recording", "summary": "Bounded record history on a dedicated raw flash partition, with recovery and retention."},
+        {"package": "telemetry", "crate": "telemetry", "path": "service/telemetry", "summary": "Bounded typed publication, Protobuf and system-log streams, report cadence and optional TLS delivery."},
+        {"package": "ui", "crate": "ui", "path": "service/ui", "summary": "Synchronous strip rendering, bitmap text, gestures and bounded chart history."}
       ]
     },
     {
       "id": "contracts",
       "title": "Shared libraries and contracts",
       "packages": [
-        {"package": "messaging", "crate": "messaging", "path": "shared/messaging", "summary": "Typed delivery results and bounded task-context channels."},
+        {"package": "acquisition", "crate": "acquisition", "path": "shared/acquisition", "summary": "Worker lifetime, cancellation, capture timestamps, and readiness primitives."},
+        {"package": "delay", "crate": "delay", "path": "shared/delay", "summary": "Blocking embedded-hal hardware timing."},
         {"package": "enrollment", "crate": "enrollment", "path": "shared/enrollment", "summary": "Bounded commissioning, discovery and enrollment records."},
         {"package": "firmware-update", "crate": "firmware_update", "path": "shared/firmware-update", "summary": "Bounded firmware upload over an authenticated byte stream."},
+        {"package": "lock-order", "crate": "lock_order", "path": "shared/lock-order", "summary": "Compile-time ordering of Rust mutex acquisition."},
         {"package": "maps", "crate": "maps", "path": "shared/map", "summary": "Bounded tile decoding, map projection, viewport selection and tile ownership."},
-        {"package": "text", "crate": "text", "path": "shared/text", "summary": "Allocation-free, fixed-capacity UTF-8 formatting for frames and labels."},
+        {"package": "messaging", "crate": "messaging", "path": "shared/messaging", "summary": "Typed delivery results and bounded task-context channels."},
+        {"package": "peripheral", "crate": "peripheral", "path": "driver/peripheral", "summary": "Synchronous sensor and battery contracts shared by chip drivers and consumers."},
         {"package": "radio-types", "crate": "radio_types", "path": "shared/radio-types", "summary": "Supporting radio request identities and bounded payload types."},
-        {"package": "peripheral", "crate": "peripheral", "path": "driver/peripheral", "summary": "Synchronous IMU, GNSS and battery contracts shared by chip drivers and consumers."},
-        {"package": "tls", "crate": "tls", "path": "shared/tls", "summary": "Device TLS identity, certificates, time leases, and connection ownership."},
-        {"package": "ssh", "crate": "ssh", "path": "shared/ssh", "summary": "Selected native SSH maintenance access."}
+        {"package": "simulation", "crate": "simulation", "path": "shared/simulation", "summary": "Coordinated, manually advanced sensor simulation."},
+        {"package": "ssh", "crate": "ssh", "path": "shared/ssh", "summary": "Selected native SSH maintenance access."},
+        {"package": "text", "crate": "text", "path": "shared/text", "summary": "Allocation-free, fixed-capacity UTF-8 formatting for frames and labels."},
+        {"package": "tls", "crate": "tls", "path": "shared/tls", "summary": "Device TLS identity, certificates, time leases, and connection ownership."}
       ]
     },
     {
       "id": "devices",
       "title": "Device selection",
       "packages": [
-        {"package": "device", "crate": "device", "path": "platform/device", "summary": "Named IMU, GNSS, battery, LED, display, touch, button, audio and camera accessors selected by product configuration."}
+        {"package": "device", "crate": "device", "path": "platform/device", "summary": "Named hardware capability accessors selected by the product profile."}
       ]
     },
     {
       "id": "drivers",
       "title": "Chip protocols",
       "packages": [
+        {"package": "axp2101", "crate": "axp2101", "path": "driver/axp2101", "summary": "Battery gauge measurements over I²C."},
         {"package": "bmi270", "crate": "bmi270", "path": "driver/bmi270", "summary": "BMI270 configuration and FIFO access over injected Rust bus traits."},
+        {"package": "dynamixel", "crate": "dynamixel", "path": "driver/dynamixel", "summary": "Bounded Dynamixel Protocol 2 servo transactions over a byte stream."},
+        {"package": "feetech", "crate": "feetech", "path": "driver/feetech", "summary": "Feetech FT-SCS synchronous reads and HD-1910 position commands."},
+        {"package": "ili9342c", "crate": "ili9342c", "path": "driver/ili9342c", "summary": "ILI9342C LCD commands and RGB565 data encoding."},
         {"package": "lsm6dso", "crate": "lsm6dso", "path": "driver/lsm6dso", "summary": "LSM6DSO configuration and tagged FIFO decoding over injected bus traits."},
+        {"package": "max30208", "crate": "max30208", "path": "driver/max30208", "summary": "MAX30208 temperature conversion and FIFO access."},
+        {"package": "max86141", "crate": "max86141", "path": "driver/max86141", "summary": "MAX86141 optical acquisition and tagged FIFO access."},
+        {"package": "npm1300", "crate": "npm1300", "path": "driver/npm1300", "summary": "nPM1300 power input and charger observations."},
+        {"package": "py260", "crate": "py260", "path": "driver/py260", "summary": "PY260 camera sensor register control."},
+        {"package": "sim7080", "crate": "sim7080", "path": "driver/sim7080", "summary": "SIM7080G cellular modem AT commands and APN validation."},
         {"package": "ubx", "crate": "ubx", "path": "driver/ubx", "summary": "UBX receiver configuration and NAV-PVT parsing over an injected byte stream."}
+      ]
+    },
+    {
+      "id": "resources",
+      "title": "Hardware resource adapters",
+      "packages": [
+        {"package": "adc", "crate": "adc", "path": "driver/adc", "summary": "ADC sample types and NuttX character-device access."},
+        {"package": "gpio", "crate": "gpio", "path": "driver/gpio", "summary": "Digital pins and interrupt registration through NuttX."},
+        {"package": "i2c", "crate": "i2c", "path": "driver/i2c", "summary": "NuttX I²C configuration and embedded-hal transactions."},
+        {"package": "pwm", "crate": "pwm", "path": "driver/pwm", "summary": "NuttX single-channel PWM control."},
+        {"package": "spi", "crate": "spi", "path": "driver/spi", "summary": "NuttX SPI configuration and embedded-hal device transactions."}
       ]
     }
   ]

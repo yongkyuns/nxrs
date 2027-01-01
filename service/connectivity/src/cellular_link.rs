@@ -1,6 +1,7 @@
 use crate::{Error, LinkState, Route, Session, Status};
 use std::num::NonZeroU32;
 
+/// Open the selected cellular link with the APN and optional ingress wake notifications.
 pub fn open(
     apn: &str,
     ingress: bool,

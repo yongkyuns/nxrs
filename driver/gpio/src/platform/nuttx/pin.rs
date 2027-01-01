@@ -10,6 +10,7 @@ use std::{
 pub struct Input(File);
 
 impl Input {
+    /// Open a registered input endpoint and verify its configured pin direction.
     pub fn open(path: &str) -> Result<Self, Error> {
         let file = File::open(path).map_err(|_| Error::Io)?;
         ffi::check_pin(file.as_raw_fd(), false).map_err(|_| Error::Unsupported)?;
@@ -47,6 +48,7 @@ impl InputPin for Input {
 pub struct Output(File);
 
 impl Output {
+    /// Open a registered output endpoint and verify its configured pin direction.
     pub fn open(path: &str) -> Result<Self, Error> {
         let file = OpenOptions::new()
             .write(true)

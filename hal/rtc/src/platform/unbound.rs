@@ -1,6 +1,8 @@
 use crate::{Clock, Error};
 use std::time::SystemTime;
 
+/// Open the configured hardware real-time clock.
+/// Returns `Unsupported` when the profile does not configure this capability.
 pub fn open() -> Result<impl Clock, Error> {
     struct Unavailable;
 

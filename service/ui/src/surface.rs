@@ -25,14 +25,17 @@ impl<D: Display> Surface<D> {
         })
     }
 
+    /// Return the logical display dimensions.
     pub fn size(&self) -> Size {
         self.size
     }
 
+    /// Return the number of rows in the reusable drawing strip.
     pub fn strip_height(&self) -> u16 {
         self.strip_height
     }
 
+    /// Borrow the underlying display without releasing its ownership.
     pub fn display(&self) -> &D {
         &self.display
     }
@@ -42,6 +45,7 @@ impl<D: Display> Surface<D> {
         &mut self.display
     }
 
+    /// Consume the surface and return its owned display.
     pub fn into_display(self) -> D {
         self.display
     }

@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 /// admission, retention, encoding and delivery belong to the sink's owner.
 /// `source_failed` must retain a terminal fault independently of queue space.
 pub trait Sink<T> {
+    /// Offer a typed record to the selected logging owner.
     fn record(&mut self, value: T);
+    /// Notify the sink that the record source has failed.
     fn source_failed(&mut self);
 }
 
@@ -45,7 +47,9 @@ impl<T> Sink<T> for Disabled {
 /// Capability-defined bounded encoding. The producer passes a typed value;
 /// only the delivery owner invokes the encoder after frame admission.
 pub trait ProtoLog {
+    /// Stable schema name used to identify the encoded typed record.
     const SCHEMA: &'static str;
+    /// Encode the record into caller-owned storage and return the written byte count.
     fn encode(&self, output: &mut [u8]) -> io::Result<usize>;
 }
 
@@ -64,6 +68,7 @@ pub mod archive_wire;
 const MAGIC: &[u8; 4] = b"NXL1";
 const HEADER: usize = 16;
 const MAX_SCHEMA: usize = 63;
+/// Maximum native syslog bytes per multiplexed log chunk.
 pub const SYSLOG_CHUNK_BYTES: usize = 96;
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -71,7 +76,9 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 /// fragments. The latter have unknown native overwrite loss.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
+    /// Typed Protobuf log record.
     Protobuf,
+    /// Native syslog byte-stream fragment.
     Syslog,
 }
 
@@ -91,6 +98,7 @@ fn valid_schema(schema: &[u8]) -> bool {
 }
 
 impl<const N: usize> Frame<N> {
+    /// Validate and copy an encoded log frame into bounded storage.
     pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
         decode(bytes)?;
         let mut frame = Self {
@@ -171,6 +179,7 @@ impl<const N: usize> Default for Stream<N> {
 }
 
 impl<const N: usize> Stream<N> {
+    /// Create a log stream using the supplied initial sequence.
     pub fn starting_at(sequence: u64) -> Self {
         Self {
             publication: Publisher::default(),
@@ -178,6 +187,7 @@ impl<const N: usize> Stream<N> {
         }
     }
 
+    /// Whether an immutable encoded frame remains pending on the transport.
     pub fn in_flight(&self) -> bool {
         self.publication.in_flight()
     }
@@ -199,6 +209,7 @@ impl<const N: usize> Stream<N> {
         Ok(())
     }
 
+    /// Admit a typed Protobuf record for bounded log-frame delivery.
     pub fn offer_proto(
         &mut self,
         now: Instant,
@@ -269,9 +280,13 @@ impl<const N: usize> Stream<N> {
 /// Borrowed complete record delivered to a gateway or local archive reader.
 #[derive(Debug, Eq, PartialEq)]
 pub struct Record<'a> {
+    /// Wire record kind identifying its encoding.
     pub kind: Kind,
+    /// Log-stream sequence number.
     pub sequence: u64,
+    /// Producer schema name, when the record is typed.
     pub schema: &'a str,
+    /// Borrowed record payload bytes.
     pub payload: &'a [u8],
 }
 
@@ -289,6 +304,7 @@ fn frame_length(header: &[u8]) -> io::Result<usize> {
     Ok(HEADER + schema + payload)
 }
 
+/// Validate a complete multiplexed log frame and borrow its fields.
 pub fn decode(bytes: &[u8]) -> io::Result<Record<'_>> {
     let length = frame_length(bytes)?;
     if bytes.len() != length {
@@ -347,6 +363,7 @@ pub struct SystemLogs<R> {
 }
 
 impl<R: Read> SystemLogs<R> {
+    /// Create a rate-limited system-log source with optional native reader.
     pub fn new(source: Option<R>, now: Instant, interval: Duration) -> io::Result<Self> {
         if interval.is_zero() || now.checked_add(interval).is_none() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -359,6 +376,7 @@ impl<R: Read> SystemLogs<R> {
         })
     }
 
+    /// Return the next scheduled source-read attempt, if configured.
     pub fn next_attempt(&self) -> Option<Instant> {
         self.source.as_ref().map(|_| self.next)
     }

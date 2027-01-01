@@ -5,43 +5,66 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Link type used for IP route selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
+    /// Explicitly disable IP connectivity.
     Offline,
+    /// Use the operating system's existing route configuration.
     System,
+    /// Managed Wi-Fi route.
     Wifi,
+    /// Managed cellular route.
     Cellular,
 }
 
+/// Credentials for a managed Wi-Fi association.
 #[derive(Clone, Copy)]
 pub enum WifiAuth<'a> {
+    /// Open-network association.
     Open,
+    /// WPA2 Personal passphrase bytes supplied by the caller.
     Wpa2Personal(&'a [u8]),
 }
 
+/// Requested connection mode and application-supplied network settings.
 #[derive(Clone, Copy)]
 pub enum Config<'a> {
+    /// Create a connection owner with no active IP route.
     Offline,
     /// Use the OS's existing IP configuration. Socket failures remain the
     /// responsibility of the protocol using it.
     System,
+    /// Manage association to a specified wireless network.
     Wifi {
+        /// SSID bytes identifying the desired network.
         ssid: &'a [u8],
+        /// Authentication information for the selected network.
         auth: WifiAuth<'a>,
     },
+    /// Maintain both Wi-Fi and cellular route candidates.
     WifiCellular {
+        /// SSID bytes identifying the desired network.
         ssid: &'a [u8],
+        /// Authentication information for the selected network.
         auth: WifiAuth<'a>,
+        /// Cellular access point name used to establish the data link.
         apn: &'a str,
+        /// Whether to wake for cellular incoming packet progress.
         ingress: bool,
     },
+    /// Manage a cellular connection.
     Cellular {
+        /// Cellular access point name used to establish the data link.
         apn: &'a str,
+        /// Whether to wake for cellular incoming packet progress.
         ingress: bool,
     },
 }
 
 impl Config<'_> {
+    /// Return the route selected by this configuration, preferring Wi-Fi for dual-link
+    /// settings.
     pub fn route(self) -> Route {
         match self {
             Self::Offline => Route::Offline,
@@ -52,19 +75,32 @@ impl Config<'_> {
     }
 }
 
+/// Retained lifecycle status of a connection route.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
+    /// Network association or negotiation is in progress.
     Connecting,
-    Online { address: Option<Ipv4Addr> },
+    /// The route is ready for IP traffic subject to route admission.
+    Online {
+        /// Reported IPv4 address, or `None` for an OS-managed route.
+        address: Option<Ipv4Addr>,
+    },
+    /// The link is down and the provider is attempting recovery.
     Retrying(Error),
+    /// The connection session has stopped.
     Stopped,
+    /// Terminal provider failure.
     Failed(Error),
 }
 
+/// Observed route, interface identity, lifecycle and route generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkState {
+    /// Network bearer corresponding to the observation.
     pub route: Route,
+    /// Native network interface number, when available.
     pub interface_index: Option<NonZeroU32>,
+    /// Current route lifecycle status.
     pub status: Status,
     /// Changes on loss or replacement of an owned, usable IP route.
     pub generation: u64,
@@ -81,8 +117,11 @@ pub(crate) fn session_id() -> Result<NonZeroU32, Error> {
 /// unknown cost; Wi-Fi cost is also unknown. Cellular is treated as metered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoutePolicy {
+    /// Permit only Wi-Fi routes.
     WifiOnly,
+    /// Permit Wi-Fi and the operating system's existing route configuration.
     WifiOrSystem,
+    /// Permit all explicitly configured usable routes, including metered cellular.
     AnyConfigured,
 }
 
@@ -110,12 +149,15 @@ pub struct AdmittedRoute {
 }
 
 impl AdmittedRoute {
+    /// Return the admitted route type.
     pub fn route(self) -> Route {
         self.route
     }
+    /// Return the IPv4 address reported during admission.
     pub fn address(self) -> Option<Ipv4Addr> {
         self.address
     }
+    /// Return the native interface index for a managed route, if available.
     pub fn interface_index(self) -> Option<NonZeroU32> {
         self.interface_index
     }
@@ -127,10 +169,12 @@ impl AdmittedRoute {
 pub struct Routes([Option<LinkState>; 2]);
 
 impl Routes {
+    /// Iterate over configured route snapshots in preference order.
     pub fn states(&self) -> impl Iterator<Item = LinkState> + '_ {
         self.0.iter().flatten().copied()
     }
 
+    /// Select the first permitted route with usable interface identity and retained readiness.
     pub fn admit(&self, policy: RoutePolicy) -> Option<AdmittedRoute> {
         let state = self
             .states()
@@ -150,6 +194,7 @@ impl Routes {
 }
 
 impl LinkState {
+    /// Whether the route reports online status.
     pub fn ready(self) -> bool {
         matches!(self.status, Status::Online { .. })
     }
@@ -163,6 +208,7 @@ impl LinkState {
                 _ => self.interface_index.is_some(),
             }
     }
+    /// Return the address reported by the online route, if available.
     pub fn address(self) -> Option<Ipv4Addr> {
         match self.status {
             Status::Online { address } => address,
@@ -171,7 +217,9 @@ impl LinkState {
     }
 }
 
+/// Caller-owned IP connectivity lifecycle and route admission interface.
 pub trait Session {
+    /// Read the currently preferred link state.
     fn state(&self) -> LinkState;
 
     /// A bounded snapshot, in deterministic preference order (Wi-Fi before
@@ -189,14 +237,19 @@ pub trait Session {
     fn poll(&mut self, _now: Instant) -> Result<(), Error> {
         Ok(())
     }
+    /// Return the next required service deadline, if one exists.
     fn next_service(&self) -> Option<Instant> {
         None
     }
+    /// Consume a coalesced incoming-packet progress hint where supported.
     fn take_ingress(&self) -> bool {
         false
     }
+    /// Request stop and retire the connection owner.
     fn stop(&mut self) -> Result<(), Error>;
 
+    /// Poll until a configured route is ready, terminal, or the timeout expires using the
+    /// caller's wait function.
     fn wait_ready(
         &mut self,
         timeout: Duration,
@@ -370,9 +423,25 @@ pub fn open_cellular(
     Err::<Unavailable, _>(Error::unsupported(Route::Cellular))
 }
 
-/// Open the requested route. A failed managed connection never switches to
-/// an external route implicitly. Supply a nonblocking task-context wake
-/// callback for the chosen owner. Neither system nor offline needs a wake.
+/// Open the requested route with a nonblocking task-context wake callback.
+/// Managed connections require a configured provider. System and offline
+/// sessions require no wake callback.
+///
+/// # Examples
+///
+/// Use the operating system's existing network configuration:
+///
+/// ```
+/// use connectivity::{Config, Route, RoutePolicy, Session};
+///
+/// let mut link = connectivity::open(Config::System, || {}).unwrap();
+/// let route = link.admit(RoutePolicy::WifiOrSystem).unwrap();
+/// assert_eq!(route.route(), Route::System);
+/// link.stop().unwrap();
+/// ```
+///
+/// Admission indicates link readiness and policy permission. The caller
+/// still needs to establish a socket connection and authenticate its peer.
 pub fn open(
     config: Config<'_>,
     wake: impl Fn() + Clone + Send + Sync + 'static,

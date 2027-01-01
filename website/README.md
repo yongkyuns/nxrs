@@ -34,11 +34,11 @@ python -m http.server 8000 --directory target/website-root
 
 Open `http://localhost:8000/`. Use the equivalent activation command for your shell on Windows.
 
-The Rust API builder runs locked Cargo documentation generation for the curated libraries and selected software features. It uses the pinned host toolchain with capability bindings unselected. Its receipt records source inputs, configuration, and generated files; it retains a separate Cargo compilation cache while refreshing the documentation output.
+The Rust API builder rejects missing public item comments and broken intra-document links. It runs locked Cargo documentation generation for the curated libraries and selected software features. It uses the pinned host toolchain with capability bindings unselected. Its receipt records source inputs, configuration, and generated files; it retains a separate Cargo compilation cache while refreshing the documentation output.
 
 The site renderer consumes the validated Rust API artifact and the separately compiled wearable browser fixture. The fixture is built from the current smartwatch and voice wearable sources. It does not run Rust builds, fetch remote assets, mutate source files, or deploy. Both builders only clean output directories marked as their own builds. In-repository output stays under `target/`.
 
-The renderer adds return navigation to rustdoc pages. It omits an optional asynchronous trait-implementation request only when that trait's script is absent from the complete artifact, and records each omission in `build-report.json`. Existing implementation lists and all other resource requests remain intact and are checked.
+The renderer adds NXRS navigation and uses the shared site colors, typography, and theme preference on Rustdoc pages. Rustdoc retains its own item navigation, settings, symbol search and source links. It omits an optional asynchronous trait-implementation request only when that trait's script is absent from the complete artifact, and records each omission in `build-report.json`. Existing implementation lists and all other resource requests remain intact and are checked.
 
 Regenerate the API artifact after changing its Rust inputs, catalog, or builder. A missing, changed, or stale artifact must be corrected before the full site is rendered. The same artifact can be used for both `/nxrs/` and `/` builds.
 
@@ -47,8 +47,10 @@ Regenerate the API artifact after changing its Rust inputs, catalog, or builder.
 ```sh
 python website/build_api.py --out target/rust-api
 python -m unittest discover -s website/tests -p 'test_*.py' -v
+cargo test --locked -p led -p connectivity -p device --features device/led --doc
 node --check website/static/site.js
 node --check website/static/theme.js
+node --check website/static/rust-api-theme.js
 cargo build --locked -p nxrs-wearable-browser --target wasm32-unknown-unknown --release
 python website/build.py --api-docs target/rust-api --base-path /nxrs/ --out target/website
 python website/check.py target/website --base-path /nxrs/
@@ -99,7 +101,7 @@ Use a single theme-aware SVG image per figure. A `<picture>` is only needed for 
 
 Use relative Markdown links between guide and reference sources. The build rewrites links to published pages; links to source code and directories point to the build's repository revision. Keep code and documentation synchronized through the excerpt tests.
 
-Link to `api.md` when directing readers to the Rust API catalog. Maintain its package names, Rust library names, descriptions, and feature selection in `api.json`; the builder checks the catalog against the Cargo manifests. The generated item pages and rustdoc search belong to the artifact, and should not be edited or committed as website source. Website search indexes the library catalog, while rustdoc supplies symbol search.
+Link to `api.md` when directing readers to the Rust API catalog. Maintain its package names, Rust library names, descriptions, and feature selection in `api.json`; the builder checks the catalog against the Cargo manifests. The generated item pages and rustdoc search belong to the artifact, and should not be edited or committed as website source. Website search indexes the library catalog, while Rustdoc supplies symbol search. Write public item contracts directly in Rust source following the [editorial guidance](EDITORIAL.md#public-rust-api-reference).
 
 Add a guide to `site.json` and exactly one section. Add curated repository pages to `reference_groups` and describe them in `reference_descriptions`. A group with `section` appears under that reader purpose in the sidebar; the default is Reference. Register a reference owned outside `docs/` in `reference_sources`, using its repository path as the key and its path under `reference/` as the value. Ensure the Website workflow watches the source. Remaining references appear under Additional engineering notes. Mark historical groups with `"archive": true` to collapse their lists and limit search to their titles and descriptions. Keep current explanations at established routes, and preserve original reports under `docs/history/` or in a linked exact Git revision. Preserve old URL fragments when a heading is renamed.
 

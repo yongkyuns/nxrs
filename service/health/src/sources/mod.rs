@@ -12,34 +12,47 @@ use std::time::Instant;
 
 /// Latest independently fresh observations. Missing or invalid fields are absent.
 pub struct Readings {
+    /// Latest observed step count, when available.
     pub steps: Option<u32>,
+    /// Latest available pulse estimate in beats per minute.
     pub pulse_bpm: Option<u16>,
+    /// Latest available local temperature in degrees Celsius.
     pub skin_temperature_c: Option<f32>,
+    /// Next sensor progress deadline for the owning task.
     pub next_deadline: Option<Instant>,
 }
 
 /// A failed optical open or terminal acquisition result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpticalFault {
+    /// Opening the optical sensor failed.
     Open(ppg::DeviceError),
+    /// Optical capture or retirement ended with a retained fault.
     Capture(ppg::Fault),
 }
 
 /// Retained device faults. An optional unbound source is absent without a fault.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Faults {
+    /// Retained motion acquisition fault, if any.
     pub imu: Option<imu::DeviceError>,
+    /// Optical initialization or capture fault, if any.
     pub optical: Option<OpticalFault>,
+    /// Temperature acquisition fault, if any.
     pub temperature: Option<temperature::DeviceError>,
+    /// Temperature retirement fault, if any.
     pub temperature_retirement: Option<temperature::DeviceError>,
 }
 
 /// The caller retains its owner and wait point until all sensors retire.
 pub enum Retirement {
+    /// Retirement is waiting until the supplied monotonic instant.
     Pending(Instant),
+    /// Retirement completed and returned the retained sensor faults.
     Complete(Faults),
 }
 
+/// Owns the configured sensor lifetimes and supplies timestamped wellness inputs to the caller.
 pub struct Sources<P, T> {
     activity: Activity,
     optical: optical::Optical<P>,

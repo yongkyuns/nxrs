@@ -45,6 +45,7 @@ pub struct Instance<S, B> {
     state: AtomicU8,
 }
 impl<S, B> Instance<S, B> {
+    /// Construct the canonical temperature device for the validated catalogue binding.
     pub const fn new(binding: B, open_sensor: fn(B) -> Result<S, DeviceError>) -> Self {
         Self {
             binding,

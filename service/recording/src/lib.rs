@@ -1,4 +1,14 @@
-//! Synchronous append and resume of bounded, opaque record batches on raw NOR.
+//! Record bounded batches on a dedicated raw NOR flash partition.
+//!
+//! [`History::open`] recovers the record range by scanning the partition.
+//! [`History::commit`] appends an opaque payload with source metadata and
+//! [`History::read`] retrieves a validated record by cursor. Choose a
+//! [`Retention`] policy to preserve records or recycle old sectors.
+//!
+//! The caller supplies scratch and output buffers and owns the storage
+//! execution context. The service creates no worker or queue. Recovery,
+//! reads, writes, and erases can block on the partition. Use a distinct
+//! nonzero history ID after explicitly formatting storage.
 #![forbid(unsafe_code)]
 
 mod format;
@@ -9,21 +19,30 @@ use format::{Footer, Header, FOOTER_BYTES, HEADER_BYTES};
 /// Loss immediately before the first sample of a batch, in source units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gap {
+    /// The source reports continuity with no missing sample units before the batch.
     None,
+    /// Exact number of missing source sample units before the batch.
     Known(u32),
+    /// Continuity was lost and the missing extent is unknown.
     Unknown,
 }
 
 /// Source metadata; the product defines the payload format and sample units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordMeta {
+    /// Product-defined nonzero stream identifier.
     pub stream_id: u64,
+    /// Source sequence of the first sample in this batch.
     pub first_sample: u64,
+    /// Nonzero number of source sample units in the batch.
     pub sample_count: u32,
+    /// Continuity gap immediately before the first sample.
     pub missing_before: Gap,
     /// Monotonic observation time, in microseconds, on the source clock.
     pub timestamp_us: u64,
+    /// Product-defined payload format identifier.
     pub payload_format: u16,
+    /// Version of the selected payload format.
     pub payload_version: u16,
 }
 
@@ -48,13 +67,18 @@ impl RecordMeta {
 /// Use a new history ID when explicitly formatting the partition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cursor {
+    /// Nonzero identity of the formatted recording history.
     pub history_id: u64,
+    /// Monotonically increasing record identity within the history.
     pub record_id: u64,
 }
 
+/// Retained interval of recording cursors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Range {
+    /// Lowest retained record cursor, inclusive.
     pub first: Cursor,
+    /// Next record cursor, exclusive.
     pub next: Cursor,
     /// The highest ID cannot be established. Known records can still be read,
     /// but committing under this history identity is disabled.
@@ -65,50 +89,78 @@ pub struct Range {
 /// caller's output buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Record {
+    /// Cursor identifying the validated record.
     pub cursor: Cursor,
+    /// Original source metadata stored with the payload.
     pub meta: RecordMeta,
+    /// Number of valid payload bytes copied into caller output.
     pub len: usize,
 }
 
 /// Policy for recycling whole erase sectors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Retention {
+    /// Stop recording when all available sectors contain retained records.
     Preserve,
+    /// Recycle oldest erase sectors to make room for new records.
     OverwriteOldest,
 }
 
+/// Storage mutation stage associated with an interrupted record commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WritePhase {
+    /// Erase the destination sector.
     Erase,
+    /// Write the record header and payload.
     Data,
+    /// Program the final commit marker.
     Commit,
 }
 
+/// Validation, retention, recovery, or underlying partition error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// Partition geometry cannot support the record layout.
     InvalidGeometry,
+    /// Record metadata or payload violates the format contract.
     InvalidRecord,
+    /// The requested cursor is invalid.
     InvalidCursor,
+    /// The cursor or stored record belongs to another history identity.
     WrongHistory,
+    /// The payload exceeds the usable per-record capacity.
     PayloadTooLarge,
+    /// The caller's scratch buffer cannot hold one program block.
     ScratchTooSmall,
+    /// The requested read needs a larger output buffer.
     BufferTooSmall {
+        /// Required payload buffer length in bytes.
         required: usize,
     },
+    /// Preserve policy has exhausted available record slots.
     Full,
+    /// The record identifier space is exhausted.
     IdExhausted,
+    /// The record has expired from the retained range.
     Expired,
+    /// The cursor has not yet been committed.
     NotCommitted,
     /// No complete commit marker exists for an ID in the retained window.
     Incomplete,
+    /// Record identity or payload validation failed.
     Corrupt,
+    /// An interrupted or corrupt history prevents unique identity recovery.
     AmbiguousIdentity,
+    /// Underlying raw flash operation failed.
     Flash(flash::Error),
     /// A mutation may have partially succeeded. Reopen before further work.
     WriteFailed {
+        /// Record write stage that may have partially succeeded.
         phase: WritePhase,
+        /// Native flash error reported during the mutation.
         cause: flash::Error,
     },
+    /// The current owner must reopen and recover history before further work.
     NeedsReopen,
 }
 
@@ -239,6 +291,7 @@ impl<P: Partition> History<P> {
         Ok(history)
     }
 
+    /// Return the maximum payload length in bytes for the recovered record layout.
     pub fn max_payload_bytes(&self) -> usize {
         self.layout.max_payload
     }

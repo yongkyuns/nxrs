@@ -20,10 +20,12 @@ impl CredentialStore for Unavailable {
     }
 }
 
+/// Acquire ordinary settings storage; returns `Unsupported` when unbound.
 pub fn open() -> Result<impl Store, Error> {
     Err::<Unavailable, _>(Error::Unsupported)
 }
 
+/// Acquire credential storage; returns `Unsupported` when unbound.
 pub fn open_credentials() -> Result<impl CredentialStore, Error> {
     Err::<Unavailable, _>(Error::Unsupported)
 }

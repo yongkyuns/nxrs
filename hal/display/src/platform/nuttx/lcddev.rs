@@ -14,6 +14,7 @@ struct Screen {
     _lease: Lease,
 }
 
+/// Open the selected NuttX LCD device through its exclusive display owner.
 pub fn open() -> Result<impl Display, Error> {
     let lease = Lease::acquire()?;
     let file = OpenOptions::new()

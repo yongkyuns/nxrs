@@ -17,11 +17,13 @@ pub trait Registers {
         self.write(register, &[value])
     }
 }
+/// Register access over an owned I²C bus and the selected sensor address.
 pub struct I2cBus<B> {
     pub(super) bus: B,
     address: u8,
 }
 impl<B> I2cBus<B> {
+    /// Construct the transport and validate the address (0x6a or 0x6b).
     pub fn new(bus: B, address: u8) -> Result<Self, Error> {
         if !matches!(address, 0x6a | 0x6b) {
             return Err(Error::InvalidData);
@@ -47,8 +49,10 @@ impl<B: I2c> Registers for I2cBus<B> {
             .map_err(|_| Error::Bus)
     }
 }
+/// Register access over an owned SPI device.
 pub struct SpiBus<S>(pub(super) S);
 impl<S> SpiBus<S> {
+    /// Construct a register transport without accessing the sensor.
     pub fn new(device: S) -> Self {
         Self(device)
     }

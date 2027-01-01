@@ -20,22 +20,33 @@ const MIN_SATELLITE_INTERVAL_MS: u32 = 3_000;
 pub struct NavPvt {
     /// Receiver time of week in milliseconds.
     pub itow_ms: u32,
+    /// Unix milliseconds at the validated receiver solution epoch, when available.
     pub receiver_utc_ms: Option<i64>,
+    /// WGS84 latitude in decimal degrees.
     pub latitude_deg: f64,
+    /// WGS84 longitude in decimal degrees.
     pub longitude_deg: f64,
     /// WGS84 ellipsoid altitude, available only for a valid 3D fix.
     pub altitude_m: Option<f64>,
     /// North, east and down velocity, available only for a valid 3D fix.
     pub velocity_ned_mps: Option<[f32; 3]>,
+    /// Ground speed in metres per second.
     pub speed_mps: f32,
+    /// Receiver-estimated speed accuracy in metres per second.
     pub speed_accuracy_mps: f32,
+    /// Receiver-estimated horizontal accuracy in metres.
     pub horizontal_accuracy_m: f32,
+    /// Receiver-estimated vertical accuracy in metres.
     pub vertical_accuracy_m: f32,
+    /// Unitless position dilution of precision, when reported.
     pub position_dop: Option<f32>,
+    /// Number of satellites used in the fix.
     pub satellites_used: u8,
+    /// Most recently available satellite summary.
     pub satellites: Option<SatelliteStatus>,
     /// Present only when the speed and heading accuracy support a usable heading.
     pub heading_rad: Option<f32>,
+    /// Receiver-estimated heading accuracy in radians.
     pub heading_accuracy_rad: f32,
 }
 
@@ -68,6 +79,7 @@ pub struct Driver<R> {
 }
 
 impl<R: Read + Write> Driver<R> {
+    /// Construct a receiver driver over an owned nonblocking byte stream.
     pub fn new(io: R) -> Self {
         Self {
             io,
@@ -119,10 +131,13 @@ impl<R: Read + Write> Driver<R> {
         Ok(())
     }
 
+    /// Borrow the underlying byte stream.
     pub fn io(&self) -> &R {
         &self.io
     }
 
+    /// Mutably borrow the underlying byte stream. Coordinate direct access with the protocol
+    /// decoder.
     pub fn io_mut(&mut self) -> &mut R {
         &mut self.io
     }

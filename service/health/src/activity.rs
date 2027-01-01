@@ -1,5 +1,6 @@
 use super::{Activity, Cadence, Observation, Unavailable};
 
+/// Stateful experimental step and movement estimation from motion samples.
 #[derive(Default)]
 pub struct ActivityTracker {
     cadence: Cadence,
@@ -17,6 +18,8 @@ impl ActivityTracker {
         self.clear_segment();
     }
 
+    /// Consume one motion sample and report the current activity estimate or continuity
+    /// failure.
     pub fn sample(&mut self, sample: imu::ImuSample) -> Observation<Activity> {
         let value = self.process(sample);
         if value.is_err() {

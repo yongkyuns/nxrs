@@ -8,14 +8,22 @@
 #[cfg(any(platform = "nuttx", test))]
 extern crate std;
 
+/// Persistent settings or credential storage failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The requested device or operation is unsupported by the selected profile.
     Unsupported,
+    /// The key, input value or operation is invalid.
     InvalidInput,
+    /// The output buffer cannot hold the stored value.
     BufferTooSmall,
+    /// The store cannot admit the supplied record because its capacity is exhausted.
     Full,
+    /// The requested record access is not permitted.
     AccessDenied,
+    /// The stored record failed validation.
     Corrupt,
+    /// Native device access or cleanup failed.
     Io,
 }
 
@@ -51,6 +59,7 @@ pub enum CredentialProtection {
 /// Record operations admitted specifically for credentials. Ordinary settings
 /// cannot be used to satisfy a protected credential requirement.
 pub trait CredentialStore: Store {
+    /// Report the credential protection actually supplied by this store.
     fn protection(&self) -> CredentialProtection;
 
     /// Replace a record and verify exact readback. The caller reserves the

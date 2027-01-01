@@ -86,7 +86,7 @@ fn render(
             return Ok(Some((
                 format!("{capability}_config.rs"),
                 format!(
-                    "{sensor}pub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
+                    "{sensor}/// Default named devices selected by the native profile.\npub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
                 ),
             )));
         }
@@ -737,7 +737,7 @@ imu = []
             let default = prepare(&profile);
             apply(&default, &profile).unwrap().unwrap();
             assert_eq!(fs::read_to_string(&output).unwrap(), format!(
-                "pub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
+                "/// Default named devices selected by the native profile.\npub mod devices {{ pub use ::{capability}::construction::devices::{{{capability}, primary_{capability}}}; }}\n"
             ));
             profile.data["aliases"] =
                 serde_json::json!({(format!("{capability}_status")): capability});

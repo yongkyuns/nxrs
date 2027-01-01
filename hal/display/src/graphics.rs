@@ -5,13 +5,18 @@ use crate::{Error, Rect};
 /// A rectangle in screen coordinates. Pixels at the right and bottom edges are excluded.
 #[derive(Clone, Copy)]
 pub struct Area {
+    /// Left edge in display coordinates.
     pub x: i32,
+    /// Top edge in display coordinates.
     pub y: i32,
+    /// Area width in pixels.
     pub w: i32,
+    /// Area height in pixels.
     pub h: i32,
 }
 
 impl Area {
+    /// Test whether a display coordinate lies inside the area.
     pub fn contains(self, x: i32, y: i32) -> bool {
         (self.x..self.x.saturating_add(self.w)).contains(&x)
             && (self.y..self.y.saturating_add(self.h)).contains(&y)
@@ -25,6 +30,7 @@ pub struct Raster<'a> {
 }
 
 impl<'a> Raster<'a> {
+    /// Construct a clipped RGB565 raster over the caller's pixel buffer.
     pub fn new(rect: Rect, pixels: &'a mut [u16]) -> Result<Self, Error> {
         let (width, height) = (rect.size.width, rect.size.height);
         if width == 0 || height == 0 {
@@ -44,10 +50,12 @@ impl<'a> Raster<'a> {
         })
     }
 
+    /// Return the drawable area in display coordinates.
     pub fn area(&self) -> Area {
         self.area
     }
 
+    /// Test whether the raster intersects the supplied vertical span.
     pub fn intersects_rows(&self, y: i32, height: i32) -> bool {
         height > 0 && y.saturating_add(height) > self.area.y && y < self.area.y + self.area.h
     }
@@ -77,12 +85,14 @@ impl<'a> Raster<'a> {
             .map(move |(offset, row)| (left, top + offset as i32, &mut row[columns.clone()]))
     }
 
+    /// Fill the portion of an area intersecting this raster.
     pub fn fill(&mut self, area: Area, color: u16) {
         for (_, _, row) in self.rows_mut(area) {
             row.fill(color);
         }
     }
 
+    /// Draw a clipped line between two display coordinates.
     pub fn line(&mut self, start: (i32, i32), end: (i32, i32), color: u16) {
         let right = self.area.x + self.area.w - 1;
         let bottom = self.area.y + self.area.h - 1;

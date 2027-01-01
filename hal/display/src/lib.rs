@@ -1,37 +1,53 @@
 //! Synchronous RGB565 output to a profile-selected display.
 #![deny(unsafe_code)]
 
+/// Dimensions of a display or drawable region.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Size {
+    /// Image width in pixels.
     pub width: u16,
+    /// Image height in pixels.
     pub height: u16,
 }
 
+/// Rectangle in display coordinates.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rect {
+    /// Horizontal coordinate in pixels.
     pub x: u16,
+    /// Vertical coordinate in pixels.
     pub y: u16,
+    /// Width and height of the rectangle in pixels.
     pub size: Size,
 }
 
+/// Display resource, drawing or native I/O failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
+    /// The requested device or operation is unsupported by the selected profile.
     Unsupported,
+    /// The resource is already acquired or an incompatible operation is active.
     Busy,
+    /// The requested rectangle lies outside the display or is empty.
     InvalidRegion,
+    /// The supplied pixel count does not match the rectangle.
     InvalidPixelCount,
+    /// Native device access or cleanup failed.
     Io,
 }
 
 /// The permanent identity of the configured display. Names and aliases share
 /// this object; opening it acquires exclusive control until the handle drops.
 pub trait Device: ownership::Sealed + Sync {
+    /// Return the canonical profile device ID.
     fn id(&self) -> &'static str;
+    /// Acquire exclusive display access until the handle is released.
     fn open(&'static self) -> Result<impl Display + Send + 'static, Error>;
 }
 
 /// Exclusive display owner within Nxrs. Dropping it leaves the last image visible.
 pub trait Display {
+    /// Return the logical display dimensions in pixels.
     fn size(&self) -> Size;
 
     /// Draw a packed, nonempty rectangle of row-major RGB565 words.

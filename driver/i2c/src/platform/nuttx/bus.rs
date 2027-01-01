@@ -6,12 +6,20 @@ use std::{
     os::fd::AsRawFd,
 };
 
+/// Owns a NuttX I²C controller file descriptor and a configured bus frequency.
+///
+/// Implements synchronous [`I2c`] transactions using 7-bit addresses. A
+/// transaction may read, write, or perform a write followed by a read,
+/// with up to 64 bytes per direction.
+/// Other operation sequences return `Error::Unsupported`. Latency and
+/// arbitration depend on the native controller.
 pub struct Bus {
     file: File,
     frequency: u32,
 }
 
 impl Bus {
+    /// Open the registered controller using a nonzero bus frequency.
     pub fn open(config: Config<'_>) -> Result<Self, Error> {
         if config.frequency == 0 || config.path.is_empty() {
             return Err(Error::InvalidConfig);

@@ -1,4 +1,35 @@
-//! Profile-selected devices. Applications pass normalized HAL references to services.
+//! Access the named devices selected by the product profile.
+//!
+//! Each enabled capability provides accessors for its configured devices.
+//! Import the capability's `Device` trait to open a session. Pass that device
+//! or its session to services that need it. Aliases identify the same physical
+//! instance and preserve its exclusive-acquisition rules.
+//!
+//! Build firmware with `cargo nxrs build` to resolve the product's profile.
+//! The host API reference includes selected capability features; additional
+//! device names depend on the profile used for the firmware build.
+//!
+//! # Examples
+//!
+//! Switch logical LED 0 on and then off if it is supported. Build this
+//! example with a profile that selects an LED device and enables the `led`
+//! capability.
+//!
+//! ```no_run
+//! # #[cfg(feature = "led")]
+//! # fn main() -> Result<(), led::DeviceError> {
+//! use led::{Device, Led};
+//!
+//! let mut leds = device::led::primary_led().open()?;
+//! if leds.supported().contains(0) {
+//!     leds.set(0, true)?;
+//!     leds.set(0, false)?;
+//! }
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "led"))]
+//! # fn main() {}
+//! ```
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "audio")]

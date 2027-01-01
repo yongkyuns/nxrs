@@ -13,11 +13,15 @@ use std::io;
 
 // The common telemetry stream uses a tag, version and little-endian payload
 // length for binary messages, allowing JSON summaries to share the stream.
+/// Tag identifying the Protobuf log record encoding.
 pub const PROTOBUF_TAG: u8 = 0xa8;
+/// Supported version of the Protobuf log framing.
 pub const PROTOBUF_VERSION: u8 = 1;
+/// Length of the Protobuf log frame header in bytes.
 pub const PROTOBUF_HEADER_BYTES: usize = 4;
 // Sequence tag + 10-byte varint, data tag + one-byte length + data. The native
 // loss field is absent because RAMLOG cannot report its overwrite count.
+/// Maximum supported encoded Protobuf log frame size in bytes.
 pub const PROTOBUF_MAX_BYTES: usize = PROTOBUF_HEADER_BYTES + 11 + 2 + SYSLOG_CHUNK_BYTES;
 
 /// Read one chunk and encode directly into a bounded binary frame. Check the

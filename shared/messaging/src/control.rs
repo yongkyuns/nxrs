@@ -7,40 +7,63 @@ use std::sync::{
 };
 use std::{boxed::Box, io};
 
+/// Commands that control the stream's sampling gate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlRequest {
+    /// Pause sampling.
     Pause,
+    /// Resume sampling.
     Resume,
+    /// Read current stream status.
     Status,
 }
+/// Opaque request identity assigned by the stream controller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RequestId(u64);
+/// Failure to admit a control request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestError {
+    /// A previous admitted request still has a retained completion.
     Busy,
+    /// The shared stream state is contended; retry the nonblocking request.
     Full,
+    /// The stream owner has closed.
     Closed,
+    /// No further request IDs can be assigned.
     Exhausted,
 }
+/// Failure to complete an admitted stream control request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlFailure {
+    /// The stream stopped before the request could complete.
     Stopped,
 }
+/// Completion of a previously admitted stream request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ControlCompletion<S> {
+    /// Identity assigned at admission.
     pub id: RequestId,
+    /// Original control operation.
     pub request: ControlRequest,
+    /// Resulting stream state or a terminal control failure.
     pub result: Result<S, ControlFailure>,
 }
+/// Cumulative stream production and delivery counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StreamStats {
+    /// Number of produced sample events.
     pub produced: u64,
+    /// Number of sample events rejected by the destination.
     pub dropped: u64,
+    /// Number of retained stream errors.
     pub errors: u64,
 }
+/// Snapshot of stream sampling state and counters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamStatus {
+    /// Whether sampling is currently enabled.
     pub sampling: bool,
+    /// Cumulative stream counters.
     pub stats: StreamStats,
 }
 
@@ -86,6 +109,7 @@ pub struct Control {
     wake: Box<dyn FnMut() + Send>,
 }
 
+/// Create paired stream gate and control handles with a caller-supplied wake callback.
 pub fn stream(wake: impl FnMut() + Send + 'static) -> (Gate, Control) {
     let shared = Arc::new(Shared {
         state: Mutex::new(State {
@@ -144,6 +168,8 @@ impl Gate {
         }
         result
     }
+    /// Count an invalid frame as a stream error. If the state lock is unavailable,
+    /// return the original value with `Full` or `Closed` rather than waiting.
     pub fn rejected_frame<T>(&mut self, value: T) -> DeliveryResult<T> {
         let mut state = match self.0.state.try_lock() {
             Ok(state) => state,
@@ -174,6 +200,7 @@ impl Drop for Gate {
     }
 }
 impl Control {
+    /// Try to admit and apply a control request without waiting, returning its identity.
     pub fn try_request(&mut self, request: ControlRequest) -> Result<RequestId, RequestError> {
         if self.completion.is_some() {
             return Err(RequestError::Busy);
@@ -199,15 +226,19 @@ impl Control {
         (self.wake)();
         Ok(id)
     }
+    /// Take the next available retained control completion without waiting.
     pub fn try_completion(&mut self) -> Option<ControlCompletion<StreamStatus>> {
         self.completion.take()
     }
+    /// Request pausing through the stream gate.
     pub fn pause(&self) -> io::Result<()> {
         self.command(ControlRequest::Pause).map(|_| ())
     }
+    /// Request resumption through the stream gate.
     pub fn resume(&self) -> io::Result<()> {
         self.command(ControlRequest::Resume).map(|_| ())
     }
+    /// Read the current stream sampling state and counters.
     pub fn status(&self) -> io::Result<StreamStatus> {
         self.command(ControlRequest::Status)
     }
@@ -238,12 +269,14 @@ pub struct Notification<W: FnMut()> {
     available: bool,
 }
 impl<W: FnMut()> Notification<W> {
+    /// Create a notification wrapper using the caller's wake callback.
     pub fn new(callback: W) -> Self {
         Self {
             callback,
             available: true,
         }
     }
+    /// Invoke the active wake callback.
     pub fn notify(&mut self) {
         if self.available {
             self.available = false;
@@ -251,6 +284,7 @@ impl<W: FnMut()> Notification<W> {
             self.available = true;
         }
     }
+    /// Retire the notification so future notifications are suppressed.
     pub fn retire(&mut self) {
         if std::thread::panicking() {
             let _ = catch_unwind(AssertUnwindSafe(|| self.notify()));

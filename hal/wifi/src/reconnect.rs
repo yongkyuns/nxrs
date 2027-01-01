@@ -10,12 +10,18 @@ const INITIAL_BACKOFF_MS: u64 = 250;
 const MAX_BACKOFF_MS: u64 = 30_000;
 const OPERATION_TIMEOUT_MS: u64 = 30_000;
 
+/// Failures of managed association, reconnection or resource retirement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReconnectError {
+    /// The operation controller could not process a request or event.
     Controller(ControllerError),
+    /// A Wi-Fi provider operation failed.
     Device(WifiError),
+    /// A terminal association error prevents further retries.
     Terminal(WifiError),
+    /// The radio provider reported a retained terminal fault.
     ProviderFault(WifiError),
+    /// The managed owner has been closed.
     Closed,
 }
 
@@ -25,10 +31,14 @@ impl From<ControllerError> for ReconnectError {
     }
 }
 
+/// Counters for association attempts and observed link recovery.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReconnectStats {
+    /// Number of connection attempts.
     pub attempts: u64,
+    /// Number of successful reconnections.
     pub reconnections: u64,
+    /// Number of observed link losses.
     pub link_losses: u64,
 }
 
@@ -62,6 +72,8 @@ impl<D: Wifi, F> Reconnector<D, F>
 where
     F: FnMut() -> Result<Command, WifiError>,
 {
+    /// Create a reconnect policy over an existing controller and a factory that supplies fresh
+    /// connection commands.
     pub fn new(controller: Controller<D>, command_factory: F) -> Self {
         let provider_fault = controller.fault();
         Self {
@@ -140,26 +152,32 @@ where
         self.start_connect(now_ms)
     }
 
+    /// Return the selected native interface index, when published.
     pub fn interface_index(&self) -> Option<core::num::NonZeroU32> {
         self.controller.interface_index()
     }
 
+    /// Return the retained logical station link state.
     pub fn link(&self) -> LinkState {
         self.controller.link()
     }
 
+    /// Return the retained provider lifecycle status.
     pub fn status(&self) -> ProviderStatus {
         self.controller.status()
     }
 
+    /// Return the current reconnection counters.
     pub fn stats(&self) -> ReconnectStats {
         self.stats
     }
 
+    /// Return the terminal association error, if any.
     pub fn terminal_error(&self) -> Option<WifiError> {
         self.terminal_error
     }
 
+    /// Return the retained provider fault, if any.
     pub fn provider_fault(&self) -> Option<WifiError> {
         self.provider_fault
     }
@@ -169,6 +187,7 @@ where
         self.shutdown_error
     }
 
+    /// Return the next operation or retry deadline in monotonic milliseconds.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         if let Some(StopIntent::Disconnect { deadline_ms }) = self.stop_intent {
             return Some(

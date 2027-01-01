@@ -22,16 +22,29 @@ pub use disabled::{Observed, Trace};
 #[cfg(feature = "probe")]
 pub use enabled::{Observed, Trace};
 
+/// Typed task-context timing observation from acquisition instrumentation.
 #[derive(Clone, Copy, Debug)]
 pub enum Timing {
     /// The caller finished waiting for readiness and acknowledging its source.
     Wake {
+        /// Monotonic instant at which readiness was observed.
         at: Instant,
+        /// Scheduled timer deadline for periodic readiness, when applicable.
         periodic_deadline: Option<Instant>,
     },
     /// Synchronous I²C/SPI transaction interval, including adapter and kernel wait.
-    Ioctl { start: Instant, end: Instant },
+    Ioctl {
+        /// Monotonic start of the native ioctl.
+        start: Instant,
+        /// Monotonic completion of the native ioctl.
+        end: Instant,
+    },
     /// A batch drain returned, including decoding and delivery. Failure or early
     /// termination sets `complete` to false.
-    Drain { at: Instant, complete: bool },
+    Drain {
+        /// Monotonic completion of the drain observation.
+        at: Instant,
+        /// Whether the drain completed.
+        complete: bool,
+    },
 }

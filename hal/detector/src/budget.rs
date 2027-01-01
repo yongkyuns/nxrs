@@ -18,6 +18,7 @@ cfg_if::cfg_if! {
     }
 }
 
+/// Return the selected model stack and profile sampling budget, if configured.
 pub fn execution_budget() -> Option<crate::ExecutionBudget> {
     Some(crate::ExecutionBudget {
         stack_bytes: STACK_BYTES,

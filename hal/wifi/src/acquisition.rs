@@ -1,5 +1,7 @@
 use crate::{Controller, CredentialStorage, Error, Event, QuiescenceControl, Wifi};
 
+/// Acquire the selected Wi-Fi provider with a task-context event sink. Uses volatile
+/// credentials by default.
 pub fn open<S>(sink: S) -> Result<Controller<impl Wifi + Send>, Error>
 where
     S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static,

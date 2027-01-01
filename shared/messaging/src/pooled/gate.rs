@@ -46,30 +46,47 @@ fn busy(source: u8) -> u32 {
     1 << (BUSY_SHIFT + u32::from(source))
 }
 
+/// Identity of one producer record used to report continuity loss.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Key {
+    /// Producer lane index.
     pub source: u8,
+    /// Record sequence within that producer stream.
     pub sequence: u32,
 }
 
+/// Record admission failure of the pool gate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Rejection {
+    /// No free slot could be admitted.
     Full,
+    /// The current capture epoch does not admit records.
     Closed,
+    /// An admission attempt failed because progress was contended.
     Busy,
 }
+/// Failure to start or finish a capture epoch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StartError {
+    /// Previously admitted publication or retirement is still pending.
     Pending,
+    /// The epoch identity space is exhausted.
     Exhausted,
+    /// A required producer or owner is disconnected.
     Disconnected,
 }
+/// Retained capture gate state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Status {
+    /// No active capture epoch.
     Inactive,
+    /// An active epoch admits producer reservations.
     Open,
+    /// Retirement awaits publication or storage obligations.
     Pending,
+    /// Terminal overflow identified by the first rejected producer record.
     Overflow(Key),
+    /// The owner cancelled the epoch.
     Cancelled,
 }
 

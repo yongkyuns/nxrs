@@ -1,5 +1,6 @@
 use crate::{Error, Event, Session};
 
+/// Acquire touch events; returns `Unsupported` without a configured provider.
 pub fn open(_: impl FnMut(Event) -> bool + Send + 'static) -> Result<impl Session, Error> {
     struct Unavailable;
     impl Session for Unavailable {

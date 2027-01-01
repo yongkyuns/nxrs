@@ -16,8 +16,11 @@ impl Session for Unavailable {
     }
 }
 
+/// Catalogue construction for the unbound temperature provider.
 pub mod construction {
+    /// Default named temperature device accessors.
     pub mod devices {
+        /// Return the canonical unavailable temperature sensor instance.
         pub fn primary_temperature() -> &'static impl crate::Device {
             &super::super::Unavailable
         }

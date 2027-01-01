@@ -1,5 +1,6 @@
 use crate::{Display, Error, Rect, Size};
 
+/// Acquire the default display; returns `Unsupported` without a configured provider.
 pub fn open() -> Result<impl Display, Error> {
     struct Unavailable;
 

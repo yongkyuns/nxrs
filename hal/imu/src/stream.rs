@@ -8,12 +8,15 @@ use messaging::{
 };
 use std::time::{Duration, Instant};
 
+/// Bounded latest-motion publisher with a fixed number of readers.
 pub struct Publisher<const READERS: usize>(reading::Publisher<ImuSample, READERS>);
+/// Independent reader of the published latest motion observation.
 pub struct Reader {
     samples: reading::Reader<ImuSample>,
     fresh_for: Duration,
 }
 impl<const READERS: usize> Publisher<READERS> {
+    /// Update freshness and source state from a timestamped acquisition event.
     pub fn record(&mut self, event: Received<Event>) -> bool {
         match event.value {
             Event::Sample(sample) => {
@@ -24,15 +27,18 @@ impl<const READERS: usize> Publisher<READERS> {
             Event::Temperature(_) => false,
         }
     }
+    /// Return retained source state, including terminal failure.
     pub fn state(&self) -> SourceState {
         self.0.state()
     }
 }
 impl Reader {
+    /// Read the latest motion observation with freshness checks.
     pub fn reading(&mut self, now: Instant) -> Reading<ImuSample> {
         self.samples.read(now, self.fresh_for)
     }
 }
+/// Create a publisher and fixed reader set using the supplied freshness interval.
 pub fn publication<const READERS: usize>(
     fresh_for: Duration,
 ) -> (Publisher<READERS>, [Reader; READERS]) {
@@ -43,6 +49,7 @@ pub fn publication<const READERS: usize>(
     )
 }
 
+/// Owned motion acquisition handle retained until joined or reaped.
 pub struct Handle {
     session: Option<Box<dyn Session + Send>>,
     fault: Option<SourceState>,
@@ -152,14 +159,17 @@ fn open(
 }
 
 impl Handle {
+    /// Return the number of events rejected due to a full destination.
     pub fn dropped(&self) -> u32 {
         self.session.as_ref().map_or(0, |session| session.dropped())
     }
+    /// Request cancellation and wake the acquisition task.
     pub fn request_stop(&mut self) -> Result<(), DeviceError> {
         self.session
             .as_mut()
             .map_or(Ok(()), |session| session.request_stop())
     }
+    /// Join the acquisition and retain its original failure; retry if retirement is incomplete.
     pub fn join(&mut self) -> Result<(), DeviceError> {
         let Some(session) = self.session.as_mut() else {
             return Ok(());
@@ -191,10 +201,12 @@ impl Handle {
         }
         Some(error)
     }
+    /// Request cancellation and join the acquisition.
     pub fn stop(&mut self) -> Result<(), DeviceError> {
         let requested = self.request_stop();
         requested.and(self.join())
     }
+    /// Whether the session's acquisition handle has been retired.
     pub fn is_quiescent(&self) -> bool {
         self.session.is_none()
     }

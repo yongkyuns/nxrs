@@ -1,4 +1,10 @@
-//! Bounded multipart camera streaming and its versioned A/V contract.
+//! Publish bounded multipart media streams using a versioned A/V contract.
+//!
+//! The default `server` feature provides HTTP and MJPEG sessions. The
+//! caller owns connection progress, submits completed frames, and checks
+//! admission and session outcomes. Retention and partial writes are bounded.
+//! The [`wire`] module describes framing and metadata independently of
+//! native camera ownership.
 #![cfg_attr(not(feature = "server"), no_std)]
 #![forbid(unsafe_code)]
 

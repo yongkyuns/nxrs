@@ -25,6 +25,8 @@ struct NorPartition {
     _lease: Lease,
 }
 
+/// Acquire exclusive access to the configured raw NOR partition.
+/// Returns `Busy` if already acquired or `Unsupported` for unsupported geometry.
 pub fn open() -> Result<impl Partition, Error> {
     if TAKEN.swap(true, Ordering::AcqRel) {
         return Err(Error::Busy);

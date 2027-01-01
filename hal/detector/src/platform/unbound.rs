@@ -1,4 +1,5 @@
 use crate::{Config, Detector, DeviceError};
+/// Open the configured detector; returns `Unsupported` without a selected provider.
 pub fn open(_: Config) -> Result<impl Detector, DeviceError> {
     struct Unavailable;
     impl Detector for Unavailable {

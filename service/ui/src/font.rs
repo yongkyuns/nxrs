@@ -16,18 +16,22 @@ pub struct Font {
 impl Font {
     // Each size refers to its own asset, so products that never select a
     // size do not need to link its glyph data.
+    /// Small bitmap type for captions.
     pub const CAPTION: &'static Self = &Self {
         data: CAPTION,
         digits: false,
     };
+    /// Bitmap type for ordinary labels.
     pub const LABEL: &'static Self = &Self {
         data: LABEL,
         digits: false,
     };
+    /// Larger value text with fixed-width numerals.
     pub const VALUE: &'static Self = &Self {
         data: VALUE,
         digits: true,
     };
+    /// Bitmap type with fixed-width numerals for prominent numeric displays.
     pub const DIGITS: &'static Self = &Self {
         data: DIGITS,
         digits: true,

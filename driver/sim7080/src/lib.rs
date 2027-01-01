@@ -15,20 +15,28 @@ pub fn valid_apn(apn: &str) -> bool {
         })
 }
 
+/// Build the PDP context command for a valid APN; return `None` for invalid input.
 pub fn context(apn: &str) -> Option<String> {
     valid_apn(apn).then(|| format!("AT+CGDCONT=1,\"IP\",\"{apn}\"\r"))
 }
 
+/// AT command that dials the configured packet-data context for PPP.
 pub const DIAL: &[u8] = b"ATD*99#\r";
 
+/// Recognized modem response to an AT operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Reply {
+    /// The command completed successfully.
     Ok,
+    /// The modem entered data mode.
     Connect,
+    /// The modem reported a recognized error or connection failure.
     Rejected,
+    /// Unrecognized or informational response.
     Other,
 }
 
+/// Classify a modem response line without its line terminator.
 pub fn reply(line: &[u8]) -> Reply {
     match line {
         b"OK" => Reply::Ok,

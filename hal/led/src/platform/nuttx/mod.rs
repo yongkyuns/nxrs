@@ -13,6 +13,7 @@ use std::os::fd::AsRawFd;
 mod ffi;
 use self::ffi::{userled_set, userled_supported};
 
+/// Exclusive NuttX USERLED device with a cached supported-index mask.
 pub struct UserLeds {
     file: File,
     supported: LedSet,
@@ -82,6 +83,7 @@ fn device_error(error: io::Error) -> DeviceError {
 #[cfg(test)]
 mod tests;
 
+/// Acquire the configured LED set through the exclusive USERLED owner.
 pub fn open() -> Result<impl crate::Led + Send + 'static, crate::DeviceError> {
     UserLeds::open()
 }

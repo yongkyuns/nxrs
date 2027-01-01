@@ -42,7 +42,9 @@ pub fn monotonic_us() -> u64 {
 #[cfg(target_os = "nuttx")]
 pub use platform::nuttx::monotonic_us;
 
+/// Task-context cancellation wake operation supplied by an acquisition owner.
 pub trait Wake: Send + Sync + 'static {
+    /// Wake a blocked acquisition task so it can observe cancellation.
     fn wake(&self) -> io::Result<()>;
 }
 
@@ -51,6 +53,7 @@ struct State<S> {
     caller: S,
 }
 
+/// Owns one acquisition thread, its cancellation source, retained result and shared state.
 pub struct Worker<C: Wake, E: Copy, S = ()> {
     cancel: C,
     state: Arc<State<S>>,
@@ -82,19 +85,25 @@ impl<C: Wake, E: Copy + Send + 'static, S: Send + Sync + 'static> Worker<C, E, S
             result: None,
         })
     }
+    /// Set the stop request and wake the worker through its cancellation source.
     pub fn request_stop(&self) -> io::Result<()> {
         self.state.stopping.store(true, Ordering::Release);
         wake(&self.cancel)
     }
+    /// Whether the worker handle is absent or its thread has completed.
     pub fn is_finished(&self) -> bool {
         self.join.as_ref().is_none_or(JoinHandle::is_finished)
     }
+    /// Whether cancellation has been requested.
     pub fn is_stopping(&self) -> bool {
         self.state.stopping.load(Ordering::Acquire)
     }
+    /// Borrow the shared state retained by this worker.
     pub fn state(&self) -> &S {
         &self.state.caller
     }
+    /// Wait for the worker to finish and return its retained result; map a panic to the
+    /// supplied error.
     pub fn join(&mut self, panic_error: E) -> Result<(), E> {
         if let Some(join) = self.join.take() {
             self.result = Some(join.join().unwrap_or(Err(panic_error)));

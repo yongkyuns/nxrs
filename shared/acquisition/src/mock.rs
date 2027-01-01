@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Cancellable timer wake used by mock acquisition.
 #[derive(Clone, Default)]
 pub struct Timer(Arc<(Mutex<bool>, Condvar)>);
 impl Wake for Timer {
@@ -22,6 +23,7 @@ impl Wake for Timer {
     }
 }
 impl Timer {
+    /// Run the periodic task-context callback with timer-based waits and cancellation.
     pub fn run(
         &self,
         stop: &AtomicBool,

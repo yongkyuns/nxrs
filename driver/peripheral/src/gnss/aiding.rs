@@ -13,7 +13,9 @@ pub struct FormatId(pub [u8; 4]);
 /// Assistance content, independent of whether it came from a network or storage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Product {
+    /// Live assistance content for the receiver.
     Live,
+    /// Predicted assistance content for a future validity interval.
     Predicted,
 }
 
@@ -21,69 +23,101 @@ pub enum Product {
 /// The receiver validates its format and contents before writing any bytes.
 #[derive(Debug)]
 pub struct Artifact {
+    /// Receiver-specific assistance format identifier.
     pub format: FormatId,
+    /// Whether the payload contains live or predicted assistance.
     pub product: Product,
+    /// Complete owned receiver-compatible payload.
     pub data: Box<[u8]>,
 }
 
+/// The assistance inputs and size limit supported by this receiver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ArtifactCapabilities {
+    /// Receiver-specific assistance format identifier.
     pub format: FormatId,
+    /// Live assistance is supported.
     pub live: bool,
+    /// Predicted assistance is supported.
     pub predicted: bool,
     /// Receiver admission/validation bound, not a service response-size promise.
     pub max_bytes: usize,
 }
 
+/// Aiding operations admitted by the selected receiver.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capabilities {
+    /// Time initialization is supported.
     pub time: bool,
     /// Three-dimensional WGS84 position, including ellipsoid altitude.
     pub position: bool,
+    /// Artifact configuration when assistance payloads are supported.
     pub artifact: Option<ArtifactCapabilities>,
 }
 
+/// Errors before an aiding operation completes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubmitError {
+    /// The requested aiding input or format is unsupported.
     Unsupported,
+    /// Another aiding operation is still active or retaining a result.
     Busy,
+    /// The hint, clock domain, uncertainty or artifact is invalid.
     InvalidInput,
+    /// The observation or payload is no longer within its permitted age.
     Expired,
+    /// The receiver session has stopped.
     Stopped,
+    /// Transport or receiver operation failed.
     Io,
 }
 
+/// Reason an admitted aiding input could not be accepted by the receiver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rejection {
+    /// A sufficiently valid time estimate is unavailable.
     NoTime,
+    /// The receiver cannot use the requested input.
     Unsupported,
+    /// The receiver rejected the data.
     InvalidData,
+    /// The receiver could not store the assistance.
     Storage,
+    /// The receiver is temporarily unable to accept assistance.
     NotReady,
 }
 
 /// Delivery evidence, never proof of improved navigation or independent time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
+    /// The receiver acknowledged the assistance.
     Accepted,
     /// Complete transport write without an unambiguous receiver acknowledgement.
     Unconfirmed,
+    /// Receiver or local validation rejected the assistance with the given reason.
     Rejected(Rejection),
+    /// The assistance operation reached its deadline.
     TimedOut,
+    /// The owner cancelled the assistance operation.
     Cancelled,
 }
 
+/// Progress of one admitted aiding operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
+    /// No aiding operation is active.
     Idle,
+    /// Transport write readiness is needed to continue.
     Writing,
     /// Keep write readiness enabled, and advance no later than this protocol
     /// deadline even if the transport remains unwritable and input is quiet.
     WritingUntil(Instant),
+    /// The operation is waiting for a receiver acknowledgement.
     AwaitingAck,
     /// No write readiness is needed before this wake. The owner still observes
     /// the transaction deadline and continues ordinary acquisition meanwhile.
     WaitingUntil(Instant),
+    /// Terminal result of the operation.
     Complete(Result<Outcome, SubmitError>),
 }
 
@@ -91,9 +125,13 @@ pub enum Progress {
 /// The adapter may conservatively overstate this bound as receiver accuracy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimeAid {
+    /// UTC time in Unix milliseconds at the observation.
     pub unix_time_ms: i64,
+    /// Observation time in microseconds on the caller's monotonic clock.
     pub observed_at_us: u64,
+    /// Conservative error bound of the original UTC observation.
     pub uncertainty: Duration,
+    /// Maximum permitted age of the observation.
     pub max_age: Duration,
     /// Maximum additional clock error per million elapsed microseconds.
     pub drift_ppm: u32,
@@ -135,16 +173,24 @@ impl TimeAid {
 /// observation. Zero explicitly asserts stationary operation through max_age.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PositionAid {
+    /// WGS84 latitude in decimal degrees.
     pub latitude_deg: f64,
+    /// WGS84 longitude in decimal degrees.
     pub longitude_deg: f64,
+    /// Altitude above the WGS84 ellipsoid in metres.
     pub altitude_m: f64,
+    /// Conservative three-dimensional position standard deviation in metres.
     pub accuracy_m: f32,
+    /// Observation time in microseconds on the caller's monotonic clock.
     pub observed_at_us: u64,
+    /// Maximum permitted age of the observation.
     pub max_age: Duration,
+    /// Conservative displacement-rate bound in metres per second.
     pub max_speed_mps: f32,
 }
 
 impl PositionAid {
+    /// Return the uncertainty widened for elapsed motion; reject invalid or expired estimates.
     pub fn accuracy_at(self, now_us: u64) -> Result<f64, SubmitError> {
         let elapsed = age(self.observed_at_us, self.max_age, now_us)?;
         if !(-90.0..=90.0).contains(&self.latitude_deg)
@@ -162,13 +208,17 @@ impl PositionAid {
     }
 }
 
+/// One time or position initialization hint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Aid {
+    /// UTC initialization input.
     Time(TimeAid),
+    /// Coarse three-dimensional position initialization input.
     Position(PositionAid),
 }
 
 impl Aid {
+    /// Validate the input and its age against the caller's current monotonic time.
     pub fn validate(self, now_us: u64) -> Result<(), SubmitError> {
         match self {
             Self::Time(value) => value.at(now_us).map(|_| ()),

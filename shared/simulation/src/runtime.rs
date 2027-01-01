@@ -85,28 +85,37 @@ impl Drop for Clock {
     }
 }
 
+/// Failure to acquire a coordinated desktop simulation endpoint.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AcquireError {
+    /// The simulation engine rejected the configuration or source lease.
     Engine(Error),
+    /// An existing shared simulation uses a different specification.
     ConflictingSpec,
+    /// Starting the live simulation task failed.
     Thread,
 }
 
+/// Leased sensor endpoint backed by the shared live desktop simulation clock.
 pub struct LiveEndpoint {
     lease: EndpointLease,
     _clock: Arc<Clock>,
 }
 
 impl LiveEndpoint {
+    /// Return a cancellation handle for the live endpoint.
     pub fn cancel_handle(&self) -> CancelHandle {
         self.lease.cancel_handle()
     }
 
+    /// Wait for the next generated event, returning cancellation or source failure.
     pub fn recv(&self) -> Result<Event, Error> {
         self.lease.recv()
     }
 }
 
+/// Acquire one sensor endpoint in the process-wide coordinated live simulation using a
+/// compatible specification.
 pub fn acquire(
     seed: u64,
     sources: &'static [Source],

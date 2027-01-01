@@ -7,6 +7,7 @@ mod platform;
 
 use std::time::SystemTime;
 
+/// Wall-clock adjustment or resource ownership failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// The provider or requested operation is unavailable.
@@ -20,6 +21,7 @@ pub enum Error {
     Io,
 }
 
+/// Wall-clock correction operations supplied by the selected provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capabilities {
     /// Maximum software correction rate in parts per million. `None` means
@@ -36,6 +38,7 @@ pub struct Capabilities {
 /// Native clock writers, other processes and RTC setters must be coordinated
 /// by the caller; acquiring this handle does not fence them out.
 pub trait Control {
+    /// Report the supported system clock-control operations.
     fn capabilities(&self) -> Capabilities;
 
     /// Step UTC wall time, including pre-epoch times representable by the

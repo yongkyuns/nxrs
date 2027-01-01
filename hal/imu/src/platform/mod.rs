@@ -3,6 +3,7 @@
     dead_code,
     reason = "Bound providers may reuse only the optional secondary accessor."
 )]
+/// Unbound provider for profiles without a selected hardware capability.
 pub mod unbound;
 
 cfg_if::cfg_if! {

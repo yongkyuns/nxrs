@@ -33,6 +33,7 @@ impl<T: spi::SpiDevice> spi::SpiDevice for Observed<T> {
     }
 }
 
+/// Source-specific acquisition instrumentation retained by an active trace.
 #[derive(Clone, Default)]
 pub struct Trace {
     observer: Option<Arc<dyn Fn(Timing) + Send + Sync>>,
@@ -115,6 +116,7 @@ fn label_byte(byte: u8) -> bool {
 }
 
 impl Trace {
+    /// Wrap the resource to observe native I/O with the configured trace.
     pub fn observe<T>(self, inner: T) -> Observed<T> {
         Observed { inner, trace: self }
     }
@@ -164,6 +166,7 @@ impl Trace {
     }
 
     #[inline]
+    /// Record the readiness observation and optional periodic deadline.
     pub fn wake(&self, periodic_deadline: Option<Instant>) {
         self.record(
             b'I',
@@ -200,6 +203,7 @@ impl Trace {
     }
 
     #[inline]
+    /// Record the drain completion status and observation time.
     pub fn drain(&self, complete: bool) {
         self.record(
             b'I',

@@ -62,15 +62,18 @@ def highlight_code(code: str, language: str, _attrs: str = '') -> str:
 
 
 def api_navigation(content: str, relative: str) -> str:
-    """Add return links without changing rustdoc's layout or search implementation."""
+    """Apply NXRS branding while retaining rustdoc navigation and symbol search."""
     depth = len(Path(relative).parts) - 1
     api_home = '../' * depth + 'index.html'
     site_home = '../' * (depth + 1)
     mark = f'{site_home}assets/docs/assets/nxrs-mark.svg'
+    logo = f'{site_home}assets/docs/assets/nxrs-logo.svg'
     navigation = (f'<nav class="nxrs-api-nav" aria-label="NXRS documentation">'
-                  f'<a href="{api_home}"><img src="{mark}" alt="" width="20" height="20">'
-                  'NXRS API reference</a>'
-                  f'<a href="{site_home}guide/getting-started/">User guide</a></nav>')
+                  f'<a class="nxrs-api-brand" href="{site_home}" aria-label="NXRS home">'
+                  f'<img src="{logo}" alt="NXRS" width="112" height="40"></a>'
+                  f'<a href="{api_home}">NXRS API reference</a>'
+                  f'<a href="{site_home}guide/getting-started/">User guide</a>'
+                  '<button id="nxrs-api-theme" type="button" hidden>Theme</button></nav>')
     content, count = re.subn(r'(<(?:main|section)\b[^>]*\bid="main-content"[^>]*>)',
                              lambda match: match[0] + navigation, content, count=1)
     if not count:
@@ -80,12 +83,14 @@ def api_navigation(content: str, relative: str) -> str:
         if re.search(r'<meta\b[^>]*http-equiv=["\']refresh["\']', content, re.I):
             return content  # Rustdoc redirects lead to a page with return navigation.
         raise ValueError(f'unsupported rustdoc page structure: {relative}')
-    stylesheet = f'<link rel="stylesheet" href="{site_home}assets/rust-api.css">'
+    stylesheet = (f'<link rel="stylesheet" href="{site_home}assets/theme.css">'
+                  f'<link rel="stylesheet" href="{site_home}assets/rust-api.css">')
+    theme_script = f'<script src="{site_home}assets/rust-api-theme.js"></script>'
     if '</head>' not in content:
         raise ValueError(f'rustdoc page has no head: {relative}')
     content = re.sub(r'<link rel="(?:alternate )?icon"[^>]*>', '', content)
     favicon = f'<link rel="icon" type="image/svg+xml" href="{mark}">'
-    return content.replace('</head>', stylesheet + favicon + '</head>', 1)
+    return content.replace('</head>', stylesheet + favicon + theme_script + '</head>', 1)
 
 
 def api_implementor_hooks(content: str, relative: str, files: dict) -> tuple[str, list[dict]]:

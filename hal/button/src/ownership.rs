@@ -19,10 +19,13 @@ impl crate::Device for Configured {
     }
 }
 
+/// Canonical button construction for device catalogues.
 pub mod construction {
+    /// Return the permanent default button instance.
     pub fn primary() -> &'static impl crate::Device {
         &super::PRIMARY
     }
+    /// Named button accessors for the selected provider.
     pub mod devices {
         pub use super::primary as button;
         pub use super::primary as primary_button;

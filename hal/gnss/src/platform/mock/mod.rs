@@ -46,6 +46,7 @@ impl SyntheticGnss {
     }
 }
 
+/// Acquire the configured mock GNSS source with a task-context sink.
 pub fn open<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
     sink: S,
 ) -> Result<impl Session + Send + 'static, DeviceError> {

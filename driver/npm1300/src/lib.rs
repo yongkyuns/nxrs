@@ -1,4 +1,9 @@
 //! Read-only nPM1300 power input and charger observations over I²C.
+//!
+//! Construct [`Npm1300`] with an existing I²C bus and address. Use
+//! [`Npm1300::input_status`] and [`Npm1300::power_status`] for synchronous
+//! reads of USB input and charger state. The shared gauge contract may
+//! report an unknown state of charge.
 #![forbid(unsafe_code)]
 
 use embedded_hal::i2c::I2c;
@@ -8,20 +13,31 @@ const VBUS_STATUS: u16 = 0x0207;
 const CHARGE_STATUS: u16 = 0x0334;
 const CHARGE_ERROR: u16 = 0x0336;
 
+/// Reported charger activity decoded from the PMIC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Charger {
+    /// The charger is idle.
     Idle,
+    /// The battery is being charged.
     Charging,
+    /// Charging completed.
     Complete,
+    /// The PMIC did not report a recognized charger state.
     Unknown,
 }
 
+/// USB input and limit observations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputStatus {
+    /// USB input is present.
     pub present: bool,
+    /// The input current limit is active.
     pub limited: bool,
+    /// The input reports an overvoltage fault.
     pub overvoltage: bool,
+    /// The input reports an undervoltage fault.
     pub undervoltage: bool,
+    /// USB input is suspended.
     pub suspended: bool,
 }
 
@@ -35,21 +51,28 @@ impl InputStatus {
 /// Observations from the PMIC, which can change between register reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PowerStatus {
+    /// USB input observations.
     pub input: InputStatus,
+    /// Decoded charger state.
     pub charger: Charger,
+    /// The charger reports that recharge is needed.
     pub recharge_needed: bool,
+    /// Charging is paused by temperature control.
     pub thermal_paused: bool,
+    /// The battery is supplementing the input supply.
     pub supplement_active: bool,
     /// Latched BCHGERRREASON bits, retained for diagnostics.
     pub charge_error: u8,
 }
 
+/// Read-only PMIC observation driver retaining an owned I²C bus.
 pub struct Npm1300<I> {
     bus: I,
     address: u8,
 }
 
 impl<I> Npm1300<I> {
+    /// Construct the driver using the board-selected address without performing I/O.
     pub fn new(bus: I, address: u8) -> Self {
         Self { bus, address }
     }
@@ -63,6 +86,7 @@ impl<I: I2c> Npm1300<I> {
         Ok(value[0])
     }
 
+    /// Read the input status register and decode USB input conditions.
     pub fn input_status(&mut self) -> Result<InputStatus, I::Error> {
         let input = self.read(VBUS_STATUS)?;
         Ok(InputStatus {
@@ -74,6 +98,7 @@ impl<I: I2c> Npm1300<I> {
         })
     }
 
+    /// Read input, charger and charge-error registers; values may change between reads.
     pub fn power_status(&mut self) -> Result<PowerStatus, I::Error> {
         let input = self.input_status()?;
         let state = self.read(CHARGE_STATUS)?;

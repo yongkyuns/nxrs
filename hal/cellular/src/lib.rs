@@ -1,4 +1,13 @@
-//! An owned cellular IPv4 link. Applications use ordinary Rust sockets once it is online.
+//! Establish and maintain an exclusive cellular IPv4 connection.
+//!
+//! Use [`connect`] for one connection attempt or [`connect_managed`] for
+//! recovery after link loss. Once the retained [`Status`] is online, use
+//! ordinary Rust sockets. The [`LinkState::generation`] changes when the
+//! route is lost or replaced; compare it before reusing a connection.
+//!
+//! Connections progress in a worker. Notification callbacks run in task
+//! context and must return promptly. Use [`Session::stop`] to request
+//! cancellation and wait for modem retirement. A timeout retains ownership.
 #![deny(unsafe_code)]
 
 use std::{fmt, net::Ipv4Addr};
@@ -14,15 +23,24 @@ pub use platform::{
 #[cfg(test)]
 mod test_support;
 
+/// Failures of the owned cellular connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The requested device or operation is unsupported by the selected profile.
     Unsupported,
+    /// The access point name is not valid for the modem command.
     InvalidApn,
+    /// The resource is already acquired or an incompatible operation is active.
     Busy,
+    /// The modem or network rejected connection establishment.
     Rejected,
+    /// A modem command, link setup or retirement exceeded its deadline.
     Timeout,
+    /// A previously established cellular connection was lost.
     LinkLost,
+    /// Native device access or cleanup failed.
     Io,
+    /// Native recovery could not safely retire the previous modem state.
     RecoveryRequired,
 }
 
@@ -43,14 +61,19 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// Retained status of the cellular link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
+    /// Connection establishment or negotiation is in progress.
     Connecting,
+    /// IPv4 negotiation completed and the link is available.
     Online {
+        /// IPv4 address assigned to the cellular endpoint.
         address: Ipv4Addr,
     },
     /// The managed link is down and the provider will attempt recovery.
     Retrying(Error),
+    /// The managed connection has stopped.
     Stopped,
     /// The session has reached a terminal failure.
     Failed(Error),
@@ -59,7 +82,9 @@ pub enum Status {
 /// The retained cellular status and the generation of its IP route.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkState {
+    /// Retained connection state.
     pub status: Status,
+    /// Native network interface index, when published.
     pub interface_index: Option<core::num::NonZeroU32>,
     /// Changes when an online route is lost or replaced, including a loss
     /// followed by recovery at the same address between observations.
@@ -86,6 +111,7 @@ impl LinkState {
 /// `connect_managed` retries recoverable failures and notifies its caller from
 /// the worker after the new state has been published.
 pub trait Session {
+    /// Return the retained cellular status snapshot.
     fn status(&self) -> Status;
 
     /// Read the status and route generation together. The default reports the

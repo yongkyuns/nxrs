@@ -33,6 +33,7 @@ impl TimeLease {
         }
         Ok(())
     }
+    /// Create a time lease from trusted Unix seconds with a bounded age.
     pub fn from_trusted(unix_seconds: u64, max_age: Duration) -> Result<Self, Error> {
         Self::from_trusted_with_uncertainty(unix_seconds, max_age, Instant::now(), Duration::ZERO)
     }
@@ -104,11 +105,15 @@ impl TimeLease {
 /// Expected names contain 1..=256 printable ASCII bytes; SAN values are bounded
 /// to 256 bytes. Other SAN types do not satisfy URI identity.
 pub struct CertificatePolicy {
+    /// SHA-256 fingerprint expected for the issuing certificate.
     pub issuer_sha256: [u8; 32],
+    /// Expected URI identity of the local endpoint.
     pub own_uri: String,
+    /// Expected URI identity of the remote endpoint.
     pub peer_uri: String,
 }
 impl CertificatePolicy {
+    /// Validate certificate policy identities and configuration.
     pub fn validate(&self) -> Result<(), Error> {
         if [&self.own_uri, &self.peer_uri].iter().any(|name| {
             name.is_empty() || name.len() > 256 || !name.bytes().all(|b| (0x21..=0x7e).contains(&b))
@@ -124,10 +129,15 @@ impl CertificatePolicy {
 /// Leaves must declare exactly serverAuth for `own` and clientAuth for the peer;
 /// missing or additional extended key usages are refused before the handshake.
 pub struct Certificates<'a> {
+    /// Expected issuer pin and endpoint identity constraints.
     pub policy: &'a CertificatePolicy,
+    /// Local certificate bytes.
     pub own: &'a [u8],
+    /// Issuing certificate bytes.
     pub issuer: &'a [u8],
+    /// Approved peer certificate bytes.
     pub approved_peer: &'a [u8],
+    /// Revocation list bytes used in peer validation.
     pub revocations: &'a [u8],
 }
 

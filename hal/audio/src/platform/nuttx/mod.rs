@@ -20,6 +20,7 @@ static QUEUE_NUMBER: AtomicU32 = AtomicU32::new(0);
 static RETIRING: Mutex<Option<Device>> = Mutex::new(None);
 const MAX_BUFFER_COUNT: usize = 3;
 
+/// Whether this profile build supports NuttX microphone capture.
 pub const AVAILABLE: bool = true;
 
 #[cfg(not(test))]
@@ -48,10 +49,12 @@ struct Device {
     _lease: Lease,
 }
 
+/// Acquire the selected microphone exclusively for synchronous PCM capture.
 pub fn open() -> Result<impl Capture, DeviceError> {
     open_device(None)
 }
 
+/// Start latest-block microphone capture with a cancellable acquisition worker.
 pub fn stream() -> Result<impl Stream, DeviceError> {
     let cancel = Cancel::new(nuttx::pipe).map_err(|_| DeviceError::Io)?;
     let reader = cancel.reader.clone();
@@ -60,6 +63,7 @@ pub fn stream() -> Result<impl Stream, DeviceError> {
     })
 }
 
+/// Start ordered PCM capture with a task-context, nonwaiting delivery callback.
 pub fn ordered(
     sink: impl for<'a> FnMut(Event<'a>) -> messaging::DeliveryResult<Event<'a>> + Send + 'static,
 ) -> Result<impl OrderedStream, DeviceError> {

@@ -2,6 +2,7 @@
 //! image authentication and recovery. Confirm only after application health checks.
 #![deny(unsafe_code)]
 
+/// Bootloader image selection and trial-confirmation state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     /// The executing image will be retained on reset.
@@ -12,13 +13,20 @@ pub enum State {
     Trial,
 }
 
+/// Failures while opening or operating boot control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceError {
+    /// The requested device or operation is unsupported by the selected profile.
     Unsupported,
+    /// The resource is already acquired or an incompatible operation is active.
     Busy,
+    /// Native device access or cleanup failed.
     Io,
+    /// The current hardware or lifecycle state does not permit the operation.
     InvalidState,
+    /// The image length or requested update input is invalid.
     InvalidInput,
+    /// The inactive image slot cannot fit the requested update.
     Capacity,
 }
 
@@ -27,12 +35,19 @@ pub enum DeviceError {
 pub enum ResetCause {
     /// The hardware may group power-on with other full chip resets.
     ChipReset,
+    /// Supply voltage fell below the hardware brownout threshold.
     Brownout,
+    /// Software requested a reset.
     Software,
+    /// An external reset pin was asserted.
     ExternalPin,
+    /// Reset or wake associated with a low-power state.
     LowPower,
+    /// Main watchdog reset.
     MainWatchdog,
+    /// RTC watchdog reset.
     RtcWatchdog,
+    /// The provider could not classify the reset cause.
     Unknown,
 }
 
@@ -48,6 +63,7 @@ pub trait Control {
     fn reboot_confirmed(&mut self) -> Result<core::convert::Infallible, DeviceError> {
         Err(DeviceError::Unsupported)
     }
+    /// Read the bootloader's current image trial or confirmation state.
     fn state(&mut self) -> Result<State, DeviceError>;
     /// Inactive-slot data capacity, excluding boot metadata; no erase or write.
     fn update_capacity(&mut self) -> Result<u32, DeviceError> {

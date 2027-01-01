@@ -402,6 +402,7 @@ impl<R: Protocol + AsRef<Serial> + AsMut<Serial> + Send + 'static> Instance<R> {
         }
     }
     #[cfg(feature = "pps")]
+    /// Configure the validated GPIO endpoint used for receiver time-pulse association.
     pub const fn with_pps(mut self, path: &'static str) -> Self {
         self.pps_path = Some(path);
         self

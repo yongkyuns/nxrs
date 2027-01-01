@@ -27,10 +27,13 @@ impl crate::Device for SelectedDevice {
         Err::<(Unconfigured, AppliedConfig), _>(DeviceError::Unsupported)
     }
 }
+/// Default named IMU accessors for an unbound catalogue.
 pub mod devices {
+    /// Return the canonical unavailable primary IMU instance.
     pub fn primary_imu() -> &'static impl crate::Device {
         &super::PRIMARY
     }
+    /// Return the canonical unavailable secondary IMU instance.
     pub fn secondary() -> &'static impl crate::Device {
         &super::SECONDARY
     }

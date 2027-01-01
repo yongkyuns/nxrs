@@ -11,22 +11,31 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Lifecycle and readiness of a managed station session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StationStatus {
+    /// Association or reconnection is in progress.
     Connecting,
+    /// The managed station currently has IP connectivity.
     Online,
+    /// The station owner has stopped.
     Stopped,
+    /// The managed station reached a terminal failure.
     Failed(ReconnectError),
 }
 
+/// Managed station status and native interface identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationState {
+    /// Native interface index, when available.
     pub interface_index: Option<NonZeroU32>,
+    /// Current managed station status.
     pub status: StationStatus,
     /// Changes after every observed loss of an addressed route.
     pub generation: u64,
 }
 impl StationState {
+    /// Whether the station has an online route.
     pub fn ready(self) -> bool {
         self.status == StationStatus::Online
     }
@@ -35,9 +44,13 @@ impl StationState {
 /// The caller services notifications and deadlines on its existing wait
 /// point. The original provider worker owns all native device operations.
 pub trait Station {
+    /// Read the retained station state.
     fn state(&self) -> StationState;
+    /// Advance association or recovery on the owner task at the supplied monotonic time.
     fn poll(&mut self, now: Instant) -> Result<(), ReconnectError>;
+    /// Return the next progress deadline, or `None` when no timed work is pending.
     fn next_service(&self) -> Option<Instant>;
+    /// Stop and retire the managed station, returning any retained failure.
     fn stop(&mut self) -> Result<(), ReconnectError>;
 }
 
@@ -93,6 +106,7 @@ fn command(ssid: Ssid, credentials: &Credentials) -> Result<Command, Error> {
     Ok(Command::Connect { ssid, credentials })
 }
 
+/// Open the configured managed station with a nonblocking wake callback for the existing owner.
 pub fn open_station(
     ssid: Ssid,
     credentials: Credentials,

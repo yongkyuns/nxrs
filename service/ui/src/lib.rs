@@ -7,6 +7,7 @@
 
 pub mod chart;
 mod font;
+/// Single-contact gesture recognition driven by touch events.
 pub mod gesture;
 mod history;
 mod surface;

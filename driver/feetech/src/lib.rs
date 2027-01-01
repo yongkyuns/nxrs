@@ -1,8 +1,14 @@
 //! Feetech FT-SCS synchronous reads and HD-1910 position commands over a caller-owned byte stream.
+//!
+//! Use [`Group`] to validate a bounded group of servo IDs and read or
+//! command their registers over a byte stream. The caller owns the serial
+//! resource, bus turnaround and read timeout. [`POSITION_COUNTS`] defines
+//! the native position count scale.
 #![forbid(unsafe_code)]
 
 use std::io::{self, Read, Write};
 
+/// Address of the first present-position register.
 pub const PRESENT_POSITION: u8 = 56;
 const ACCELERATION: u8 = 41;
 const BROADCAST: u8 = 0xfe;
@@ -10,17 +16,31 @@ const SYNC_READ: u8 = 0x82;
 const SYNC_WRITE: u8 = 0x83;
 const MAX_SERVOS: usize = 16;
 const MAX_READ_BYTES: usize = 12;
+/// Position counts per full revolution.
 pub const POSITION_COUNTS: u16 = 4096;
 
+/// Failures of a Feetech group transaction.
 #[derive(Debug)]
 pub enum Error {
+    /// Serial stream I/O failed.
     Io(io::Error),
+    /// The device list is empty, too long, duplicated, or contains a reserved ID.
     InvalidIds,
+    /// The read width, register range, or number of output blocks is invalid.
     InvalidTransfer,
+    /// A raw position exceeds the supported encoder range.
     InvalidPosition(u16),
+    /// The received packet does not match the outstanding request.
     UnexpectedReply,
+    /// The returned status packet checksum is invalid.
     Checksum,
-    Status { id: u8, code: u8 },
+    /// A servo reported a nonzero status code.
+    Status {
+        /// Servo ID in the failing reply.
+        id: u8,
+        /// Native status code returned by the servo.
+        code: u8,
+    },
 }
 
 impl From<io::Error> for Error {
@@ -33,6 +53,7 @@ impl From<io::Error> for Error {
 pub struct Group<'a>(&'a [u8]);
 
 impl<'a> Group<'a> {
+    /// Validate a nonempty bounded set of distinct unicast device IDs.
     pub fn new(ids: &'a [u8]) -> Result<Self, Error> {
         if ids.is_empty()
             || ids.len() > MAX_SERVOS
@@ -126,12 +147,16 @@ fn checksum(bytes: &[u8]) -> u8 {
     !bytes.iter().copied().fold(0u8, u8::wrapping_add)
 }
 
+/// Decoded HD-1910 position and speed in motor register units.
 pub struct JointFeedback {
+    /// Position count in the range 0 through 4095.
     pub position: u16,
+    /// Signed speed decoded from the native sign-magnitude register.
     pub speed: i16,
 }
 
 impl JointFeedback {
+    /// Decode four bytes of little-endian position and speed, rejecting an invalid position.
     pub fn from_registers([p0, p1, s0, s1]: [u8; 4]) -> Result<Self, Error> {
         let position = u16::from_le_bytes([p0, p1]);
         if position >= POSITION_COUNTS {

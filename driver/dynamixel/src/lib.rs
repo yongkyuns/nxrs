@@ -1,4 +1,9 @@
 //! Bounded Dynamixel Protocol 2 transactions over a caller-owned byte stream.
+//!
+//! Use [`FeedbackRead`] for bounded group reads and
+//! [`write_xl330_positions`] for group position commands. Provide a byte
+//! stream with the required serial settings and a bounded read strategy.
+//! The caller owns access to the half-duplex bus and link turnaround.
 #![forbid(unsafe_code)]
 
 use dynamixel_rs::{
@@ -7,22 +12,39 @@ use dynamixel_rs::{
 };
 use std::io::{self, Read, Write};
 
+/// Maximum number of devices in a group transaction.
 pub const MAX_DEVICES: usize = 16;
+/// Number of bytes in the XL330 feedback window.
 pub const FEEDBACK_BYTES: usize = 12;
+/// Start address of the XL330 feedback window.
 pub const FEEDBACK_ADDRESS: u16 = 124;
 const PREFIX_BYTES: usize = 8;
 const DEVICE_BYTES: usize = FEEDBACK_BYTES + 4;
 
+/// Failures of a Dynamixel group transaction.
 #[derive(Debug)]
 pub enum Error {
+    /// The device list is empty, too long, contains duplicates, or includes an invalid ID.
     InvalidIds,
+    /// The requested read width is outside the supported feedback block.
     InvalidBlockWidth,
+    /// Output storage does not contain one block per requested device.
     InvalidOutputLength,
+    /// The requested position targets are invalid.
     InvalidTargets,
+    /// Serial stream I/O failed.
     Io(io::Error),
+    /// Protocol packet construction or parsing failed.
     Packet(dynamixel_rs::error::Error),
+    /// The received packet does not match the outstanding request.
     UnexpectedReply,
-    Device { id: u8, status: u8 },
+    /// A servo reported a nonzero device status.
+    Device {
+        /// Servo ID in the failing reply.
+        id: u8,
+        /// Native status byte reported by the servo.
+        status: u8,
+    },
 }
 
 /// Read one block per ID in one Fast Sync Read. The maximum width is twelve
@@ -35,6 +57,7 @@ pub struct FeedbackRead<'a, const WIDTH: usize = FEEDBACK_BYTES> {
 }
 
 impl<'a, const WIDTH: usize> FeedbackRead<'a, WIDTH> {
+    /// Validate the read width and IDs and build the reusable Fast Sync Read request.
     pub fn new(address: u16, ids: &'a [u8]) -> Result<Self, Error> {
         if WIDTH == 0 || WIDTH > FEEDBACK_BYTES {
             return Err(Error::InvalidBlockWidth);
@@ -152,11 +175,15 @@ fn validate_ids(ids: &[u8]) -> Result<(), Error> {
 /// calibration and joint direction can be selected by the robot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct JointFeedback {
+    /// Signed position in the motor's native counts.
     pub position: i32,
+    /// Signed velocity in the motor's native units.
     pub velocity: i32,
 }
 
 impl JointFeedback {
+    /// Decode the little-endian XL330 position and velocity registers in a validated feedback
+    /// block.
     pub fn from_xl330(block: &[u8; FEEDBACK_BYTES]) -> Self {
         Self {
             position: i32::from_le_bytes([block[8], block[9], block[10], block[11]]),

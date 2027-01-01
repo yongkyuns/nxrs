@@ -1,4 +1,10 @@
-//! WIFI contracts and OS-selected acquisition.
+//! Scan for networks and manage Wi-Fi association.
+//!
+//! Use [`open`] with a task-context event sink and drive the returned
+//! [`Controller`] using events and monotonic deadlines. [`Reconnector`]
+//! supplies retry policy. The `managed` feature adds an owned station
+//! session. Once IP connectivity is available, use ordinary Rust sockets.
+//! Link state alone cannot establish a peer's availability.
 #![cfg_attr(target_os = "none", no_std)]
 #![deny(unsafe_code)]
 

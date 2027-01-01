@@ -11,6 +11,8 @@ const LAST_SECOND: u64 = 4_102_444_799;
 
 struct HardwareClock(File);
 
+/// Open the configured hardware real-time clock.
+/// Returns `Io` if the device cannot be opened.
 pub fn open() -> Result<impl Clock, Error> {
     OpenOptions::new()
         .read(true)

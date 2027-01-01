@@ -104,6 +104,7 @@ pub struct Instance<S: Ppg, B> {
 }
 
 impl<S: Ppg, B> Instance<S, B> {
+    /// Define the canonical optical device for catalogue wiring, using validated resources and settings.
     pub const fn new(
         id: &'static str,
         irq_path: Option<&'static str>,
@@ -336,6 +337,7 @@ fn run<S: Ppg>(
     Ok(())
 }
 
+/// Native optical device construction reserved for catalogue wiring and qualification.
 pub mod construction {
     pub use super::Instance;
 }

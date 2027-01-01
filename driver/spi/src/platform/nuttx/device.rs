@@ -6,6 +6,11 @@ use std::{
 };
 
 const MAX_BYTES: usize = 256;
+/// Owns the selected native SPI endpoint configuration.
+///
+/// Transfers are synchronous, limited to 256 bytes per transaction, and
+/// use one chip-select assertion. The driver uses two fixed-size stack
+/// buffers to stage transfers. `DelayNs` operations are unsupported.
 pub struct Device {
     file: File,
     chip_select: u16,
@@ -13,6 +18,7 @@ pub struct Device {
     mode: u8,
 }
 impl Device {
+    /// Open the registered controller with a nonzero frequency and mode 0–3.
     pub fn open(config: Config<'_>) -> Result<Self, Error> {
         if config.path.is_empty() || config.frequency == 0 || config.mode > 3 {
             return Err(Error::InvalidConfig);

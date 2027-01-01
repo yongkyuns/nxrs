@@ -13,7 +13,7 @@
   --code: #132331;
   --shadow: 0 18px 55px #17314a0a;
 }
-html[data-theme=dark] {
+html[data-theme=dark], html[data-theme=ayu] {
   color-scheme: dark;
   --bg: #101820;
   --surface: #15212c;

@@ -14,7 +14,9 @@ impl Device for Configured {
         crate::platform::selected::open(sink)
     }
 }
+/// Default named receiver accessors for fixture and unbound catalogues.
 pub mod devices {
+    /// Return the canonical default receiver instance.
     pub fn primary_gnss() -> &'static impl crate::Device {
         &super::PRIMARY
     }

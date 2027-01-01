@@ -38,6 +38,7 @@ impl Backend for Provider {
         ffi::confirm()
     }
 }
+/// Acquire the exclusive boot-control owner for trial image operations.
 pub fn open() -> Result<impl Control, DeviceError> {
     if option_env!("BOOT_UPDATE_CONTROL").is_none() {
         return Err(DeviceError::Unsupported);

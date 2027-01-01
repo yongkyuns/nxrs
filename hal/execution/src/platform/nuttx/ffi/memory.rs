@@ -7,10 +7,12 @@ unsafe extern "C" {
     fn execution_heap_free(kernel: bool, pointer: *mut c_void);
 }
 
+/// Whether the native allocator has separate internal and external heaps.
 pub fn split_heap_available() -> bool {
     option_env!("EXECUTION_SPLIT_HEAP") == Some("internal-kernel")
 }
 
+/// Owned immutable copy allocated in a specified native memory region.
 pub struct HeapCopy<T: Copy> {
     pointer: NonNull<T>,
     kernel: bool,

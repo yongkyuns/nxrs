@@ -19,7 +19,7 @@ CACHE_MARKER = '.nxrs-rust-api-cargo'
 MARKER_TEXT = 'NXRS public Rust API output\n'
 SCHEMA = 1
 SKIP_DIRECTORIES = {'.git', 'target', '__pycache__'}
-DOC_FLAGS = '-D rustdoc::broken_intra_doc_links -D rustdoc::invalid_html_tags'
+DOC_FLAGS = '-D missing_docs -D rustdoc::broken_intra_doc_links -D rustdoc::invalid_html_tags'
 ENVIRONMENT_OVERRIDES = {
     'RUSTFLAGS', 'RUSTDOCFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
     'CARGO_ENCODED_RUSTDOCFLAGS', 'RUSTC', 'RUSTDOC', 'RUSTC_WRAPPER',

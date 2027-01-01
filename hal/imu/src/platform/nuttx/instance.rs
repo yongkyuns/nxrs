@@ -39,6 +39,7 @@ impl<S: Imu + Send + 'static, R: 'static> Instance<S, R> {
         }
     }
 
+    /// Acquire the physical IMU and initialize the configured driver and trace before starting capture.
     pub fn start(
         &'static self,
         config: Config,

@@ -8,6 +8,7 @@ pub use ffi::vector::with_vector_context;
 pub use ffi::probe::snapshot;
 
 #[allow(unsafe_code)]
+/// Apply the selected scheduling preference to the calling native thread.
 pub fn configure_current(priority: crate::Priority) -> Result<(), crate::Error> {
     let priority = match priority {
         crate::Priority::Background => env!("EXECUTION_BACKGROUND_PRIORITY")

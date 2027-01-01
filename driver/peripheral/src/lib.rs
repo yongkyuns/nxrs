@@ -2,6 +2,7 @@
 //! No resource construction, scheduling, profile selection or service policy.
 #![forbid(unsafe_code)]
 
+/// Battery gauge and external-power observation contract.
 pub mod battery;
 pub mod camera;
 

@@ -44,6 +44,7 @@ pub struct FileLog {
 }
 
 impl FileLog {
+    /// Close admission, join the archive worker and return the number of dropped log lines or its I/O error.
     pub fn finish(mut self) -> io::Result<usize> {
         self.admission.close();
         self.worker

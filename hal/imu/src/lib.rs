@@ -1,4 +1,14 @@
-//! IMU contract and capability-local acquisition.
+//! Acquire timestamped accelerometer and gyroscope measurements.
+//!
+//! Applications select a named IMU through the device catalogue and use
+//! [`Device`] to resolve settings and open a [`Session`]. The selected driver
+//! reports the applied sampling rate and ranges. Each sample contains physical
+//! values and a timestamp on the monotonic clock shared by the sensor streams.
+//!
+//! Acquisition delivers [`Event`] values in task context. Use a bounded,
+//! nonblocking sink. A full sink can lose events; check [`Session::dropped`]
+//! and retain sequence numbers when continuity matters. Stop and join the
+//! session before opening the same device again.
 #![deny(unsafe_code)]
 mod api;
 mod clock;

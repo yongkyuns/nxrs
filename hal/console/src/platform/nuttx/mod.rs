@@ -9,6 +9,7 @@ use std::{
 #[allow(unsafe_code)]
 mod ffi;
 
+/// Acquire the configured commissioning console for exclusive byte-stream access.
 pub fn open() -> io::Result<Console> {
     Console::open()
 }
@@ -60,6 +61,7 @@ impl Restore for Mode {
         ffi::mode(self.file.as_raw_fd(), &mut self.saved, false)
     }
 }
+/// An owned NuttX console endpoint. The caller owns its byte-stream I/O.
 pub struct Console {
     owner: Owner<'static, Mode>,
 }

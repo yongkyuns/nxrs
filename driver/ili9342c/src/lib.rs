@@ -1,23 +1,37 @@
 //! Write-only ILI9342C commands and RGB565 encoding for 320 × 240 panels.
+//!
+//! Implement [`Interface`] with the selected display's command and data
+//! transport, then initialize a [`Panel`]. Draw rectangular RGB565 data
+//! using caller-provided storage. Calls are synchronous and initialization
+//! waits for hardware settling.
 
 use std::{thread, time::Duration};
 
+/// Logical panel width in pixels.
 pub const WIDTH: u16 = 320;
+/// Logical panel height in pixels.
 pub const HEIGHT: u16 = 240;
 
 /// Send one command and its parameters under one chip-select assertion.
 pub trait Interface {
+    /// Error returned by the command transport.
     type Error;
+    /// Write a command byte and its parameters under the same chip-select assertion.
     fn write(&mut self, command: u8, data: &[u8]) -> Result<(), Self::Error>;
 }
 
+/// Region validation or transport failure during panel drawing.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error<E> {
+    /// The rectangle is empty or outside the panel.
     InvalidRegion,
+    /// The pixel count does not match the rectangle.
     InvalidPixelCount,
+    /// Sending a command or pixel data failed.
     Transport(E),
 }
 
+/// Initialized display controller retaining its command transport.
 pub struct Panel<I>(I);
 
 impl<I: Interface> Panel<I> {

@@ -1,9 +1,11 @@
 use crate::{Control, DeviceError, ResetCause, State};
 
+/// Read the hardware reset cause; returns `Unsupported` when unbound.
 pub fn reset_cause() -> Result<ResetCause, DeviceError> {
     Err(DeviceError::Unsupported)
 }
 
+/// Acquire bootloader control; returns `Unsupported` when unbound.
 pub fn open() -> Result<impl Control, DeviceError> {
     struct Unavailable;
     impl Control for Unavailable {

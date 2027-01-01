@@ -4,12 +4,18 @@
 #![forbid(unsafe_code)]
 use std::io::{self, Read, Write};
 
+/// Firmware upload request magic bytes.
 pub const REQUEST: &[u8; 4] = b"NXU1";
+/// Receiver ready acknowledgement.
 pub const READY: &[u8; 4] = b"NXRD";
+/// Receiver confirmation that the image bytes were received.
 pub const RECEIVED: &[u8; 4] = b"NXOK";
+/// Marker after transmitting the complete image.
 pub const END: &[u8; 4] = b"DONE";
+/// Request to commit the completed upload for trial.
 pub const COMMIT: &[u8; 4] = b"CMIT";
 
+/// Decode a big-endian firmware length. Valid lengths are 32 through the supplied maximum, in bytes.
 pub fn length(bytes: [u8; 4], maximum: u32) -> io::Result<u32> {
     let size = u32::from_be_bytes(bytes);
     if !(32..=maximum).contains(&size) {

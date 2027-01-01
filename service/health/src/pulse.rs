@@ -3,6 +3,7 @@ use super::{Cadence, MotionState, Observation, PulseInput, Unavailable};
 const MIN_BEAT_US: u64 = 300_000;
 const MAX_BEAT_US: u64 = 1_500_000;
 
+/// Experimental pulse estimator consuming ordered optical intensity and motion evidence.
 #[derive(Default)]
 pub struct Pulse {
     cadence: Cadence,

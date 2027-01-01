@@ -18,6 +18,7 @@ impl acquisition::Wake for Cancel {
     }
 }
 
+/// Acquire the GNSS endpoint of the coordinated simulation with a task-context sink.
 pub fn open<S: FnMut(Event) -> messaging::DeliveryResult<Event> + Send + 'static>(
     sink: S,
 ) -> Result<impl Session + Send + 'static, DeviceError> {

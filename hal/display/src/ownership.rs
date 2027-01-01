@@ -27,6 +27,7 @@ impl crate::Device for Configured {
 
 /// Catalogue access to the sole configured display; no duplicate constructor.
 pub mod construction {
+    /// Return the permanent default display instance for catalogue wiring.
     #[inline]
     pub fn primary() -> &'static impl crate::Device {
         &super::PRIMARY

@@ -17,19 +17,25 @@ struct State {
     closed: AtomicBool,
 }
 
+/// Retained producer rejection, failure and closure counters.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Status {
+    /// Number of records rejected when the bounded queue was full.
     pub rejected: usize,
+    /// The record source has failed.
     pub failed: bool,
+    /// The producer has closed.
     pub closed: bool,
 }
 
+/// Single producer offering typed log records and waking the communications owner.
 pub struct Producer<T, Wake: Fn()> {
     sender: Sender<T>,
     state: Arc<State>,
     wake: Wake,
 }
 
+/// Single consumer of the bounded typed log queue.
 pub struct Source<T> {
     inbox: Inbox<T>,
     state: Arc<State>,
@@ -78,6 +84,7 @@ impl<T, Wake: Fn()> Drop for Producer<T, Wake> {
 }
 
 impl<T: ProtoLog> Source<T> {
+    /// Read the source's retained failure and rejection state.
     pub fn status(&self) -> Status {
         Status {
             rejected: self.state.rejected.load(Ordering::Acquire),

@@ -5,6 +5,7 @@ use crate::entropy;
 #[cfg(test)]
 pub(crate) use entropy::Source;
 
+/// Open the configured native TLS identity with the selected entropy source.
 pub fn open() -> Result<crate::Identity, crate::Error> {
     // SAFETY: a target-header constant; no hardware mutation or retained pointer.
     if !unsafe { tls_rng_admitted() } {

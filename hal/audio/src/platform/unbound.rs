@@ -4,16 +4,21 @@ use crate::{
 };
 use std::time::Instant;
 
+/// Acquire the default synchronous microphone; returns `Unsupported` without a configured
+/// provider.
 pub fn open() -> Result<impl Capture, DeviceError> {
     Err::<Unavailable, _>(DeviceError::Unsupported)
 }
 
+/// Whether this build admits native microphone capture.
 pub const AVAILABLE: bool = false;
 
+/// Start default latest-value capture; returns `Unsupported` without a configured provider.
 pub fn stream() -> Result<impl Stream, DeviceError> {
     Err::<Unavailable, _>(DeviceError::Unsupported)
 }
 
+/// Start default ordered capture; returns `Unsupported` without a configured provider.
 pub fn ordered(
     _: impl for<'a> FnMut(Event<'a>) -> messaging::DeliveryResult<Event<'a>> + Send + 'static,
 ) -> Result<impl OrderedStream, DeviceError> {

@@ -4,11 +4,17 @@
 /// Failures reported by this capability's providers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceError {
+    /// The requested device or operation is unsupported by the selected profile.
     Unsupported,
+    /// The resource is already acquired or an incompatible operation is active.
     Busy,
+    /// The operation or source progress exceeded its allowed deadline.
     Timeout,
+    /// The device or bounded storage cannot accept additional data.
     Full,
+    /// Native device access or cleanup failed.
     Io,
+    /// The device returned invalid data or the requested settings are invalid.
     InvalidData,
 }
 
@@ -17,21 +23,37 @@ pub trait Sealed {}
 /// The permanent identity of the configured LED set. Names and aliases share
 /// this object; opening it acquires exclusive control until the handle drops.
 pub trait Device: Sealed + Sync {
+    /// Return the canonical profile device ID.
     fn id(&self) -> &'static str;
+    /// Acquire exclusive control. Returns `Busy` while another handle is open.
     fn open(&'static self) -> Result<impl Led + Send + 'static, DeviceError>;
 }
 
-/// Supported logical LED indices. Bit n denotes index n, not its current state.
+/// Supported logical LED indices. Each set bit identifies a supported index.
+///
+/// # Examples
+///
+/// ```
+/// use led::LedSet;
+///
+/// let supported = LedSet::from_bits(0b101);
+/// assert!(supported.contains(0));
+/// assert!(!supported.contains(1));
+/// assert!(supported.contains(2));
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LedSet(u32);
 
 impl LedSet {
+    /// Create a set from a 32-bit mask of logical indices.
     pub const fn from_bits(bits: u32) -> Self {
         Self(bits)
     }
+    /// Return the supported-index mask.
     pub const fn bits(self) -> u32 {
         self.0
     }
+    /// Return whether the index is supported. Indices above 31 return false.
     pub const fn contains(self, index: u8) -> bool {
         index < 32 && (self.0 & (1u32 << index)) != 0
     }
@@ -53,7 +75,14 @@ impl LedSet {
 /// `open()` exclusively acquires the configured LED set until the owner drops.
 /// Dropping a resource does not promise to turn the LEDs off.
 pub trait Led {
+    /// Return the supported index mask for this open device.
     fn supported(&self) -> LedSet;
+    /// Set the logical output state synchronously.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidData` for indices above 31, `Unsupported` for absent
+    /// indices, or a device error if the operation fails.
     fn set(&mut self, index: u8, on: bool) -> Result<(), DeviceError>;
 }
 

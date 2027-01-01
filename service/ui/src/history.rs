@@ -27,6 +27,7 @@ impl<T, const CAPACITY: usize> History<T, CAPACITY> {
         }
     }
 
+    /// Record a timestamped value in bounded history, recycling old entries when needed.
     pub fn record(&mut self, time: Instant, value: T) {
         if self.points.len() == CAPACITY {
             self.points.pop_front();

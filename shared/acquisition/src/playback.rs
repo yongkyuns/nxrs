@@ -20,10 +20,14 @@ use std::{
 
 const GNSS_BIT: u8 = 4;
 
+/// Failures of recorded sensor replay validation or acquisition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The recording or requested source is invalid.
     InvalidData,
+    /// The replay source is already exclusively leased.
     Busy,
+    /// The replay operation was cancelled or interrupted.
     Interrupted,
 }
 
@@ -59,6 +63,7 @@ struct Epoch {
 }
 
 impl Recording {
+    /// Create a static recording wrapper over prepared bytes and the declared IMU source count.
     pub const fn new(bytes: &'static [u8], imu_count: usize) -> Self {
         Self {
             bytes,
@@ -75,6 +80,7 @@ impl Recording {
         }
     }
 
+    /// Acquire exclusive replay access for the specified IMU lane.
     pub fn lease_imu(&'static self, index: usize) -> Result<Lease, Error> {
         if index >= self.imu_count || index >= 2 {
             return Err(Error::InvalidData);
@@ -82,6 +88,7 @@ impl Recording {
         self.lease(1 << index)
     }
 
+    /// Acquire exclusive replay access for the GNSS source.
     pub fn lease_gnss(&'static self) -> Result<Lease, Error> {
         self.lease(GNSS_BIT)
     }
@@ -115,6 +122,7 @@ pub struct Lease {
     endpoint: Endpoint,
 }
 impl Lease {
+    /// Return the endpoint associated with this active replay lease.
     pub fn endpoint(&self) -> Endpoint {
         self.endpoint
     }
@@ -134,6 +142,7 @@ impl Drop for Lease {
     }
 }
 
+/// Replay endpoint sharing the recording schedule and cancellation state.
 #[derive(Clone, Copy)]
 pub struct Endpoint {
     recording: &'static Recording,
