@@ -37,7 +37,13 @@ Put the built `qemu-system-xtensa` on `PATH`, or pass
 `--qemu-data /path/to/source/pc-bios` for an uninstalled source build.
 
 The runner uses private local UART sockets and disables QEMU networking.
-The modem refuses the first dial and drops one IPCP reply on the next attempt
+The modem initially retains online data mode across a processor reset. The
+firmware must time out its AT probe, recover after one ignored escape, then
+escape to command mode and request hangup before dialing. Pass `--modem-cancel` to
+verify joined stop during the first escape without dialing. The model recognizes
+escape bytes outside framed PPP packets; physical
+guard and hangup timing remain board qualifications. The modem then refuses the first
+dial and drops one IPCP reply on the next attempt
 to check retransmission. It returns a UDP payload, then terminates the
 established PPP link. The runner verifies that joining the failed session
 preserves the link-loss error and that a new session transfers UDP data and
