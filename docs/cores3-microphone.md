@@ -132,7 +132,10 @@ oracle checks all 31 writes, every write failure and retry, both session
 signatures, two error values and zero/positive I2C return conventions. It checks
 the four I2S setup failure points and requires the original driver to fail the
 same oracle. The capture-reservation regression also compiles the patched native
-upper-half admission path. Physical tests cover repeated capture and stop.
+upper-half admission path. The same native suite injects I2S admission failures,
+retryable stop errors and stop during submission or completion. It checks that
+accepted buffers return once and completion waits for retirement. The updated
+lifecycle still requires physical repeated capture and stop verification.
 
 Run against the **pristine pinned submodule**, not an already-patched build tree:
 
@@ -151,9 +154,8 @@ The `CoreS3 microphone qualification` workflow builds two exact-head images
 through `cargo nxrs build`: `std-demo` with `cores3-microphone`, and `event-demo`
 with the unchanged `m5stack-cores3-gnss` profile. Separate matrix jobs retain
 results independently. The normal build applies the complete SDK patch series
-and resolves actual Kconfig. Post-link checks require the three patch hashes,
-correct
-pins, RX-only mode, buffer settings, ELF/binary/map and microphone symbols;
+and resolves actual Kconfig. Post-link checks verify the patch hashes, pins,
+RX-only mode, buffer settings, ELF/binary/map and microphone symbols;
 the navigation control must contain neither microphone enablement nor linked
 microphone/ES7210 initialization symbols.
 
