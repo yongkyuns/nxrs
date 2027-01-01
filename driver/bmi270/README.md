@@ -56,7 +56,10 @@ sensor phase and host-clock bracket date each frame on the device clock.
 Optional die-temperature diagnostics enable the temperature bit while preserving
 the accelerometer and gyroscope power settings. `temperature_c()` reads the
 signed 16-bit register pair, converts it to Celsius and rejects the invalid
-reset value. `stop()` disables all sensors, including temperature.
+reset value. `stop()` disables all sensors, including temperature. It attempts
+all interrupt and power shutdown operations and verifies readback, even if an
+earlier operation fails. A failed sampling start attempts the same shutdown
+while retaining the initiating error. The HAL quarantines an uncertain device.
 The sequence follows the [Bosch BMI270 datasheet](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmi270-ds000.pdf).
 Host tests check reset/reselection, the full uploaded image, FIFO units and
 errors. Physical SPI timing and throughput remain unqualified.
