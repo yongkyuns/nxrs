@@ -4,6 +4,8 @@ To run the same application on a different board, choose an application and targ
 
 Run the commands from the NXRS checkout unless a step specifies an application directory. Profile inspection uses the host build tool. Use the configuration prerequisites below and the [target tool setup](firmware.md#prepare-ubuntu) when building ESP32-S3 firmware. Start by [inspecting a profile](#inspect-a-profile-before-changing-it). To edit a native setting, follow [Configure NuttX](configure-nuttx.md). The [firmware walkthrough](firmware.md) uses the same selection process in QEMU.
 
+The [platform guide](status.md) introduces the boards and their available hardware before you choose a target.
+
 ## Application and target are separate inputs
 
 A Cargo application supplies code and dependencies. A target selects the board or OS and its

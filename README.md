@@ -83,11 +83,11 @@ Current embedded board targets use [Apache NuttX](https://nuttx.apache.org/) for
 | Environment | Platforms |
 | --- | --- |
 | 💻 Host development | Linux, macOS, Windows |
-| 🔌 Embedded boards | ESP32-S3 WROOM, M5Stack CoreS3, Pico 2 W |
+| 🔌 Embedded boards | Freenove ESP32-S3 WROOM, M5Stack CoreS3, Unit CamS3-5MP, Pico 2 W |
 | 🧪 Nordic qualification | nRF5340 and nRF52840 cross-builds and emulation |
 | 🌐 Browser | WebAssembly execution for compatible examples and models |
 
-Capability availability and physical validation vary by target. See [current support and qualification](website/guide/status.md).
+Capability availability and physical validation vary by target. See [platform guide and qualification](website/guide/status.md).
 
 ## Interactive examples
 

@@ -31,6 +31,11 @@ The hardware profile selects actual devices and their resources. The application
 
 ## Run the firmware example
 
+<figure class="board-figure">
+  <img src="../../docs/assets/platforms/nrf5340-dk.webp" width="711" height="711" alt="Nordic nRF5340 development kit with its exposed pin headers" loading="lazy">
+  <figcaption><a href="status.md#nordic-nrf5340-dk">Nordic nRF5340 DK</a>.</figcaption>
+</figure>
+
 From the NXRS root after [host setup](getting-started.md), run the host scenario to exercise rendered pixels, gestures and recovery.
 
 ```sh

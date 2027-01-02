@@ -8,6 +8,7 @@ your task.
 | --- | --- |
 | 🚀 [Getting started](../website/guide/getting-started.md) | First application and development tools |
 | 🧭 [Architecture overview](../website/guide/overview.md) | Portable interfaces and component hierarchy |
+| 🔌 [Platforms and qualification](../website/guide/status.md) | Board hardware, starting profiles and test evidence |
 | 🛠️ [Configure and build](../website/guide/profiles.md) | Target selection, profiles and overlays |
 | 📚 [Rust API catalog](../website/api.md) | Public types, interfaces and methods |
 | 🧪 [Testing and troubleshooting](../website/guide/testing.md) | Test environments and troubleshooting |

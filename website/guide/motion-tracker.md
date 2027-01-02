@@ -115,6 +115,11 @@ The firmware exports raw observations and fused position through the [navigation
 
 ### Follow the profile
 
+<figure class="board-figure board-figure--diagram">
+  <img src="../../docs/assets/platforms/cores3.webp" width="800" height="800" alt="M5Stack CoreS3 with its touchscreen, interfaces and expansion base" loading="lazy">
+  <figcaption><a href="status.md#m5stack-cores3">M5Stack CoreS3</a>.</figcaption>
+</figure>
+
 The [browser profile](../../tests/profiles/esp32s3-esp-emu-tracker.toml) reuses the CoreS3 sensor declarations through [fixture overlays](../../tests/nuttx-std/tracker-sim/devkit-bus.overlay.toml). Two BMI270 devices at `0x69` and `0x68` retain their logical aliases. The modeled I²C controller registers `/dev/i2c0`, GNSS uses `/dev/ttyS1`, and the BLE H4 model uses UART2. NuttX also registers the display and input endpoints.
 
 The same [application source](../../app/motion-tracker/src/runtime.rs) accesses the primary and secondary sensor:
