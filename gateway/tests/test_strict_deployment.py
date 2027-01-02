@@ -112,11 +112,17 @@ class StrictDeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as parent, patch.object(vpn.subprocess, 'run', side_effect=responses):
             root = Path(parent)/'bundle'
             strict_vpn.generate(root, 'camera.test', '10.77.0.1', '10.77.0.2', 'endpoint.test', public,
-                                cameras=self.camera_manifest(), recording_volume='42d890ef-5868-4f81-ab3a-fdbc08c88919')
+                                cameras=self.camera_manifest(), recording_volume='42d890ef-5868-4f81-ab3a-fdbc08c88919',
+                                observability=True, tracker_metrics=['Tracker01=19100'])
             control = json.loads((root/'config.json').read_text())
             media = json.loads((root/'mediamtx.json').read_text())
             self.assertEqual(control['viewers'][0]['camera_ids'], ['front', 'back'])
             self.assertEqual(set(media['paths']), {'front', 'back'})
+            self.assertTrue(media['metrics'])
+            self.assertEqual(media['metricsAddress'], '127.0.0.1:9998')
+            manifest = json.loads((root/'deployment.json').read_text())
+            self.assertEqual(manifest['observability']['camera_metrics_ports'], {'back': 19000, 'front': 19001})
+            self.assertEqual(manifest['observability']['tracker_metrics_ports'], {'Tracker01': 19100})
             self.assertFalse((root/'publisher.token').exists())
             self.assertFalse((root/'revocations.json').exists())
             hashes = {control['viewers'][0]['token_sha256']}
@@ -149,6 +155,8 @@ class StrictDeploymentTests(unittest.TestCase):
                     self.assertIn(f'/etc/nxrs-monitor/ingest-{camera_id}.json', text)
                 self.assertIn(f'/etc/nxrs-monitor/publisher-{camera_id}.token', unit)
                 self.assertIn('--require-camera-tls --check-config', unit)
+                self.assertIn(f'--metrics-port {manifest["observability"]["camera_metrics_ports"][camera_id]}', unit)
+                self.assertNotIn('--metrics-port', init)
                 self.assertIn('--init-bootstrap', init)
                 self.assertNotIn('--init-bootstrap', unit)
                 self.assertIn(f'Wants=nxrs-ingest-{camera_id}.service', (root/'nxrs-monitor.target').read_text())

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod av;
 pub mod config;
+pub mod metrics;
 pub mod bootstrap;
 mod control;
 mod detections;

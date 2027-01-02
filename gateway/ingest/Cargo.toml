@@ -10,6 +10,7 @@ publish = false
 probe = []
 
 [dependencies]
+nxrs-gateway-metrics = { path = "../metrics" }
 media-stream = { path = "../../service/media-stream", default-features = false }
 enrollment = { path = "../../shared/enrollment" }
 rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "pem", "x509-parser"] }

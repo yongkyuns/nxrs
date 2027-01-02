@@ -1,0 +1,6 @@
+[Unit]
+Description=Optional NXRS gateway observability
+Wants=nxrs-prometheus.service nxrs-node-exporter.service nxrs-grafana.service
+
+[Install]
+WantedBy=multi-user.target

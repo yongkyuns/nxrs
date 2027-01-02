@@ -66,6 +66,13 @@ fn wall() -> Result<u64, Failure> {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_secs())
         .map_err(|_| Failure(StatusCode::SERVICE_UNAVAILABLE))
 }
+async fn metrics(State(shared): State<Shared>) -> Response {
+    // A scrape never delays an authentication or revocation transaction.
+    match shared.try_lock() {
+        Ok(policy) => ([(header::CONTENT_TYPE, nxrs_gateway_metrics::CONTENT_TYPE)], policy.metrics(Instant::now())).into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
 async fn health() -> Json<Value> { Json(json!({"status": "ok"})) }
 async fn catalog(State(shared): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, Failure> {
     shared.lock().await.catalog(bearer(&headers)?).map(Json).map_err(Failure)
@@ -137,7 +144,7 @@ pub fn managed_routers(config: config::Config, settings: Option<Settings>) -> Re
         .route("/service/v1/sites/{site}/cameras/{camera}/source", get(source_mapping))
         .route("/v1/cameras/{camera}/detections", get(detections::subscribe))
         .route("/v1/cameras/{camera}/playback-grants", post(grant)).with_state(shared.clone());
-    let internal = Router::new().route("/internal/mediamtx/auth", post(media_auth))
+    let internal = Router::new().route("/metrics", get(metrics)).route("/internal/mediamtx/auth", post(media_auth))
         .route("/internal/cameras/{camera}/microphone", post(microphone::write))
         .route("/internal/cameras/{camera}/microphone-permit", post(microphone::read))
         .route("/internal/cameras/{camera}/recording", get(recording::read).post(recording::write))

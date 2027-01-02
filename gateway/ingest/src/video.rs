@@ -53,7 +53,7 @@ async fn pump<W: AsyncWrite + Unpin>(
     )
     .await
     .map_err(|_| Error::Timeout)??;
-    let mut lag = runner::Lag::default();
+    let mut lag = runner::Lag::with_metrics(source.metrics.clone());
     let mut clock = PictureClock::default();
     loop {
         timeout(budget, async {
@@ -102,8 +102,9 @@ pub(crate) async fn attempt(
     token: &str,
     policy: &Prepared,
     stop: &mut watch::Receiver<bool>,
+    metrics: Option<std::sync::Arc<crate::metrics::Metrics>>,
 ) -> Result<()> {
-    let source = runner::camera_source(c, policy, stop).await?;
+    let source = runner::camera_source(c, policy, stop, metrics.clone()).await?;
     let format = if c.camera_audio {
         runner::EncodedMedia::MatroskaAv
     } else {
@@ -167,7 +168,7 @@ pub(crate) async fn attempt(
                     }
                 }=>result,
                 result=runner::relay(encoded,output,token,encoded_budget)=>result,
-                result=runner::encoder_progress(progress,progress_budget)=>result,
+                result=runner::encoder_progress(progress,progress_budget,metrics.as_deref())=>result,
                 result=async {
                     if c.camera_audio {
                         runner::av_progress(published.ok_or(Error::Encoder)?,progress_budget).await

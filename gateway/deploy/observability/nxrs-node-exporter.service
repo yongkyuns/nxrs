@@ -1,0 +1,12 @@
+[Unit]
+Description=NXRS host resource metrics
+PartOf=nxrs-observability.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/local/bin/node_exporter --web.listen-address=127.0.0.1:9100 --collector.disable-defaults --collector.cpu --collector.meminfo --collector.filesystem --collector.diskstats --collector.loadavg --collector.netdev --collector.time --collector.stat
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

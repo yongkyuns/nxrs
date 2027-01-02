@@ -66,7 +66,7 @@ def media_config(address, ports=vpn.PORTS, management_port=MANAGEMENT_PORT, stre
 def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
              width=640, height=480, allow_insecure_camera_http=False, source_kind='synthetic',
              camera_detections=False, camera_tls=None, camera_audio=False, recording_volume=None,
-             recording_privacy=False, cameras=None):
+             recording_privacy=False, cameras=None, observability=False, tracker_metrics=()):
     if recording_privacy and recording_volume is None:
         raise ValueError('guarded recording requires an encrypted recording volume')
     if recording_volume is not None:
@@ -89,6 +89,11 @@ def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
         raise ValueError('camera endpoint required with transport or media options')
     if source_kind not in ['synthetic', 'physical'] or (source_kind == 'physical' and camera is None):
         raise ValueError('source classification requires an explicit camera')
+    if tracker_metrics and not observability:
+        raise ValueError('tracker metrics require observability')
+    if observability:
+        import observability as monitoring
+        camera_ports, tracker_ports = monitoring.ports(camera_configs, ingest, tracker_metrics)
     # Validate before creating keys/files. Base refuses an existing destination.
     if catalog is None:
         vpn.generate(directory, host, gateway, peer, endpoint, peer_key)
@@ -117,6 +122,8 @@ def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
     if recording_volume is not None:
         files.update(recording_service.files(recording_volume, files['nxrs-media.service'],
                                              files['mediamtx.json'], recording_privacy=recording_privacy))
+    if observability:
+        files.update(monitoring.files(camera_ports, tracker_ports, files))
     for name, content in files.items():
         with open(directory / name, 'w', opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
             f.write(content)
@@ -128,6 +135,8 @@ def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
             manifest['cameras'] = list(camera_configs)
         if recording_volume is not None:
             manifest['recording_volume'] = recording_volume
+        if observability:
+            manifest['observability'] = {'camera_metrics_ports': camera_ports, 'tracker_metrics_ports': tracker_ports}
         json.dump(manifest, f)
         f.write('\n')
     return directory
@@ -183,6 +192,8 @@ def main():
     render.add_argument('--source-kind', choices=['synthetic', 'physical'], default='synthetic')
     render.add_argument('--recording-volume', help='opt in to a separately provisioned LUKS2/ext4 recording volume UUID')
     render.add_argument('--recording-privacy', action='store_true', help='require permission from a Matter bridge to record')
+    render.add_argument('--observability', action='store_true', help='generate optional loopback Prometheus and Grafana deployment')
+    render.add_argument('--tracker-metrics', action='append', default=[], metavar='ID=PORT', help='scrape an admitted telemetry receiver')
     seed = commands.add_parser('init-state', help='FIRST enrollment only; never reset deployed state')
     seed.add_argument('directory', type=Path)
     args = parser.parse_args()
@@ -210,7 +221,8 @@ def main():
                      camera=args.camera, width=args.width, height=args.height,
                      allow_insecure_camera_http=args.allow_insecure_camera_http, source_kind=args.source_kind,
                      camera_detections=args.camera_detections, camera_tls=camera_tls, camera_audio=args.camera_audio,
-                     recording_volume=args.recording_volume, recording_privacy=args.recording_privacy, cameras=cameras)
+                     recording_volume=args.recording_volume, recording_privacy=args.recording_privacy, cameras=cameras,
+                     observability=args.observability, tracker_metrics=args.tracker_metrics)
         else:
             initialize_state(args.directory)
     except (ValueError, OSError, subprocess.SubprocessError):

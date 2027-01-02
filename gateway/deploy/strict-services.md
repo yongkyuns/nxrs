@@ -1,5 +1,7 @@
 # Strict HTTPS/WireGuard service deployment
 
+To add optional gateway resource, Home Cam and Motion Tracker dashboards, see [Gateway observability](observability.md).
+
 This opt-in profile combines the [VPN network/proxy policy](README.md) with
 [durable viewer revocation](revocation.md), explicit state provisioning and a
 fail-stop service group. It does not configure a machine automatically and is

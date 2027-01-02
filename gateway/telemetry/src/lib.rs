@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 use std::io::{self, Read, Write};
 use telemetry::logs::{decode, read_frame, Kind};
+pub mod metrics;
 
 #[derive(Debug, Default, Eq, PartialEq)]
 pub struct Received {
@@ -16,9 +17,18 @@ pub struct Received {
 /// storage lifetime and connection boundaries. Unknown schemas remain opaque.
 /// A truncated frame, invalid length or exhausted archive is an error.
 pub fn ingest(
+    input: impl Read,
+    output: impl Write,
+    max_bytes: u64,
+) -> io::Result<Received> {
+    ingest_observed(input, output, max_bytes, None)
+}
+
+pub fn ingest_observed(
     mut input: impl Read,
     mut output: impl Write,
     max_bytes: u64,
+    mut observer: Option<&mut metrics::Observer>,
 ) -> io::Result<Received> {
     let mut scratch = [0; 1024];
     let mut stats = Received::default();
@@ -29,6 +39,7 @@ pub fn ingest(
             return Err(io::ErrorKind::StorageFull.into());
         }
         output.write_all(bytes)?;
+        if let Some(observer) = observer.as_deref_mut() { observer.record(&record, bytes.len()); }
         stats.bytes += bytes.len() as u64;
         if next.is_some_and(|sequence| sequence != record.sequence) {
             stats.sequence_discontinuities += 1;
@@ -48,10 +59,20 @@ pub fn ingest(
 /// A lost receipt can result in a repeated batch after reconnection. The
 /// archive retains its sequence information for its device-specific consumer.
 pub fn ingest_acknowledged(
+    input: impl Read,
+    receipts: impl Write,
+    file: &mut std::fs::File,
+    max_bytes: u64,
+) -> io::Result<Received> {
+    ingest_acknowledged_observed(input, receipts, file, max_bytes, None)
+}
+
+pub fn ingest_acknowledged_observed(
     mut input: impl Read,
     mut receipts: impl Write,
     file: &mut std::fs::File,
     max_bytes: u64,
+    mut observer: Option<&mut metrics::Observer>,
 ) -> io::Result<Received> {
     use std::io::{Seek, SeekFrom};
     use telemetry::logs::archive_wire::{acknowledgement, batch_header, BATCH_BYTES, BATCH_HEADER};
@@ -98,11 +119,21 @@ pub fn ingest_acknowledged(
         if seen != Some(last) {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        let started = observer.as_ref().map(|_| std::time::Instant::now());
         file.write_all(&payload[..len])?;
         file.sync_all()?;
+        if let (Some(observer), Some(started)) = (observer.as_deref(), started) { observer.durable_write(started.elapsed()); }
         stats.bytes += len as u64;
         receipts.write_all(&acknowledgement(last))?;
         receipts.flush()?;
+        // Only observe complete, synchronized batches, after returning the receipt.
+        // The bytes already passed the generic validator above.
+        if let Some(observer) = observer.as_deref_mut() {
+            let mut bytes = &payload[..len];
+            while let Ok(Some(frame)) = read_frame(&mut bytes, &mut scratch) {
+                if let Ok(record) = decode(frame) { observer.record(&record, frame.len()); }
+            }
+        }
     }
     Ok(stats)
 }
@@ -144,15 +175,20 @@ mod tests {
         batch.extend_from_slice(&0u64.to_le_bytes());
         batch.extend_from_slice(&frame);
         let mut receipts = Vec::new();
-        let stats = ingest_acknowledged(
+        let metrics = std::sync::Arc::new(metrics::Metrics::default());
+        let mut observer = metrics::Observer::new(metrics.clone());
+        let stats = ingest_acknowledged_observed(
             batch.as_slice(),
             &mut receipts,
             &mut file,
             frame.len() as u64,
+            Some(&mut observer),
         )
         .unwrap();
         assert_eq!(receipts, acknowledgement(0));
         assert_eq!(stats.syslog, 1);
+        assert!(metrics.snapshot().contains("nxrs_telemetry_syslog_chunks_total 1\n"));
+        assert!(metrics.snapshot().contains("nxrs_telemetry_durable_write_duration_seconds_count 1\n"));
         assert_eq!(std::fs::read(&path).unwrap(), frame);
         receipts.clear();
         assert_eq!(

@@ -228,6 +228,7 @@ struct Authority {
     clock: Arc<AtomicU64>,
     active: Option<Active>,
     grant_directory: Option<PathBuf>,
+    metrics: Option<Arc<crate::metrics::Metrics>>,
 }
 struct Active {
     stop: watch::Sender<bool>,
@@ -305,6 +306,7 @@ impl Authority {
                 clock: Arc::new(AtomicU64::new(now()?)),
                 active: None,
                 grant_directory: None,
+                metrics: None,
             },
             TlsAcceptor::from(Arc::new(server)),
         ))
@@ -358,7 +360,7 @@ impl Authority {
                 let (stop, receiver) = watch::channel(false);
                 self.active = Some(Active {
                     stop,
-                    task: tokio::spawn(runner::run_prepared(config, policy.clone(), receiver)),
+                    task: tokio::spawn(runner::run_prepared(config, policy.clone(), receiver, self.metrics.clone())),
                     policy,
                 });
             }
@@ -499,13 +501,16 @@ pub fn check(config: &Config) -> Result<()> {
 }
 
 pub async fn run(config: Config, stop: watch::Receiver<bool>) -> Result<()> {
-    execute(config, stop, None).await
+    run_with_metrics(config, stop, None).await
 }
 /// Replaces the stopped normal gateway process. Binding the sole bootstrap
 /// listener precedes upload; it remains owned through all retirement barriers.
 /// After transfer this process continues enrollment/ingest for the new trial.
 pub async fn update(config: Config, image: PathBuf, stop: watch::Receiver<bool>) -> Result<()> {
-    execute(config, stop, Some(image)).await
+    execute(config, stop, Some(image), None).await
+}
+pub async fn run_with_metrics(config: Config, stop: watch::Receiver<bool>, metrics: Option<Arc<crate::metrics::Metrics>>) -> Result<()> {
+    execute(config, stop, None, metrics).await
 }
 async fn wait_upload(task: &mut Option<JoinHandle<Result<()>>>) -> Result<()> {
     match task {
@@ -540,6 +545,7 @@ async fn execute(
     config: Config,
     mut stop: watch::Receiver<bool>,
     mut image: Option<PathBuf>,
+    metrics: Option<Arc<crate::metrics::Metrics>>,
 ) -> Result<()> {
     let listen = config
         .bootstrap
@@ -547,6 +553,7 @@ async fn execute(
         .ok_or(Error::Configuration)?
         .listen;
     let (mut authority, acceptor) = Authority::load(config)?;
+    authority.metrics = metrics;
     let listener = TcpListener::bind(listen).await?;
     // Explicit wildcard binding opts into LAN discovery; static binds stay scoped.
     let discovery = if listen.ip().is_unspecified() { Some(UdpSocket::bind(listen).await?) } else { None };

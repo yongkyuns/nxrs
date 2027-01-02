@@ -37,6 +37,10 @@ untrusted media endpoints and invalid bounds. Proxy only public control routes
 through trusted HTTPS; never proxy the internal listener. Local host processes
 are trusted in this profile, which is not intended for untrusted shared hosts.
 
+## Gateway observability
+
+The optional [Prometheus and Grafana deployment](deploy/observability.md) provides host, Home Cam and Motion Tracker dashboards using existing media and telemetry observations.
+
 ## Structured telemetry archives
 
 `nxrs-gateway-telemetry` validates and saves the common NXL1 stream from an

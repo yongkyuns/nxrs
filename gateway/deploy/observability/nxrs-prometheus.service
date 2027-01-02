@@ -1,0 +1,13 @@
+[Unit]
+Description=NXRS Prometheus metrics storage
+PartOf=nxrs-observability.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=nxrs-prometheus
+ExecStart=/usr/local/bin/prometheus --config.file=/etc/nxrs-observability/prometheus.yml --storage.tsdb.path=/var/lib/nxrs-prometheus --storage.tsdb.retention.time=30d --storage.tsdb.retention.size=2GB --web.listen-address=127.0.0.1:9090
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

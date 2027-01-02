@@ -100,6 +100,18 @@ pub struct GatewayPolicy {
     recording_slots: HashMap<String, Arc<Mutex<()>>>,
 }
 impl GatewayPolicy {
+    pub(crate) fn metrics(&self, now: Instant) -> String {
+        use nxrs_gateway_metrics::metric;
+        let mut output = String::with_capacity(512);
+        metric(&mut output, "nxrs_gateway_control_ready", "gauge", 1);
+        if let Some(e) = &self.enforcement {
+            metric(&mut output, "nxrs_gateway_webrtc_management_ready", "gauge", u8::from(e.ready(Transport::WebRtc, now)));
+            metric(&mut output, "nxrs_gateway_rtsp_management_ready", "gauge", u8::from(e.ready(Transport::Rtsp, now)));
+            metric(&mut output, "nxrs_gateway_owned_sessions", "gauge", e.sessions.iter().map(|s| s.owned.len()).sum::<usize>());
+            metric(&mut output, "nxrs_gateway_revocation_storage_failed", "gauge", u8::from(e.storage_failed));
+        }
+        output
+    }
     pub fn new(config: Config, settings: Option<Settings>) -> Result<Self, &'static str> {
         let mut inner = Policy::new(config.clone())?;
         let enforcement = if let Some(settings) = settings {
