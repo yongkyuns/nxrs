@@ -47,8 +47,12 @@ pub struct TlsOptions {
 impl Default for TlsOptions {
     fn default() -> Self {
         Self {
-            // The same MCU reservation covers compact and full TLS records.
-            stack_bytes: if usize::BITS == 64 || cfg!(debug_assertions) {
+            // Unoptimized 64-bit host SDK fixtures exceeded 64 KiB during
+            // enrollment. Keep that ABI/debug budget separate from release
+            // firmware, whose measured reservation covers both TLS record sizes.
+            stack_bytes: if usize::BITS == 64 && cfg!(debug_assertions) {
+                128 * 1024
+            } else if usize::BITS == 64 || cfg!(debug_assertions) {
                 64 * 1024
             } else {
                 32 * 1024

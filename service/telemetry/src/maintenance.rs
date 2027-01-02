@@ -2,20 +2,30 @@
 //! authenticates and enforces its deadline before admitting any operation.
 use std::io::{self, Read, Write};
 
+/// Request prefix for one authenticated maintenance command.
 pub const REQUEST: &[u8; 4] = b"NXM1";
+/// Command accepted; diagnostics additionally send log records.
 pub const OK: &[u8; 4] = b"NXMA";
+/// Command or requested capability is unavailable.
 pub const REJECTED: &[u8; 4] = b"NXMR";
+/// Marks the end of a complete diagnostic log exchange.
 pub const END: &[u8; 4] = b"NXME";
 /// Bounded native RAM log drain, including concurrent writers.
 pub const MAX_LOG_FRAMES: usize = 48;
+/// Maximum encoded native log bytes in one diagnostic exchange.
 pub const MAX_LOG_BYTES: usize = MAX_LOG_FRAMES * (16 + crate::logs::SYSLOG_CHUNK_BYTES);
 
+/// Fixed set of operations available to the authenticated operator.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Command {
+    /// Collect a bounded resource snapshot and the native system log.
     Diagnostics = 1,
+    /// Select informational Rust logging.
     Info = 2,
+    /// Select debug Rust logging.
     Debug = 3,
+    /// Request joined retirement and a confirmed reboot.
     Reboot = 4,
 }
 impl TryFrom<u8> for Command {
