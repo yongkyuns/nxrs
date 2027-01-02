@@ -1,5 +1,10 @@
 # CoreS3 navigation and display
 
+<figure class="board-figure board-figure--diagram">
+  <img src="assets/platforms/cores3.webp" width="800" height="800" alt="CoreS3 touchscreen, interfaces and expansion base" loading="lazy">
+  <figcaption><a href="../website/guide/status.md#m5stack-cores3">M5Stack CoreS3 hardware overview</a>.</figcaption>
+</figure>
+
 Use this reference to wire the M135 navigation module to a CoreS3 K128 or to
 check which profile to build. The M135 supplies a u-blox NEO-M9N receiver and
 a second BMI270. The base `m5stack-cores3-gnss` profile brings up the module

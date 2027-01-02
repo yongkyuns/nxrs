@@ -780,8 +780,8 @@ def run(site: Path, prefix: str, output: Path) -> dict:
             page.screenshot(path=str(output / 'execution-models.png'), full_page=True)
             expect(page.locator('.breadcrumb')).to_contain_text('Reference')
             report['checks'].append('architecture navigation and RTOS comparisons under Reference')
-            click_sidebar_link(page, 'Current status')
-            expect(page.locator('h1')).to_have_text('Current status')
+            click_sidebar_link(page, 'Platforms and qualification')
+            expect(page.locator('h1')).to_have_text('Platforms and qualification')
             expect(page.locator('#sidebar details[open] .nav-heading')).to_have_accessible_name('Reference')
             expect(page.locator('#completed-validation')).to_be_visible()
             assert page.locator('.page-navigation a[rel="next"]').count() == 0

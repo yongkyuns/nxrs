@@ -167,7 +167,7 @@
       <details class="mobile-toc"><summary>On this page</summary><nav aria-label="Reference topics">{% for group in reference_groups if group.get('section', 'Reference') == 'Reference' %}<a href="#{{ group.anchor }}">{{ group.title }}</a>{% endfor %}{% if remaining_references %}<a href="#additional-notes">Additional engineering notes</a>{% endif %}</nav></details>
       <div class="reference-list">
         {% if has_api %}<a href="{{ url('api/') }}"><strong>{{ task_marker('🦀') }}Rust API reference</strong><span>Public types, functions, traits and crate features.</span></a>{% endif %}
-        <a href="{{ url('guide/status/') }}"><strong>{{ task_marker('📋') }}Current status</strong><span>Target support and validation boundaries.</span></a>
+        <a href="{{ url('guide/status/') }}"><strong>{{ task_marker('📋') }}Platforms and qualification</strong><span>Board specifications, target support and validation.</span></a>
         <a href="{{ url('guide/design-tradeoffs/') }}"><strong>{{ task_marker('📊') }}RTOS performance comparisons</strong><span>Matched measurements of message delivery, RAM and deadlines.</span></a>
       </div>
       {% for group in reference_groups if group.get('section', 'Reference') == 'Reference' %}

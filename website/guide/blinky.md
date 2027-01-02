@@ -329,6 +329,11 @@ Run `blinky` again to check that it releases the LED handle on exit. Exit QEMU w
 
 ## 6. Run the same image on WROOM-1
 
+<figure class="board-figure">
+  <img src="../../docs/assets/platforms/freenove-esp32s3.webp" width="1000" height="800" alt="Freenove ESP32-S3-WROOM camera development board" loading="lazy">
+  <figcaption><a href="status.md#freenove-esp32-s3-wroom">Freenove ESP32-S3 WROOM</a>.</figcaption>
+</figure>
+
 Use the Freenove ESP32-S3-WROOM board with the active-high onboard GPIO2 LED. Connect its UART USB port. The same profile and merged image used in QEMU can be flashed on this board. The merged file contains flash-layout padding (4 MiB); the linked application and NuttX image occupy only part of it.
 
 From `app/blinky`, run the normal development-board flash procedure using a development board with firmware and settings backed up if needed. Flashing the merged image replaces its first 4 MiB. Activate the target-tools Python environment from the firmware setup, set `PORT` to the UART serial device, and run:
@@ -346,6 +351,11 @@ Open the UART console at 115200 baud and enter `blinky`. The onboard LED should 
 ## 7. Run on another board
 
 ### Pico 2 W
+
+<figure class="board-figure">
+  <img src="../../docs/assets/platforms/pico-2-w.webp" width="700" height="468" alt="Raspberry Pi Pico 2 W development board with GPIO pads and wireless shield" loading="lazy">
+  <figcaption><a href="status.md#raspberry-pi-pico-2-w">Raspberry Pi Pico 2 W</a>.</figcaption>
+</figure>
 
 The [Pico 2 W Blinky profile](../../platform/nuttx/rp2350/pico2w/profiles/pico2w-blinky.toml) uses the same native `led` contract. On this board the LED is connected to GPIO0 of the CYW43439 wireless chip. The native board code exposes that output through `/dev/userleds` and returns radio I/O failures to the HAL. [Raspberry Pi Pico 2 W datasheet](https://pip-assets.raspberrypi.com/categories/1088-raspberry-pi-pico-2-w/documents/RP-008304-DS-4-pico-2-w-datasheet.pdf).
 
@@ -373,6 +383,11 @@ nsh> blinky
 The wireless firmware is needed for LED control even without joining a Wi-Fi network. A conventional non-wireless Pico 2 has a different LED circuit and must use its own native board configuration.
 
 ### CoreS3 physical LED
+
+<figure class="board-figure board-figure--diagram">
+  <img src="../../docs/assets/platforms/cores3.webp" width="800" height="800" alt="M5Stack CoreS3 with its touchscreen, interfaces and expansion base" loading="lazy">
+  <figcaption><a href="status.md#m5stack-cores3">M5Stack CoreS3</a>.</figcaption>
+</figure>
 
 The [CoreS3 LED profile](../../platform/nuttx/esp32s3/cores3/profiles/m5stack-cores3-blinky.toml) uses the same `led::open()` API on the red charge indicator. The board registers the native LED device, saves the previous indicator mode on open, and restores it on close. The green download-mode indicator belongs to the board's reset circuit.
 

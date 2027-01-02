@@ -113,6 +113,23 @@ worker.
 
 ### Use a physical camera
 
+<div class="board-gallery">
+<figure class="board-figure">
+  <img src="../../docs/assets/platforms/freenove-esp32s3.webp" width="1000" height="800" alt="Freenove ESP32-S3-WROOM camera development board" loading="lazy">
+  <figcaption><a href="status.md#freenove-esp32-s3-wroom">Freenove ESP32-S3 WROOM</a>.</figcaption>
+</figure>
+<figure class="board-figure">
+  <img src="../../docs/assets/platforms/cams3-5mp.webp" width="1000" height="750" alt="Illustration of the M5Stack Unit CamS3-5MP camera" loading="lazy">
+  <figcaption><a href="status.md#m5stack-unit-cams3-5mp">Unit CamS3-5MP (illustration)</a>.</figcaption>
+</figure>
+</div>
+
+Home Cam runs on both the Freenove WROOM with an OV2640 sensor and the
+M5Stack Unit CamS3-5MP with a PY260 sensor. The latter exposes native JPEG
+capture through the [PY260 driver](../../driver/py260/README.md) and the
+[CamS3 profile](../../platform/nuttx/esp32s3/cams3/profile.toml).
+The camera HAL and application remain shared.
+
 The [Freenove WROOM camera baseline](../../platform/nuttx/esp32s3/wroom/profiles/esp32s3-camera.toml)
 selects the camera sensor, native pin configuration and `/dev/video0`. The
 [streaming profile](../../platform/nuttx/esp32s3/wroom/profiles/esp32s3-camera-stream.toml)

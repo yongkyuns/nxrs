@@ -25,7 +25,7 @@
     ["services", "Services and concurrency", "Why independent execution, typed messages and explicit lifetimes help applications meet their requirements."],
     ["emulation", "Device emulation and simulation", "Choose CPU instruction, NuttX SIM, or HAL-level fixtures"],
     ["performance", "Performance and memory", "Estimate flash, RAM, CPU, peripheral bandwidth and deadline costs from first principles."],
-    ["status", "Current status", "Available targets, current support boundaries and validation evidence."],
+    ["status", "Platforms and qualification", "Explore the hardware, choose a target, and find its validation evidence."],
     ["design-tradeoffs", "RTOS performance comparisons", "Compare measured message delivery, RAM and deadlines across embedded execution models."],
     ["examples", "NXRS examples", "Interactive product demos and their source applications."],
     ["motion-tracker", "Motion Tracker in the browser", "Run the tracker dashboard, pair over BLE, and accelerate recorded sensor playback"],
@@ -63,7 +63,7 @@
     {"title": "Performance studies and test coverage", "anchor": "performance-studies", "legacy_fragments": ["reference-group-3"], "pages": ["test-coverage.md", "rust-std-overhead.md", "rust-std-footprint.md", "std-channel-performance.md", "rtos-comparison.md", "memory-qualification.md", "camera-performance.md"], "description": "Measured memory, latency and throughput, with workloads and qualification boundaries."},
     {"title": "Application and library examples", "section": "Examples", "pages": ["event-driven-demo.md", "std-demo-and-ao-stress.md"], "description": "Source-backed examples and workload recipes."},
     {"title": "Historical evidence", "anchor": "historical-evidence", "legacy_fragments": ["reference-group-6"], "pages": ["history/2026-11-29-formatting-failure-paths.md", "history/nuttx-std-integration.md", "history/std-channel-campaign.md", "history/native-rtos-study.md", "rtos-comparison-accounting.md", "history/rust-footprint-study.md", "history/camera-pico-study.md", "history/detector-screening-study.md", "rtos-benchmarking.md", "camera-detection-qualification.md", "camera-pico-qualification.md", "gateway/tests/matter/README.md", "design-history.md"], "description": "Earlier studies, design decisions and original qualification records.", "archive": true},
-    {"title": "Documentation maintenance", "anchor": "documentation-maintenance", "legacy_fragments": ["reference-group-7"], "pages": ["README.md", "assets/README.md", "assets/rtos-comparison/README.md"], "description": "Repository documentation map and diagram sources.", "archive": true}
+    {"title": "Documentation maintenance", "anchor": "documentation-maintenance", "legacy_fragments": ["reference-group-7"], "pages": ["README.md", "assets/README.md", "assets/rtos-comparison/README.md", "assets/platforms/README.md"], "description": "Repository documentation map, diagrams and image sources.", "archive": true}
   ],
   "reference_guides": {
     "profile-settings.md": "profiles",
@@ -116,6 +116,7 @@
     "editor-setup.md": "Prepare host or target Rust and native tooling for the editor.",
     "upstream-patchsets.md": "Downstream changes to NuttX, Rust std, and libc, optional Xtensa LLVM experiments, and where builds record applied patches.",
     "assets/README.md": "Diagram sources, visual conventions and reproducible SVG generation.",
+    "assets/platforms/README.md": "Hardware image sources, credits and licenses.",
     "nuttx-device-access.md": "Native resource access, driver lifetime and descriptor cleanup.",
     "cores3-microphone.md": "Connect and test the built-in CoreS3 stereo microphone.",
     "m5stack-cores3.md": "Wire the M135 navigation module, choose a CoreS3 profile, and find iPhone pairing and GNSS aiding instructions.",
