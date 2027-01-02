@@ -42,7 +42,7 @@ class TrackerSettingsTests(unittest.TestCase):
                     libraries[artifact["target"]["name"]] = path
         required = ("settings", "navigation", "watchdog", "touch", "time", "execution", "log",
                     "text", "nxrs_allocation_probe", "tls",
-                    "connectivity", "battery")
+                    "connectivity", "battery", "boot", "wifi")
         self.assertTrue(set(required) <= libraries.keys())
         source_path = ROOT / "app/motion-tracker/src/lib.rs"
         source_bytes = source_path.read_bytes()
