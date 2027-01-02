@@ -2,14 +2,37 @@
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
-#[derive(Clone)]
-pub struct Update {
-    upload: firmware_update::Upload<boot::Staged>,
+/// An exclusive staged image. The staging operation consumes and verifies
+/// exactly the announced bytes, then probes EOF before returning its owner.
+pub trait StagedImage: Sized + Send + 'static {
+    /// Verify storage before probing EOF, which completes upload admission.
+    fn stage(source: &mut dyn Read, length: u32) -> io::Result<Self>;
+}
+
+impl StagedImage for boot::Staged {
+    fn stage(source: &mut dyn Read, length: u32) -> io::Result<Self> {
+        boot::stage(source, length).map_err(io::Error::from)
+    }
+}
+
+/// Shared admission and staged-image ownership for one camera update.
+pub struct Update<S = boot::Staged> {
+    upload: firmware_update::Upload<S>,
     version: Option<[u8; 8]>,
 }
 
-impl Update {
-    pub fn new(maximum: u32, timeout: Duration) -> Result<Self, crate::Error> {
+impl<S> Clone for Update<S> {
+    fn clone(&self) -> Self {
+        Self {
+            upload: self.upload.clone(),
+            version: self.version,
+        }
+    }
+}
+
+impl<S: StagedImage> Update<S> {
+    /// Create an upload owner using the selected staging implementation.
+    pub fn with_staging(maximum: u32, timeout: Duration) -> Result<Self, crate::Error> {
         firmware_update::Upload::new(maximum, timeout)
             .map(|upload| Self {
                 upload,
@@ -34,9 +57,7 @@ impl Update {
         connection: &mut T,
         check: impl FnMut(&mut T, Instant, bool) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.upload.receive(connection, check, |reader, length| {
-            boot::stage(reader, length).map_err(io::Error::from)
-        })
+        self.upload.receive(connection, check, S::stage)
     }
     pub fn with_version(mut self, version: [u8; 8]) -> Self {
         self.version = Some(version);
@@ -45,6 +66,14 @@ impl Update {
     pub(crate) fn version(&self) -> Option<[u8; 8]> {
         self.version
     }
+}
+
+impl Update<boot::Staged> {
+    /// Create an upload owner for the configured native boot controller.
+    pub fn new(maximum: u32, timeout: Duration) -> Result<Self, crate::Error> {
+        Self::with_staging(maximum, timeout)
+    }
+
     /// Retain the staged boot owner across joined receiver retirement. Only
     /// trial metadata is written after the radio has been quiesced.
     pub fn activate(
