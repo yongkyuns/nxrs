@@ -1,5 +1,5 @@
 //! One TLS owner; capture uses only try-lock transfers of bounded owned data.
-use crate::{microphone::Microphone, Error};
+use crate::{microphone::Microphone, update::StagedImage, Error};
 use camera::{Capture, Frame};
 use media_stream::{HttpSession, Metadata, Options, Progress, ServerStats};
 use std::io::{self, Read};
@@ -70,9 +70,9 @@ struct Packet<B> {
     description: Option<(u64, usize, &'static str)>,
     epoch: usize,
 }
-struct State<B> {
+struct State<B, S> {
     startup: Option<Result<(), Error>>,
-    update: Option<crate::update::Update>,
+    update: Option<crate::update::Update<S>>,
     microphone_origin: Option<Instant>,
     pending: Option<Packet<B>>,
     returned: Option<Packet<B>>,
@@ -83,8 +83,8 @@ struct State<B> {
     progress: Progress,
     worker_now: u64,
 }
-struct Shared<B> {
-    state: Mutex<State<B>>,
+struct Shared<B, S> {
+    state: Mutex<State<B, S>>,
     started: Condvar,
     // Even generations are offline. Transitions cannot be lost when an
     // offline/online cycle occurs during a synchronous native call.
@@ -93,11 +93,11 @@ struct Shared<B> {
     failed: AtomicBool,
 }
 // A failed or unwinding initializer must publish before the owner can join.
-struct Starting<'a, B> {
-    shared: &'a Shared<B>,
+struct Starting<'a, B, S> {
+    shared: &'a Shared<B, S>,
     armed: bool,
 }
-impl<B> Starting<'_, B> {
+impl<B, S> Starting<'_, B, S> {
     fn publish(&mut self, result: Result<(), Error>) {
         self.shared
             .state
@@ -108,7 +108,7 @@ impl<B> Starting<'_, B> {
         self.shared.started.notify_one();
     }
 }
-impl<B> Drop for Starting<'_, B> {
+impl<B, S> Drop for Starting<'_, B, S> {
     fn drop(&mut self) {
         if self.armed {
             self.publish(Err(Error::Worker));
@@ -116,8 +116,8 @@ impl<B> Drop for Starting<'_, B> {
     }
 }
 
-pub struct Worker<B> {
-    shared: Arc<Shared<B>>,
+pub struct Worker<B, S = boot::Staged> {
+    shared: Arc<Shared<B, S>>,
     thread: Option<JoinHandle<()>>,
     free: Option<Packet<B>>,
     last_now: Option<u64>,
@@ -125,8 +125,8 @@ pub struct Worker<B> {
     stats: (ServerStats, TlsStats),
     skipped_busy: u64,
 }
-impl<B> Worker<B> {
-    pub fn enable_updates(&mut self, update: crate::update::Update) -> Result<(), Error> {
+impl<B, S> Worker<B, S> {
+    pub fn enable_updates(&mut self, update: crate::update::Update<S>) -> Result<(), Error> {
         if self.last_now.is_some() || self.stopped() {
             return Err(Error::Worker);
         }
@@ -190,12 +190,12 @@ impl<B> Worker<B> {
         }
     }
 }
-impl<B> Drop for Worker<B> {
+impl<B, S> Drop for Worker<B, S> {
     fn drop(&mut self) {
         let _ = self.stop();
     }
 }
-impl<B: AsRef<[u8]> + AsMut<[u8]>> Worker<B> {
+impl<B: AsRef<[u8]> + AsMut<[u8]>, S: StagedImage> Worker<B, S> {
     pub fn spawn<
         T: for<'id> FnMut(
                 &'id ::tls::Identity,
@@ -436,17 +436,17 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Worker<B> {
     }
 }
 
-fn lock<B>(shared: &Shared<B>) -> MutexGuard<'_, State<B>> {
+fn lock<B, S>(shared: &Shared<B, S>) -> MutexGuard<'_, State<B, S>> {
     shared.state.lock().unwrap_or_else(|e| {
         shared.failed.store(true, Ordering::Release);
         shared.stop.store(true, Ordering::Release);
         e.into_inner()
     })
 }
-fn current<B>(shared: &Shared<B>, epoch: usize) -> bool {
+fn current<B, S>(shared: &Shared<B, S>, epoch: usize) -> bool {
     !shared.stop.load(Ordering::Acquire) && shared.epoch.load(Ordering::Acquire) == epoch
 }
-fn now<B>(shared: &Shared<B>) -> u64 {
+fn now<B, S>(shared: &Shared<B, S>) -> u64 {
     let mut state = lock(shared);
     let next = state.clock.map_or(0, |(ms, at)| {
         ms.saturating_add(at.elapsed().as_millis().min(u64::MAX as u128) as u64)
@@ -465,8 +465,8 @@ fn reject_busy(listener: &TcpListener, counters: &mut Counters) {
         counters.busy = counters.busy.saturating_add(1);
     }
 }
-fn publish<B, W: std::io::Read + std::io::Write>(
-    state: &mut State<B>,
+fn publish<B, S, W: std::io::Read + std::io::Write>(
+    state: &mut State<B, S>,
     http: &HttpSession<W, B>,
     counters: &Counters,
 ) where
@@ -479,13 +479,14 @@ fn publish<B, W: std::io::Read + std::io::Write>(
 }
 fn run<
     B: AsRef<[u8]> + AsMut<[u8]>,
+    S: StagedImage,
     T: for<'id> FnMut(
         &'id ::tls::Identity,
         TimeChannel<'id, '_>,
         RefreshStep<'_>,
     ) -> Result<::tls::TimeLease, ::tls::Error>,
 >(
-    shared: &Shared<B>,
+    shared: &Shared<B, S>,
     listener: TcpListener,
     mut http: HttpSession<TcpStream, B>,
     resources: TlsOptions,
@@ -552,13 +553,14 @@ fn run<
 #[allow(clippy::too_many_arguments)]
 fn serve<
     B: AsRef<[u8]> + AsMut<[u8]>,
+    S: StagedImage,
     T: for<'id> FnMut(
         &'id ::tls::Identity,
         TimeChannel<'id, '_>,
         RefreshStep<'_>,
     ) -> Result<::tls::TimeLease, ::tls::Error>,
 >(
-    shared: &Shared<B>,
+    shared: &Shared<B, S>,
     listener: &TcpListener,
     socket: TcpStream,
     storage: HttpSession<TcpStream, B>,
@@ -756,8 +758,8 @@ fn serve<
     (storage, result.and(retired))
 }
 
-fn poll_media<B: AsRef<[u8]> + AsMut<[u8]>>(
-    shared: &Shared<B>,
+fn poll_media<B: AsRef<[u8]> + AsMut<[u8]>, S>(
+    shared: &Shared<B, S>,
     listener: &TcpListener,
     http: &mut HttpSession<::tls::Connection<'_>, B>,
     epoch: usize,
@@ -838,7 +840,7 @@ mod tests {
     #[test]
     fn initializer_error_or_unwind_cannot_strand_startup() {
         for unwind in [false, true] {
-            let result = Worker::spawn::<
+            let result = Worker::<_, boot::Staged>::spawn::<
                 for<'id> fn(
                     &'id ::tls::Identity,
                     TimeChannel<'id, '_>,
@@ -870,7 +872,7 @@ mod tests {
     #[test]
     fn preempted_mailbox_does_not_block_capture_or_hide_network_transitions() {
         let shared = Arc::new(Shared {
-            state: Mutex::new(State::<[u8; 4]> {
+            state: Mutex::new(State::<[u8; 4], boot::Staged> {
                 startup: None,
                 update: None,
                 microphone_origin: None,

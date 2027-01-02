@@ -99,7 +99,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> StreamOutput for Server<B> {
         false
     }
 }
-impl<B: AsRef<[u8]> + AsMut<[u8]>> StreamOutput for TlsOutput<B> {
+impl<B: AsRef<[u8]> + AsMut<[u8]>, S: update::StagedImage> StreamOutput for TlsOutput<B, S> {
     fn poll(
         &mut self,
         now: u64,
@@ -154,11 +154,35 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>> LiveCamera<D, 
     >(
         device: D,
         listener: TcpListener,
-        [history, staging, outgoing, handoff]: [B; 4],
+        buffers: [B; 4],
         options: Options,
         resources: TlsOptions,
         initialize: impl FnOnce() -> Result<TlsIdentity<T>, Error> + Send + 'static,
     ) -> Result<LiveCamera<D, BYTES, B, TlsOutput<B>>, Error>
+    where
+        B: Send + 'static,
+    {
+        Self::new_tls_with_staging(device, listener, buffers, options, resources, initialize)
+    }
+
+    /// Construct the TLS camera with a caller-supplied firmware staging owner.
+    /// Capture, transport, and retirement use the same path as the default boot owner.
+    pub fn new_tls_with_staging<
+        S: update::StagedImage,
+        T: for<'id> FnMut(
+                &'id ::tls::Identity,
+                TimeChannel<'id, '_>,
+                RefreshStep<'_>,
+            ) -> Result<::tls::TimeLease, ::tls::Error>
+            + 'static,
+    >(
+        device: D,
+        listener: TcpListener,
+        [history, staging, outgoing, handoff]: [B; 4],
+        options: Options,
+        resources: TlsOptions,
+        initialize: impl FnOnce() -> Result<TlsIdentity<T>, Error> + Send + 'static,
+    ) -> Result<LiveCamera<D, BYTES, B, TlsOutput<B, S>>, Error>
     where
         B: Send + 'static,
     {
@@ -175,11 +199,11 @@ impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>> LiveCamera<D, 
     }
 }
 
-impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>>
-    LiveCamera<D, BYTES, B, TlsOutput<B>>
+impl<D: Camera, const BYTES: usize, B: AsRef<[u8]> + AsMut<[u8]>, S: update::StagedImage>
+    LiveCamera<D, BYTES, B, TlsOutput<B, S>>
 {
     /// Configure before polling. Only the approved mutual-TLS peer can upload.
-    pub fn enable_updates(&mut self, update: update::Update) -> Result<(), Error> {
+    pub fn enable_updates(&mut self, update: update::Update<S>) -> Result<(), Error> {
         self.server.enable_updates(update)
     }
 

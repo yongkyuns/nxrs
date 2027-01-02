@@ -53,6 +53,39 @@ impl Camera for Source {
         }
     }
 }
+// The network test uploads a synthetic signed-image-shaped payload. Verify
+// every byte as it arrives and finish the real transfer protocol at EOF. This
+// fixture does not simulate physical flash writes or admit a boot trial.
+struct FixtureImage;
+
+impl home_cam::update::StagedImage for FixtureImage {
+    fn stage(source: &mut dyn Read, length: u32) -> std::io::Result<Self> {
+        const MAGIC: [u8; 4] = 0x96f3b83d_u32.to_le_bytes();
+        if length != 24576 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let mut header = [0; 4];
+        source.read_exact(&mut header)?;
+        if header != MAGIC {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let mut remaining = length as usize - header.len();
+        let mut block = [0; 512];
+        while remaining > 0 {
+            let count = remaining.min(block.len());
+            source.read_exact(&mut block[..count])?;
+            if block[..count].iter().any(|byte| *byte != 0) {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            remaining -= count;
+        }
+        if source.read(&mut block[..1])? != 0 {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(Self)
+    }
+}
+
 pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) {
     let network = matches!(case, Case::Network | Case::NetworkTimeStall);
     let time_stall = matches!(case, Case::NetworkTimeStall);
@@ -92,7 +125,7 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
         })
     };
     let paused = Rc::new(Cell::new(false));
-    let live = LiveCamera::<_, 16384, _>::new_tls(
+    let live = LiveCamera::<_, 16384, _>::new_tls_with_staging::<FixtureImage, _>(
         Source {
             sequence: 0,
             format: None,
@@ -188,8 +221,9 @@ pub(super) fn run(directory: PathBuf, age: u64, stack_bytes: usize, case: Case) 
             return;
         }
     };
-    let update = network
-        .then(|| home_cam::update::Update::new(65536, Duration::from_secs(90)).unwrap());
+    let update = network.then(|| {
+        home_cam::update::Update::<FixtureImage>::with_staging(65536, Duration::from_secs(90)).unwrap()
+    });
     if let Some(update) = &update {
         live.enable_updates(update.clone()).unwrap();
     }
