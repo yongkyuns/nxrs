@@ -1,0 +1,20 @@
+syntax = "proto2";
+package nxrs.telemetry.v1;
+
+// One production observation. Phone receipt time provides a UTC timeline even
+// when the tracker has no UTC anchor. Device time belongs to its boot lifetime.
+message PositionFix {
+  required uint64 observed_unix_ms = 1;
+  required sint32 latitude_e7 = 2;
+  required sint32 longitude_e7 = 3;
+  // 1 = fused IMU1, 2 = fused IMU2, 3 = raw GNSS.
+  required uint32 source = 4;
+  optional uint32 heading_deg = 5;
+  optional uint32 speed_mmps = 6;
+  optional uint64 device_time_us = 7;
+}
+
+// Up to sixteen 1 Hz observations, in capture order. No raw sensor samples.
+message PositionBatch {
+  repeated PositionFix fixes = 1;
+}

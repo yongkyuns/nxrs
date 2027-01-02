@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 nxrs-gateway-metrics = { path = "../metrics" }
 telemetry = { path = "../../service/telemetry", default-features = false }
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 
 # Decode the same capability-owned schema as the tracker clients.
 micropb = { version = "=0.8.0", default-features = false, features = ["decode", "enable-64bit", "container-arrayvec-0-7"] }

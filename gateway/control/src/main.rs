@@ -54,7 +54,7 @@ async fn run() -> Result<(), &'static str> {
 fn main() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
-        .max_blocking_threads(1)
+        .max_blocking_threads(2)
         .enable_all()
         .build()
         .expect("gateway control runtime");

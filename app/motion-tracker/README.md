@@ -256,9 +256,71 @@ sink below removes its console dependency. The host failure test installs
 no logger and establishes no physical latency, stack-watermark, native-heap or
 watchdog-reset timing guarantee.
 
+## Production position and syslog through the phone
+
+Motion Tracker uses the production subscription by default. To enable automatic
+upload, enroll the tracker once in **Device → Gateway collector**. Leave
+**Upload telemetry via iPhone** enabled and choose **Position and syslog**.
+Enter the reachable gateway DNS hostname or IPv4 address, HTTPS port (normally 8443 for the
+strict gateway), SHA-256 leaf certificate fingerprint, enrolled tracker ID and
+its separate upload token. Save the token in the phone's Keychain, then reconnect.
+A phone without a valid gateway enrollment can still view the local position.
+Follow [gateway tracker enrollment and monitoring](../../gateway/README.md#production-tracker-uploads).
+
+The paired phone requests a version-6 production subscription. It receives an
+independent 1 Hz qualified fused position (GNSS fallback when live) and native
+Protobuf syslog chunks, with no raw sensor-export epoch. The tracker uses the
+existing communications owner, at most one existing frame and at most 96
+syslog bytes per second. Position timestamps identify the source epoch; the
+phone adds receipt UTC, speed when available, and heading when qualified.
+Missing fixes remain missing. In **Live**, select **Enable developer capture**
+to use the full-rate BLE stream for graphs and local sensor recording. While
+this stream is active, the phone forwards only one position per second and up
+to 96 syslog bytes per second to an enrolled gateway. Every received raw sensor
+and syslog record remains available to the local recording path. Select
+**Return to production tracking** after recording. With gateway upload enabled,
+backgrounding pauses developer capture and restores the production subscription;
+returning to the foreground resumes development capture. Changing the subscription
+opens a fresh authenticated BLE session. The default CoreS3 profile also leaves
+full-rate microSD recording disabled; select it explicitly for development.
+
+The phone groups up to ten positions and bounded syslog records into NXL1
+records inside existing NXP1 batches (at most 4,096 bytes). A batch is normally
+sealed after ten seconds or earlier when full. The phone uses raw DEFLATE only
+when it reduces the batch, then persists the immutable upload file before
+offering it to one background HTTPS upload task. The outbox is limited to
+32 MiB and 8,192 files; when full, already admitted files are retained and
+additional samples can be lost. A returned NXA1 receipt releases the file.
+A lost response or connectivity outage retries the same journal and sequence.
+The app keeps the production BLE connection active in the background and
+flushes pending work on backgrounding. iOS may suspend or terminate an app;
+samples unavailable during BLE loss cannot be recovered from a phone without
+a tracker-side journal. Screen-locked/physical background operation still needs
+device qualification. Apple controls the timing of background HTTPS transfers.
+
+This path requires the new firmware subscription and HTTPS gateway enrollment.
+The legacy summary-only collector and direct authenticated IP archive paths
+remain available. The production position and diagnostic schemas use the same
+generic archive contract and are independent of the radio bearer.
+
+### Qualification
+
+Matched CoreS3 target builds with the same toolchain and profile measured
+1,332 additional load-bearing flash bytes (0.09%) and unchanged static
+resident RAM (244,644 bytes). No new firmware task or queue is introduced.
+Runtime stack and heap peaks have not been measured on the physical board.
+
+The iPhone simulator build and host gateway reference tests passed. For a
+synthetic ten-position batch with five repetitive 96-byte log chunks, the
+phone encoder produced 1,063 bytes before compression and 192 bytes after
+compression. Actual bandwidth depends on position changes, log activity and
+HTTPS overhead. The gateway tests verified authentication, bounded admission,
+receipt loss, restart replay and archive exhaustion. Physical BLE, locked-phone
+and in-car cellular qualification remain pending.
+
 ## Full-rate gateway logs
 
-Select `--collector-logs` with `--collector` and `--collector-pin` to deliver typed
+For development, select `--collector-logs` with `--collector` and `--collector-pin` to deliver typed
 IMU/GNSS Protobuf logs and native syslog bytes together on the authenticated IP
 route. The existing communications task drains the same preallocated high-rate
 capture pool used for BLE, multiplexing logs into one 768-byte bounded frame.
@@ -294,7 +356,7 @@ stack use and physical radio throughput require device qualification.
 
 ## Persistent logs on microSD
 
-The CoreS3 tracker boots with `--log-dir /mnt/sdcard/NXRSLOG`. The board mounts an
+For development, start Motion Tracker with `--log-dir /mnt/sdcard/NXRSLOG` or select that argument in a dedicated profile. The board mounts an
 existing FAT16/FAT32 volume on `/mnt/sdcard` when the card responds. It never formats a
 card. Insert the card before boot. If no mounted directory is available the
 tracker continues with live BLE and the usual diagnostics route. Other targets
@@ -1072,7 +1134,7 @@ float32 ground speed. A five-byte payload contains only the source and
 sequence of the first missing sample. Multibyte values are little-endian.
 
 A notification peer may request `NXRS 05` after the dashboard advertises
-`export_version:5` to receive the schema-defined Protobuf sensor batches,
+`export_version:5` or later to receive the schema-defined Protobuf sensor batches,
 including complete GNSS fixes. See the [Protobuf sensor export](../../service/navigation/README.md#protobuf-sensor-export)
 contract and generation workflow. Current phone and browser clients continue
 to negotiate their supported protocol versions.

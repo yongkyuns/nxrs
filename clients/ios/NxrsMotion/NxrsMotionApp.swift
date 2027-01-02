@@ -4,6 +4,8 @@ import VisionKit
 import NxrsTrackerCore
 
 @main @MainActor struct NxrsMotionApp: App {
+    @UIApplicationDelegateAdaptor(TrackerUploadAppDelegate.self) private var uploadDelegate
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG
@@ -21,6 +23,15 @@ import NxrsTrackerCore
     }
 }
 
+final class TrackerUploadAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        TrackerProductionCollector.restoreBackground(identifier: identifier) {
+            DispatchQueue.main.async { completionHandler() }
+        }
+    }
+}
+
 @MainActor struct MotionRoot: View {
     @StateObject private var tracker = TrackerBluetooth()
     @StateObject private var location = PhoneLocation()
@@ -30,7 +41,12 @@ import NxrsTrackerCore
     @AppStorage("collectorPort") private var collectorPort = "8443"
     @AppStorage("collectorPin") private var collectorPin = ""
     @AppStorage("collectorInterval") private var collectorInterval = "60"
-    @AppStorage("collectorEnabled") private var collectorEnabled = false
+    @AppStorage("collectorEnabled") private var collectorEnabled = true
+    @AppStorage("collectorProduction") private var collectorProduction = true
+    @AppStorage("collectorDevice") private var collectorDevice = ""
+    @State private var uploadToken = ""
+    @State private var savedUploadToken: String?
+    @State private var uploadTokenError = false
     @State private var restored = false
     @State private var tab = 0
     @State private var showPair = false
@@ -58,10 +74,13 @@ import NxrsTrackerCore
 
     private var collector: TrackerCollector.Configuration? {
         guard collectorEnabled else { return nil }
-        return .init(host: collectorHost.trimmingCharacters(in: .whitespacesAndNewlines),
+        let configuration = TrackerCollector.Configuration(host: collectorHost.trimmingCharacters(in: .whitespacesAndNewlines),
                      port: UInt16(collectorPort) ?? 0,
                      pin: collectorPin.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-                     interval: Int(collectorInterval) ?? 0)
+                     interval: collectorProduction ? 60 : Int(collectorInterval) ?? 0,
+                     production: collectorProduction ? .init(device: collectorDevice.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                              token: savedUploadToken ?? "") : nil)
+        return configuration.valid ? configuration : nil
     }
 
     var body: some View {
@@ -108,6 +127,7 @@ import NxrsTrackerCore
                 return
             }
             #endif
+            savedUploadToken = TrackerUploadCredential.read()
             tracker.restore(aidingRelay: relay, collector: collector)
             foreground(phase == .active)
         }
@@ -117,6 +137,8 @@ import NxrsTrackerCore
             else if value == .active { foreground(true) }
         }
         .onChange(of: tracker.active) { _ in if !isPreview { updateIdleTimer() } }
+        .onChange(of: collectorEnabled) { enabled in if !enabled { TrackerProductionCollector.pause() } }
+        .onChange(of: collectorProduction) { enabled in if !enabled { TrackerProductionCollector.pause() } }
         .sheet(isPresented: $showPair) { pairing }
         .confirmationDialog("Forget this tracker?", isPresented: $forget) {
             Button("Forget tracker", role: .destructive) { tracker.forget() }
@@ -203,19 +225,38 @@ import NxrsTrackerCore
                 Text("When the tracker is configured for phone aiding, enter its pinned relay endpoint here. Reconnect to apply changes.")
             }.disabled(tracker.active)
             Section {
-                Toggle("Send summaries via iPhone", isOn: $collectorEnabled)
+                Toggle("Upload telemetry via iPhone", isOn: $collectorEnabled)
                 if collectorEnabled {
-                    TextField("Collector IPv4", text: $collectorHost).keyboardType(.numbersAndPunctuation).autocorrectionDisabled()
+                    TextField(collectorProduction ? "Gateway hostname or IPv4" : "Collector IPv4", text: $collectorHost)
+                        .keyboardType(collectorProduction ? .URL : .numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("TLS port", text: $collectorPort).keyboardType(.numberPad)
                     SecureField("SHA-256 certificate fingerprint", text: $collectorPin).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Report interval (seconds)", text: $collectorInterval).keyboardType(.numberPad)
-                    if collector?.valid != true { Text("Enter an IPv4 address, port, 64-digit hex fingerprint and interval of 1–86400 seconds.").font(.caption).foregroundStyle(.orange) }
+                    Picker("Upload format", selection: $collectorProduction) {
+                        Text("Position and syslog").tag(true)
+                        Text("Legacy summary").tag(false)
+                    }
+                    if collectorProduction {
+                        TextField("Enrolled tracker ID", text: $collectorDevice).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Gateway upload token", text: $uploadToken).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("Save upload token") {
+                            uploadTokenError = !TrackerUploadCredential.save(uploadToken)
+                            if !uploadTokenError {
+                                savedUploadToken = uploadToken
+                                uploadToken = ""
+                            }
+                        }.disabled(!TrackerCollector.Configuration.Production.validToken(uploadToken))
+                        if savedUploadToken != nil { Text("Upload token saved").font(.caption) }
+                        if uploadTokenError { Text("Unable to save upload token").font(.caption).foregroundStyle(.orange) }
+                    } else {
+                        TextField("Report interval (seconds)", text: $collectorInterval).keyboardType(.numberPad)
+                    }
+                    if collector?.valid != true { Text("Complete the gateway address, certificate fingerprint and collector settings.").font(.caption).foregroundStyle(.orange) }
                 }
             } header: { Text("Gateway collector") } footer: {
-                Text("The phone sends authenticated tracker summaries over its Wi-Fi or mobile data. Raw sensor recording stays local. Reconnect to apply changes.")
+                Text("Motion uploads 1 Hz position and syslog automatically once enrolled. Pending batches are retained until the gateway confirms storage. Enable developer capture from Live for full-rate local recording. Reconnect to apply gateway settings.")
             }.disabled(tracker.active)
             if collectorEnabled {
-                Section { LabeledContent("Collector status", value: tracker.collectorStatus) }
+                Section { LabeledContent("Collector status", value: collector == nil ? "Enrollment required" : tracker.collectorStatus) }
             }
             Section {
                 LabeledContent("Location", value: location.authorization == .denied || location.authorization == .restricted ? "Unavailable" : location.point == nil ? "Waiting" : "Available")

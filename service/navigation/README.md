@@ -178,13 +178,13 @@ micropb 0.8.0. Future applications can generate their own bounded schema-based
 protocols with the [same host tool](../../tools/protobuf-codegen/README.md). Use the owning service's schema and generate bindings
 with the peer's preferred Protobuf implementation.
 
-Notification summaries advertise `export_version:5`. A peer requests the
+Notification summaries advertise `export_version:6` (the version-5 Protobuf sensor format remains supported). A development peer requests the
 Protobuf format with `NXRS 0x05` and may add the existing position (`0x40`)
 and syslog (`0x80`) flags. GNSS details are included by default. The existing
 four-byte `0xa5 0x05` header and little-endian payload length frame a
 standard `SensorBatch` payload (at most 600 bytes). Use the schema to decode
 it independently of Rust. The existing v1–v4 requests remain available to clients
-that use those formats. Clients prefer `NXRS 0x05` when the tracker advertises `export_version: 5`.
+that use those formats. Clients prefer `NXRS 0x05` when the tracker advertises `export_version: 5` or later.
 Use `NXRS 0x06` for the same Protobuf batches with the existing phone relay;
 the frame version remains 5.
 
@@ -371,6 +371,24 @@ The dedicated QEMU RAMLOG tracker test verifies binary chunks from the native
 ring over authenticated TLS with PPP recovery. The
 [CoreS3 log benchmark](../../tests/nuttx-std/syslog/README.md#protobuf-log-stream)
 measures device-side timing and allocation independently of the radio link.
+
+## Production position and diagnostic stream
+
+A notification peer that sees `export_version:6` may request `NXRS 0xc9`
+(position and Protobuf syslog) or `NXRS 0xca` (also admit phone relay).
+The independent binary position frame remains the existing 29-byte format.
+It is offered at 1 Hz, with unavailable positions marked explicitly, and
+missed slots skipped. This mode never enables a raw sensor capture epoch.
+It uses the existing transport frame and task, with no new firmware worker
+or dynamic buffer. Diagnostic admission is at most one 96-byte native log
+chunk per second. The development protocol keeps its existing rates.
+
+The phone encodes bounded production positions using
+[position.proto](proto/position.proto), which carries receipt UTC, device
+sample time, WGS84 coordinates as scaled integers, selected source and optional
+speed/heading. Batches contain at most sixteen fixes. The gateway accepts the
+same record envelope as other capability-owned telemetry. See the
+[Motion Tracker production route](../../app/motion-tracker/README.md#production-position-and-syslog-through-the-phone).
 
 ## Compact position stream
 

@@ -134,7 +134,7 @@ final class TrackerQualification: ObservableObject {
         attemptedConnection = false
         state = "pairing"
         report()
-        connection.dispatch { $0.start(key: pairingKey) }
+        connection.dispatch { $0.start(key: pairingKey, developerCapture: true) }
     }
 
     func setForeground(_ value: Bool) {

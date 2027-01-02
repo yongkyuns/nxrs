@@ -14,6 +14,8 @@ pub struct Config {
     pub cameras: Vec<Camera>,
     pub viewers: Vec<Viewer>,
     pub publishers: Vec<Publisher>,
+    #[serde(default)]
+    pub trackers: Vec<Tracker>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,6 +62,17 @@ pub struct Publisher {
     pub username: String,
     pub camera_id: String,
     pub token_sha256: String,
+}
+
+/// Explicit tracker enrollment. Only the hash of a generated upload token
+/// is stored in gateway configuration.
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tracker {
+    pub tracker_id: String,
+    pub token_sha256: String,
+    pub archive_directory: std::path::PathBuf,
+    pub max_archive_bytes: u64,
 }
 
 pub fn identifier(s: &str) -> bool {
@@ -143,6 +156,31 @@ impl Config {
             if !identifier(&p.username) || !principals.insert(&p.username) || !hex_token(&p.token_sha256)
                 || !credentials.insert(&p.token_sha256) || !self.cameras.iter().any(|c| c.camera_id == p.camera_id) {
                 return Err("invalid publisher or reused credential");
+            }
+        }
+        let mut tracker_ids = HashSet::new();
+        let mut tracker_paths = HashSet::new();
+        if self.trackers.len() > 64 {
+            return Err("too many trackers");
+        }
+        for tracker in &self.trackers {
+            if !identifier(&tracker.tracker_id)
+                || !tracker_ids.insert(&tracker.tracker_id)
+                || !hex_token(&tracker.token_sha256)
+                || !credentials.insert(&tracker.token_sha256)
+                || !tracker.archive_directory.is_absolute()
+                || tracker
+                    .archive_directory
+                    .components()
+                    .any(|part| matches!(part, std::path::Component::ParentDir))
+                || tracker_paths.iter().any(|path: &&std::path::PathBuf| {
+                    path.starts_with(&tracker.archive_directory)
+                        || tracker.archive_directory.starts_with(path)
+                })
+                || !tracker_paths.insert(&tracker.archive_directory)
+                || tracker.max_archive_bytes < 4096
+            {
+                return Err("invalid tracker enrollment");
             }
         }
         Ok(())

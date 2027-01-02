@@ -52,7 +52,9 @@ struct TrackerLive: View {
     }
 
     private var live: Bool {
-        tracker.active && tracker.exporting && tracker.history.hasData && tracker.status == "Secure connection"
+        tracker.active && tracker.status == "Secure connection"
+            && (tracker.production ? (tracker.position != nil || tracker.reading?.gnss.state == .live)
+                                   : tracker.exporting && tracker.history.hasData)
     }
 
     var body: some View {
@@ -60,8 +62,19 @@ struct TrackerLive: View {
             VStack(alignment: .leading, spacing: 19) {
                 header
                 mapCard
-                recordingCard
-                sensorCard
+                if !preview && !replay && tracker.active {
+                    Button {
+                        tracker.setDeveloperCapture(tracker.production)
+                    } label: {
+                        Label(tracker.production ? "Enable developer capture" : "Return to production tracking",
+                              systemImage: "waveform.path")
+                            .frame(maxWidth: .infinity)
+                    }.buttonStyle(.bordered).disabled(recordingBusy || tracker.firmwareProgress != nil)
+                }
+                if !tracker.production {
+                    recordingCard
+                    sensorCard
+                }
                 if !preview && !replay { firmwareCard }
             }.padding(.horizontal, 16).padding(.bottom, 24)
         }
@@ -210,7 +223,7 @@ struct TrackerLive: View {
             } else {
                 Button("Choose signed firmware…") { chooseFirmware = true }
                     .buttonStyle(.bordered)
-                    .disabled(!live || recordingBusy)
+                    .disabled(!tracker.active || tracker.status != "Secure connection" || recordingBusy)
                 Text("Keep the tracker powered and the iPhone nearby until it restarts.")
                     .font(.caption).foregroundStyle(.secondary)
             }

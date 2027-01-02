@@ -24,19 +24,23 @@ def handler(upstream):
                 self.send_error(404); return
             if (len(self.headers.get_all('Authorization', [])) > 1
                     or len(self.headers.get_all('Content-Length', [])) > 1
+                    or len(self.headers.get_all('X-NXRS-Journal', [])) > 1
+                    or len(self.headers.get_all('X-NXRS-Compression', [])) > 1
                     or self.headers.get('Transfer-Encoding')):
                 self.send_error(400); return
             try:
                 length = int(self.headers.get('Content-Length', '0'))
             except ValueError:
                 self.send_error(400); return
-            if not 0 <= length <= 16384:
+            limit = 4096 if self.path.startswith('/v1/trackers/') else 16384
+            if not 0 <= length <= limit:
                 self.send_error(413); return
             connection = http.client.HTTPConnection(*upstream, timeout=10)
             sent = False
             try:
                 headers = {k: v for k, v in self.headers.items()
-                           if k.lower() in ('authorization', 'content-type', 'last-event-id', 'accept')}
+                           if k.lower() in ('authorization', 'content-type', 'last-event-id', 'accept',
+                                            'x-nxrs-journal', 'x-nxrs-compression')}
                 connection.request(self.command, self.path, body=self.rfile.read(length), headers=headers)
                 response = connection.getresponse()
                 streaming = (response.status == 200 and response.getheader('Content-Type', '').split(';')[0] == 'text/event-stream')

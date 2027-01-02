@@ -21,6 +21,9 @@ const TIMED_WITH_RELAY: u8 = 4;
 const PROTOBUF_WITH_RELAY: u8 = 6;
 const PROTOBUF_LOGS: u8 = 7;
 const PROTOBUF_LOGS_WITH_RELAY: u8 = 8;
+const PRODUCTION: u8 = 9;
+const PRODUCTION_WITH_RELAY: u8 = 10;
+const PRODUCTION_INTERVAL: Duration = Duration::from_secs(1);
 const SYSLOG_REQUEST: u8 = 0x80;
 const POSITION_REQUEST_FLAG: u8 = 0x40;
 const GNSS_REQUEST_FLAG: u8 = 0x20;
@@ -37,6 +40,7 @@ const POSITION_INTERVAL: Duration = Duration::from_millis(100);
 #[derive(Default)]
 struct PositionStream {
     next: Option<Instant>,
+    production: bool,
 }
 
 impl PositionStream {
@@ -51,9 +55,14 @@ impl PositionStream {
     fn sent(&mut self, now: Instant) {
         // Preserve the cadence, skipping missed slots instead of queuing a burst.
         self.next = self.next.map(|next| {
-            let scheduled = next + POSITION_INTERVAL;
+            let interval = if self.production {
+                PRODUCTION_INTERVAL
+            } else {
+                POSITION_INTERVAL
+            };
+            let scheduled = next + interval;
             if scheduled <= now {
-                now + POSITION_INTERVAL
+                now + interval
             } else {
                 scheduled
             }
@@ -117,6 +126,7 @@ struct Export {
     position_stream: PositionStream,
     plan: BatchPlan,
     packet_capacity: Option<usize>,
+    next_syslog: Option<Instant>,
 }
 
 impl Default for Export {
@@ -137,6 +147,7 @@ impl Default for Export {
             position_stream: PositionStream::default(),
             plan: BatchPlan::standard(Version::Fixed),
             packet_capacity: None,
+            next_syslog: None,
         }
     }
 }
@@ -149,7 +160,10 @@ impl Export {
     fn relay_requested(&self) -> bool {
         matches!(
             self.request[REQUEST_LEN - 1] & !REQUEST_FLAGS,
-            TIMED_WITH_RELAY | PROTOBUF_WITH_RELAY | PROTOBUF_LOGS_WITH_RELAY
+            TIMED_WITH_RELAY
+                | PROTOBUF_WITH_RELAY
+                | PROTOBUF_LOGS_WITH_RELAY
+                | PRODUCTION_WITH_RELAY
         )
     }
 
@@ -171,6 +185,16 @@ impl Export {
                     let request = self.request[REQUEST_LEN - 1];
                     if command == Some(request) {
                         return Ok(true);
+                    }
+                    if matches!(request & !REQUEST_FLAGS, PRODUCTION | PRODUCTION_WITH_RELAY) {
+                        if request & REQUEST_FLAGS != (SYSLOG_REQUEST | POSITION_REQUEST_FLAG) {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
+                        self.syslog = Some(LogEncoding::Protobuf);
+                        self.positions = true;
+                        self.position_stream.production = true;
+                        self.pending_start = true;
+                        return Ok(false);
                     }
                     if matches!(
                         request & !REQUEST_FLAGS,
@@ -226,6 +250,12 @@ impl Export {
     }
 
     fn start(&mut self, capture: &mut Capture, now: Instant) -> io::Result<bool> {
+        if self.pending_start && self.position_stream.production {
+            self.pending_start = false;
+            self.position_stream.enable(now);
+            // Production subscriptions never start a raw capture epoch.
+            return Ok(false);
+        }
         if !self.pending_start
             || !capture
                 .enable_version_with_temperatures(self.version.unwrap(), self.temperatures)?
@@ -314,6 +344,16 @@ impl Export {
         position: impl FnOnce() -> Option<Position>,
     ) -> io::Result<()> {
         if self.write_pending(stream)? {
+            return Ok(());
+        }
+        if self.position_stream.production {
+            if self.position_stream.due(now) {
+                let frame = wire::binary_position_frame(position());
+                self.bytes[..frame.len()].copy_from_slice(&frame);
+                self.len = frame.len();
+                self.position_stream.sent(now);
+                self.write_pending(stream)?;
+            }
             return Ok(());
         }
         let Some(deadline) = self.next else {
@@ -501,7 +541,7 @@ impl<'a, L: Listener> Output<'a, L> {
                 wake = wake.min(deadline);
             }
         }
-        if !self.pairing.notifying() {
+        if !self.pairing.notifying() || self.export.position_stream.production {
             if let Some(deadline) = self
                 .export
                 .position_stream
@@ -522,6 +562,7 @@ impl<'a, L: Listener> Output<'a, L> {
         if self.pairing.live()
             && self.pairing.notifying()
             && self.export.len == 0
+            && !self.export.position_stream.production
             && self.publication.is_idle()
             && self.relay.has_slot()
             && !self.relay.pending_read()
@@ -666,10 +707,9 @@ impl<'a, L: Listener> Output<'a, L> {
             .adapt(capture, self.pairing.notification_payload_capacity(), now);
         let expires = self.pairing.expires();
         if let Some((conn, listener)) = self.pairing.connection_and_listener_mut() {
-            // A dashboard would reset the client's retry budget before export fails.
-            if notifications && capture.failed() && (command.is_none() || self.export.requested()) {
-                return Err(io::ErrorKind::NotConnected.into());
-            }
+            // A new peer can select production diagnostics even when a
+            // development capture source has failed. Stop raw export as soon
+            // as its request has been admitted, before sending further data.
             if notifications
                 && !self.export.requested()
                 && self.publication.is_idle()
@@ -688,7 +728,11 @@ impl<'a, L: Listener> Output<'a, L> {
                 self.retire_peer(capture);
                 return Ok(None);
             }
-            if notifications && self.export.requested() && capture.failed() {
+            if notifications
+                && self.export.requested()
+                && !self.export.position_stream.production
+                && capture.failed()
+            {
                 return Err(io::ErrorKind::NotConnected.into());
             }
             if notifications && self.export.start(capture, now)? {
@@ -844,16 +888,22 @@ impl<'a, L: Listener> Output<'a, L> {
             || !self.pairing.notifying()
             || self.export.len != 0
             || self.export.batch_ready(capture)
+            || self.export.next_syslog.is_some_and(|next| now < next)
         {
             return Ok(false);
         }
-        self.publication
-            .try_frame(now + Duration::from_secs(3), || match encoding {
-                LogEncoding::Json => logging::wire::syslog_frame(sequence, read)
-                    .map(|frame| frame.map(wire::Frame::Text)),
-                LogEncoding::Protobuf => logging::wire::protobuf_frame(sequence, read)
-                    .map(|frame| frame.map(wire::Frame::Binary)),
-            })
+        let admitted =
+            self.publication
+                .try_frame(now + Duration::from_secs(3), || match encoding {
+                    LogEncoding::Json => logging::wire::syslog_frame(sequence, read)
+                        .map(|frame| frame.map(wire::Frame::Text)),
+                    LogEncoding::Protobuf => logging::wire::protobuf_frame(sequence, read)
+                        .map(|frame| frame.map(wire::Frame::Binary)),
+                })?;
+        if admitted && self.export.position_stream.production {
+            self.export.next_syslog = Some(now + PRODUCTION_INTERVAL);
+        }
+        Ok(admitted)
     }
 }
 fn receive_legacy(
@@ -1377,6 +1427,54 @@ mod tests {
             export.position_stream.next,
             Some(now + Duration::from_millis(200))
         );
+    }
+
+    #[test]
+    fn production_subscription_sends_position_once_per_second_without_capture() {
+        let (mut capture, [_, _, mut gnss]) = fixture([None; 2]);
+        let now = Instant::now();
+        let mut export = Export::default();
+        export
+            .read_request(&mut b"NXRS\xca".as_slice(), None)
+            .unwrap();
+        assert!(export.relay_requested());
+        assert_eq!(export.syslog, Some(LogEncoding::Protobuf));
+        assert!(!export.start(&mut capture, now).unwrap());
+        assert!(export.next.is_none());
+        assert!(export.position_stream.production);
+        let mut output = Vec::new();
+        export
+            .service(&mut capture, &mut output, now, || None)
+            .unwrap();
+        assert_eq!(output, wire::binary_position_frame(None));
+        gnss.record(fix(1));
+        assert_eq!(capture.ready_slots(), 0);
+        export
+            .service(
+                &mut capture,
+                &mut output,
+                now + Duration::from_millis(999),
+                || panic!("early position"),
+            )
+            .unwrap();
+        assert_eq!(output.len(), wire::POSITION_FRAME_BYTES);
+        export
+            .service(
+                &mut capture,
+                &mut output,
+                now + Duration::from_secs(1),
+                || None,
+            )
+            .unwrap();
+        assert_eq!(output.len(), 2 * wire::POSITION_FRAME_BYTES);
+        assert_eq!(
+            export.position_stream.next,
+            Some(now + Duration::from_secs(2))
+        );
+        let mut malformed = Export::default();
+        assert!(malformed
+            .read_request(&mut b"NXRS\x09".as_slice(), None)
+            .is_err());
     }
 
     #[test]

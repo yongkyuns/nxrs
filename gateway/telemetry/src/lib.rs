@@ -3,6 +3,7 @@
 use std::io::{self, Read, Write};
 use telemetry::logs::{decode, read_frame, Kind};
 pub mod metrics;
+pub mod production;
 
 #[derive(Debug, Default, Eq, PartialEq)]
 pub struct Received {
