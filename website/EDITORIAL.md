@@ -51,6 +51,8 @@ text label and use `role="note"`; keep the advice in the original reading order.
 
 Before outlining a technical guide, define what the reader should understand or be able to decide after reading it. Order sections around those decisions and the concepts they depend on. Use representative calculations or measured examples to explain the mechanism and its consequences. Historical evaluations belong in their owning references; include a result in a guide only when it supports a specific conclusion the reader needs.
 
+Platform references describe the role of each board in NXRS, its hardware resources, the selected firmware profile and the scope of testing. Link to datasheets and hardware manuals for further detail. Keep the descriptions factual and avoid purchasing guidance or promotional language.
+
 Keep one main explanation for a concept. Link to it from the task that needs it, with enough context for the current step. Make link text and table headings describe the reader’s task. Use the same name for an interface across the guide, the examples, and the API reference.
 
 Use generated SVGs for topology, ownership, lifecycle, and build flow. Match the approved overall architecture; replace text sketches, including diagrams in tilde-fenced blocks. A directory inventory or a simple dependency mapping is usually clearer as a table. Preserve real code and terminal output. Explain a diagram's scope in its caption and keep small-screen reading possible

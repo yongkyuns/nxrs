@@ -2,9 +2,9 @@
 
 <span id="current-status"></span>
 
-Which board should you start with? Choose a general-purpose board for peripheral experiments, or one with a built-in camera, display or sensors to develop a product. This guide introduces the hardware, NXRS profiles and tests for each board.
+NXRS uses several reference platforms to verify firmware portability across Xtensa and ARM processors, memory capacities and peripheral drivers. NXRS profiles select the NuttX board, hardware resources and device bindings for each firmware build.
 
-The listed memory sizes and clock speeds are manufacturer specifications. Usable memory and operating frequency depend on the selected firmware. The test links identify the configurations NXRS has exercised.
+The hardware specifications describe the available resources. The profile and qualification links identify the resources selected by firmware and the behavior verified on each target. Usable RAM and actual clock speeds depend on the build configuration.
 
 ## Freenove ESP32-S3 WROOM
 
@@ -13,15 +13,15 @@ The listed memory sizes and clock speeds are manufacturer specifications. Usable
   <figcaption>Freenove camera development board.</figcaption>
 </figure>
 
-A general-purpose development board with exposed GPIO and an OV2640 camera connection. The two USB-C ports provide native USB and a separate serial interface for development. This is a useful board for learning NuttX, experimenting with peripherals and developing a network camera.
+NXRS uses the Freenove ESP32-S3 WROOM for kernel, Rust std, camera and network qualification. The board exposes GPIO, a parallel camera interface and separate native USB and UART connections.
 
 - **Processor:** Dual-core Xtensa LX7, up to 240 MHz.
-- **Memory:** 512 KiB internal SRAM and 8 MiB PSRAM. Flash capacity varies with the module; the [signed camera profile](../../platform/nuttx/esp32s3/wroom/profiles/esp32s3-camera-stream-mcuboot.toml) expects 16 MiB.
+- **Memory:** 512 KiB internal SRAM and 8 MiB PSRAM. The [signed camera profile](../../platform/nuttx/esp32s3/wroom/profiles/esp32s3-camera-stream-mcuboot.toml) uses the N16R8 configuration with 16 MiB flash.
 - **Connectivity:** 2.4 GHz Wi-Fi, Bluetooth LE, GPIO, SPI, I²C and UART.
 
-Start with [WROOM Blinky](blinky.md#6-run-the-same-image-on-wroom-1) using `wroom_blinky`, or build [Home Cam](home-cam.md#use-a-physical-camera). Physical tests cover [RTOS message delivery](../../docs/rtos-comparison.md#message-delivery-on-wroom) and [concurrent video and detection](../../docs/camera-performance.md#concurrent-video-and-detection-results). The Blinky image has also run in QEMU; its visible LED observation on hardware remains outstanding.
+The [camera baseline profile](../../platform/nuttx/esp32s3/wroom/profiles/esp32s3-camera.toml) configures the OV3660 sensor, camera pin assignments and NuttX video driver used by [Home Cam](home-cam.md#use-a-physical-camera). Physical qualification covers [RTOS message delivery](../../docs/rtos-comparison.md#message-delivery-on-wroom) and [concurrent video and detection](../../docs/camera-performance.md#concurrent-video-and-detection-results). The [Blinky tutorial](blinky.md#6-run-the-same-image-on-wroom-1) uses `wroom_blinky`; QEMU execution has passed and physical LED observation remains pending.
 
-[Board documentation](https://store.freenove.com/products/fnk0085) · [ESP32-S3 specifications](https://www.espressif.com/en/products/socs/esp32-s3)
+[Board interfaces and pin assignments](https://docs.freenove.com/projects/fnk0085/en/latest/fnk0085/codes/C/Preface.html) · [ESP32-S3 module datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf)
 
 ## M5Stack CoreS3
 
@@ -30,14 +30,14 @@ Start with [WROOM Blinky](blinky.md#6-run-the-same-image-on-wroom-1) using `wroo
   <figcaption>CoreS3 with its expansion base. Select the image to inspect the labeled interfaces.</figcaption>
 </figure>
 
-CoreS3 packages the ESP32-S3 with a touchscreen, motion sensors, camera, microphone, speaker and power management. The stackable M-Bus connector allows a product to add devices such as a GNSS receiver without designing a new carrier board.
+The CoreS3 exercises concurrent sensor acquisition, display updates and wireless communication. Its ESP32-S3 connects to the onboard display, sensors, audio devices and power-management IC. The M-Bus expansion connector exposes additional peripheral buses.
 
 - **Processor and memory:** Dual-core Xtensa LX7 up to 240 MHz, 512 KiB internal SRAM, 16 MiB flash and 8 MiB PSRAM.
 - **Display:** 2-inch, 320 × 240 color touchscreen.
 - **Peripherals:** BMI270 IMU, BMM150 magnetometer, camera, stereo microphones, speaker, microSD and battery management.
 - **Connectivity:** 2.4 GHz Wi-Fi and Bluetooth LE.
 
-The [Motion Tracker](motion-tracker.md) uses the CoreS3 with the M135 GNSS module, which adds a u-blox NEO-M9N and a second BMI270. See the [physical wiring and test results](../../docs/m5stack-cores3.md) for display, sensor acquisition and BLE operation. The [CoreS3 LED profile](blinky.md#cores3-physical-led) builds successfully; the current charge-indicator binding needs a physical rerun.
+The [Motion Tracker](motion-tracker.md) runs with the M135 GNSS module, which adds a u-blox NEO-M9N receiver and a second BMI270. The [dual-IMU profile](../../platform/nuttx/esp32s3/cores3/profiles/m5stack-cores3-dual-imu.toml) configures both sensors, GNSS UART, SPI display and BLE/Wi-Fi. See the [board setup and physical qualification](../../docs/m5stack-cores3.md). The [CoreS3 LED profile](blinky.md#cores3-physical-led) builds successfully; physical validation of the current charge-indicator binding remains pending.
 
 [CoreS3 hardware](https://docs.m5stack.com/en/core/CoreS3) · [M135 GNSS module](https://docs.m5stack.com/en/module/Module_GNSS)
 
@@ -48,13 +48,13 @@ The [Motion Tracker](motion-tracker.md) uses the CoreS3 with the M135 GNSS modul
   <figcaption>Unit CamS3-5MP (illustration).</figcaption>
 </figure>
 
-This compact enclosed camera uses an ESP32-S3 and the PY260 image sensor. The sensor produces JPEG output directly, which reduces the work required of the processor for compressed image streaming.
+The CamS3-5MP provides a second ESP32-S3 camera target. The PY260 sensor generates JPEG frames in hardware. NXRS can therefore pass compressed frames through the camera HAL and streaming service without running a software JPEG encoder for each frame.
 
 - **Processor and memory:** Dual-core Xtensa LX7 up to 240 MHz, 512 KiB internal SRAM, 16 MiB flash and 8 MiB PSRAM.
 - **Camera:** 5 MP sensor, up to 2592 × 1944 still images. Streaming resolution and frame rate depend on the firmware profile.
 - **Connectivity and storage:** 2.4 GHz Wi-Fi, Bluetooth LE, microSD and USB access via the Grove connection and adapter.
 
-The `m5stack-cams3-5mp` profile runs [Home Cam](home-cam.md#use-a-physical-camera). See the [physical CamS3 video and detector comparison](../../docs/camera-performance.md#quantized-nanodet-on-cams3) for measured frame rates and detection costs. Choose the 5 MP model with the PY260 sensor; the original CamS3 has a different camera.
+The `m5stack-cams3-5mp` profile selects the [PY260 driver](../../driver/py260/README.md) for [Home Cam](home-cam.md#use-a-physical-camera). [Physical video and detector measurements](../../docs/camera-performance.md#quantized-nanodet-on-cams3) characterize throughput and resource use. This profile requires the 5 MP hardware revision with the PY260 sensor.
 
 [Unit CamS3-5MP hardware](https://docs.m5stack.com/en/unit/Unit_CamS3-5MP)
 
@@ -65,16 +65,16 @@ The `m5stack-cams3-5mp` profile runs [Home Cam](home-cam.md#use-a-physical-camer
   <figcaption>Raspberry Pi Pico 2 W.</figcaption>
 </figure>
 
-A small development board with exposed GPIO, suitable for control, timing and external sensor projects. The RP2350 provides two ARM Cortex-M33 or two Hazard3 RISC-V cores; the NXRS NuttX profile uses the ARM cores.
+The Pico 2 W provides an ARM target for the scheduler, messaging, timer and peripheral tests also used on ESP32-S3. The RP2350 can run in either Cortex-M33 or Hazard3 RISC-V mode. The NXRS NuttX profile uses Cortex-M33 with the hard-float Rust target.
 
 - **Processor:** Dual-core Cortex-M33 at up to 150 MHz.
 - **Memory:** 520 KiB on-chip SRAM and 4 MiB flash.
 - **Peripherals:** 26 multifunction GPIO pins, PWM, programmable I/O (PIO), SPI, I²C and UART.
 - **Connectivity:** 2.4 GHz Wi-Fi and Bluetooth through the CYW43439 radio.
 
-Start with [Pico 2 W Blinky](blinky.md#pico-2-w) using `pico2w_blinky` and USB BOOTSEL loading. [Physical scheduler, messaging and timer tests](../../tests/rtos-characterization/PHYSICAL-RESULTS.md) have run on this board. The current Blinky image has linked successfully, with a visible hardware LED test still pending.
+[Physical scheduler, messaging and timer tests](../../tests/rtos-characterization/PHYSICAL-RESULTS.md) have run on this board. The CYW43439 radio controls the onboard LED through its own GPIO. The [Blinky tutorial](blinky.md#pico-2-w) exercises that native driver through the same Rust LED HAL, using `pico2w_blinky`. The image links successfully; physical LED observation remains pending.
 
-[Pico 2 W hardware and specifications](https://www.raspberrypi.com/products/raspberry-pi-pico-2/?variant=pico-2-w)
+[Pico 2 W datasheet](https://pip-assets.raspberrypi.com/categories/1088-raspberry-pi-pico-2-w/documents/RP-008304-DS-4-pico-2-w-datasheet.pdf)
 
 ## Nordic nRF5340 DK
 
@@ -83,15 +83,15 @@ Start with [Pico 2 W Blinky](blinky.md#pico-2-w) using `pico2w_blinky` and USB B
   <figcaption>nRF5340 DK (PCA10095).</figcaption>
 </figure>
 
-The nRF5340 separates applications from networking on its two Cortex-M33 processors. Its development kit provides an integrated debugger, buttons, LEDs and headers for external sensors.
+The nRF5340 has separate Cortex-M33 application and network processors. NXRS builds NuttX and Rust std for the application core. The development board provides a debugger, buttons, LEDs and connections for external peripherals.
 
 - **Application core:** Up to 128 MHz, 1 MiB flash and 512 KiB RAM.
 - **Network core:** 64 MHz, 256 KiB flash and 64 KiB RAM.
 - **Radio:** Bluetooth LE and IEEE 802.15.4.
 
-NXRS has cross-built firmware and exercised [Renode tests](../../tests/nuttx-std/renode/README.md). The `nrf5340-dk` base profile and `nrf5340-dk-smartwatch` product profile are starting points. The [Smartwatch](smartwatch.md) and [Voice Wearable](voice-wearable.md) examples demonstrate wearable applications; their product peripherals need the corresponding device bindings and hardware connections. Physical radio, sensor integration and power use still need qualification.
+The `nrf5340-dk` base profile and `nrf5340-dk-smartwatch` profile have target-build and [Renode qualification](../../tests/nuttx-std/renode/README.md). The [Smartwatch](smartwatch.md) and [Voice Wearable](voice-wearable.md) applications require additional peripheral bindings. Physical radio operation, sensor integration and power use still need qualification.
 
-[nRF5340 DK hardware](https://www.nordicsemi.com/Products/Development-hardware/nRF5340-DK)
+[nRF5340 DK hardware reference](https://docs.nordicsemi.com/r/bundle/ug_nrf5340_dk/page/ug/dk/intro.html)
 
 ## Nordic nRF52840 DK
 
@@ -100,26 +100,26 @@ NXRS has cross-built firmware and exercised [Renode tests](../../tests/nuttx-std
   <figcaption>nRF52840 DK (PCA10056).</figcaption>
 </figure>
 
-A single-core, low-power wireless development board with an onboard debugger and general-purpose peripheral connections.
+The nRF52840 extends qualification to a single Cortex-M4F core with less RAM than the nRF5340 application core. The development kit exposes the integrated radio, USB and peripheral interfaces and includes an onboard debugger.
 
 - **Processor:** Cortex-M4F at 64 MHz.
 - **Memory:** 1 MiB flash and 256 KiB RAM.
 - **Peripherals and radio:** GPIO, SPI, I²C, UART, USB, Bluetooth LE and IEEE 802.15.4.
 
-The `nrf52840-dk` profile is a smaller-memory target for the [NuttX std and Renode qualification suite](../../tests/nuttx-std/renode/README.md), with cross-build and emulator evidence. Physical radio and power use still need qualification.
+The `nrf52840-dk` profile exercises Rust std and native peripheral interfaces within that memory limit. The [NuttX std and Renode qualification suite](../../tests/nuttx-std/renode/README.md) establishes cross-build and emulator evidence. Physical radio operation and power use still need qualification.
 
-[nRF52840 DK hardware](https://www.nordicsemi.com/Products/Development-hardware/nRF52840-DK)
+[nRF52840 DK hardware reference](https://docs.nordicsemi.com/r/bundle/ug_nrf52840_dk/page/ug/dk/intro.html)
 
 ## Target configuration
 
-Select the board, OS configuration, device bindings and resource budgets through profiles. Run `cargo nxrs platforms` to list target families, then [inspect a profile](profiles.md#inspect-a-profile-before-changing-it) before building. The desktop and emulated execution environments are also useful during development.
+Profiles define the board, OS configuration, device bindings and resource budgets. Run `cargo nxrs platforms` to list target families, and [inspect a profile](profiles.md#inspect-a-profile-before-changing-it) to see its resolved configuration. The following environments provide additional execution and test coverage.
 
-| Environment | Evidence and starting point |
+| Environment | Execution and qualification |
 | --- | --- |
 | Linux, macOS, Windows | Host and portable contract tests. [First host program](getting-started.md). Check OS-specific capability availability. |
 | ESP32-S3 QEMU, `esp32s3_qemu_mock` | Target build and emulated NuttX execution with modeled devices. [First firmware](firmware.md). |
 | NuttX SIM and Renode | Native runtime or instruction-level qualification with emulated peripherals. [Device emulation](emulation.md). |
-| Browser, `web` | [Emscripten thread qualification](../../docs/emulation.md#browser-threads) and interactive [product examples](examples.md). Native hardware HALs remain unbound for browser threading. |
+| Browser, `web` | [Emscripten thread qualification](../../docs/emulation.md#browser-threads) and interactive [application examples](examples.md). Native hardware HALs remain unbound for browser threading. |
 
 QEMU qualification profiles are separate from board-family defaults. Browser threading uses a separate execution path from a stock `wasm32-unknown-unknown` build so blocking firmware entry points can run outside the browser UI thread.
 
