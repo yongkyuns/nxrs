@@ -238,6 +238,16 @@ def run(ingest, camera, case, require_rogue_hints=False):
                 assert packet == b'NXDR'+pin and source == ('127.0.0.1', bootstrap_port)
             baseline = frames()
             wait(lambda: frames() > baseline + 5)
+            # Use the same bounded TLS worker for maintenance, then restore media.
+            # The fixture keeps its ordinary stack reservation throughout.
+            stop(gateway)
+            maintenance = start([*command, '--maintenance', 'debug'], 'gateway-maintenance.log')
+            assert maintenance.wait(timeout=25) == 0, (root/'gateway-maintenance.log').read_text()
+            assert 'Maintenance command acknowledged' in (root/'gateway-maintenance.log').read_text()
+            gateway = start(command, 'gateway-after-maintenance.log')
+            wait(ready)
+            baseline = frames()
+            wait(lambda: frames() > baseline + 5)
             # The stopped owner releases its listener and children before upload.
             stop(gateway)
             private(root/'control', 'stop')
@@ -256,7 +266,7 @@ def run(ingest, camera, case, require_rogue_hints=False):
             assert 'UPDATE_RECEIVED' in (root/'camera-update.log').read_text()
             wait(lambda: 'Firmware transfer committed' in (root/'gateway-update.log').read_text())
             stop(gateway)
-            print('PASS: SDK network enrollment, >30s trusted time, gateway restart, paced OTA and joined cleanup')
+            print('PASS: SDK network enrollment, >30s trusted time, gateway restart, maintenance, paced OTA and joined cleanup')
         finally:
             try:
                 if rogue: rogue.stop()
