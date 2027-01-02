@@ -435,7 +435,9 @@ class FirmwareFrontendTests(unittest.TestCase):
                 # The Pico 2 W LED is on the CYW43439 radio, so native board
                 # bring-up deliberately retains the Wi-Fi binding.
                 expected["pico2w-blinky"] = {"led": "nuttx", "timer": "nuttx", "wifi": "nuttx"}
-                expected["m5stack-cams3-5mp"] = expected["esp32s3-camera-stream-startup"]
+                expected["m5stack-cams3-5mp"] = {
+                    **expected["esp32s3-camera-stream-startup"], "syslog": "nuttx",
+                }
                 expected["cams3-5mp-capture"] = expected["esp32s3-camera"]
                 self.assertEqual(features, expected.get(profile_name,
                                  {"imu": "mock", "gnss": "mock"}))
@@ -804,6 +806,10 @@ class FirmwareFrontendTests(unittest.TestCase):
         self.assertEqual(product["camera"]["sensor"], capture["camera"]["sensor"])
         self.assertNotIn("boot", capture["hal"])
         self.assertEqual(product["hal"]["boot"], "nuttx")
+        self.assertEqual(product["hal"]["syslog"], "nuttx")
+        for setting in ("RAMLOG_SYSLOG=y", "RAMLOG_NONBLOCKING=y", "RAMLOG_BUFSIZE=4104",
+                        "SYSLOG_CONSOLE=n", "SYSLOG_MAX_CHANNELS=1"):
+            self.assert_native(product_config, setting)
 
     def test_stream_profile_preserves_camera_wiring_and_enables_only_station_radio(self):
         base = PLATFORM_CONFIG.resolve('esp32s3-camera')
