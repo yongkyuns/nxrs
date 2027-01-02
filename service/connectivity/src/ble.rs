@@ -172,10 +172,16 @@ impl<'a, L: Listener> Pairing<'a, L> {
         })
     }
 
+    /// Whether the native listener is admitted and its lease has not expired.
+    /// A remembered pairing key can be listening without a connected peer.
+    pub fn is_listening(&self) -> bool {
+        self.listener.is_some() && Instant::now() < self.expires
+    }
+
     /// Read the current pairing presentation state without revealing a key outside pairing
     /// mode.
     pub fn view(&self) -> BleView {
-        if self.listener.is_none() || Instant::now() >= self.expires {
+        if !self.is_listening() {
             BleView {
                 link: BleStatus::Unavailable,
                 key: None,
@@ -495,6 +501,7 @@ mod tests {
         let key = [7; 32];
         let expires = Instant::now() + Duration::from_secs(30);
         let mut pairing = Pairing::with_key(listener, &identity, &key, expires, false).unwrap();
+        assert!(pairing.is_listening());
         assert!(
             pairing.view()
                 == BleView {
@@ -511,6 +518,7 @@ mod tests {
                 }
         );
         assert!(pairing.expire(expires));
+        assert!(!pairing.is_listening());
         assert!(pairing.view().key.is_none());
         assert_eq!(pairing.view().link, BleStatus::Unavailable);
     }

@@ -861,6 +861,7 @@ fn track(
     let mut links_changed = false;
     let mut console_timed_out = false;
     let mut healthy_since = None;
+    let mut listening = false;
     let result = (|| {
         required?;
         // Keep synchronous SPI transfers on the existing display owner at a
@@ -897,7 +898,9 @@ fn track(
             if links_changed || report_due || plot_due {
                 links_changed = false;
                 if let Some(links) = &communications {
-                    let update = links.view(view);
+                    let state = links.radio_state(communications::RadioState { view, listening });
+                    listening = state.listening;
+                    let update = state.view;
                     if update != view {
                         if let Some(key) = update.key.filter(|key| Some(*key) != view.key) {
                             observe_pairing(&key);
@@ -911,6 +914,8 @@ fn track(
                         }
                     }
                     view = update;
+                } else {
+                    listening = false;
                 }
             }
             if report_due {
@@ -943,7 +948,7 @@ fn track(
                             || (matches!(snapshot.gnss, Stale) && matches!(sensors.satellites(now), Live(_))))
                         && imu_drops.into_iter().flatten().all(|count| count == 0)
                         && gnss_drops == Some(0)
-                        && matches!(view.link, BleStatus::Pairing | BleStatus::Paired | BleStatus::Connected);
+                        && listening;
                     if healthy {
                         if now.duration_since(*healthy_since.get_or_insert(now))
                             >= Duration::from_secs(5)

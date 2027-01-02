@@ -413,6 +413,11 @@ impl<'a, L: Listener> Output<'a, L> {
         self.pairing.shutdown(deadline).map_err(PairingError::Ble)
     }
 
+    /// Whether the native BLE listener has an active admission lease.
+    pub fn is_listening(&self) -> bool {
+        self.pairing.is_listening()
+    }
+
     /// Current BLE pairing/connection state for presentation. A disconnected
     /// previously paired session remains Paired and can accept another peer.
     pub fn view(&self) -> BleView {
