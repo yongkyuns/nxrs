@@ -227,7 +227,8 @@ final class TrackerUploadAppDelegate: NSObject, UIApplicationDelegate {
             Section {
                 Toggle("Upload telemetry via iPhone", isOn: $collectorEnabled)
                 if collectorEnabled {
-                    TextField("Collector IPv4", text: $collectorHost).keyboardType(.numbersAndPunctuation).autocorrectionDisabled()
+                    TextField(collectorProduction ? "Gateway hostname or IPv4" : "Collector IPv4", text: $collectorHost)
+                        .keyboardType(collectorProduction ? .URL : .numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("TLS port", text: $collectorPort).keyboardType(.numberPad)
                     SecureField("SHA-256 certificate fingerprint", text: $collectorPin).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Picker("Upload format", selection: $collectorProduction) {

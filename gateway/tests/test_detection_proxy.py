@@ -34,3 +34,30 @@ class DetectionProxyTests(unittest.TestCase):
         finally:
             release.set(); connection.close()
             for s in (frontend, upstream): s.shutdown(); s.server_close()
+
+    def test_tracker_upload_forwards_journal_and_compression_with_bounded_body(self):
+        observed = []
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+            def do_POST(self):
+                observed.append((self.headers.get('X-NXRS-Journal'), self.headers.get('X-NXRS-Compression'), self.rfile.read(int(self.headers['Content-Length']))))
+                self.send_response(200); self.end_headers(); self.wfile.write(b'NXA1')
+        upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
+        frontend = ThreadingHTTPServer(('127.0.0.1', 0), proxy.handler(upstream.server_address))
+        upstream.daemon_threads = frontend.daemon_threads = True
+        for server in (upstream, frontend): threading.Thread(target=server.serve_forever, daemon=True).start()
+        connection = http.client.HTTPConnection(*frontend.server_address, timeout=2)
+        try:
+            route = '/v1/trackers/test/telemetry'
+            headers = {'X-NXRS-Journal': '0' * 32, 'X-NXRS-Compression': 'deflate'}
+            connection.request('POST', route, body=b'fixture', headers=headers)
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.read(), b'NXA1')
+            self.assertEqual(observed, [('0' * 32, 'deflate', b'fixture')])
+            connection.request('POST', route, body=b'x' * 4097, headers=headers)
+            self.assertEqual(connection.getresponse().status, 413)
+            self.assertEqual(len(observed), 1)
+        finally:
+            connection.close()
+            for server in (frontend, upstream): server.shutdown(); server.server_close()

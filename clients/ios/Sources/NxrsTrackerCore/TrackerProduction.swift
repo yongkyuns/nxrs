@@ -94,6 +94,18 @@ public enum TrackerProductionWire {
     public static let batchBytes = 4096
     public static let headerBytes = 16
 
+    /// Accept a fully qualified ASCII DNS name for pinned HTTPS endpoints.
+    /// The app also accepts IPv4 literals through Network's IPv4Address.
+    public static func validHostname(_ host: String) -> Bool {
+        guard host.utf8.count <= 253 else { return false }
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2 else { return false }
+        return labels.allSatisfy { label in
+            (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
+                && label.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 }
+        } && labels.last?.utf8.contains(where: { (65...90).contains($0) || (97...122).contains($0) }) == true
+    }
+
     private static func append<T: FixedWidthInteger>(_ value: T, to data: inout Data) {
         var little = value.littleEndian
         withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }

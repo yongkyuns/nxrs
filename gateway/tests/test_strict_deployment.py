@@ -85,6 +85,9 @@ class StrictDeploymentTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(token_file.stat().st_mode), 0o600)
             self.assertNotIn(token, (root/'config.json').read_text())
             self.assertNotEqual(token, (root/'viewer.token').read_text().strip())
+            proxy = (root/'nginx.conf').read_text()
+            self.assertIn('proxy_set_header X-NXRS-Journal $http_x_nxrs_journal;', proxy)
+            self.assertIn('proxy_set_header X-NXRS-Compression $http_x_nxrs_compression;', proxy)
             scrape = json.loads((root/'prometheus.yml').read_text())
             self.assertIn('nxrs-control', [job['job_name'] for job in scrape['scrape_configs']])
 

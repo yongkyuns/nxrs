@@ -261,7 +261,7 @@ watchdog-reset timing guarantee.
 Motion Tracker uses the production subscription by default. To enable automatic
 upload, enroll the tracker once in **Device → Gateway collector**. Leave
 **Upload telemetry via iPhone** enabled and choose **Position and syslog**.
-Enter the reachable gateway IPv4 address, HTTPS port (normally 8443 for the
+Enter the reachable gateway DNS hostname or IPv4 address, HTTPS port (normally 8443 for the
 strict gateway), SHA-256 leaf certificate fingerprint, enrolled tracker ID and
 its separate upload token. Save the token in the phone's Keychain, then reconnect.
 A phone without a valid gateway enrollment can still view the local position.

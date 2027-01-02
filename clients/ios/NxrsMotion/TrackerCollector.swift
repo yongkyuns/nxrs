@@ -36,7 +36,8 @@ final class TrackerCollector: @unchecked Sendable {
         }
 
         var valid: Bool {
-            IPv4Address(host) != nil && port != 0 && (1...86400).contains(interval)
+            (IPv4Address(host) != nil || (production != nil && TrackerProductionWire.validHostname(host)))
+                && port != 0 && (1...86400).contains(interval)
                 && pin.utf8.count == 64 && pin.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
                 && (production?.valid ?? true)
         }

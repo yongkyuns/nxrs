@@ -29,6 +29,13 @@ final class TrackerProductionTests: XCTestCase {
         XCTAssertNil(TrackerProductionPosition(position: nil, summary: nil, observedAt: timestamp))
     }
 
+    func testPinnedHTTPSHostnameDoesNotAdmitURLComponents() {
+        XCTAssertTrue(TrackerProductionWire.validHostname("tracker-gateway.example.net"))
+        for invalid in ["https://gateway.example.net", "gateway.example.net:8443", "gateway.example.net/path", "a@b.example.net", "a..example.net", "-a.example.net", "a.example.net#fragment", "999.99.99.99"] {
+            XCTAssertFalse(TrackerProductionWire.validHostname(invalid), invalid)
+        }
+    }
+
     func testDeveloperCaptureRetainsProductionRateAndLogBudget() throws {
         var cadence = TrackerProductionCadence()
         let start = ContinuousClock.now

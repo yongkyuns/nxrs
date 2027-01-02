@@ -118,6 +118,8 @@ http {{
         proxy_set_header Authorization $http_authorization;
         proxy_set_header Content-Type $http_content_type;
         proxy_set_header Last-Event-ID $http_last_event_id;
+        proxy_set_header X-NXRS-Journal $http_x_nxrs_journal;
+        proxy_set_header X-NXRS-Compression $http_x_nxrs_compression;
         proxy_set_header Connection "";
         proxy_buffering off;
         proxy_request_buffering on;
