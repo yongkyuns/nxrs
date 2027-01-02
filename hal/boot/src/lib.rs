@@ -123,11 +123,13 @@ pub trait Control {
 }
 
 cfg_if::cfg_if! {
-    if #[cfg(any(platform = "nuttx", test))] {
+    if #[cfg(any(boot_update_control, test))] {
         mod control;
         mod staging;
     }
 }
+#[cfg(not(boot_update_control))]
+mod unavailable;
 mod platform;
 pub use platform::reset_cause;
 

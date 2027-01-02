@@ -1855,7 +1855,7 @@ impl Profile {
                 }
             }
             "boot" if self.binding(capability) == "nuttx" && self.data.get("mcuboot").is_some() => {
-                env("BOOT_UPDATE_CONTROL", "1".into());
+                output.push("cargo:rustc-cfg=boot_update_control".into());
             }
             "settings" => {
                 env("SETTINGS_WRITE_QUIESCENCE", self.data["settings"]["write-quiescence"].as_str().unwrap_or("radio").into());
@@ -2528,6 +2528,12 @@ mod tests {
         let root = root();
         let mut profile = Profile::resolve(&root, "m5stack-cores3-tracker-fota").unwrap();
         assert_eq!(profile.binding("flash"), "nuttx");
+        let direct = Profile::resolve(&root, "m5stack-cores3-dual-imu").unwrap();
+        assert_eq!(direct.binding("boot"), "nuttx");
+        assert!(!direct.cargo_output(&root, "boot", "nuttx").unwrap()
+            .contains(&"cargo:rustc-cfg=boot_update_control".into()));
+        assert!(profile.cargo_output(&root, "boot", "nuttx").unwrap()
+            .contains(&"cargo:rustc-cfg=boot_update_control".into()));
         assert!(profile.data["flash"].is_null());
         assert!(profile.cargo_output(&root, "flash", "nuttx").unwrap().iter()
             .all(|line| !line.contains("FLASH_DEVICE=")));
