@@ -67,6 +67,9 @@ fn wall() -> Result<u64, Failure> {
         .map_err(|_| Failure(StatusCode::SERVICE_UNAVAILABLE))
 }
 async fn health() -> Json<Value> { Json(json!({"status": "ok"})) }
+async fn monitoring_health(State(shared): State<Shared>) -> Json<Value> {
+    Json(shared.lock().await.monitoring_health(Instant::now()))
+}
 async fn catalog(State(shared): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, Failure> {
     shared.lock().await.catalog(bearer(&headers)?).map(Json).map_err(Failure)
 }
@@ -137,7 +140,8 @@ pub fn managed_routers(config: config::Config, settings: Option<Settings>) -> Re
         .route("/service/v1/sites/{site}/cameras/{camera}/source", get(source_mapping))
         .route("/v1/cameras/{camera}/detections", get(detections::subscribe))
         .route("/v1/cameras/{camera}/playback-grants", post(grant)).with_state(shared.clone());
-    let internal = Router::new().route("/internal/mediamtx/auth", post(media_auth))
+    let internal = Router::new().route("/internal/health", get(monitoring_health))
+        .route("/internal/mediamtx/auth", post(media_auth))
         .route("/internal/cameras/{camera}/microphone", post(microphone::write))
         .route("/internal/cameras/{camera}/microphone-permit", post(microphone::read))
         .route("/internal/cameras/{camera}/recording", get(recording::read).post(recording::write))

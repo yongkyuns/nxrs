@@ -148,14 +148,13 @@ negotiations. Observed closed sessions release slots on the next absent snapshot
 never-observed admissions have a30-second reservation bound. MediaMTX's path cap
 is additional. These are one-controller limits, not distributed fleet quotas.
 
-The deny snapshot is bounded to4096 IDs and1MiB, with private permissions,
+The deny snapshot is bounded to 4096 IDs and 1 MiB, with private permissions,
 exclusive writer locking, temporary-file synchronization, atomic replacement and
 directory synchronization. Reopen/error tests are not power-cut hardware evidence
 or protection against root/same-user tampering. Private settings/state/lock opens
 refuse final symlinks and do not wait for FIFO peers. Checks use the opened
 descriptor before/after reading or locking; ancestor directories remain trusted,
-and ordinary filesystem I/O can still wait. Backup policy, storage monitoring
-and authenticated multi-user administration remain productization work.
+and ordinary filesystem I/O can still wait. A private pending revoke snapshot is synchronized before replacing the deny snapshot. Startup completes a valid pending snapshot that retains all prior denials and rejects missing, corrupt or contradictory state. See [production recovery](production.md) for repair and monitoring. Backup policy and authenticated multi-user administration remain productization work.
 
 Grant expiry is an admission deadline, not a maximum viewing duration; established
 session ownership remains revocable after the original grant expires. Source

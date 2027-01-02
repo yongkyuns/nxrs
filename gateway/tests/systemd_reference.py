@@ -31,6 +31,9 @@ sys.path.insert(0, str(DEPLOY))
 import strict_vpn
 import vpn
 import systemd_exec
+import watchdog
+sys.path.insert(0, str(DEPLOY.parent / "tools"))
+import probe_video
 
 
 def command(args, *, check=True):
@@ -270,6 +273,30 @@ async def exercise(gateway, mediamtx):
                 await asyncio.sleep(1)
                 require(reader.count == count, 'continuously drained video stopped')
 
+            # Use the actual watchdog's HTTP/TLS probes and policy with only
+            # the unit names mapped to isolated fixture units.
+            monitor = {'origin': base, 'gateway_address': '127.0.0.1',
+                       'ca_file': str(conf/'tls/fullchain.pem'),
+                       'cameras': [{'id': 'cam_reference', 'detections': False}]}
+            mapping_units = {watchdog.GROUP: target+'.target',
+                             **dict(zip(watchdog.CORE, [control+'.service', media+'.service', proxy+'.service']))}
+            def observed_units(units):
+                mapped = watchdog.unit_states(list(mapping_units.values()))
+                return {unit: mapped[mapping_units[unit]] if unit in mapping_units else 'active' for unit in units}
+            monitor_state = {}
+            async def monitor_pass():
+                nonlocal monitor_state
+                monitor_state, report = await asyncio.to_thread(watchdog.evaluate,
+                    monitor, config, security, monitor_state, asyncio.get_running_loop().time(),
+                    get_units=observed_units)
+                return report
+            async def recover_group():
+                for _ in range(watchdog.FAILURES):
+                    report = await monitor_pass()
+                require(report['actions'] == [{'unit': watchdog.GROUP}], 'automatic full group recovery action')
+                require(watchdog.restart(target+'.target', [target+'.target']), 'queue actual systemd group restart')
+                await until(ready, 'automatic gateway recovery', seconds=45)
+
             start()
             await until(ready, 'strict service group startup')
             require(property_of(target+'.target', 'ActiveState') == 'active', 'strict group active')
@@ -286,6 +313,17 @@ async def exercise(gateway, mediamtx):
             print('PASS: generated strict services run under real systemd with credential and filesystem restrictions', flush=True)
             launch_publisher(); await until(publisher_ready, 'reference publisher ready')
             a, b = await connect(viewer), await connect(second)
+            remote = await probe_video.check({'gateway': base, 'viewer_token': second,
+                                             'ca_file': str(conf/'tls/fullchain.pem')})
+            require(remote[0]['state'] == 'healthy' and remote[0]['decoded_frames'] >= 5,
+                    'independent production black-box probe decodes authenticated media')
+            await monitor_pass()
+            await asyncio.sleep(0.4)
+            report = await monitor_pass()
+            require(report['gateway']['control_ready'] and report['devices'][0]['state'] == 'healthy'
+                    and not report['actions'], 'real camera publication progress and gateway health')
+            require((await request('GET', base+'/internal/health'))[0] == 404, 'private operational status not exposed')
+            print('PASS: external decoded video probe and private watchdog report operational health', flush=True)
             code, _ = await request('POST', internal+'/internal/viewers/viewer_reference/revoke', body={})
             require(code == 202, 'durable revocation accepted')
             await frozen(a)
@@ -298,12 +336,21 @@ async def exercise(gateway, mediamtx):
             await frozen(b)
             require(property_of(target+'.target', 'ActiveState') != 'active', 'failed group not reported active')
             print('PASS: abrupt controller death stops media and proxy; existing video ceases without an app request', flush=True)
-            start(); await until(ready, 'explicit strict group recovery')
+            await recover_group()
             require((await request('GET', base+'/v1/cameras', viewer))[0] == 403, 'restart must retain revoked identity')
             require((await request('GET', base+'/v1/cameras', second))[0] == 200, 'healthy account survives group restart')
             launch_publisher(); await until(publisher_ready, 'publisher reconnect after fail-stop')
             await connect(second)
-            print('PASS: explicit group recovery retains denial and restores authorized video', flush=True)
+            print('PASS: automatic crash recovery retains denial and restores authorized video', flush=True)
+            # A controller can remain alive yet stop answering. Exercise the
+            # watchdog's real requests and then the system manager's stop deadline.
+            monitor_state = {}
+            os.kill(int(property_of(control+'.service', 'MainPID')), signal.SIGSTOP)
+            await recover_group()
+            require((await request('GET', base+'/v1/cameras', viewer))[0] == 403, 'hang recovery retains denial')
+            launch_publisher(); await until(publisher_ready, 'publisher reconnect after live hang')
+            await connect(second)
+            print('PASS: hung controller detected and recovered with decoded video', flush=True)
             command(['systemctl', 'stop', target+'.target'])
             await until(stopped, 'group stop')
             preserved = snapshot.read_bytes()

@@ -149,7 +149,7 @@ Never reinitialize state during recovery. Revoked identities must stay denied;
 healthy viewers use fresh grants. This dependency policy handles process death,
 including SIGKILL, but not a live-but-hung controller or uninterruptible disk I/O.
 A management outage still leaves selective termination pending until recovery;
-new viewing fails closed. A watchdog is separately scoped work.
+new viewing fails closed. Use the [production watchdog](production.md) to add bounded automatic recovery and end-to-end observation while preserving this fail-stop group.
 
 ## Qualification boundaries
 
