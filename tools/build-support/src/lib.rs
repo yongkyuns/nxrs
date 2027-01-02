@@ -201,6 +201,7 @@ pub fn configure_capability() -> Result<String> {
         "CARGO_CFG_OS_SUPPORT",
         "CARGO_CFG_CLOCK_SLEW",
         "CARGO_CFG_CLOCK_AVAILABLE",
+        "CARGO_CFG_BOOT_UPDATE_CONTROL",
     ] {
         if env::var_os(name).is_some() {
             return Err("Select one NXRS_PLATFORM, not hand-written platform cfg flags".into());
@@ -209,6 +210,9 @@ pub fn configure_capability() -> Result<String> {
     let directory =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("missing Cargo manifest directory")?);
     let package = env::var("CARGO_PKG_NAME").map_err(|e| e.to_string())?;
+    if package == "boot" {
+        println!("cargo:rustc-check-cfg=cfg(boot_update_control)");
+    }
     if package == "time" {
         println!("cargo:rustc-check-cfg=cfg(clock_slew)");
         println!("cargo:rustc-check-cfg=cfg(clock_available)");
