@@ -183,11 +183,12 @@ jobs:
           set -euo pipefail
           source target/qemu-tools/environment.sh
           out=target/radio-pool-qemu
-          mkdir -p "$out"
-          python3 tests/host/test_esp32s3_radio_pool.py --emit-native "$out/radio-pool-native.c"
+          inputs=target/radio-pool-qemu-input
+          mkdir -p "$out" "$inputs"
+          python3 tests/host/test_esp32s3_radio_pool.py --emit-native "$inputs/radio-pool-native.c"
           cargo nxrs build --manifest-path tests/nuttx-std/resources/Cargo.toml \
             --profile esp32s3-devkit-qemu --bin radio-pool --command radio_pool --stack-size 8192 \
-            --target-c-source "$out/radio-pool-native.c" \
+            --target-c-source "$inputs/radio-pool-native.c" \
             --kconfig-enable SCHED_INSTRUMENTATION --kconfig-enable SCHED_INSTRUMENTATION_HEAP \
             --kconfig-enable MM_ALLOC_REQUEST_TRACE --kconfig-enable DRIVERS_NOTE \
             --out "$out" 2>&1 | tee "$out/build.log"
@@ -233,6 +234,7 @@ jobs:
             target/audio-device/nuttx/nuttx.map
             target/audio-device/nuttx/nuttx.bin
             target/audio-device/nuttx/.config
+            target/radio-pool-qemu-input/radio-pool-native.c
             target/radio-pool-qemu/build.log
             target/radio-pool-qemu/console-*.log
             target/radio-pool-qemu/results.json

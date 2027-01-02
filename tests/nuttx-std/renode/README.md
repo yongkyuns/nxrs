@@ -312,7 +312,9 @@ In Renode 1.17.1, voice delivered 20,800 contiguous samples at 50 blocks/s,
 recovered all 10,660 committed audio bytes and verified its terminal record.
 The watch delivered a notification and touch dismissal, and recovered a
 36.25°C minute record after reauthentication. Both rejected the incorrect
-key, required fresh local consent and retired the connection worker. Voice
+key and required fresh local consent. The test verifies that the native link
+reference is released, the same reserved TX worker returns to its semaphore
+wait, and the microphone worker exits. Voice
 uses immediate cumulative notification ACKs in this reproducible test; the
 15 ms cadence and multi-notification history frames need further modeled
 link qualification ([#756](https://github.com/yongkyuns/nxrs/issues/756));
