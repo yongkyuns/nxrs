@@ -41,8 +41,8 @@ final class TrackerUploadAppDelegate: NSObject, UIApplicationDelegate {
     @AppStorage("collectorPort") private var collectorPort = "8443"
     @AppStorage("collectorPin") private var collectorPin = ""
     @AppStorage("collectorInterval") private var collectorInterval = "60"
-    @AppStorage("collectorEnabled") private var collectorEnabled = false
-    @AppStorage("collectorProduction") private var collectorProduction = false
+    @AppStorage("collectorEnabled") private var collectorEnabled = true
+    @AppStorage("collectorProduction") private var collectorProduction = true
     @AppStorage("collectorDevice") private var collectorDevice = ""
     @State private var uploadToken = ""
     @State private var savedUploadToken: String?
@@ -74,12 +74,13 @@ final class TrackerUploadAppDelegate: NSObject, UIApplicationDelegate {
 
     private var collector: TrackerCollector.Configuration? {
         guard collectorEnabled else { return nil }
-        return .init(host: collectorHost.trimmingCharacters(in: .whitespacesAndNewlines),
+        let configuration = TrackerCollector.Configuration(host: collectorHost.trimmingCharacters(in: .whitespacesAndNewlines),
                      port: UInt16(collectorPort) ?? 0,
                      pin: collectorPin.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
                      interval: collectorProduction ? 60 : Int(collectorInterval) ?? 0,
                      production: collectorProduction ? .init(device: collectorDevice.trimmingCharacters(in: .whitespacesAndNewlines),
                                                               token: savedUploadToken ?? "") : nil)
+        return configuration.valid ? configuration : nil
     }
 
     var body: some View {
@@ -229,7 +230,10 @@ final class TrackerUploadAppDelegate: NSObject, UIApplicationDelegate {
                     TextField("Collector IPv4", text: $collectorHost).keyboardType(.numbersAndPunctuation).autocorrectionDisabled()
                     TextField("TLS port", text: $collectorPort).keyboardType(.numberPad)
                     SecureField("SHA-256 certificate fingerprint", text: $collectorPin).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Toggle("Production position and logs", isOn: $collectorProduction)
+                    Picker("Upload format", selection: $collectorProduction) {
+                        Text("Position and syslog").tag(true)
+                        Text("Legacy summary").tag(false)
+                    }
                     if collectorProduction {
                         TextField("Enrolled tracker ID", text: $collectorDevice).textInputAutocapitalization(.never).autocorrectionDisabled()
                         SecureField("Gateway upload token", text: $uploadToken).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -248,10 +252,10 @@ final class TrackerUploadAppDelegate: NSObject, UIApplicationDelegate {
                     if collector?.valid != true { Text("Complete the gateway address, certificate fingerprint and collector settings.").font(.caption).foregroundStyle(.orange) }
                 }
             } header: { Text("Gateway collector") } footer: {
-                Text("Production sends 1 Hz position and syslog through the phone. Pending batches are retained until the gateway confirms storage. Turn off production upload for full-rate development capture. Reconnect to apply changes.")
+                Text("Motion uploads 1 Hz position and syslog automatically once enrolled. Pending batches are retained until the gateway confirms storage. Enable developer capture from Live for full-rate local recording. Reconnect to apply gateway settings.")
             }.disabled(tracker.active)
             if collectorEnabled {
-                Section { LabeledContent("Collector status", value: tracker.collectorStatus) }
+                Section { LabeledContent("Collector status", value: collector == nil ? "Enrollment required" : tracker.collectorStatus) }
             }
             Section {
                 LabeledContent("Location", value: location.authorization == .denied || location.authorization == .restricted ? "Unavailable" : location.point == nil ? "Waiting" : "Available")

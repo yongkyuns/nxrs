@@ -239,7 +239,8 @@ final class TrackerProductionCollector: NSObject, URLSessionDataDelegate, URLSes
 
     static func restoreBackground(identifier: String, completion: @escaping @Sendable () -> Void) {
         let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: "collectorEnabled"), defaults.bool(forKey: "collectorProduction"),
+        guard defaults.object(forKey: "collectorEnabled") as? Bool ?? true,
+              defaults.object(forKey: "collectorProduction") as? Bool ?? true,
               let token = TrackerUploadCredential.read() else { completion(); return }
         let config = Configuration(
             host: (defaults.string(forKey: "collectorHost") ?? "").trimmingCharacters(in: .whitespacesAndNewlines),

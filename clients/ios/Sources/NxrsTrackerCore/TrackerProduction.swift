@@ -39,6 +39,34 @@ public struct TrackerProductionPosition: Sendable {
     }
 }
 
+/// Bound the production uplink while an explicit developer session delivers
+/// faster position and diagnostic frames. Full-rate local recording is separate.
+public struct TrackerProductionCadence {
+    private var nextPosition: ContinuousClock.Instant?
+    private var logWindowEnd: ContinuousClock.Instant?
+    private var logBytes = 0
+
+    public init() {}
+
+    public mutating func position(at now: ContinuousClock.Instant) -> Bool {
+        guard nextPosition.map({ now >= $0 }) ?? true else { return false }
+        nextPosition = now + .seconds(1)
+        return true
+    }
+
+    public mutating func logs(_ chunks: [TrackerSyslog], at now: ContinuousClock.Instant) -> [TrackerSyslog] {
+        if logWindowEnd.map({ now >= $0 }) ?? true {
+            logWindowEnd = now + .seconds(1)
+            logBytes = 0
+        }
+        return chunks.filter { chunk in
+            guard chunk.bytes.count <= 96 - logBytes else { return false }
+            logBytes += chunk.bytes.count
+            return true
+        }
+    }
+}
+
 public struct TrackerProductionRecord: Sendable {
     fileprivate let schema: String
     fileprivate let payload: Data

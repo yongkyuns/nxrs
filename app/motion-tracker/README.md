@@ -258,11 +258,13 @@ watchdog-reset timing guarantee.
 
 ## Production position and syslog through the phone
 
-On the iPhone, pair Motion Tracker and open **Device → Gateway collector**.
-Enable **Upload telemetry via iPhone** and **Production position and logs**.
+Motion Tracker uses the production subscription by default. To enable automatic
+upload, enroll the tracker once in **Device → Gateway collector**. Leave
+**Upload telemetry via iPhone** enabled and choose **Position and syslog**.
 Enter the reachable gateway IPv4 address, HTTPS port (normally 8443 for the
 strict gateway), SHA-256 leaf certificate fingerprint, enrolled tracker ID and
 its separate upload token. Save the token in the phone's Keychain, then reconnect.
+A phone without a valid gateway enrollment can still view the local position.
 Follow [gateway tracker enrollment and monitoring](../../gateway/README.md#production-tracker-uploads).
 
 The paired phone requests a version-6 production subscription. It receives an
@@ -271,8 +273,15 @@ Protobuf syslog chunks, with no raw sensor-export epoch. The tracker uses the
 existing communications owner, at most one existing frame and at most 96
 syslog bytes per second. Position timestamps identify the source epoch; the
 phone adds receipt UTC, speed when available, and heading when qualified.
-Missing fixes remain missing. The existing full-rate BLE capability is available
-when production upload is disabled. The default CoreS3 profile also leaves
+Missing fixes remain missing. In **Live**, select **Enable developer capture**
+to use the full-rate BLE stream for graphs and local sensor recording. While
+this stream is active, the phone forwards only one position per second and up
+to 96 syslog bytes per second to an enrolled gateway. Every received raw sensor
+and syslog record remains available to the local recording path. Select
+**Return to production tracking** after recording. With gateway upload enabled,
+backgrounding pauses developer capture and restores the production subscription;
+returning to the foreground resumes development capture. Changing the subscription
+opens a fresh authenticated BLE session. The default CoreS3 profile also leaves
 full-rate microSD recording disabled; select it explicitly for development.
 
 The phone groups up to ten positions and bounded syslog records into NXL1

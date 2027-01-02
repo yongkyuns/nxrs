@@ -290,6 +290,7 @@ struct TrackerPresentation: Sendable {
 
     func cancelFirmwareUpdate() { connection.dispatch { $0.cancelFirmwareUpdate() } }
 
+    func setDeveloperCapture(_ enabled: Bool) { connection.dispatch { $0.setDeveloperCapture(enabled) } }
     func startRecording() { connection.dispatch { $0.startRecording() } }
     func stopRecording() { connection.dispatch { $0.finishRecording(.stopped) } }
 
@@ -393,7 +394,12 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var productionCollector: TrackerProductionCollector?
     private var productionOpening = false
     private var lastProductionSample: (source: UInt32, timestamp: UInt64)?
-    private var productionMode: Bool { collectorConfiguration?.production != nil }
+    private var productionUpload: Bool { collectorConfiguration?.production != nil }
+    private var developerCapture = false
+    private var productionSubscription: Bool {
+        voiceSession == nil && (!developerCapture || (!foreground && productionUpload))
+    }
+    private var productionCadence = TrackerProductionCadence()
 
     #if DEBUG
     private var transportProbe = TrackerTransportProbe()
@@ -501,7 +507,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var pairedTracker: UUID?
     private var discovery = TrackerDiscovery()
     private var foreground = true
-    private var canConnect: Bool { foreground || voiceSession != nil || productionMode }
+    private var canConnect: Bool { foreground || voiceSession != nil || productionUpload }
     private var retries = 0
     private var frames = TrackerExportFrames()
     private var capture = TrackerHistory()
@@ -545,16 +551,18 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
     private var firmwareVersionReply = Data()
 
     func start(key: String, aidingRelay: String = "", peer: UUID? = nil,
-               collector configuration: TrackerCollector.Configuration? = nil, attempt: UUID = UUID()) {
+               collector configuration: TrackerCollector.Configuration? = nil, developerCapture: Bool = false,
+               attempt: UUID = UUID()) {
         stop()
         self.attempt = attempt
         presentation.collectorStatus = "Off"
+        self.developerCapture = developerCapture
         if let configuration {
             guard configuration.valid else { presentation.status = "Invalid collector settings"; return }
             collectorConfiguration = configuration
-            presentation.production = configuration.production != nil
             presentation.collectorStatus = "Waiting for tracker"
         }
+        presentation.production = productionSubscription
         #if DEBUG
         transportProbe = TrackerTransportProbe()
         #endif
@@ -737,6 +745,8 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         finishRecording(recordingEnd)
         presentation.active = false
         presentation.production = false
+        developerCapture = false
+        productionCadence = TrackerProductionCadence()
         pairingKey = nil
         pairedTracker = nil
         discovery = TrackerDiscovery()
@@ -757,12 +767,18 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
 
     func setForeground(_ value: Bool) {
         guard foreground != value else { return }
+        let wasProduction = productionSubscription
         foreground = value
         guard presentation.active else { return }
         // Production telemetry and voice handle CoreBluetooth notifications
         // in the background. Development capture retains its foreground policy.
-        if productionMode && firmware == nil && firmwareExpectedVersion == nil {
+        if productionUpload && firmware == nil && firmwareExpectedVersion == nil {
             if !value { productionCollector?.flushPending() }
+            if wasProduction != productionSubscription {
+                if value { startRecordingRecovery(at: .now) }
+                else { interruptRecording(.backgrounded) }
+                changeSubscription()
+            }
             return
         }
         if voiceSession != nil { return }
@@ -781,6 +797,21 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             retireConnection()
             presentation.status = "Paused"
         }
+    }
+
+    func setDeveloperCapture(_ enabled: Bool) {
+        guard voiceSession == nil, presentation.active, firmware == nil,
+              firmwareExpectedVersion == nil, !firmwareRestart, recording == nil,
+              developerCapture != enabled else { return }
+        developerCapture = enabled
+        changeSubscription()
+    }
+
+    private func changeSubscription() {
+        presentation.production = productionSubscription
+        retireConnection()
+        retries = 0
+        connect()
     }
 
     private func recover(_ message: String) {
@@ -978,7 +1009,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         if let voiceSession {
             return !voiceSession.recording || lastStreamData.map { $0.duration(to: now) < .seconds(2) } == true
         }
-        if let last = (productionMode ? lastStreamData : lastExportData ?? lastStreamData), last.duration(to: now) > .seconds(12) {
+        if let last = (productionSubscription ? lastStreamData : lastExportData ?? lastStreamData), last.duration(to: now) > .seconds(12) {
             return false
         }
         if let last = lastRawFix, last.duration(to: now) > .seconds(3), presentation.rawFixFresh {
@@ -1022,7 +1053,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                     self.retries = 0
                 }
                 if self.notifying {
-                    self.presentation.exporting = !self.productionMode
+                    self.presentation.exporting = !self.productionSubscription
                 }
                 if self.firmware != nil {
                     guard self.notifying else { self.recover("Firmware update requires BLE export support"); return }
@@ -1181,7 +1212,7 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             try frames.receive(data, snapshot: { newest = $0 },
                                measurement: { measurements.append($0) },
                                relay: { relayFrames.append($0) },
-                               syslog: { if recorder != nil || productionMode { chunks.append($0) } },
+                               syslog: { if recorder != nil || productionUpload { chunks.append($0) } },
                                position: { positions.append($0) })
             terminal = nil
         } catch TrackerFrames.FrameError.captureOverflow {
@@ -1192,11 +1223,11 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         } catch {
             terminal = "Invalid tracker telemetry"
         }
-        if !measurements.isEmpty || newest != nil || (productionMode && (!positions.isEmpty || !chunks.isEmpty)) {
+        if !measurements.isEmpty || newest != nil || (productionSubscription && (!positions.isEmpty || !chunks.isEmpty)) {
             lastStreamData = now
             // A summary received before a development capture opens does not
             // prove acquisition recovered. Keep its reconnect backoff.
-            if productionMode || !notifying || !measurements.isEmpty { retries = 0 }
+            if productionSubscription || !notifying || !measurements.isEmpty { retries = 0 }
         }
         if !measurements.isEmpty {
             lastExportData = now
@@ -1229,13 +1260,19 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             for chunk in chunks { recorder.append(syslog: chunk) }
         }
         if let terminal {
-            stop(terminal, keepExport: true, recordingEnd: .invalidStream)
+            if productionUpload && developerCapture {
+                finishRecording(.invalidStream)
+                developerCapture = false
+                changeSubscription()
+            } else {
+                stop(terminal, keepExport: true, recordingEnd: .invalidStream)
+            }
             return false
         }
         if let newest {
             presentation.reading = newest
             if !positionsRequested { acceptPosition(newest.position, at: now) }
-            if let configuration = collectorConfiguration, !productionMode {
+            if let configuration = collectorConfiguration, !productionUpload {
                 if collector == nil {
                     let token = generation
                     collector = TrackerCollector(configuration: configuration) { [weak self] status in
@@ -1248,27 +1285,25 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
                 collector?.offer(newest)
             }
             lastReading = now
-            if productionMode && productionCollector == nil {
-                prepareProductionCollector()
-            } else {
-                requestExport(telemetry: newest, at: now)
-            }
+            if productionUpload && productionCollector == nil { prepareProductionCollector() }
+            requestExport(telemetry: newest, at: now)
             if let tlsClient { updateTile(newest.tile, client: tlsClient, token: generation) }
         }
-        if let owner = productionCollector, productionMode {
-            // One production notification per second. Never invent missing
-            // fixes; fallback uses a recent, live receiver summary.
+        if let owner = productionCollector, productionUpload {
+            // Production frames are paced by firmware. The developer stream
+            // is faster, so admit at most one valid position each second here.
             for position in positions {
                 let summary = lastReading.map { $0.duration(to: now) <= .seconds(3) } == true
                     ? presentation.reading : nil
                 guard let report = TrackerProductionPosition(position: position, summary: summary, observedAt: Date()) else { continue }
-                if let timestamp = report.deviceTimeUS {
-                    if lastProductionSample?.source == report.source && lastProductionSample?.timestamp == timestamp { continue }
-                    lastProductionSample = (report.source, timestamp)
-                }
+                if let timestamp = report.deviceTimeUS,
+                   lastProductionSample?.source == report.source && lastProductionSample?.timestamp == timestamp { continue }
+                if !productionSubscription && !productionCadence.position(at: now) { continue }
+                if let timestamp = report.deviceTimeUS { lastProductionSample = (report.source, timestamp) }
                 if !owner.offer(position: report, logs: []) { presentation.collectorStatus = "Gateway handoff full" }
             }
-            if !chunks.isEmpty, !owner.offer(position: nil, logs: chunks) { presentation.collectorStatus = "Gateway handoff full" }
+            let admitted = productionSubscription ? chunks : productionCadence.logs(chunks, at: now)
+            if !admitted.isEmpty, !owner.offer(position: nil, logs: admitted) { presentation.collectorStatus = "Gateway handoff full" }
         }
         for position in positions { acceptPosition(position, at: now) }
         for frame in relayFrames where negotiatedAiding { receiveAiding(frame) }
@@ -1302,13 +1337,13 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
             let result = Result {
                 try TrackerProductionCollector.open(configuration) { [weak self] status in
                     self?.dispatch { connection in
-                        guard connection.attempt == token, connection.productionMode else { return }
+                        guard connection.attempt == token, connection.productionUpload else { return }
                         connection.presentation.collectorStatus = status
                     }
                 }
             }
             self?.dispatch { connection in
-                guard connection.attempt == token, connection.productionMode else { return }
+                guard connection.attempt == token, connection.productionUpload else { return }
                 connection.productionOpening = false
                 switch result {
                 case .success(let owner):
@@ -1327,9 +1362,9 @@ final class TrackerConnection: NSObject, @unchecked Sendable {
         guard notifying, !requestedExport, let tlsClient else { return }
         negotiatedAiding = telemetry.relay == 1 && aidingEndpoint != nil
         let negotiated: Data
-        if productionMode {
+        if productionSubscription {
             guard let request = TrackerExportFrames.productionRequest(telemetry: telemetry, relay: negotiatedAiding) else {
-                presentation.collectorStatus = "Tracker firmware needs production telemetry support"
+                presentation.collectorStatus = "Update tracker firmware for production telemetry"
                 return
             }
             negotiated = request
