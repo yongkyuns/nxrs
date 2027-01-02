@@ -136,6 +136,13 @@ changing the production allocator or optimization policy. The allocator tests
 cover concurrent live allocations and peak retention after
 release; target CI must compile and link all four ordinary Rust images.
 
+The ESP32-S3 static RAM limits include 3,120 bytes for the required RTC
+initialization added in #862. All four linked controls grew by 3,072 bytes of
+IRAM and 48 bytes of initialized data, with unchanged BSS. The allowance
+preserves the original workload headroom: 61,488 bytes for the baseline,
+threads and std inbox, and 65,584 bytes for Crossbeam select. Flash and image
+limits stay the same.
+
 ## Build and capture the NuttX controls
 
 Use the canonical frontend with the dedicated single-core, no-PSRAM profile.

@@ -149,6 +149,9 @@ jobs:
             ram-crossbeam-select) flash=267264; ram=62464 ;;
             *) exit 1 ;;
           esac
+          # Required ESP32-S3 RTC initialization (#862) adds 3,072 B of IRAM
+          # and 48 B of initialized data to every control.
+          ram=$((ram + 3120))
           PYTHONPATH=tests python3 -m rtos_harness.footprint_budget "target/ram-footprint-target/$RAM_BINARY" \
             --linked-flash "$flash" --image 308224 --static-ram "$ram" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Retain target build evidence without source worktrees
