@@ -12,6 +12,7 @@ mod tls;
 pub mod protocol;
 pub mod runner;
 pub mod update;
+pub mod maintenance;
 
 /// Fixed categories only: neither remote bytes nor credential-bearing argv enter logs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

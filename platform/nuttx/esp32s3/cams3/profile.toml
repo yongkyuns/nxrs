@@ -2,8 +2,34 @@
 name = "m5stack-cams3-5mp"
 extends = "esp32s3-camera-stream-startup"
 overlays = ["profiles/dvp.overlay.toml", "profiles/py260.overlay.toml"]
+hal = { syslog = "nuttx" }
 image-class = "f661323e-2e06-4c9b-ae98-66ffe4e0123d"
 
 [tls]
 record-bytes = 8192
 large-gcm-table = true
+
+# Native and Rust diagnostics share the bounded RAM log.
+[kconfig.values]
+SYSLOG = true
+RAMLOG = true
+RAMLOG_SYSLOG = true
+RAMLOG_NONBLOCKING = true
+SYSLOG_DEFAULT = false
+SYSLOG_CONSOLE = false
+SYSLOG_BUFFER = true
+SYSLOG_CHAR = false
+SYSLOG_STREAM = false
+SYSLOG_RPMSG = false
+SYSLOG_RTT = false
+SYSLOG_CDCACM = false
+SYSLOG_INTBUFFER = false
+SYSLOG_REGISTER = false
+SYSLOG_IOCTL = false
+SYSLOG_CRLF = false
+SYSLOG_CHARDEV = false
+CONSOLE_SYSLOG = false
+RAMLOG_BUFSIZE = 4104
+SYSLOG_MAX_CHANNELS = 1
+SYSLOG_BUFSIZE = 384
+SYSLOG_DEVPATH = '"/dev/kmsg"'

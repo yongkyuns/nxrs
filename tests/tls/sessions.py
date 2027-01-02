@@ -113,8 +113,8 @@ class Sessions(unittest.TestCase):
         error = (root/'endpoint.log').open('w+')
         self.addCleanup(error.close)
         arguments = [str(self.binary), str(root), str(age), case]
-        if case == 'product':
-            arguments.append(os.environ.get('NXRS_TEST_TLS_STACK_BYTES', '65536'))
+        if case == 'product' and 'NXRS_TEST_TLS_STACK_BYTES' in os.environ:
+            arguments.append(os.environ['NXRS_TEST_TLS_STACK_BYTES'])
         process = subprocess.Popen(arguments, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=error, text=True)
         def stop():

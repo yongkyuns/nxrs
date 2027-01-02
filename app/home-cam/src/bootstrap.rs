@@ -358,7 +358,7 @@ impl Clock {
             match self.renew(identity, channel.as_deref_mut(), step) {
                 Ok(()) => self.renew_at = self.time.observed + RENEW_AFTER,
                 Err(error) => {
-                    eprintln!("CAMERA_GRANT_RETRY error={error:?}");
+                    logging::log::warn!("CAMERA_GRANT_RETRY error={error:?}");
                     self.renew_at = Instant::now() + RENEW_RETRY;
                 }
             }

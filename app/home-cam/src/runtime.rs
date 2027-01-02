@@ -36,6 +36,7 @@ enum Outcome {
     SaveWifi,
     Retry,
     Update,
+    Reboot,
     Healthy(home_cam::startup::Health),
 }
 
@@ -48,7 +49,7 @@ fn camera_failure(stage: &'static str, error: camera::DeviceError) -> Result<Out
         (_, camera::DeviceError::Io | camera::DeviceError::Timeout)
             | ("read", camera::DeviceError::Busy)
     ) {
-        eprintln!("CAMERA_RETRY stage={stage} error={error:?}");
+        logging::log::warn!("CAMERA_RETRY stage={stage} error={error:?}");
         Ok(Outcome::Retry)
     } else {
         Err(Failure::Camera(stage, error))
@@ -98,7 +99,7 @@ fn run_live<D: Camera, O: StreamOutput>(
         let mut captured = 0;
         let mut last_capture = now_ms();
         loop {
-            if update.is_some_and(home_cam::update::Update::ready) {
+            if update.is_some_and(|update| update.ready() || update.reboot_requested()) {
                 return Ok(false);
             }
             let elapsed = now_ms();
@@ -154,6 +155,8 @@ fn run_live<D: Camera, O: StreamOutput>(
     operation?;
     Ok(if update.is_some_and(home_cam::update::Update::ready) {
         Outcome::Update
+    } else if update.is_some_and(Update::reboot_requested) {
+        Outcome::Reboot
     } else {
         Outcome::Retry
     })
@@ -185,6 +188,8 @@ fn run_camera_sessions(
 pub fn run<C: Camera>(
     mut open_camera: impl FnMut() -> Result<C, camera::DeviceError>,
 ) -> Result<(), Failure> {
+    logging::init(logging::log::LevelFilter::Info).map_err(|e| Failure::Io("logging setup", e))?;
+    logging::log::info!("CAMERA_START");
     // An unconfirmed image must inherit the boot deadline. A stable image
     // releases it once, including when the app is started again on this boot.
     use boot::Control;
@@ -250,7 +255,7 @@ pub fn run<C: Camera>(
             if trial.is_none() {
                 match ssh::start() {
                     Ok(session) => maintenance = session,
-                    Err(error) => eprintln!("SSH unavailable: {error}"),
+                    Err(error) => logging::log::warn!("SSH unavailable: {error}"),
                 }
             }
             if listener.is_none() {
@@ -309,7 +314,7 @@ pub fn run<C: Camera>(
                     Err(home_cam::Error::Tls(
                         error @ (tls::Error::Io | tls::Error::Time | tls::Error::Authentication),
                     )) => {
-                        eprintln!("CAMERA_RETRY stage=tls error={error:?}");
+                        logging::log::warn!("CAMERA_RETRY stage=tls error={error:?}");
                         return Ok(Outcome::Retry);
                     }
                     Err(error) => return Err(Failure::Product("TLS composition", error)),
@@ -353,7 +358,7 @@ pub fn run<C: Camera>(
                     std::mem::forget(network);
                     return Err(Failure::Io("SSH stop", error));
                 }
-                eprintln!("SSH exited: {error}");
+                logging::log::warn!("SSH exited: {error}");
             }
         }
         let retired = network
@@ -418,6 +423,12 @@ pub fn run<C: Camera>(
                 match boot
                     .reboot()
                     .map_err(|e| Failure::Boot("update reboot", e))? {}
+            }
+            Outcome::Reboot => {
+                let mut boot = boot::open().map_err(|e| Failure::Boot("maintenance boot", e))?;
+                match boot
+                    .reboot_confirmed()
+                    .map_err(|e| Failure::Boot("maintenance reboot", e))? {}
             }
             Outcome::Retry => return Err(Failure::State("unhandled camera retry")),
         }

@@ -1,5 +1,9 @@
 //! Bounded inactive-slot staging precedes joined retirement and trial admission.
 use std::io::{self, Read, Write};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 
 /// An exclusive staged image. The staging operation consumes and verifies
@@ -19,6 +23,7 @@ impl StagedImage for boot::Staged {
 pub struct Update<S = boot::Staged> {
     upload: firmware_update::Upload<S>,
     version: Option<[u8; 8]>,
+    reboot: Arc<AtomicBool>,
 }
 
 impl<S> Clone for Update<S> {
@@ -26,6 +31,7 @@ impl<S> Clone for Update<S> {
         Self {
             upload: self.upload.clone(),
             version: self.version,
+            reboot: Arc::clone(&self.reboot),
         }
     }
 }
@@ -37,8 +43,15 @@ impl<S: StagedImage> Update<S> {
             .map(|upload| Self {
                 upload,
                 version: None,
+                reboot: Arc::new(AtomicBool::new(false)),
             })
             .map_err(|_| crate::Error::Tls(tls::Error::InvalidInput))
+    }
+    pub fn reboot_requested(&self) -> bool {
+        self.reboot.load(Ordering::Acquire)
+    }
+    pub(crate) fn request_reboot(&self) {
+        self.reboot.store(true, Ordering::Release);
     }
     pub fn ready(&self) -> bool {
         self.upload.ready()
@@ -49,6 +62,7 @@ impl<S: StagedImage> Update<S> {
             .map(|upload| Self {
                 upload,
                 version: self.version,
+                reboot: self.reboot,
             })
             .map_err(|_| crate::Error::Tls(tls::Error::Busy))
     }
@@ -128,6 +142,23 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn reboot_request_survives_cloning_and_receiver_renewal() {
+        struct Fixture;
+        impl StagedImage for Fixture {
+            fn stage(_: &mut dyn Read, _: u32) -> io::Result<Self> {
+                Err(io::ErrorKind::Unsupported.into())
+            }
+        }
+        let owner = Update::<Fixture>::with_staging(1024, Duration::from_secs(1)).unwrap();
+        let receiver = owner.clone();
+        assert!(!owner.reboot_requested());
+        receiver.request_reboot();
+        assert!(owner.reboot_requested());
+        drop(receiver);
+        assert!(owner.renew().unwrap().reboot_requested());
+    }
+
     #[test]
     fn trial_admission_preserves_quiescence_and_failure_ordering() {
         for (fault, expected) in [

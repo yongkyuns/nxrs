@@ -4,9 +4,11 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+logging = { path = "../../service/logging" }
+telemetry = { path = "../../service/telemetry" }
 connectivity = { path = "../../service/connectivity" }
 console = { path = "../../hal/console" }
-execution = { path = "../../hal/execution" }
+execution = { path = "../../hal/execution", features = ["probe"] }
 ssh = { path = "../../shared/ssh" }
 detector = { path = "../../hal/detector" }
 enrollment = { path = "../../shared/enrollment" }

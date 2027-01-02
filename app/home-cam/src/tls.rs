@@ -37,6 +37,7 @@ struct Context<'id, T> {
     channel: Option<::tls::Connection<'id>>,
     time: T,
     request_timeout: Duration,
+    logs: Option<logging::SystemLogReader>,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct TlsOptions {
@@ -46,8 +47,12 @@ pub struct TlsOptions {
 impl Default for TlsOptions {
     fn default() -> Self {
         Self {
-            // The same MCU reservation covers compact and full TLS records.
-            stack_bytes: if usize::BITS == 64 || cfg!(debug_assertions) {
+            // Unoptimized 64-bit host SDK fixtures exceeded 64 KiB during
+            // enrollment. Keep that ABI/debug budget separate from release
+            // firmware, whose measured reservation covers both TLS record sizes.
+            stack_bytes: if usize::BITS == 64 && cfg!(debug_assertions) {
+                128 * 1024
+            } else if usize::BITS == 64 || cfg!(debug_assertions) {
                 64 * 1024
             } else {
                 32 * 1024
@@ -302,6 +307,13 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>, S: StagedImage> Worker<B, S> {
                         channel: None,
                         time,
                         request_timeout: Duration::from_millis(options.request_timeout_ms),
+                        logs: match logging::open_system_log() {
+                            Ok(reader) => Some(reader),
+                            Err(error) => {
+                                logging::log::warn!("CAMERA_LOG_READER error={error}");
+                                None
+                            }
+                        },
                     },
                 );
             })
@@ -550,6 +562,140 @@ fn run<
         }
     }
 }
+// Keep the bounded maintenance workspace out of the normal media/handshake
+// stack frame, including in unoptimized fixture builds.
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn serve_maintenance<
+    'id,
+    B,
+    S: StagedImage,
+    T: for<'peer> FnMut(
+        &'peer ::tls::Identity,
+        TimeChannel<'peer, '_>,
+        RefreshStep<'_>,
+    ) -> Result<::tls::TimeLease, ::tls::Error>,
+>(
+    shared: &Shared<B, S>,
+    resources: TlsOptions,
+    context: &mut Context<'id, T>,
+    epoch: usize,
+    counters: &Counters,
+    stats: ServerStats,
+    update: &crate::update::Update<S>,
+    connection: &mut ::tls::Connection<'id>,
+) -> Result<(), ::tls::Error> {
+    use telemetry::maintenance as wire;
+    // The authenticated TLS owner already holds the only media connection.
+    // Keep the exchange within one deadline and revalidate time on slow peers.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut refreshed = Instant::now();
+    let mut check = |connection: &mut ::tls::Connection<'_>| -> io::Result<()> {
+        if !current(shared, epoch) || Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if refreshed.elapsed() >= Duration::from_secs(1) {
+            let time = (context.time)(context.identity, Some(&mut context.channel), &mut || {
+                if Instant::now() >= deadline {
+                    return Err(::tls::Error::Time);
+                }
+                if !current(shared, epoch) {
+                    return Err(::tls::Error::Io);
+                }
+                thread::park_timeout(resources.poll_interval);
+                Ok(())
+            })
+            .map_err(|_| io::ErrorKind::PermissionDenied)?;
+            connection
+                .refresh_time(time)
+                .map_err(|_| io::ErrorKind::PermissionDenied)?;
+            refreshed = Instant::now();
+        }
+        thread::park_timeout(resources.poll_interval);
+        Ok(())
+    };
+    let result = (|| -> io::Result<()> {
+        let command = match wire::receive(connection, &mut check) {
+            Ok(command) => command,
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                return wire::reply(connection, wire::REJECTED, &mut check)
+            }
+            Err(error) => return Err(error),
+        };
+        match command {
+            wire::Command::Diagnostics => {
+                let Some(reader) = context.logs.as_mut() else {
+                    return wire::reply(connection, wire::REJECTED, &mut check);
+                };
+                logging::log::info!(
+                    "CAMERA_DIAGNOSTICS frames={} errors={} tls_handshakes={} tls_failures={} busy={}",
+                    stats.frames_completed, stats.errors, counters.tls.handshakes,
+                    counters.tls.failures, counters.busy
+                );
+                match execution::probe::snapshot() {
+                    Ok(snapshot) => {
+                        let heap = snapshot.heap;
+                        logging::log::info!(
+                            "CAMERA_HEAP total={} used={} free={} largest={} peak={}",
+                            heap.total_bytes,
+                            heap.used_bytes,
+                            heap.free_bytes,
+                            heap.largest_free_block_bytes,
+                            heap.peak_used_bytes
+                        );
+                        if let Some(heap) = snapshot.kernel_heap {
+                            logging::log::info!(
+                                "CAMERA_KERNEL_HEAP total={} free={} largest={}",
+                                heap.total_bytes,
+                                heap.free_bytes,
+                                heap.largest_free_block_bytes
+                            );
+                        }
+                        if let Some(stack) = snapshot.stack {
+                            logging::log::info!(
+                                "CAMERA_TLS_STACK reserved={} peak={}",
+                                stack.reserved_bytes,
+                                stack.used_high_water_bytes
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        logging::log::warn!("CAMERA_RESOURCE_SNAPSHOT error={error:?}")
+                    }
+                }
+                wire::reply(connection, wire::OK, &mut check)?;
+                let mut stream = telemetry::logs::Stream::<128>::default();
+                for _ in 0..wire::MAX_LOG_FRAMES {
+                    check(connection)?;
+                    if !stream.offer_syslog(Instant::now(), |bytes| reader.read(bytes))? {
+                        break;
+                    }
+                    while stream.in_flight() {
+                        check(connection)?;
+                        stream.service(connection, Instant::now())?;
+                    }
+                }
+                wire::reply(connection, wire::END, &mut check)?;
+            }
+            wire::Command::Info | wire::Command::Debug => {
+                wire::reply(connection, wire::OK, &mut check)?;
+                logging::log::set_max_level(match command {
+                    wire::Command::Debug => logging::log::LevelFilter::Debug,
+                    _ => logging::log::LevelFilter::Info,
+                });
+                logging::log::info!("CAMERA_MAINTENANCE level={:?}", command);
+            }
+            wire::Command::Reboot => {
+                wire::reply(connection, wire::OK, &mut check)?;
+                logging::log::info!("CAMERA_MAINTENANCE reboot");
+                update.request_reboot();
+            }
+        }
+        Ok(())
+    })();
+    result.map_err(|_| ::tls::Error::Io)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn serve<
     B: AsRef<[u8]> + AsMut<[u8]>,
@@ -625,6 +771,25 @@ fn serve<
             Err(_) => return (storage, Err(::tls::Error::Io)),
         }
     }
+    if used == prefix.len() && &prefix == telemetry::maintenance::REQUEST {
+        let Some(update) = update
+            .as_ref()
+            .filter(|u| !u.ready() && !u.reboot_requested())
+        else {
+            return (storage, Err(::tls::Error::InvalidInput));
+        };
+        let result = serve_maintenance(
+            shared,
+            resources,
+            context,
+            epoch,
+            counters,
+            storage.stats(),
+            update,
+            &mut connection,
+        );
+        return (storage, result);
+    }
     if used == prefix.len() && &prefix == firmware_update::INFO_REQUEST {
         let Some(version) = update.and_then(|update| update.version()) else {
             return (storage, Err(::tls::Error::InvalidInput));
@@ -643,7 +808,7 @@ fn serve<
         return (storage, result.map_err(|_| ::tls::Error::Io));
     }
     if used == prefix.len() && &prefix == firmware_update::REQUEST {
-        let Some(update) = update.filter(|v| !v.ready()) else {
+        let Some(update) = update.filter(|v| !v.ready() && !v.reboot_requested()) else {
             return (storage, Err(::tls::Error::InvalidInput));
         };
         let mut refreshed = Instant::now();

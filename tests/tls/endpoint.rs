@@ -318,7 +318,9 @@ fn main() {
     ) {
         let stack = std::env::args()
             .nth(4)
-            .map_or(65536, |v| v.parse().unwrap());
+            .map_or(home_cam::TlsOptions::default().stack_bytes, |v| {
+                v.parse().unwrap()
+            });
         product::run(directory, age, stack, case);
         return;
     }

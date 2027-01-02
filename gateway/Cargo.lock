@@ -1203,6 +1203,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
+ "telemetry",
  "time",
  "tokio",
  "tokio-rustls",
