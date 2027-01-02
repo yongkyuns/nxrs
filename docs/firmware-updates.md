@@ -335,8 +335,10 @@ or expires the watchdog so the device restarts; the bootloader governs recovery.
 
 The signed tracker adopts the startup watchdog and allows an unconfirmed trial
 only after five seconds of healthy live IMU input, GNSS receiver progress,
-zero acquisition drops and BLE readiness. The HAL detects silent GNSS input;
-no-fix operation is allowed with fresh satellite reports. The owner joins
+zero acquisition drops and an active BLE listener. A remembered pairing key
+can advertise with an idle presentation state, and no phone needs to reconnect
+for trial confirmation. The HAL detects silent GNSS input. No-fix operation is
+allowed with fresh satellite reports. The owner joins
 resources before confirming and reboots into the stable image. On stable boot,
 the inherited watchdog is disarmed and its device is reused by the ordinary
 runtime watchdog policy. A failed trial leaves the inherited watchdog armed.

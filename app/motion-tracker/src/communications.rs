@@ -179,11 +179,17 @@ pub enum Pairing {
     Cancel,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct RadioState {
+    pub view: BleView,
+    pub listening: bool,
+}
+
 #[derive(Default)]
 struct Shared {
     stopping: bool,
     pairing: Option<Pairing>,
-    view: BleView,
+    radio_state: RadioState,
     tile_request: Option<Key>,
     tile: Option<Tile>,
     // A qualified reference from the app's existing clock owner. Its original
@@ -320,7 +326,10 @@ impl Communications {
                         &mut notify,
                     );
                     if let Err(error) = &result {
-                        incoming.lock().unwrap().view = unavailable();
+                        incoming.lock().unwrap().radio_state = RadioState {
+                            view: unavailable(),
+                            listening: false,
+                        };
                         notify();
                         log::error!("{product} communications stopped: {error}");
                     }
@@ -386,13 +395,16 @@ impl Communications {
         true
     }
 
-    pub fn view(&self, previous: BleView) -> BleView {
+    pub fn radio_state(&self, previous: RadioState) -> RadioState {
         if self.task.as_ref().is_none_or(JoinHandle::is_finished) {
-            return unavailable();
+            return RadioState {
+                view: unavailable(),
+                listening: false,
+            };
         }
         self.shared
             .try_lock()
-            .map_or(previous, |shared| shared.view)
+            .map_or(previous, |shared| shared.radio_state)
     }
 
     pub fn aiding_time(&self, time: Option<gnss::aiding::TimeAid>) {
@@ -770,8 +782,12 @@ fn serve(
             None if pairing_failed || !config.allow_ble => unavailable(),
             None => BleView::default(),
         };
-        let previous = std::mem::replace(&mut shared.lock().unwrap().view, view);
-        if view != previous {
+        let state = RadioState {
+            view,
+            listening: radio.as_ref().is_some_and(radio::Output::is_listening),
+        };
+        let previous = std::mem::replace(&mut shared.lock().unwrap().radio_state, state);
+        if state != previous {
             notify();
         }
         let archive_admitted = !radio

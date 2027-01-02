@@ -232,7 +232,7 @@ fn paused_capture_survives_failed_spawn_stop_and_joined_owner_reuse() {
     // A deliberate initial view change lets the test observe its first turn.
     let (serviced, turns) = mpsc::channel();
     let mut links = Communications::start_owner(&mut pending, move |incoming| {
-        incoming.lock().unwrap().view.link = BleStatus::Connected;
+        incoming.lock().unwrap().radio_state.view.link = BleStatus::Connected;
         thread::Builder::new().spawn(move || {
             let mut owner = TelemetryOwner::take(&incoming);
             run(
@@ -247,7 +247,7 @@ fn paused_capture_survives_failed_spawn_stop_and_joined_owner_reuse() {
     })
     .unwrap();
     turns.recv_timeout(Duration::from_secs(2)).unwrap();
-    links.shared.lock().unwrap().view.link = BleStatus::Connected;
+    links.shared.lock().unwrap().radio_state.view.link = BleStatus::Connected;
     let _primary = paused.release();
     turns.recv_timeout(Duration::from_secs(2)).unwrap();
     links.stop().unwrap();
@@ -345,7 +345,9 @@ fn pairing_retry_restarts_an_exited_worker_with_the_existing_reader() {
         assert!(Instant::now() < deadline, "fixture worker failed to exit");
         thread::yield_now();
     }
-    assert_eq!(exited.view(BleView::default()).link, BleStatus::Unavailable);
+    let state = exited.radio_state(RadioState::default());
+    assert_eq!(state.view.link, BleStatus::Unavailable);
+    assert!(!state.listening);
     assert!(pending.is_none());
     let now = Instant::now();
     assert!(!publisher.record(Received {
@@ -380,6 +382,39 @@ fn pairing_retry_restarts_an_exited_worker_with_the_existing_reader() {
 }
 
 #[test]
+fn idle_presentation_can_report_an_active_listener_without_a_peer() {
+    let (_, _, mut pending, _publishers) = telemetry();
+    let (ready, observe) = mpsc::channel();
+    let (finish, wait) = mpsc::channel();
+    let mut links = Communications::start_owner(&mut pending, |incoming| {
+        thread::Builder::new().spawn(move || {
+            let _owner = TelemetryOwner::take(&incoming);
+            incoming.lock().unwrap().radio_state = RadioState {
+                view: BleView::default(),
+                listening: true,
+            };
+            ready.send(()).unwrap();
+            wait.recv().unwrap();
+            Ok(())
+        })
+    })
+    .unwrap();
+    observe.recv_timeout(Duration::from_secs(2)).unwrap();
+    let state = links.radio_state(RadioState::default());
+    assert_eq!(state.view.link, BleStatus::Idle);
+    assert!(state.listening);
+    // Contention retains the last complete snapshot rather than spuriously
+    // degrading the trial's listener health.
+    {
+        let _control = links.shared.lock().unwrap();
+        assert!(links.radio_state(state).listening);
+    }
+    finish.send(()).unwrap();
+    links.stop().unwrap();
+    assert!(!links.radio_state(state).listening);
+}
+
+#[test]
 fn joined_owner_controls_are_quiescent_and_state_is_unavailable() {
     let (_, _, mut pending, _publishers) = telemetry();
     let mut links = Communications::start_owner(&mut pending, |incoming| {
@@ -392,7 +427,9 @@ fn joined_owner_controls_are_quiescent_and_state_is_unavailable() {
     links.stop().unwrap();
     links.pair(Pairing::Start);
     links.pair(Pairing::Cancel);
-    assert_eq!(links.view(BleView::default()).link, BleStatus::Unavailable);
+    let state = links.radio_state(RadioState::default());
+    assert_eq!(state.view.link, BleStatus::Unavailable);
+    assert!(!state.listening);
     assert!(links
         .map(Some(Key {
             zoom: maps::Zoom::default(),
