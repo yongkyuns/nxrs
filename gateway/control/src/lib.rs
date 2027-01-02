@@ -7,6 +7,7 @@ pub mod security;
 mod media_control;
 mod microphone;
 mod recording;
+mod trackers;
 pub use media_control::Maintenance;
 
 use axum::{
@@ -15,7 +16,7 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
-    Json, Router,
+    Extension, Json, Router,
 };
 use security::{Auth, GatewayPolicy, Settings};
 use serde::Deserialize;
@@ -66,10 +67,21 @@ fn wall() -> Result<u64, Failure> {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_secs())
         .map_err(|_| Failure(StatusCode::SERVICE_UNAVAILABLE))
 }
-async fn metrics(State(shared): State<Shared>) -> Response {
+async fn metrics(
+    State(shared): State<Shared>,
+    Extension(trackers): Extension<trackers::Trackers>,
+) -> Response {
     // A scrape never delays an authentication or revocation transaction.
     match shared.try_lock() {
-        Ok(policy) => ([(header::CONTENT_TYPE, nxrs_gateway_metrics::CONTENT_TYPE)], policy.metrics(Instant::now())).into_response(),
+        Ok(policy) => {
+            let mut output = policy.metrics(Instant::now());
+            output.push_str(&trackers.metrics());
+            (
+                [(header::CONTENT_TYPE, nxrs_gateway_metrics::CONTENT_TYPE)],
+                output,
+            )
+                .into_response()
+        }
         Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }
@@ -139,11 +151,17 @@ pub fn routers(config: config::Config) -> Result<(Router, Router), &'static str>
     Ok((control, internal))
 }
 pub fn managed_routers(config: config::Config, settings: Option<Settings>) -> Result<(Router, Router, Maintenance), &'static str> {
+    let tracker_config = config.trackers.clone();
     let shared = Arc::new(Mutex::new(GatewayPolicy::new(config, settings.clone())?));
+    let trackers = trackers::Trackers::open(&tracker_config)?;
     let control = Router::new().route("/healthz", get(health)).route("/v1/cameras", get(catalog))
         .route("/service/v1/sites/{site}/cameras/{camera}/source", get(source_mapping))
         .route("/v1/cameras/{camera}/detections", get(detections::subscribe))
-        .route("/v1/cameras/{camera}/playback-grants", post(grant)).with_state(shared.clone());
+        .route("/v1/cameras/{camera}/playback-grants", post(grant)).with_state(shared.clone())
+        .merge(Router::new()
+            .route("/v1/trackers/{id}/telemetry", post(trackers::upload))
+            .layer(DefaultBodyLimit::max(nxrs_gateway_telemetry::production::MAX_UPLOAD_BYTES))
+            .with_state(trackers.clone()));
     let internal = Router::new().route("/metrics", get(metrics)).route("/internal/mediamtx/auth", post(media_auth))
         .route("/internal/cameras/{camera}/microphone", post(microphone::write))
         .route("/internal/cameras/{camera}/microphone-permit", post(microphone::read))
@@ -151,7 +169,8 @@ pub fn managed_routers(config: config::Config, settings: Option<Settings>) -> Re
         .route("/internal/cameras/{camera}/detection-sessions", post(detections::register))
         .route("/internal/cameras/{camera}/detections", post(detections::publish))
         .route("/internal/viewers/{viewer}/revoke", post(revoke))
-        .route("/internal/viewers/{viewer}/revocation", get(revocation_status)).with_state(shared.clone());
+        .route("/internal/viewers/{viewer}/revocation", get(revocation_status)).with_state(shared.clone())
+        .layer(Extension(trackers));
     Ok((guarded(control), guarded(internal), Maintenance::new(shared, settings)))
 }
 

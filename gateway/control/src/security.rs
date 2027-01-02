@@ -29,7 +29,8 @@ impl Settings {
             || self.media_api == config.listen || self.media_api == config.auth_listen
             || !config::hex_token(&self.media_api_token) || !self.revocations_file.is_absolute()
             || config.viewers.iter().any(|v| v.token_sha256 == token_hash)
-            || config.publishers.iter().any(|p| p.token_sha256 == token_hash) {
+            || config.publishers.iter().any(|p| p.token_sha256 == token_hash)
+            || config.trackers.iter().any(|t| t.token_sha256 == token_hash) {
             return Err("invalid or reused media-management credentials/address");
         }
         Ok(())

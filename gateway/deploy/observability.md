@@ -1,6 +1,6 @@
 # Gateway observability
 
-How can you see that a camera stream or tracker upload is still making progress, and find when a failure began? The gateway can expose bounded metrics to an optional local Prometheus and Grafana deployment. The dashboards work across registered devices. Firmware, acquisition and BLE protocols need no changes.
+How can you see that a camera stream or tracker upload is still making progress, and find when a failure began? The gateway can expose bounded metrics to an optional local Prometheus and Grafana deployment. The dashboards work across registered devices. Production tracker uploads and development stream observations share the existing telemetry monitoring path.
 
 ## Data and ownership
 
@@ -29,7 +29,26 @@ The telemetry archive entry point consumes an authenticated stream on stdin. Its
 nxrs-gateway-telemetry capture.nxl 104857600 --acknowledged --metrics-port 19100
 ```
 
-In acknowledged mode the transport owner must return stdout to the admitted device. This command is one receiver session, and its metrics are reachable while the session is active. Prometheus cannot scrape a session after it has exited; the existing archive and completion diagnostic retain the received material and totals. The gateway does not yet provide a general tracker enrollment listener.
+In acknowledged mode the transport owner must return stdout to the admitted device. This command is one receiver session, and its metrics are reachable while the session is active. Prometheus cannot scrape a session after it has exited; the existing archive and completion diagnostic retain the received material and totals. For the production HTTPS route, use tracker enrollment and the existing control scrape as described below.
+
+## Production tracker monitoring
+
+Render a strict bundle with `--tracker car-01 --observability`. The tracker
+uploads 1 Hz position reports and rate-limited system logs via the phone's
+HTTPS connection. The existing private control metrics endpoint reports
+durable position count, last observed position timestamp, coordinates,
+optional speed and heading, accepted system-log bytes/chunks, rejected uploads,
+sequence gaps, archive bytes and batch count. Data appears under the enrolled
+tracker ID. No separate tracker metrics listener is required for this route.
+
+The Motion Tracker dashboard shows position arrival rate, age, latest
+coordinates, speed and heading, archive capacity and rejected uploads. Buffered
+records may arrive in bursts; age is calculated from the observation time,
+so a replayed old fix does not imply a live device. Alerts report missing or stale positions, rejected uploads and archive usage
+above 80% of the byte or batch file limit.
+The development sensor panels remain available for a full-rate receiver.
+System log text stays in the private archive; Prometheus stores bounded
+diagnostic counts and byte rates.
 
 ## Install and start monitoring
 

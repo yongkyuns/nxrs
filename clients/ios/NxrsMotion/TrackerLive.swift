@@ -52,7 +52,9 @@ struct TrackerLive: View {
     }
 
     private var live: Bool {
-        tracker.active && tracker.exporting && tracker.history.hasData && tracker.status == "Secure connection"
+        tracker.active && tracker.status == "Secure connection"
+            && (tracker.production ? (tracker.position != nil || tracker.reading?.gnss.state == .live)
+                                   : tracker.exporting && tracker.history.hasData)
     }
 
     var body: some View {
@@ -60,8 +62,10 @@ struct TrackerLive: View {
             VStack(alignment: .leading, spacing: 19) {
                 header
                 mapCard
-                recordingCard
-                sensorCard
+                if !tracker.production {
+                    recordingCard
+                    sensorCard
+                }
                 if !preview && !replay { firmwareCard }
             }.padding(.horizontal, 16).padding(.bottom, 24)
         }

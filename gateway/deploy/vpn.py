@@ -61,6 +61,7 @@ def nginx_config(host, address, ports=PORTS, cert='/run/credentials/nxrs-proxy.s
     routes += route('= /v1/cameras', 'GET', ports['api'], '1k')
     routes += route('~ "^/v1/cameras/[A-Za-z0-9_-]{1,64}/detections$"', 'GET', ports['api'], '1k')
     routes += route('~ "^/v1/cameras/[A-Za-z0-9_-]{1,64}/playback-grants$"', 'POST', ports['api'], '16k')
+    routes += route('~ "^/v1/trackers/[A-Za-z0-9_-]{1,64}/telemetry$"', 'POST', ports['api'], '4k')
     for path in stream_paths:
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', path):
             raise ValueError('invalid stream path')

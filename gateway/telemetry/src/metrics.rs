@@ -4,7 +4,7 @@ use micropb::{MessageDecode, PbDecoder};
 use nxrs_gateway_metrics::{metric, unix_seconds, Latency};
 use std::sync::{
     atomic::{AtomicU64, Ordering::Relaxed},
-    Arc,
+    Arc, Mutex,
 };
 use telemetry::logs::{Kind, Record};
 
@@ -14,7 +14,15 @@ mod sensor { include!(concat!(env!("OUT_DIR"), "/sensor.rs")); }
 #[rustfmt::skip]
 #[allow(dead_code, non_snake_case, non_camel_case_types, unused_parens, unused_variables, unused_imports, clippy::all)]
 mod capture { include!(concat!(env!("OUT_DIR"), "/capture_info.rs")); }
+#[rustfmt::skip]
+#[allow(dead_code, non_snake_case, non_camel_case_types, unused_parens, unused_variables, unused_imports, clippy::all)]
+mod position { include!(concat!(env!("OUT_DIR"), "/position.rs")); }
+#[rustfmt::skip]
+#[allow(dead_code, non_snake_case, non_camel_case_types, unused_parens, unused_variables, unused_imports, clippy::all)]
+mod logging { include!(concat!(env!("OUT_DIR"), "/log.rs")); }
 use capture::nxrs_::telemetry_::v1_::CaptureInfo;
+use logging::nxrs_::logging_::v1_::LogChunk;
+use position::nxrs_::telemetry_::v1_::{PositionBatch, PositionFix};
 use sensor::nxrs_::telemetry_::v1_::SensorBatch;
 
 #[derive(Default)]
@@ -32,10 +40,39 @@ pub struct Metrics {
     rates: [AtomicU64; 3],
     last_samples: [AtomicU64; 3],
     last_record: AtomicU64,
+    positions: AtomicU64,
+    last_position: Mutex<Option<PositionFix>>,
+    production_stored_bytes: AtomicU64,
+    production_batches: AtomicU64,
+    production_byte_limit: AtomicU64,
+    production_batch_limit: AtomicU64,
+    production_rejected: AtomicU64,
+    production_replays: AtomicU64,
+    production_log_gaps: AtomicU64,
     durable_write: Latency,
 }
 const SOURCES: [&str; 3] = ["imu1", "imu2", "gnss"];
 impl Metrics {
+    pub fn set_production_limits(&self, bytes: u64, batches: u64) {
+        self.production_byte_limit.store(bytes, Relaxed);
+        self.production_batch_limit.store(batches, Relaxed);
+    }
+    pub fn set_production_storage(&self, bytes: u64, batches: u64) {
+        self.production_stored_bytes.store(bytes, Relaxed);
+        self.production_batches.store(batches, Relaxed);
+    }
+    pub fn reject_production(&self) {
+        self.production_rejected.fetch_add(1, Relaxed);
+    }
+    pub fn production_replay(&self) {
+        self.production_replays.fetch_add(1, Relaxed);
+    }
+    pub fn production_gap(&self) {
+        self.discontinuities.fetch_add(1, Relaxed);
+    }
+    pub fn production_log_gap(&self) {
+        self.production_log_gaps.fetch_add(1, Relaxed);
+    }
     pub fn snapshot(&self) -> String {
         use std::fmt::Write;
         let mut out = String::with_capacity(2048);
@@ -53,6 +90,19 @@ impl Metrics {
                 &self.decode_errors,
             ),
             ("nxrs_tracker_export_overflows_total", &self.overflow),
+            ("nxrs_tracker_positions_total", &self.positions),
+            (
+                "nxrs_tracker_rejected_uploads_total",
+                &self.production_rejected,
+            ),
+            (
+                "nxrs_tracker_replayed_uploads_total",
+                &self.production_replays,
+            ),
+            (
+                "nxrs_tracker_syslog_discontinuities_total",
+                &self.production_log_gaps,
+            ),
         ] {
             metric(&mut out, name, "counter", counter.load(Relaxed));
         }
@@ -99,9 +149,125 @@ impl Metrics {
                 .unwrap();
             }
         }
+        metric(
+            &mut out,
+            "nxrs_tracker_archive_stored_bytes",
+            "gauge",
+            self.production_stored_bytes.load(Relaxed),
+        );
+        metric(
+            &mut out,
+            "nxrs_tracker_archive_batches",
+            "gauge",
+            self.production_batches.load(Relaxed),
+        );
+        metric(
+            &mut out,
+            "nxrs_tracker_archive_byte_limit",
+            "gauge",
+            self.production_byte_limit.load(Relaxed),
+        );
+        metric(
+            &mut out,
+            "nxrs_tracker_archive_batch_limit",
+            "gauge",
+            self.production_batch_limit.load(Relaxed),
+        );
+        let position = *self.last_position.lock().unwrap();
+        let observed = position.and_then(|fix| fix.observed_unix_ms).unwrap_or(0);
+        metric(
+            &mut out,
+            "nxrs_tracker_position_timestamp_seconds",
+            "gauge",
+            observed as f64 / 1000.0,
+        );
+        if let Some(fix) = position {
+            metric(
+                &mut out,
+                "nxrs_tracker_latitude_degrees",
+                "gauge",
+                fix.latitude_e7.unwrap() as f64 / 1e7,
+            );
+            metric(
+                &mut out,
+                "nxrs_tracker_longitude_degrees",
+                "gauge",
+                fix.longitude_e7.unwrap() as f64 / 1e7,
+            );
+            metric(
+                &mut out,
+                "nxrs_tracker_position_source",
+                "gauge",
+                fix.source.unwrap(),
+            );
+            if let Some(speed) = fix.speed_mmps {
+                metric(
+                    &mut out,
+                    "nxrs_tracker_speed_meters_per_second",
+                    "gauge",
+                    speed as f64 / 1000.0,
+                );
+            }
+            if let Some(heading) = fix.heading_deg {
+                metric(&mut out, "nxrs_tracker_heading_degrees", "gauge", heading);
+            }
+        }
         self.durable_write
             .write(&mut out, "nxrs_telemetry_durable_write_duration_seconds");
         out
+    }
+}
+
+fn position_batch(payload: &[u8]) -> Option<PositionBatch> {
+    let mut batch = PositionBatch::default();
+    batch
+        .decode(&mut PbDecoder::new(payload), payload.len())
+        .ok()?;
+    if batch.fixes.is_empty()
+        || batch.fixes.iter().any(|fix| {
+            !fix.observed_unix_ms.is_some_and(|ms| ms != 0)
+                || !fix
+                    .latitude_e7
+                    .is_some_and(|lat| (-900_000_000..=900_000_000).contains(&lat))
+                || !fix
+                    .longitude_e7
+                    .is_some_and(|lon| (-1_800_000_000..=1_800_000_000).contains(&lon))
+                || !fix.source.is_some_and(|source| (1..=3).contains(&source))
+                || fix.heading_deg.is_some_and(|heading| heading >= 360)
+                || fix.speed_mmps.is_some_and(|speed| speed > 200_000)
+        })
+    {
+        return None;
+    }
+    Some(batch)
+}
+
+fn log_chunk(payload: &[u8]) -> Option<LogChunk> {
+    let mut log = LogChunk::default();
+    log.decode(&mut PbDecoder::new(payload), payload.len())
+        .ok()?;
+    (log.sequence.is_some()
+        && log
+            .data
+            .as_ref()
+            .is_some_and(|bytes| (1..=96).contains(&bytes.len())))
+    .then_some(log)
+}
+
+pub(crate) fn production_log_sequence(record: &Record<'_>) -> Option<u64> {
+    if record.schema != "nxrs.logging.v1.LogChunk" {
+        return None;
+    }
+    log_chunk(record.payload)?.sequence
+}
+
+pub(crate) fn production_record(record: &Record<'_>) -> bool {
+    match (record.kind, record.schema) {
+        (Kind::Protobuf, "nxrs.telemetry.v1.PositionBatch") => {
+            position_batch(record.payload).is_some()
+        }
+        (Kind::Protobuf, "nxrs.logging.v1.LogChunk") => log_chunk(record.payload).is_some(),
+        _ => false,
     }
 }
 
@@ -160,6 +326,8 @@ impl Observer {
                 let valid = match record.schema {
                     "nxrs.telemetry.v1.CaptureInfo" => self.capture(record.payload),
                     "nxrs.telemetry.v1.SensorBatch" => self.batch(record.payload, now),
+                    "nxrs.telemetry.v1.PositionBatch" => self.positions(record.payload),
+                    "nxrs.logging.v1.LogChunk" => self.syslog(record.payload),
                     _ => true,
                 };
                 if !valid {
@@ -167,6 +335,33 @@ impl Observer {
                 }
             }
         }
+    }
+
+    fn positions(&mut self, payload: &[u8]) -> bool {
+        let Some(batch) = position_batch(payload) else {
+            return false;
+        };
+        self.metrics
+            .positions
+            .fetch_add(batch.fixes.len() as u64, Relaxed);
+        let mut latest = self.metrics.last_position.lock().unwrap();
+        for fix in batch.fixes {
+            if latest.is_none_or(|known| fix.observed_unix_ms > known.observed_unix_ms) {
+                *latest = Some(fix);
+            }
+        }
+        true
+    }
+
+    fn syslog(&mut self, payload: &[u8]) -> bool {
+        let Some(log) = log_chunk(payload) else {
+            return false;
+        };
+        self.metrics.syslog.fetch_add(1, Relaxed);
+        self.metrics
+            .syslog_bytes
+            .fetch_add(log.data.as_ref().unwrap().len() as u64, Relaxed);
+        true
     }
 
     fn capture(&mut self, payload: &[u8]) -> bool {

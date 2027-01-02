@@ -66,6 +66,8 @@ For the iPhone, use `protoc-gen-swift` from the SwiftProtobuf 1.29.0 release:
 ```sh
 protoc -I service/navigation/proto --swift_out=clients/ios/Sources/NxrsTrackerCore \
   service/navigation/proto/sensor.proto
+protoc -I service/navigation/proto --swift_out=clients/ios/Sources/NxrsTrackerCore \
+  service/navigation/proto/position.proto
 protoc -I service/logging/proto --swift_out=clients/ios/Sources/NxrsTrackerCore \
   service/logging/proto/log.proto
 ```

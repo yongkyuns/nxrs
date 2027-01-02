@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Render strict VPN services or explicitly seed NEW state. Never install/start services."""
 import argparse
+import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import stat
@@ -66,7 +68,7 @@ def media_config(address, ports=vpn.PORTS, management_port=MANAGEMENT_PORT, stre
 def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
              width=640, height=480, allow_insecure_camera_http=False, source_kind='synthetic',
              camera_detections=False, camera_tls=None, camera_audio=False, recording_volume=None,
-             recording_privacy=False, cameras=None, observability=False, tracker_metrics=()):
+             recording_privacy=False, cameras=None, observability=False, tracker_metrics=(), trackers=()):
     if recording_privacy and recording_volume is None:
         raise ValueError('guarded recording requires an encrypted recording volume')
     if recording_volume is not None:
@@ -89,6 +91,8 @@ def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
         raise ValueError('camera endpoint required with transport or media options')
     if source_kind not in ['synthetic', 'physical'] or (source_kind == 'physical' and camera is None):
         raise ValueError('source classification requires an explicit camera')
+    if len(trackers) > 64 or len(set(trackers)) != len(trackers) or any(not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', tracker) for tracker in trackers):
+        raise ValueError('invalid tracker enrollment ID')
     if tracker_metrics and not observability:
         raise ValueError('tracker metrics require observability')
     if observability:
@@ -119,6 +123,18 @@ def generate(directory, host, gateway, peer, endpoint, peer_key, *, camera=None,
         files[f'ingest-{camera_id}.json'] = json.dumps(config, indent=2) + '\n'
         files.update(ingest_service.bootstrap_services(camera_id))
         files['nxrs-monitor.target'] += f'\n[Unit]\nWants=nxrs-ingest-{camera_id}.service\n'
+    if trackers:
+        config = json.loads(files.get('config.json') or (directory/'config.json').read_text())
+        config['trackers'] = []
+        for tracker in trackers:
+            token = secrets.token_hex(32)
+            config['trackers'].append({'tracker_id': tracker, 'token_sha256': hashlib.sha256(token.encode()).hexdigest(),
+                                       'archive_directory': f'/var/lib/nxrs-control/trackers/{tracker}', 'max_archive_bytes': 1_073_741_824})
+            files[f'tracker-{tracker}.token'] = token + '\n'
+        encoded = json.dumps(config, separators=(',', ':')) + '\n'
+        if len(encoded.encode()) > 65536:
+            raise ValueError('gateway catalog exceeds the configuration size limit')
+        files['config.json'] = encoded
     if recording_volume is not None:
         files.update(recording_service.files(recording_volume, files['nxrs-media.service'],
                                              files['mediamtx.json'], recording_privacy=recording_privacy))
@@ -193,6 +209,7 @@ def main():
     render.add_argument('--recording-volume', help='opt in to a separately provisioned LUKS2/ext4 recording volume UUID')
     render.add_argument('--recording-privacy', action='store_true', help='require permission from a Matter bridge to record')
     render.add_argument('--observability', action='store_true', help='generate optional loopback Prometheus and Grafana deployment')
+    render.add_argument('--tracker', action='append', default=[], metavar='ID', help='enroll a tracker production upload')
     render.add_argument('--tracker-metrics', action='append', default=[], metavar='ID=PORT', help='scrape an admitted telemetry receiver')
     seed = commands.add_parser('init-state', help='FIRST enrollment only; never reset deployed state')
     seed.add_argument('directory', type=Path)
@@ -222,7 +239,7 @@ def main():
                      allow_insecure_camera_http=args.allow_insecure_camera_http, source_kind=args.source_kind,
                      camera_detections=args.camera_detections, camera_tls=camera_tls, camera_audio=args.camera_audio,
                      recording_volume=args.recording_volume, recording_privacy=args.recording_privacy, cameras=cameras,
-                     observability=args.observability, tracker_metrics=args.tracker_metrics)
+                     observability=args.observability, tracker_metrics=args.tracker_metrics, trackers=args.tracker)
         else:
             initialize_state(args.directory)
     except (ValueError, OSError, subprocess.SubprocessError):

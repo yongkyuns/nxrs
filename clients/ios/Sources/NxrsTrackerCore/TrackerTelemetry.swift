@@ -308,6 +308,13 @@ public struct TrackerExportFrames {
         return request
     }
 
+    /// Version 6 admits a 1 Hz position and Protobuf syslog subscription
+    /// without starting a development sensor capture.
+    public static func productionRequest(telemetry: TrackerTelemetry, relay: Bool) -> Data? {
+        guard (telemetry.exportVersion ?? 0) >= 6 else { return nil }
+        return Data([0x4e, 0x58, 0x52, 0x53, relay ? 0xca : 0xc9])
+    }
+
     /// Set this flag only after a summary advertises syslog_version: 1.
     /// The binary sensor-batch version remains unchanged.
     public static func includingSyslog(_ request: Data) -> Data {

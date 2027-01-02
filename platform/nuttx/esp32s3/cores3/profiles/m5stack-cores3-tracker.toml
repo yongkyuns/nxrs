@@ -3,4 +3,4 @@ extends = "m5stack-cores3-dual-imu"
 
 [init]
 network = "on-acquire"
-args = ["--log-dir", "/mnt/sdcard/NXRSLOG"]
+# Full-rate SD recording is selected explicitly with --log-dir for development.

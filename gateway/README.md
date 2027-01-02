@@ -41,6 +41,40 @@ are trusted in this profile, which is not intended for untrusted shared hosts.
 
 The optional [Prometheus and Grafana deployment](deploy/observability.md) provides host, Home Cam and Motion Tracker dashboards using existing media and telemetry observations.
 
+## Production tracker uploads
+
+The existing HTTPS control service accepts a bounded authenticated tracker
+upload at `POST /v1/trackers/{tracker_id}/telemetry`. Enroll a tracker when
+rendering a new [strict gateway bundle](deploy/README.md), for example by adding
+`--tracker car-01 --observability`. The generator writes a private
+`tracker-car-01.token` file, its SHA-256 hash in the control configuration,
+and a per-tracker archive directory under `/var/lib/nxrs-control/trackers/`.
+On an existing deployment, preserve the existing camera credentials and
+revocation state; add a tracker entry to the trusted control configuration
+with `tracker_id`, `token_sha256`, `archive_directory` and
+`max_archive_bytes`. The token is a separate generated 256-bit hex
+credential, scoped to the configured tracker. Never put it in the URL.
+Restart the control service to apply enrollment and update its proxy route.
+The same local control metrics listener exposes the enrolled device to
+[Grafana](deploy/observability.md#production-tracker-monitoring).
+
+A request carries a bearer token, the `X-NXRS-Journal` lower-case 32-hex
+journal identifier, and exactly one NXP1 batch. Bodies are limited to 4,096
+bytes before and after decoding. An optional `X-NXRS-Compression: deflate`
+selects raw RFC 1951 DEFLATE. Only the navigation `PositionBatch` and logging
+`LogChunk` Protobuf records are admitted. The control service synchronizes an
+immutable NXL1 batch file and its directory, then returns the existing
+12-byte NXA1 receipt. An identical retry using the same journal and last
+sequence returns the same receipt, including across a gateway restart.
+Conflicting or overlapping uploads are rejected.
+
+Per-device retention is bounded by the configured byte allowance, 65,536
+batch files and 64 journals. The strict renderer defaults to a 1 GiB
+allowance. When full, the gateway refuses new work so the phone can retain it.
+Archive files contain location and diagnostic data; keep their dedicated
+storage directory private and manage retention according to the deployment.
+No location or log content is used as a Prometheus label.
+
 ## Structured telemetry archives
 
 `nxrs-gateway-telemetry` validates and saves the common NXL1 stream from an
@@ -64,7 +98,7 @@ Truncated or oversized records and exhausted storage return errors. The receiver
 reports stream sequence discontinuities, including replayed frames. Device
 identity, connection admission and archive naming belong to the gateway's
 transport owner. This entry point consumes an admitted stream on standard input;
-live device enrollment and listener integration are separate deployment work.
+the production tracker HTTPS route above provides bounded enrollment and batch admission for processed telemetry.
 
 ## Application and media authorization
 

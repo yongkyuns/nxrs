@@ -68,6 +68,26 @@ class StrictDeploymentTests(unittest.TestCase):
         self.assertFalse(vpn.media_config('10.77.0.1')['api'])
         self.assertNotIn('--security', vpn.services()['nxrs-control.service'])
 
+    def test_tracker_enrollment_is_private_and_observability_uses_existing_control(self):
+        public = base64.b64encode(bytes(range(32))).decode()
+        responses = [subprocess.CompletedProcess([], 0, stdout=b'private-test-key\n'),
+                     subprocess.CompletedProcess([], 0, stdout=(public+'\n').encode())]
+        with tempfile.TemporaryDirectory() as parent, patch.object(vpn.subprocess, 'run', side_effect=responses):
+            root = Path(parent) / 'bundle'
+            strict_vpn.generate(root, 'camera.test', '10.77.0.1', '10.77.0.2', 'endpoint.test', public,
+                                trackers=['car-01'], observability=True)
+            token_file = root/'tracker-car-01.token'
+            config = json.loads((root/'config.json').read_text())
+            tracker = config['trackers'][0]
+            token = token_file.read_text().strip()
+            self.assertEqual(tracker['token_sha256'], hashlib.sha256(token.encode()).hexdigest())
+            self.assertEqual(tracker['archive_directory'], '/var/lib/nxrs-control/trackers/car-01')
+            self.assertEqual(stat.S_IMODE(token_file.stat().st_mode), 0o600)
+            self.assertNotIn(token, (root/'config.json').read_text())
+            self.assertNotEqual(token, (root/'viewer.token').read_text().strip())
+            scrape = json.loads((root/'prometheus.yml').read_text())
+            self.assertIn('nxrs-control', [job['job_name'] for job in scrape['scrape_configs']])
+
     def test_generated_credentials_are_distinct_private_and_no_state_is_reset(self):
         public = base64.b64encode(bytes(range(32))).decode()
         responses = [subprocess.CompletedProcess([], 0, stdout=b'private-test-key\n'),

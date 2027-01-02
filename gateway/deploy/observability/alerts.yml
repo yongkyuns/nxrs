@@ -11,6 +11,21 @@ groups:
         for: 30s
         labels: { severity: warning }
         annotations: { summary: "Camera ingress has stopped receiving frames" }
+      - alert: TrackerProductionPositionStale
+        expr: time() - nxrs_tracker_position_timestamp_seconds{device!=""} > 60
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "Tracker production position is missing or stale" }
+      - alert: TrackerProductionUploadRejected
+        expr: increase(nxrs_tracker_rejected_uploads_total[5m]) > 0
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "Tracker production upload rejected or archive unavailable" }
+      - alert: TrackerArchiveNearCapacity
+        expr: (nxrs_tracker_archive_stored_bytes / nxrs_tracker_archive_byte_limit > 0.8 and nxrs_tracker_archive_byte_limit > 0) or (nxrs_tracker_archive_batches / nxrs_tracker_archive_batch_limit > 0.8 and nxrs_tracker_archive_batch_limit > 0)
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Tracker production archive exceeds 80% of capacity" }
       - alert: TrackerSampleGaps
         expr: increase(nxrs_tracker_missed_samples_total[2m]) > 0
         labels: { severity: warning }

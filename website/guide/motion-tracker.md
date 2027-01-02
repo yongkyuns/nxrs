@@ -103,7 +103,7 @@ of these owners and joins their workers at shutdown.
 
 ### Sensor and diagnostic streams
 
-The firmware exports raw observations and fused position through the [navigation telemetry contract](../../service/navigation/README.md). The Paired Phone receives the compact position stream and responds to map requests over the authenticated simulated BLE connection. Raw sensor recording, native system logging, pacing and offline retention belong to the same communications owner. For real deployment and diagnostic budgets, see [Motion Tracker runtime](../../app/motion-tracker/README.md#system-logs-through-telemetry) and [Logging and telemetry](logging-telemetry.md).
+The firmware exports raw observations and fused position through the [navigation telemetry contract](../../service/navigation/README.md). The Paired Phone receives the compact position stream and responds to map requests over the authenticated simulated BLE connection. Raw sensor recording, native system logging, pacing and offline retention belong to the same communications owner. For production deployment, the [phone relay](../../app/motion-tracker/README.md#production-position-and-syslog-through-the-phone) uses a 1 Hz position stream and bounded system logs, with acknowledged gateway upload. Full-rate sensor recording remains a development mode. For real deployment and diagnostic budgets, see [Motion Tracker runtime](../../app/motion-tracker/README.md#system-logs-through-telemetry) and [Logging and telemetry](logging-telemetry.md).
 
 <figure class="architecture-art architecture-art--compact" id="tracker-telemetry-flow">
   <picture>
