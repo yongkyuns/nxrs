@@ -24,6 +24,7 @@ fn code(result: Result<(), Error>) -> i32 {
             Error::Timeout => 7,
             Error::Protocol => 8,
             Error::Io => 9,
+            Error::ResourceExhausted => 10,
         },
     }
 }

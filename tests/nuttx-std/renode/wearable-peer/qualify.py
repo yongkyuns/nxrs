@@ -44,6 +44,19 @@ async def shell(console, writer, command):
     return output
 
 
+async def native_link_retained(console, writer):
+    lines = (await shell(console, writer, "cat /dev/fixture-link")).splitlines()
+    states = [line.strip() for line in lines if line.strip() in ("0", "1")]
+    assert len(states) == 1, f"missing native link state: {lines}"
+    return states[0] == "1"
+
+
+def tx_workers(tasks):
+    # The reserved per-slot worker uses the same task and stack for every link.
+    return {int(line.split()[0]): bool(re.search(r"\bWaiting\s+Semaphore\b", line))
+            for line in tasks.splitlines() if re.search(r"\bBT_Conn_Tx\b", line)}
+
+
 async def open_stream(phone, app, *, key=KEY, notifications=True, ack_interval=0.015):
     suffix = "81" if app == "voice" else "82"
     base = "0433CDAD-E2B8-4223-A779-8DFBA852" + suffix
@@ -294,8 +307,9 @@ async def record_voice(process, stream, controller, log):
         raise
 
 
-async def voice_test(process, phone, controller, log, *, ack_interval, history_notifications):
+async def voice_test(process, console, writer, phone, controller, log, *, ack_interval, history_notifications):
     connection, stream = await authenticate(phone, "voice", ack_interval=ack_interval)
+    assert await native_link_retained(console, writer)
     await denied(stream, 1, 1)
     await stream.idle(0.15)
     live = await record_voice(process, stream, controller, log)
@@ -347,6 +361,7 @@ async def touch(console, writer, name):
 
 async def watch_test(process, console, writer, phone):
     connection, stream = await authenticate(phone, "watch")
+    assert await native_link_retained(console, writer)
     await denied(stream, 1, 1)
     await send(stream, 1, 2, struct.pack("<BBHI", 1, 1, 2, 7) + b"CALL HOME")
     assert (await receive(stream, 1))[2] == struct.pack("<BBIB", 1, 0x80, 2, 0)
@@ -425,13 +440,15 @@ async def qualify(args):
         entropy.unlink()
         await monitor(process, "start")
         print((await asyncio.wait_for(console.readuntil(b"nsh> "), 30)).decode(errors="replace"), flush=True)
-        await shell(console, writer, "ps")
+        reserved = tx_workers(await shell(console, writer, "ps"))
+        assert reserved, "no reserved native TX worker"
+        assert not await native_link_retained(console, writer)
         await authenticate(phone, args.app, wrong=True,
                            ack_interval=args.voice_ack_ms / 1000 if args.app == "voice" else 0.015)
         await asyncio.sleep(0.25)
         if args.app == "voice":
             try:
-                expected = await voice_test(process, phone, controller, args.out / "run/renode.log",
+                expected = await voice_test(process, console, writer, phone, controller, args.out / "run/renode.log",
                                             ack_interval=args.voice_ack_ms / 1000,
                                             history_notifications=args.voice_history_notifications)
             except Exception:
@@ -446,15 +463,19 @@ async def qualify(args):
                 raise
         else:
             expected = await watch_test(process, console, writer, phone)
-        # Observe actual native connection-worker retirement, not merely the
-        # host's disconnect response.
+        # The slot must release its peer, but its reserved worker must remain
+        # alive, with the same TID, blocked between connections.
         async with asyncio.timeout(5):
             while True:
                 tasks = await shell(console, writer, "ps")
                 owners = ("voice_wearable", "button") if args.app == "voice" else ("smartwatch", "touch", "watch-history")
                 for owner in owners:
                     assert re.search(rf"\b{owner}(?:\s|$)", tasks), f"{owner} exited"
-                if "BT_Conn_Tx" not in tasks and "microphone" not in tasks:
+                workers = tx_workers(tasks)
+                assert workers.keys() == reserved.keys(), f"native TX workers changed: {reserved} -> {workers}"
+                if (not await native_link_retained(console, writer)
+                        and all(workers.values())
+                        and "microphone" not in tasks):
                     break
                 await asyncio.sleep(0.1)
         await shell(console, writer, "free")

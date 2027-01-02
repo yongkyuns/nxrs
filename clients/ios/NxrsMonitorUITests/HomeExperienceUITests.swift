@@ -119,18 +119,32 @@ final class HomeExperienceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Edit Living room"].exists)
         XCTAssertTrue(app.buttons["Edit Front door"].exists)
         XCTAssertFalse(app.buttons["Edit Garden"].exists)
-        XCTAssertTrue(app.buttons["watch-living_room"].exists)
-        XCTAssertTrue(app.buttons["watch-front_door"].exists)
-        XCTAssertTrue(app.buttons["watch-living_room"].isHittable)
-        XCTAssertTrue(app.buttons["watch-front_door"].isHittable)
+        let living = app.buttons["watch-living_room"]
+        let front = app.buttons["watch-front_door"]
+        XCTAssertTrue(living.exists)
+        XCTAssertTrue(front.exists)
+        XCTAssertTrue(living.isHittable)
+        XCTAssertEqual(living.frame.midX, front.frame.midX, accuracy: 2)
+        XCTAssertGreaterThan(front.frame.minY, living.frame.maxY)
         screenshot("Two cameras portrait")
+
+        // Full-width previews preserve the source aspect ratio. The second
+        // row can extend below the viewport on a phone with a tall image.
+        if !front.isHittable { app.swipeUp() }
+        XCTAssertTrue(front.isHittable)
+        screenshot("Second camera reachable in portrait")
+        app.swipeDown()
+
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(app.buttons["Edit Living room"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Edit Front door"].exists)
-        for camera in ["watch-living_room", "watch-front_door"] {
-            let visible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: app.buttons[camera])
-            XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 3), .completed)
-        }
+        let columns = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let window = app.windows.firstMatch.frame
+            return window.width > window.height && living.exists && front.exists
+                && front.frame.minX > living.frame.maxX
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [columns], timeout: 3), .completed)
+        if !living.isHittable || !front.isHittable { app.swipeUp() }
+        XCTAssertTrue(living.isHittable)
+        XCTAssertTrue(front.isHittable)
         screenshot("Two cameras landscape")
     }
 
