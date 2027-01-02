@@ -590,7 +590,9 @@ async fn execute(
         loop {
             let socket=tokio::select! {
                 biased;
-                _=stop.changed()=>return Ok(()),
+                _=stop.changed()=>return if matches!(operation, Some(Exclusive::Maintenance(_))) {
+                    Err(Error::Stopped)
+                } else { Ok(()) },
                 _=tokio::time::sleep_until(operation_deadline), if operation.is_some()=>return Err(Error::Timeout),
                 result=wait_upload(&mut upload)=>{
                     upload=None;
@@ -620,6 +622,7 @@ async fn execute(
                 },
             };
             let exclusive=operation.is_some();
+            let maintenance_pending=matches!(operation, Some(Exclusive::Maintenance(_)));
             let request=async {
                 #[cfg(feature="probe")]
                 let handshake_started=tokio::time::Instant::now();
@@ -639,7 +642,10 @@ async fn execute(
                     // A reboot changes the volatile key. Join the obsolete
                     // uploader before publishing/retrying against a new grant.
                     if !renew && upload.is_some() && matches!(operation, Some(Exclusive::Maintenance(_))) {
-                        cancel_upload(&mut upload).await?;
+                        if cancel_upload(&mut upload).await? {
+                            operation=None;
+                            return Ok(());
+                        }
                         return Err(Error::Cleanup);
                     }
                     if !renew && cancel_upload(&mut upload).await? { operation=None; }
@@ -669,10 +675,11 @@ async fn execute(
             };
             let result=tokio::select! {
                 biased;
-                _=stop.changed()=>return Ok(()),
+                _=stop.changed()=>return if maintenance_pending { Err(Error::Stopped) } else { Ok(()) },
                 _=tokio::time::sleep_until(operation_deadline), if exclusive=>return Err(Error::Timeout),
                 value=timeout(Duration::from_secs(5),request)=>value,
             };
+            if maintenance_pending && operation.is_none() { return Ok(()); }
             if matches!(result,Ok(Err(Error::Cleanup|Error::Configuration))) { return Err(Error::Cleanup); }
         }
     }.await;
@@ -711,6 +718,21 @@ mod tests {
             "bootstrap":{"listen":"127.0.0.1:8444","directory":root.join("authority"),"site_id":"s","camera_id":"c","gateway_id":"g"}
         })).unwrap();
         (root, config)
+    }
+    #[tokio::test]
+    async fn stopped_maintenance_without_acknowledgement_reports_failure() {
+        let (root, mut config) = fixture();
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        config.bootstrap.as_mut().unwrap().listen = match port {
+            std::net::SocketAddr::V4(address) => address,
+            _ => unreachable!(),
+        };
+        initialize(&config).unwrap();
+        let (stop, receiver) = watch::channel(false);
+        stop.send(true).unwrap();
+        assert_eq!(maintenance(config, crate::maintenance::Operation::Reboot, receiver).await,
+            Err(Error::Stopped));
+        fs::remove_dir_all(root).unwrap();
     }
     #[tokio::test]
     async fn verified_csr_permissions_are_replaced_and_ingest_retirement_survives_cancellation() {

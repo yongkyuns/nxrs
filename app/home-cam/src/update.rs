@@ -31,6 +31,7 @@ impl<S> Clone for Update<S> {
         Self {
             upload: self.upload.clone(),
             version: self.version,
+            reboot: Arc::clone(&self.reboot),
         }
     }
 }
@@ -141,6 +142,23 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn reboot_request_survives_cloning_and_receiver_renewal() {
+        struct Fixture;
+        impl StagedImage for Fixture {
+            fn stage(_: &mut dyn Read, _: u32) -> io::Result<Self> {
+                Err(io::ErrorKind::Unsupported.into())
+            }
+        }
+        let owner = Update::<Fixture>::with_staging(1024, Duration::from_secs(1)).unwrap();
+        let receiver = owner.clone();
+        assert!(!owner.reboot_requested());
+        receiver.request_reboot();
+        assert!(owner.reboot_requested());
+        drop(receiver);
+        assert!(owner.renew().unwrap().reboot_requested());
+    }
+
     #[test]
     fn trial_admission_preserves_quiescence_and_failure_ordering() {
         for (fault, expected) in [
