@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "acquisition"
+version = "0.1.0"
+dependencies = [
+ "nxrs-build-support",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -18,6 +25,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
 dependencies = [
  "generic-array",
+]
+
+[[package]]
+name = "boot"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "flash",
+ "nxrs-build-support",
 ]
 
 [[package]]
@@ -78,6 +94,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "flash"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-build-support",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -85,6 +109,14 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
+]
+
+[[package]]
+name = "gpio"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal",
+ "nxrs-build-support",
 ]
 
 [[package]]
@@ -122,22 +154,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
-name = "acquisition"
-version = "0.1.0"
-dependencies = [
- "nxrs-build-support",
- "messaging",
-]
-
-[[package]]
-name = "boot"
-version = "0.1.0"
-dependencies = [
- "cfg-if",
- "nxrs-build-support",
-]
-
-[[package]]
 name = "nxrs-build-support"
 version = "0.1.0"
 dependencies = [
@@ -160,25 +176,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpio"
-version = "0.1.0"
+name = "proc-macro2"
+version = "1.0.107"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
- "embedded-hal",
- "nxrs-build-support",
+ "unicode-ident",
 ]
-
-[[package]]
-name = "messaging"
-version = "0.1.0"
 
 [[package]]
 name = "pulse"
 version = "0.1.0"
 dependencies = [
- "cfg-if",
  "acquisition",
- "nxrs-build-support",
+ "cfg-if",
  "gpio",
+ "nxrs-build-support",
  "pwm",
 ]
 
@@ -188,23 +201,6 @@ version = "0.1.0"
 dependencies = [
  "embedded-hal",
  "nxrs-build-support",
-]
-
-[[package]]
-name = "watchdog"
-version = "0.1.0"
-dependencies = [
- "cfg-if",
- "nxrs-build-support",
-]
-
-[[package]]
-name = "proc-macro2"
-version = "1.0.107"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
-dependencies = [
- "unicode-ident",
 ]
 
 [[package]]
@@ -397,6 +393,14 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "watchdog"
+version = "0.1.0"
+dependencies = [
+ "cfg-if",
+ "nxrs-build-support",
+]
 
 [[package]]
 name = "winnow"
