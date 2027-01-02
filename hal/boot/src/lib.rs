@@ -54,9 +54,13 @@ pub enum ResetCause {
 /// Version of the authenticated running image, reported by its boot provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageVersion {
+    /// Major image version.
     pub major: u8,
+    /// Minor image version.
     pub minor: u8,
+    /// Image revision number.
     pub revision: u16,
+    /// Image build number.
     pub build: u32,
 }
 
@@ -152,6 +156,7 @@ impl Staged {
         self.0.request_trial()
     }
 
+    /// Reset after admitting the staged image for trial.
     pub fn reboot(&mut self) -> Result<core::convert::Infallible, DeviceError> {
         self.0.reboot()
     }
