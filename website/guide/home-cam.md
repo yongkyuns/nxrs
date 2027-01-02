@@ -124,7 +124,7 @@ worker.
 </figure>
 </div>
 
-Home Cam runs on both the Freenove WROOM with an OV2640 sensor and the
+Home Cam runs on both the Freenove WROOM with an OV3660 sensor and the
 M5Stack Unit CamS3-5MP with a PY260 sensor. The latter exposes native JPEG
 capture through the [PY260 driver](../../driver/py260/README.md) and the
 [CamS3 profile](../../platform/nuttx/esp32s3/cams3/profile.toml).
