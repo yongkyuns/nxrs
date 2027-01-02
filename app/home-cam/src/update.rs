@@ -1,5 +1,9 @@
 //! Bounded inactive-slot staging precedes joined retirement and trial admission.
 use std::io::{self, Read, Write};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 
 /// An exclusive staged image. The staging operation consumes and verifies
@@ -19,6 +23,7 @@ impl StagedImage for boot::Staged {
 pub struct Update<S = boot::Staged> {
     upload: firmware_update::Upload<S>,
     version: Option<[u8; 8]>,
+    reboot: Arc<AtomicBool>,
 }
 
 impl<S> Clone for Update<S> {
@@ -37,8 +42,15 @@ impl<S: StagedImage> Update<S> {
             .map(|upload| Self {
                 upload,
                 version: None,
+                reboot: Arc::new(AtomicBool::new(false)),
             })
             .map_err(|_| crate::Error::Tls(tls::Error::InvalidInput))
+    }
+    pub fn reboot_requested(&self) -> bool {
+        self.reboot.load(Ordering::Acquire)
+    }
+    pub(crate) fn request_reboot(&self) {
+        self.reboot.store(true, Ordering::Release);
     }
     pub fn ready(&self) -> bool {
         self.upload.ready()
@@ -49,6 +61,7 @@ impl<S: StagedImage> Update<S> {
             .map(|upload| Self {
                 upload,
                 version: self.version,
+                reboot: self.reboot,
             })
             .map_err(|_| crate::Error::Tls(tls::Error::Busy))
     }

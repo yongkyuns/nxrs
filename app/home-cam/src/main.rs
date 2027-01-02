@@ -6,7 +6,7 @@ use camera::Device;
 fn main() {
     let result = home_cam::run(|| device::camera::primary_camera().open());
     if let Err(error) = result {
-        eprintln!("CAMERA_FAIL error={error}");
+        logging::log::error!("CAMERA_FAIL error={error}");
         std::process::exit(1);
     }
 }

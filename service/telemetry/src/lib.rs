@@ -12,3 +12,5 @@
 pub mod collector;
 pub mod logs;
 pub mod publication;
+
+pub mod maintenance;

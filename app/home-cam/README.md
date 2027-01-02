@@ -40,6 +40,34 @@ may skip samples under load without queuing work. If the Wi-Fi link is
 replaced between two polls, the existing TLS worker receives an offline epoch
 and retires its affected connections while camera acquisition continues.
 
+## Remote diagnostics and maintenance
+
+Once commissioned, CamS3 can report native syslog and resource diagnostics,
+change Rust log verbosity, report its confirmed firmware version and reboot over
+its enrolled Wi-Fi TLS connection. See the [gateway commands](../../gateway/README.md#remote-camera-maintenance).
+
+The existing TLS owner admits one bounded maintenance exchange after mutual
+authentication. The firmware retains the 4 KiB native RAM log and a single
+nonblocking reader. Each retrieval sends at most 48 records through the common
+NXL1 telemetry framing, using a 128-byte frame and the existing partial-write
+state. The resource snapshot runs on demand, outside frame encoding. The
+application coordinates joined retirement of capture, detection, TLS and Wi-Fi
+before a confirmed reboot. Trial firmware retains the inherited watchdog and
+requires normal capture, detection and authenticated media progress to confirm.
+
+The camera's sole TLS connection temporarily serves maintenance instead of
+media. Ordinary capture and detection continue during diagnostic reads.
+The firmware owns no additional maintenance thread, message queue or network
+listener.
+
+CamS3 qualification used two independently enrolled physical devices, both with
+normal two-core firmware. Both accepted a Wi-Fi update, rejected an unauthorized
+operator and reverted an unconfirmed signed trial through the inherited watchdog.
+The recovered firmware reported the watchdog reset reason through the native log.
+Matched firmware builds added 2,193 signed-image bytes and 4,160 bytes of static
+internal RAM (principally RAMLOG). The largest observed TLS stack watermark
+during repeated maintenance left 5,792 bytes of its 32,544-byte reservation free.
+
 ## SSH maintenance
 
 The normal WROOM image has SSH disabled. For a maintenance image, reserve an

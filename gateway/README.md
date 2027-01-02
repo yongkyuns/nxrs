@@ -41,6 +41,44 @@ are trusted in this profile, which is not intended for untrusted shared hosts.
 
 The optional [Prometheus and Grafana deployment](deploy/observability.md) provides host, Home Cam and Motion Tracker dashboards using existing media and telemetry observations.
 
+## Remote camera maintenance
+
+An enrolled camera can be diagnosed, restarted and updated using the existing
+gateway and Wi-Fi connection. The maintenance client uses the camera's exact
+enrolled mutual-TLS identity and the same bootstrap authority as media ingest.
+The operating system account that owns that authority is the maintenance operator.
+Viewer and publisher tokens do not authorize these operations.
+
+Stop the selected camera's supervised ingest before making a maintenance request.
+Use its existing configuration and authority, with the same service account and
+network permissions. The other cameras continue publishing. For example:
+
+```sh
+nxrs-camera-ingest camera.json --maintenance version
+nxrs-camera-ingest camera.json --maintenance diagnostics camera-diagnostics.nxl
+nxrs-camera-ingest camera.json --maintenance debug
+nxrs-camera-ingest camera.json --maintenance info
+nxrs-camera-ingest camera.json --maintenance reboot
+```
+
+Restart the selected ingest service after the command exits. A reboot
+acknowledgement means the device accepted the request. Confirm recovery by
+checking its live stream and querying the confirmed firmware version. Debug
+verbosity applies to Rust log records until changed, or until reboot.
+
+Diagnostics capture up to 48 NXL1 syslog frames in a private, newly created
+archive. Decode the records with the [common logging format](#structured-telemetry-archives).
+The camera's native RAM log is finite. Overwritten bytes and a disconnected
+diagnostic client can leave gaps, and repeated requests drain the reader's
+current cursor. The snapshot reports media and TLS counters, heap sizes and the
+TLS worker's stack high-water mark when available. No extra device worker or
+periodic collection runs. CamS3 enables the native RAM log in its profile.
+
+For signed firmware installation use the existing `--update` operation and
+[trial confirmation and rollback workflow](../docs/firmware-updates.md).
+Maintenance commands are admitted only by confirmed firmware and cannot
+run a shell, write arbitrary files or bypass bootloader authentication.
+
 ## Structured telemetry archives
 
 `nxrs-gateway-telemetry` validates and saves the common NXL1 stream from an

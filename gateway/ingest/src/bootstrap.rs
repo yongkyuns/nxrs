@@ -132,7 +132,7 @@ fn validate_dir(_: &Path) -> Result<()> {
     Err(Error::Configuration)
 }
 #[cfg(unix)]
-fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = OpenOptions::new()
         .write(true)
@@ -144,7 +144,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 #[cfg(not(unix))]
-fn write_new(_: &Path, _: &[u8]) -> Result<()> {
+pub(crate) fn write_new(_: &Path, _: &[u8]) -> Result<()> {
     Err(Error::Configuration)
 }
 
@@ -507,7 +507,16 @@ pub async fn run(config: Config, stop: watch::Receiver<bool>) -> Result<()> {
 /// listener precedes upload; it remains owned through all retirement barriers.
 /// After transfer this process continues enrollment/ingest for the new trial.
 pub async fn update(config: Config, image: PathBuf, stop: watch::Receiver<bool>) -> Result<()> {
-    execute(config, stop, Some(image), None).await
+    execute(config, stop, Some(Exclusive::Update(image)), None).await
+}
+/// Replace the selected media owner for one authenticated maintenance exchange.
+pub async fn maintenance(config: Config, operation: crate::maintenance::Operation, stop: watch::Receiver<bool>) -> Result<()> {
+    execute(config, stop, Some(Exclusive::Maintenance(operation)), None).await
+}
+#[derive(Clone)]
+enum Exclusive {
+    Update(PathBuf),
+    Maintenance(crate::maintenance::Operation),
 }
 pub async fn run_with_metrics(config: Config, stop: watch::Receiver<bool>, metrics: Option<Arc<crate::metrics::Metrics>>) -> Result<()> {
     execute(config, stop, None, metrics).await
@@ -533,18 +542,21 @@ async fn cancel_upload(task: &mut Option<JoinHandle<Result<()>>>) -> Result<bool
         _ => Ok(false),
     }
 }
-fn start_upload(authority: &Authority, image: &Path) -> Result<JoinHandle<Result<()>>> {
+fn start_upload(authority: &Authority, operation: &Exclusive) -> Result<JoinHandle<Result<()>>> {
     let config = authority.config_for(authority.generation)?;
     crate::check(&config)?;
-    let image = image.to_owned();
+    let operation = operation.clone();
     Ok(tokio::spawn(async move {
-        crate::update::upload(&config, &image).await
+        match operation {
+            Exclusive::Update(image) => crate::update::upload(&config, &image).await,
+            Exclusive::Maintenance(operation) => crate::maintenance::execute(&config, &operation).await,
+        }
     }))
 }
 async fn execute(
     config: Config,
     mut stop: watch::Receiver<bool>,
-    mut image: Option<PathBuf>,
+    mut operation: Option<Exclusive>,
     metrics: Option<Arc<crate::metrics::Metrics>>,
 ) -> Result<()> {
     let listen = config
@@ -558,12 +570,12 @@ async fn execute(
     // Explicit wildcard binding opts into LAN discovery; static binds stay scoped.
     let discovery = if listen.ip().is_unspecified() { Some(UdpSocket::bind(listen).await?) } else { None };
     let mut packet = [0; enrollment::discovery::SIZE + 1];
-    let upload_deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-    let mut upload = if let Some(image) = &image {
+    let operation_deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    let mut upload = if let Some(operation) = &operation {
         if authority.generation == 0 {
             None
         } else {
-            match start_upload(&authority, image) {
+            match start_upload(&authority, operation) {
                 Ok(task) => Some(task),
                 Err(Error::Authentication) => None,
                 Err(error) => return Err(error),
@@ -579,12 +591,16 @@ async fn execute(
             let socket=tokio::select! {
                 biased;
                 _=stop.changed()=>return Ok(()),
-                _=tokio::time::sleep_until(upload_deadline), if image.is_some()=>return Err(Error::Timeout),
+                _=tokio::time::sleep_until(operation_deadline), if operation.is_some()=>return Err(Error::Timeout),
                 result=wait_upload(&mut upload)=>{
                     upload=None;
                     match result {
-                        Ok(())=>{image=None;println!("Firmware transfer committed; continuing network enrollment and ingest.");},
+                        Ok(())=>{
+                            if matches!(operation, Some(Exclusive::Maintenance(_))) { return Ok(()); }
+                            operation=None;println!("Firmware transfer committed; continuing network enrollment and ingest.");
+                        },
                         Err(error @ (Error::Configuration|Error::Cleanup))=>return Err(error),
+                        Err(error) if matches!(operation, Some(Exclusive::Maintenance(_))) => return Err(error),
                         Err(_)=>eprintln!("Firmware transfer interrupted; awaiting fresh camera enrollment within the original deadline."),
                     }
                     continue;
@@ -603,7 +619,7 @@ async fn execute(
                     continue;
                 },
             };
-            let updating=image.is_some();
+            let exclusive=operation.is_some();
             let request=async {
                 #[cfg(feature="probe")]
                 let handshake_started=tokio::time::Instant::now();
@@ -622,12 +638,20 @@ async fn execute(
                 let certificate=if n==0 { vec![] } else {
                     // A reboot changes the volatile key. Join the obsolete
                     // uploader before publishing/retrying against a new grant.
-                    if !renew && cancel_upload(&mut upload).await? { image=None; }
+                    if !renew && upload.is_some() && matches!(operation, Some(Exclusive::Maintenance(_))) {
+                        cancel_upload(&mut upload).await?;
+                        return Err(Error::Cleanup);
+                    }
+                    if !renew && cancel_upload(&mut upload).await? { operation=None; }
                     let certificate=authority.enroll(&csr,epoch,address,renew).await?;
                     if !renew {
-                        if let Some(image)=&image { upload=Some(start_upload(&authority,image)?); }
+                        if let Some(operation)=&operation { upload=Some(start_upload(&authority,operation)?); }
                         else { authority.resume()?; }
-                    } else if image.is_none() && authority.active.as_ref().is_none_or(|a| a.task.is_finished()) {
+                    } else if let (None, Some(operation @ Exclusive::Maintenance(_))) = (&upload, &operation) {
+                        // A previously expired grant may now be usable. No command
+                        // was dispatched before the new, authenticated renewal.
+                        upload=Some(start_upload(&authority,operation)?);
+                    } else if operation.is_none() && authority.active.as_ref().is_none_or(|a| a.task.is_finished()) {
                         authority.retire().await?;
                         authority.resume()?;
                     }
@@ -646,7 +670,7 @@ async fn execute(
             let result=tokio::select! {
                 biased;
                 _=stop.changed()=>return Ok(()),
-                _=tokio::time::sleep_until(upload_deadline), if updating=>return Err(Error::Timeout),
+                _=tokio::time::sleep_until(operation_deadline), if exclusive=>return Err(Error::Timeout),
                 value=timeout(Duration::from_secs(5),request)=>value,
             };
             if matches!(result,Ok(Err(Error::Cleanup|Error::Configuration))) { return Err(Error::Cleanup); }
