@@ -1,5 +1,6 @@
 use crate::{tls::Prepared, config::Config, protocol::{line, Reader}, Error, Result};
-use std::{process::Stdio, time::Duration};
+use std::{process::Stdio, time::Duration, sync::{Arc, atomic::Ordering::Relaxed}};
+use crate::metrics::Metrics;
 use tokio::{io::{AsyncWriteExt, BufReader}, net::TcpStream, process::{Command, Child},
     sync::watch, time::{Instant, timeout, timeout_at, sleep}};
 
@@ -9,15 +10,22 @@ use tokio::{io::{AsyncWriteExt, BufReader}, net::TcpStream, process::{Command, C
 pub(crate) struct Lag {
     baseline: Option<(Instant,u64)>,
     best: i128,
+    metrics: Option<Arc<Metrics>>,
 }
 impl Lag {
+    pub(crate) fn with_metrics(metrics: Option<Arc<Metrics>>) -> Self { Self { metrics, ..Self::default() } }
     pub(crate) fn observe(&mut self, capture_ms: u64, now: Instant) -> Result<()> {
         let Some((start,device))=self.baseline else {
-            self.baseline=Some((now,capture_ms)); return Ok(());
+            self.baseline=Some((now,capture_ms));
+            if let Some(metrics) = &self.metrics { metrics.backlog_ms.store(0, Relaxed); }
+            return Ok(());
         };
         let elapsed=now.duration_since(start).as_millis() as i128;
         let delta=elapsed-(i128::from(capture_ms)-i128::from(device));
         self.best=self.best.min(delta);
+        if let Some(metrics) = &self.metrics {
+            metrics.backlog_ms.store((delta-self.best).min(u64::MAX as i128) as u64, Relaxed);
+        }
         if delta-self.best>1000 {
             eprintln!("nxrs-camera-ingest: source backlog exceeded freshness limit");
             return Err(Error::Stale);
@@ -101,7 +109,7 @@ pub(crate) async fn relay<R: tokio::io::AsyncRead + Unpin>(mut encoded:R, mut ou
 }
 async fn pump(mut source: Reader<crate::tls::Socket>, mut sink: tokio::process::ChildStdin,
               budget: Duration) -> Result<()> {
-    let mut lag=Lag::default();
+    let mut lag=Lag::with_metrics(source.metrics.clone());
     loop {
         // One deadline spans the entire next header, JPEG, metadata check and encoder write.
         // Neither a partial TCP byte nor a partial pipe write resets it.
@@ -132,20 +140,26 @@ fn advance_count(count: &mut u64, value: &str) -> Result<bool> {
     Ok(advanced)
 }
 async fn media_progress<R: tokio::io::AsyncRead + Unpin>(stdout: R, budget: Duration,
-    mut counter: ProgressCounter) -> Result<()> {
+    mut counter: ProgressCounter, metrics: Option<&Metrics>) -> Result<()> {
     let mut input=BufReader::with_capacity(4096,stdout);
     let mut deadline=Instant::now()+Duration::from_secs(10);
     loop {
         let bytes=timeout_at(deadline,line(&mut input,512)).await.map_err(|_|Error::Encoder)??;
         let text=std::str::from_utf8(&bytes).map_err(|_|Error::Encoder)?;
-        if counter.observe(text.trim())? { deadline=Instant::now()+budget; }
+        let previous = match counter { ProgressCounter::Encoded(count) => Some(count), _ => None };
+        if counter.observe(text.trim())? {
+            if let (Some(metrics), Some(previous), ProgressCounter::Encoded(count)) = (metrics, previous, &counter) {
+                metrics.encoded.fetch_add(count - previous, Relaxed);
+            }
+            deadline=Instant::now()+budget;
+        }
     }
 }
-pub(crate) async fn encoder_progress<R: tokio::io::AsyncRead + Unpin>(stdout: R, budget: Duration) -> Result<()> {
-    media_progress(stdout,budget,ProgressCounter::Encoded(0)).await
+pub(crate) async fn encoder_progress<R: tokio::io::AsyncRead + Unpin>(stdout: R, budget: Duration, metrics: Option<&Metrics>) -> Result<()> {
+    media_progress(stdout,budget,ProgressCounter::Encoded(0),metrics).await
 }
 pub(crate) async fn publisher_progress<R: tokio::io::AsyncRead + Unpin>(stdout: R, budget: Duration) -> Result<()> {
-    media_progress(stdout,budget,ProgressCounter::Published(0)).await
+    media_progress(stdout,budget,ProgressCounter::Published(0),None).await
 }
 pub(crate) async fn av_progress<R: tokio::io::AsyncRead + Unpin>(stdout: R, budget: Duration) -> Result<()> {
     let mut input = BufReader::with_capacity(4096, stdout);
@@ -176,31 +190,35 @@ pub(crate) async fn retire(child: &mut Child) -> Result<()> {
         .map_err(|_|Error::Cleanup)?;
     Ok(())
 }
-pub(crate) async fn camera_source(config:&Config, policy:&Prepared, stop:&mut watch::Receiver<bool>) -> Result<Reader<crate::tls::Socket>> {
+pub(crate) async fn camera_source(config:&Config, policy:&Prepared, stop:&mut watch::Receiver<bool>, metrics: Option<Arc<Metrics>>) -> Result<Reader<crate::tls::Socket>> {
     if *stop.borrow() { return Err(Error::Stopped); }
     tokio::select! {
         biased;
         _=stop.changed()=>Err(Error::Stopped),
         error=policy.guard()=>Err(error),
         result=timeout(Duration::from_secs(5),async {
+            let started=metrics.as_ref().map(|_| Instant::now());
             let socket=TcpStream::connect(config.camera).await?;
             socket.set_nodelay(true)?;
             let mut socket=policy.connect(socket).await?;
             let path=if config.camera_audio { media_stream::wire::CONTROLLED_AV_PATH } else if config.detections.is_some() { "/stream?metadata=1" } else { "/stream" };
             let request=format!("GET {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",config.camera);
             socket.write_all(request.as_bytes()).await?;
-            if config.camera_audio {
-                Reader::start_controlled(socket,config.width,config.height).await
+            let mut reader = if config.camera_audio {
+                Reader::start_controlled(socket,config.width,config.height).await?
             } else {
-                Reader::start(socket,config.width,config.height).await
-            }
+                Reader::start(socket,config.width,config.height).await?
+            };
+            if let (Some(metrics),Some(started)) = (&metrics,started) { metrics.admission.observe(started.elapsed()); }
+            reader.metrics = metrics;
+            Ok(reader)
         })=>result.map_err(|_|Error::Timeout)?,
     }
 }
-async fn attempt(config:&Config, token:&str, policy:&Prepared, stop:&mut watch::Receiver<bool>) -> Result<()> {
+async fn attempt(config:&Config, token:&str, policy:&Prepared, stop:&mut watch::Receiver<bool>, metrics: Option<Arc<Metrics>>) -> Result<()> {
     if *stop.borrow() { return Err(Error::Stopped); }
-    if config.detections.is_some() || config.camera_audio { return crate::video::attempt(config, token, policy, stop).await; }
-    let source=camera_source(config,policy,stop).await?;
+    if config.detections.is_some() || config.camera_audio { return crate::video::attempt(config, token, policy, stop, metrics).await; }
+    let source=camera_source(config,policy,stop,metrics.clone()).await?;
     let mut encoder=encoder(config,EncodedMedia::MpegTs).spawn().map_err(|_|Error::Encoder)?;
     let mut publisher=match publisher(config,EncodedMedia::MpegTs).spawn() {
         Ok(child)=>child,
@@ -223,7 +241,7 @@ async fn attempt(config:&Config, token:&str, policy:&Prepared, stop:&mut watch::
                 error=policy.guard()=>Err(error),
                 result=pump(source,input,budget)=>result,
                 result=relay(encoded,output,token,budget.max(Duration::from_secs(5)))=>{ eprintln!("nxrs-camera-ingest: encoded relay stopped"); result },
-                result=encoder_progress(progress,budget.max(Duration::from_secs(3)))=>{ eprintln!("nxrs-camera-ingest: encoder progress stopped"); result },
+                result=encoder_progress(progress,budget.max(Duration::from_secs(3)),metrics.as_deref())=>{ eprintln!("nxrs-camera-ingest: encoder progress stopped"); result },
                 result=publisher_progress(published,budget.max(Duration::from_secs(3)))=>{ eprintln!("nxrs-camera-ingest: publisher progress stopped"); result },
             }
         }
@@ -237,16 +255,25 @@ async fn attempt(config:&Config, token:&str, policy:&Prepared, stop:&mut watch::
 }
 /// One source connection and encoder at a time. Retry delay caps at eight seconds.
 pub async fn run(config:Config, stop:watch::Receiver<bool>) -> Result<()> {
-    let policy=Prepared::load(&config)?;
-    run_prepared(config, policy, stop).await
+    run_with_metrics(config, stop, None).await
 }
-pub(crate) async fn run_prepared(config:Config, policy:Prepared, mut stop:watch::Receiver<bool>) -> Result<()> {
+pub async fn run_with_metrics(config:Config, stop:watch::Receiver<bool>, metrics: Option<Arc<Metrics>>) -> Result<()> {
+    let policy=Prepared::load(&config)?;
+    run_prepared(config, policy, stop, metrics).await
+}
+pub(crate) async fn run_prepared(config:Config, policy:Prepared, mut stop:watch::Receiver<bool>, metrics: Option<Arc<Metrics>>) -> Result<()> {
     config.validate()?;
     let token=zeroize::Zeroizing::new(config.token()?);
     let mut delay=1;
     loop {
         let start=Instant::now();
-        match attempt(&config,&token,&policy,&mut stop).await {
+        if let Some(metrics) = &metrics { metrics.attempts.fetch_add(1, Relaxed); }
+        let result = attempt(&config,&token,&policy,&mut stop,metrics.clone()).await;
+        if let Some(metrics) = &metrics {
+            if !matches!(result, Err(Error::Stopped)) { metrics.failures.fetch_add(1, Relaxed); }
+            if matches!(result, Err(Error::Stale)) { metrics.stale.fetch_add(1, Relaxed); }
+        }
+        match result {
             Err(Error::Stopped)=>return Ok(()),
             Err(Error::Cleanup)=>return Err(Error::Cleanup),
             Err(Error::Authentication)=>return Err(Error::Authentication),
@@ -386,6 +413,6 @@ mod tests {
             "ffmpeg":"/does/not/exist","publisher":"/also/not/present","width":320,"height":240,"frame_timeout_ms":3000
         })).unwrap();
         let (_tx,mut rx)=watch::channel(true);
-        assert_eq!(attempt(&c,"not-used",&Prepared::load(&c).unwrap(),&mut rx).await,Err(Error::Stopped));
+        assert_eq!(attempt(&c,"not-used",&Prepared::load(&c).unwrap(),&mut rx,None).await,Err(Error::Stopped));
     }
 }

@@ -1,0 +1,48 @@
+{
+  "uid": "nxrs-home-cam",
+  "title": "NXRS Home Cam",
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "10s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "NXRS"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "device",
+        "type": "query",
+        "label": "Device",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "nxrs-prometheus"
+        },
+        "query": "label_values(nxrs_camera_frames_total, device)",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Camera and encoder FPS", "description": "Accepted JPEGs and actual encoded frames.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "fieldConfig": {"defaults": {"unit": "hertz"}, "overrides": []}, "targets": [{"refId": "A", "expr": "rate(nxrs_camera_frames_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}} source"}, {"refId": "B", "expr": "rate(nxrs_camera_encoded_frames_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}} encoded"}]},
+    {"id": 2, "type": "timeseries", "title": "Camera ingress bitrate", "description": "Validated JPEG payload bytes, excluding transport overhead.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "fieldConfig": {"defaults": {"unit": "bps"}, "overrides": []}, "targets": [{"refId": "A", "expr": "8 * rate(nxrs_camera_bytes_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}}"}]},
+    {"id": 3, "type": "timeseries", "title": "Source freshness", "description": "Elapsed gateway-clock time since last accepted frame.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "targets": [{"refId": "A", "expr": "time() - (nxrs_camera_last_frame_timestamp_seconds{device=~\"$device\"} > 0)", "legendFormat": "{{device}}"}]},
+    {"id": 4, "type": "timeseries", "title": "Additional backlog", "description": "Relative to the best source clock offset in this connection; not end-to-end latency.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "targets": [{"refId": "A", "expr": "nxrs_camera_additional_backlog_seconds{device=~\"$device\"}", "legendFormat": "{{device}}"}]},
+    {"id": 5, "type": "timeseries", "title": "Frame sequence gaps", "description": "Source sequence skips within a connection.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16}, "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "targets": [{"refId": "A", "expr": "increase(nxrs_camera_sequence_gaps_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}}"}]},
+    {"id": 6, "type": "timeseries", "title": "Connection attempts and failures", "description": "Connection attempts include initial admission and retries.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16}, "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "targets": [{"refId": "A", "expr": "increase(nxrs_camera_connection_attempts_total{device=~\"$device\"}[5m])", "legendFormat": "{{device}} attempts"}, {"refId": "B", "expr": "increase(nxrs_camera_connection_failures_total{device=~\"$device\"}[5m])", "legendFormat": "{{device}} failed"}, {"refId": "C", "expr": "increase(nxrs_camera_stale_failures_total{device=~\"$device\"}[5m])", "legendFormat": "{{device}} stale"}]},
+    {"id": 7, "type": "timeseries", "title": "Observed inference cadence", "description": "New observation identities present in validated frames; only when detection metadata is admitted.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24}, "fieldConfig": {"defaults": {"unit": "hertz"}, "overrides": []}, "targets": [{"refId": "A", "expr": "rate(nxrs_camera_detection_observations_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}}"}]},
+    {"id": 8, "type": "timeseries", "title": "Media outgoing bitrate", "description": "Per-path MediaMTX outgoing traffic.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24}, "fieldConfig": {"defaults": {"unit": "bps"}, "overrides": []}, "targets": [{"refId": "A", "expr": "8 * sum by(name)(rate(paths_outbound_bytes{name=~\"$device\"}[1m]))", "legendFormat": "{{name}}"}]},
+    {"id": 9, "type": "timeseries", "title": "Source admission latency", "description": "TCP/TLS connection and validated stream response, successful admissions.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 32}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "targets": [{"refId": "A", "expr": "histogram_quantile(0.5, sum by(device,le) (rate(nxrs_camera_admission_duration_seconds_bucket{device=~\"$device\"}[5m])))", "legendFormat": "{{device}} p50"}, {"refId": "B", "expr": "histogram_quantile(0.95, sum by(device,le) (rate(nxrs_camera_admission_duration_seconds_bucket{device=~\"$device\"}[5m])))", "legendFormat": "{{device}} p95"}]},
+    {"id": 10, "type": "timeseries", "title": "Detector inference time", "description": "Source-reported inference duration on newly observed frames.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 32}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "targets": [{"refId": "A", "expr": "histogram_quantile(0.5, sum by(device,le) (rate(nxrs_camera_inference_duration_seconds_bucket{device=~\"$device\"}[5m])))", "legendFormat": "{{device}} p50"}, {"refId": "B", "expr": "histogram_quantile(0.95, sum by(device,le) (rate(nxrs_camera_inference_duration_seconds_bucket{device=~\"$device\"}[5m])))", "legendFormat": "{{device}} p95"}]}
+  ]
+}

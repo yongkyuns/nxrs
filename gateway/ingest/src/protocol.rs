@@ -76,6 +76,8 @@ pub struct Reader<R> {
     width: u16,
     height: u16,
     pub metadata: Option<person_detection::wire::Source>,
+    pub(crate) metrics: Option<std::sync::Arc<crate::metrics::Metrics>>,
+    last_detection: Option<u64>,
 }
 impl<R: AsyncRead + Unpin> Reader<R> {
     pub async fn start(input: R, width: u16, height: u16) -> Result<Self> {
@@ -148,6 +150,8 @@ impl<R: AsyncRead + Unpin> Reader<R> {
             width,
             height,
             metadata: None,
+            metrics: None,
+            last_detection: None,
         })
     }
     pub async fn next_frame(&mut self) -> Result<Frame> {
@@ -220,6 +224,16 @@ impl<R: AsyncRead + Unpin> Reader<R> {
         }
         self.read_payload(frame.length).await?;
         jpeg_dimensions(&self.payload[..frame.length], self.width, self.height)?;
+        if let Some(metrics) = &self.metrics {
+            let gap = self.last.map_or(0, |last| frame.sequence - last.sequence - 1);
+            metrics.frame(frame.length, gap);
+            if let Some(latest) = self.metadata.as_ref().and_then(|source| source.latest.as_ref()) {
+                if self.last_detection.is_none_or(|previous| latest.frame_sequence > previous) {
+                    metrics.detection(latest.inference_us);
+                    self.last_detection = Some(latest.frame_sequence);
+                }
+            }
+        }
         self.last = Some(frame);
         Ok(Packet::Video(frame))
     }
@@ -335,8 +349,13 @@ mod tests {
     #[tokio::test] async fn reads_multiple_frames_and_keeps_one_fixed_payload() {
         let mut bytes=RESPONSE.as_bytes().to_vec(); bytes.extend(part(1,100)); bytes.extend(part(3,120));
         let mut r=Reader::start(bytes.as_slice(),320,240).await.unwrap();
+        let metrics=std::sync::Arc::new(crate::metrics::Metrics::default());
+        r.metrics=Some(metrics.clone());
         let a=r.next_frame().await.unwrap(); assert_eq!(r.payload(a),jpeg());
         let b=r.next_frame().await.unwrap(); assert_eq!(b.sequence,3); assert_eq!(r.payload.len(),MAX_FRAME);
+        let snapshot=metrics.snapshot();
+        assert!(snapshot.contains("nxrs_camera_frames_total 2\n"));
+        assert!(snapshot.contains("nxrs_camera_sequence_gaps_total 1\n"));
     }
     #[tokio::test] async fn rejects_redirect_and_transfer_encoding() {
         assert!(Reader::start(b"HTTP/1.1 302 Found\r\n".as_slice(),320,240).await.is_err());

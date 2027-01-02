@@ -1,0 +1,18 @@
+[Unit]
+Description=NXRS Grafana dashboards
+PartOf=nxrs-observability.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=nxrs-grafana
+LoadCredential=admin:/etc/nxrs-observability/grafana-admin-password
+ExecStart=/usr/local/bin/grafana server --homepath /usr/share/grafana --config /etc/nxrs-observability/grafana.ini
+Environment=GF_PATHS_DATA=/var/lib/nxrs-grafana
+Environment=GF_PATHS_LOGS=/var/lib/nxrs-grafana/logs
+Environment=GF_PATHS_PLUGINS=/var/lib/nxrs-grafana/plugins
+Environment=GF_PATHS_PROVISIONING=/etc/nxrs-observability/provisioning
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

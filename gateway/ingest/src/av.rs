@@ -113,6 +113,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> EncoderInput<R, W> {
         )
         .await
         .map_err(|_| Error::Timeout)??;
+        let video_lag = runner::Lag::with_metrics(source.metrics.clone());
         Ok(Self {
             source,
             output,
@@ -124,6 +125,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> EncoderInput<R, W> {
             epoch: runner::epoch()?,
             timeline: Timeline {
                 window_ms: config.frame_timeout_ms,
+                lag: [video_lag, runner::Lag::default()],
                 ..Timeline::default()
             },
         })

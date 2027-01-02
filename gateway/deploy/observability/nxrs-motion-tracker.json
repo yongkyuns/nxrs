@@ -1,0 +1,47 @@
+{
+  "uid": "nxrs-motion-tracker",
+  "title": "NXRS Motion Tracker",
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "10s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "NXRS"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "device",
+        "type": "query",
+        "label": "Device",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "nxrs-prometheus"
+        },
+        "query": "label_values(nxrs_tracker_samples_total, device)",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Live sensor arrival rate", "description": "Forward samples observed at the receiver. Buffered uploads can arrive faster than acquisition.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "fieldConfig": {"defaults": {"unit": "hertz"}, "overrides": []}, "targets": [{"refId": "A", "expr": "rate(nxrs_tracker_samples_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}} {{source}} observed"}, {"refId": "B", "expr": "nxrs_tracker_requested_rate_hertz{device=~\"$device\"}", "legendFormat": "{{device}} {{source}} requested"}]},
+    {"id": 2, "type": "timeseries", "title": "Missed samples", "description": "Forward sequence gaps within an admitted capture.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "targets": [{"refId": "A", "expr": "increase(nxrs_tracker_missed_samples_total{device=~\"$device\"}[2m])", "legendFormat": "{{device}} {{source}}"}]},
+    {"id": 3, "type": "timeseries", "title": "Sensor freshness", "description": "Elapsed gateway time since last forward sample. A missing sample has no freshness value.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "targets": [{"refId": "A", "expr": "time() - (nxrs_tracker_last_sample_timestamp_seconds{device=~\"$device\"} > 0)", "legendFormat": "{{device}} {{source}}"}]},
+    {"id": 4, "type": "timeseries", "title": "Archive write throughput", "description": "Accepted NXL1 record bytes, including syslog.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}, "fieldConfig": {"defaults": {"unit": "Bps"}, "overrides": []}, "targets": [{"refId": "A", "expr": "rate(nxrs_telemetry_archive_bytes_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}}"}]},
+    {"id": 5, "type": "timeseries", "title": "System logs", "description": "Raw syslog chunk rate and typed record rate from the same archive stream.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16}, "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "targets": [{"refId": "A", "expr": "rate(nxrs_telemetry_syslog_chunks_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}} syslog"}, {"refId": "B", "expr": "rate(nxrs_telemetry_protobuf_records_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}} protobuf"}]},
+    {"id": 6, "type": "timeseries", "title": "Capture and record failures", "description": "Capture overflow, observer decode failures and NXL1 sequence discontinuities.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16}, "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "targets": [{"refId": "A", "expr": "increase(nxrs_tracker_export_overflows_total{device=~\"$device\"}[5m])", "legendFormat": "{{device}} overflow"}, {"refId": "B", "expr": "increase(nxrs_telemetry_observation_decode_errors_total{device=~\"$device\"}[5m])", "legendFormat": "{{device}} decode"}, {"refId": "C", "expr": "increase(nxrs_telemetry_sequence_discontinuities_total{device=~\"$device\"}[5m])", "legendFormat": "{{device}} record gap/replay"}]},
+    {"id": 7, "type": "timeseries", "title": "Reordered samples", "description": "Duplicate or reversed sample sequences within a capture.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24}, "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []}, "targets": [{"refId": "A", "expr": "increase(nxrs_tracker_reordered_samples_total{device=~\"$device\"}[5m])", "legendFormat": "{{device}} {{source}}"}]},
+    {"id": 8, "type": "timeseries", "title": "System log bytes", "description": "Syslog payload bytes per second. Logs remain in the existing archive.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24}, "fieldConfig": {"defaults": {"unit": "Bps"}, "overrides": []}, "targets": [{"refId": "A", "expr": "rate(nxrs_telemetry_syslog_bytes_total{device=~\"$device\"}[1m])", "legendFormat": "{{device}}"}]},
+    {"id": 9, "type": "timeseries", "title": "Durable archive write time", "description": "Write and sync latency of acknowledged batches before receipt.", "datasource": {"type": "prometheus", "uid": "nxrs-prometheus"}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 32}, "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}, "targets": [{"refId": "A", "expr": "histogram_quantile(0.5, sum by(device,le) (rate(nxrs_telemetry_durable_write_duration_seconds_bucket{device=~\"$device\"}[5m])))", "legendFormat": "{{device}} p50"}, {"refId": "B", "expr": "histogram_quantile(0.95, sum by(device,le) (rate(nxrs_telemetry_durable_write_duration_seconds_bucket{device=~\"$device\"}[5m])))", "legendFormat": "{{device}} p95"}]}
+  ]
+}

@@ -1,0 +1,26 @@
+groups:
+  - name: nxrs-gateway
+    rules:
+      - alert: GatewayServiceUnavailable
+        expr: up{job=~"nxrs-control|nxrs-media|nxrs-host|nxrs-camera"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "Gateway monitoring target unavailable" }
+      - alert: CameraSourceStalled
+        expr: time() - nxrs_camera_last_frame_timestamp_seconds > 15
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "Camera ingress has stopped receiving frames" }
+      - alert: TrackerSampleGaps
+        expr: increase(nxrs_tracker_missed_samples_total[2m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "Tracker reported forward sample sequence gaps" }
+      - alert: TrackerCaptureOverflow
+        expr: increase(nxrs_tracker_export_overflows_total[5m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "Tracker reported capture overflow" }
+      - alert: GatewayDiskSpaceLow
+        expr: node_filesystem_avail_bytes{fstype!~"tmpfs|devtmpfs|overlay|squashfs"} / node_filesystem_size_bytes < 0.1 and node_filesystem_size_bytes > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Gateway disk has less than 10% available" }

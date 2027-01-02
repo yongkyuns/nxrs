@@ -7,4 +7,17 @@ license.workspace = true
 publish = false
 
 [dependencies]
+nxrs-gateway-metrics = { path = "../metrics" }
 telemetry = { path = "../../service/telemetry", default-features = false }
+
+# Decode the same capability-owned schema as the tracker clients.
+micropb = { version = "=0.8.0", default-features = false, features = ["decode", "enable-64bit", "container-arrayvec-0-7"] }
+arrayvec = "=0.7.8"
+tokio = { version = "=1.51.6", features = ["rt", "net", "sync", "macros"] }
+
+[build-dependencies]
+nxrs-protobuf-codegen = { path = "../../tools/protobuf-codegen" }
+micropb-gen = "=0.8.0"
+
+[dev-dependencies]
+serde_json = "=1.0.157"

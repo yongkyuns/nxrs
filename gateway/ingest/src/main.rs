@@ -11,14 +11,19 @@ async fn execute() -> Result<()> {
     let mut check = false;
     let mut update = None;
     let mut initialize = false;
+    let mut metrics_port = None;
     while let Some(flag) = args.next() {
         if flag == "--require-camera-tls" && !require_tls { require_tls = true; }
         else if flag == "--check-config" && !check { check = true; }
         else if flag == "--update" && update.is_none() { update = Some(PathBuf::from(args.next().ok_or(Error::Configuration)?)); }
         else if flag == "--init-bootstrap" && !initialize { initialize = true; }
+        else if flag == "--metrics-port" && metrics_port.is_none() {
+            metrics_port = Some(args.next().and_then(|v| v.to_str()?.parse::<u16>().ok()).filter(|p| *p != 0).ok_or(Error::Configuration)?);
+        }
         else { return Err(Error::Configuration); }
     }
     let config=Config::load(&path)?;
+    if metrics_port.is_some() && (initialize || check || update.is_some()) { return Err(Error::Configuration); }
     if initialize {
         if check || update.is_some() { return Err(Error::Configuration); }
         return nxrs_camera_ingest::bootstrap::initialize(&config);
@@ -33,6 +38,15 @@ async fn execute() -> Result<()> {
         return Ok(());
       }
     }
+    let listener = nxrs_gateway_metrics::bind_optional(metrics_port);
+    let metrics = listener.as_ref().map(|_| std::sync::Arc::new(nxrs_camera_ingest::metrics::Metrics::default()));
+    let scrape = if let (Some(listener), Some(metrics)) = (listener, metrics.clone()) {
+        Some(tokio::spawn(async move {
+            if nxrs_gateway_metrics::serve(listener, move || metrics.snapshot()).await.is_err() {
+                eprintln!("nxrs-camera-ingest: metrics listener stopped");
+            }
+        }))
+    } else { None };
     let mut term=tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let (stop,rx)=watch::channel(false);
     let signal=tokio::spawn(async move {
@@ -41,9 +55,10 @@ async fn execute() -> Result<()> {
     });
     let result=if config.bootstrap.is_some() {
         if let Some(image)=update { nxrs_camera_ingest::bootstrap::update(config,image,rx).await }
-        else { nxrs_camera_ingest::bootstrap::run(config,rx).await }
-    } else { runner::run(config,rx).await };
+        else { nxrs_camera_ingest::bootstrap::run_with_metrics(config,rx,metrics).await }
+    } else { runner::run_with_metrics(config,rx,metrics).await };
     signal.abort(); let _=signal.await;
+    if let Some(task) = scrape { task.abort(); let _ = task.await; }
     result
 }
 #[cfg(not(unix))]
