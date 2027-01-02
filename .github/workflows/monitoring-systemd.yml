@@ -26,6 +26,7 @@ jobs:
       - name: Strict rendering and one-time state regressions
         run: |
           python3 -m unittest discover -s gateway/tests -p test_strict_deployment.py -v
+          python3 -m unittest discover -s gateway/tests -p test_watchdog.py -v
           python3 -m unittest discover -s gateway/tests -p test_recording_service.py -v
       - name: Build locked independent gateway
         working-directory: gateway
@@ -48,7 +49,7 @@ jobs:
           mkdir /tmp/nxrs-systemd-mediamtx
           tar -xzf /tmp/nxrs-systemd-mediamtx.tar.gz -C /tmp/nxrs-systemd-mediamtx mediamtx
           python3 tools/build-recording-media.py /tmp/nxrs-systemd-recording
-      - name: Real systemd sandbox, selective revocation, crash fail-stop and durable recovery
+      - name: Real systemd sandbox, selective revocation, automatic crash and hang recovery
         run: |
           sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
             /tmp/nxrs-systemd-test/bin/python gateway/tests/systemd_reference.py \

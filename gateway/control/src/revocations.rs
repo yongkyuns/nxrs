@@ -7,6 +7,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 const MAX_BYTES: u64 = 1_048_576;
 const MAX_REVOKED: usize = 4096;
+const PENDING: &str = ".nxrs-revocations.pending";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,6 +50,17 @@ fn read_opened(file: File, limit: u64) -> Result<Vec<u8>, &'static str> {
     Ok(bytes)
 }
 
+fn read_snapshot(path: &Path) -> Result<BTreeSet<String>, &'static str> {
+    let bytes = private_read(path, MAX_BYTES)?;
+    let snapshot: Snapshot = serde_json::from_slice(&bytes).map_err(|_| "invalid revocation state")?;
+    let revoked: BTreeSet<_> = snapshot.revoked.iter().cloned().collect();
+    if snapshot.version != 1 || revoked.len() > MAX_REVOKED
+        || revoked.len() != snapshot.revoked.len() || revoked.iter().any(|id| !identifier(id)) {
+        return Err("invalid revocation state");
+    }
+    Ok(revoked)
+}
+
 impl Store {
     /// The seed must be explicitly provisioned. Missing/corrupt state never becomes an empty list.
     pub fn open(path: &Path) -> Result<Self, &'static str> {
@@ -67,12 +79,29 @@ impl Store {
         check_file(&lock, 0)?;
         lock.try_lock().map_err(|_| "revocation store already owned or lock unsupported")?;
         check_file(&lock, 0)?;
-        let bytes = private_read(path, MAX_BYTES)?;
-        let snapshot: Snapshot = serde_json::from_slice(&bytes).map_err(|_| "invalid revocation state")?;
-        let revoked: BTreeSet<_> = snapshot.revoked.iter().cloned().collect();
-        if snapshot.version != 1 || revoked.len() > MAX_REVOKED
-            || revoked.len() != snapshot.revoked.len() || revoked.iter().any(|id| !identifier(id)) {
-            return Err("invalid revocation state");
+        let mut revoked = read_snapshot(path)?;
+        let pending = parent.join(PENDING);
+        match fs::symlink_metadata(&pending) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Ok(_) => {
+                // Finish a valid durable intent without forgetting earlier denials.
+                // Neither a missing base snapshot nor an invalid intent can seed state.
+                let desired = read_snapshot(&pending)?;
+                if !desired.is_superset(&revoked) {
+                    return Err("revocation intent would restore denied identities");
+                }
+                let mut options = OpenOptions::new();
+                options.read(true).write(true);
+                #[cfg(unix)]
+                options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+                let intent = options.open(&pending).map_err(|_| "revocation intent unavailable")?;
+                check_file(&intent, MAX_BYTES)?;
+                intent.sync_all().map_err(|_| "revocation intent sync failed")?;
+                fs::rename(&pending, path).map_err(|_| "revocation intent recovery failed")?;
+                File::open(parent).and_then(|f| f.sync_all()).map_err(|_| "revocation directory sync failed")?;
+                revoked = desired;
+            }
+            Err(_) => return Err("revocation intent unavailable"),
         }
         Ok(Self { path: path.to_owned(), _lock: lock, revoked })
     }
@@ -83,15 +112,25 @@ impl Store {
             return Err("revocation state capacity exceeded");
         }
         self.revoked.insert(viewer.to_owned());
-        // Reject a deleted/replaced state file instead of silently reinitializing it.
-        private_read(&self.path, MAX_BYTES)?;
+        let parent = self.path.parent().ok_or("invalid state path")?;
+        let pending = parent.join(PENDING);
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         let bytes = serde_json::to_vec(&Snapshot {
             version: 1, revoked: self.revoked.iter().cloned().collect(),
         }).map_err(|_| "revocation serialization failed")?;
+        let mut marker = options.open(&pending).map_err(|_| "revocation intent unavailable")?;
+        check_file(&marker, MAX_BYTES)?;
+        marker.set_len(0).and_then(|_| marker.write_all(&bytes)).map_err(|_| "revocation intent write failed")?;
+        marker.sync_all().map_err(|_| "revocation intent sync failed")?;
+        File::open(parent).and_then(|f| f.sync_all()).map_err(|_| "revocation directory sync failed")?;
+        // Reject a deleted/replaced state file instead of silently reinitializing it.
+        private_read(&self.path, MAX_BYTES)?;
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(|_| "state entropy unavailable")?;
         let suffix: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
-        let parent = self.path.parent().ok_or("invalid state path")?;
         let temporary = parent.join(format!(".nxrs-revocations-{suffix}.tmp"));
         let result = (|| {
             let mut options = OpenOptions::new();
@@ -103,6 +142,8 @@ impl Store {
             file.sync_all().map_err(|_| "state sync failed")?;
             fs::rename(&temporary, &self.path).map_err(|_| "state replacement failed")?;
             File::open(parent).and_then(|f| f.sync_all()).map_err(|_| "state directory sync failed")?;
+            fs::remove_file(&pending).map_err(|_| "revocation intent retirement failed")?;
+            File::open(parent).and_then(|f| f.sync_all()).map_err(|_| "revocation directory sync failed")?;
             Ok(())
         })();
         if result.is_err() { let _ = fs::remove_file(&temporary); }
@@ -172,6 +213,36 @@ mod tests {
         fs::set_permissions(&old, fs::Permissions::from_mode(0o644)).unwrap();
         assert!(private_read(&fixture.path, MAX_BYTES).is_ok());
         assert!(read_opened(file, MAX_BYTES).is_err());
+    }
+    #[test] fn interrupted_persistence_recovers_valid_intent_without_restoring_access() {
+        let fixture = Fixture::new();
+        let mut store = Store::open(&fixture.path).unwrap();
+        let backup = fixture.directory.join("backup");
+        fs::rename(&fixture.path, &backup).unwrap();
+        assert!(store.revoke("viewer_one").is_err());
+        fs::rename(&backup, &fixture.path).unwrap();
+        let pending = private_read(&fixture.directory.join(PENDING), MAX_BYTES).unwrap();
+        let intent: Snapshot = serde_json::from_slice(&pending).unwrap();
+        assert_eq!(intent.revoked, vec!["viewer_one"]);
+        drop(store);
+        let recovered = Store::open(&fixture.path).unwrap();
+        assert!(recovered.revoked.contains("viewer_one"));
+        assert!(!fixture.directory.join(PENDING).exists());
+        drop(recovered);
+        assert!(Store::open(&fixture.path).unwrap().revoked.contains("viewer_one"));
+    }
+    #[test] fn invalid_or_older_pending_snapshot_refuses_startup() {
+        let fixture = Fixture::new();
+        let mut store = Store::open(&fixture.path).unwrap();
+        store.revoke("viewer_one").unwrap();
+        drop(store);
+        let pending = fixture.directory.join(PENDING);
+        for content in ["{", "{\"version\":1,\"revoked\":[]}"] {
+            fs::write(&pending, content).unwrap();
+            fs::set_permissions(&pending, fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(Store::open(&fixture.path).is_err());
+            assert!(read_snapshot(&fixture.path).unwrap().contains("viewer_one"));
+        }
     }
     #[test] fn failed_write_keeps_memory_denied_and_retry_can_persist() {
         let fixture = Fixture::new(); let mut store = Store::open(&fixture.path).unwrap();

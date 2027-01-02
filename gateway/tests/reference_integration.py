@@ -15,6 +15,7 @@ import secrets
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import urljoin, urlparse
@@ -22,6 +23,11 @@ from urllib.parse import urljoin, urlparse
 import aiohttp
 from aiohttp import web
 from aiortc import RTCPeerConnection, RTCSessionDescription, RTCConfiguration, RTCRtpSender
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import probe_video
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy"))
+import watchdog
 
 
 def free_port(udp=False):
@@ -147,6 +153,10 @@ async def exercise(gateway, mediamtx):
                     except (aiohttp.ClientError, json.JSONDecodeError): pass
                     await asyncio.sleep(0.1)
                 else: raise AssertionError('gateway failed to start')
+                health = await asyncio.to_thread(watchdog.https_health,
+                    {'origin': base, 'gateway_address': '127.0.0.1', 'ca_file': str(root/'cert.pem')})
+                require(health['status'] == 'ok' and health['certificate_expires_unix_seconds'] > time.time(),
+                        'watchdog verifies the enrolled TLS identity and certificate expiry')
                 passed('real Rust service behind verified HTTPS')
                 try:
                     async with http.get(base+'/healthz') as r:
@@ -223,6 +233,14 @@ async def exercise(gateway, mediamtx):
                     require(r.status in [200,204],'WHEP session deletion')
                 await peer.close(); peer=None
                 passed('WHEP DELETE and peer cleanup')
+                observer = {'gateway': base, 'media_origins': [media_origin], 'ca_file': str(root/'cert.pem')}
+                report = await probe_video.check({**observer, 'viewer_token': account})
+                require(report[0]['state'] == 'healthy' and report[0]['decoded_frames'] == 5,
+                        'production viewer-network probe decodes fresh actual video')
+                report = await probe_video.check({**observer, 'viewer_token': second})
+                require(report[0]['state'] == 'unavailable', 'offline source reported even with a working gateway')
+                passed('production black-box monitor distinguishes working video and offline source')
+                await asyncio.sleep(5.2)  # Retire the probe grants under this fixture's three-grant cap.
                 fresh=await grant()
                 async with http.post(f'http://127.0.0.1:{auth}/internal/viewers/viewer_one/revoke',json={}) as r:
                     require(r.status==204,'revoke viewer admission')

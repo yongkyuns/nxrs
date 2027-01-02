@@ -106,6 +106,10 @@ fn remote(n: u64, established: bool) -> RemoteSession {
     assert_eq!(p.revoke("viewer_a").unwrap_err(),StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(p.catalog(&"a".repeat(64)).unwrap_err(),StatusCode::FORBIDDEN);
     assert_eq!(p.issue(&"b".repeat(64),"cam_one",1000,now).unwrap_err(),StatusCode::SERVICE_UNAVAILABLE);
+    let health = p.monitoring_health(now);
+    assert_eq!(health["persistence_healthy"], false);
+    assert_eq!(health["media_control_ready"], false);
+    assert_eq!(health["rtsp_control_ready"], false);
     fs::rename(&backup,&fixture.settings.revocations_file).unwrap();
     assert_eq!(p.revoke("viewer_a").unwrap(),StatusCode::ACCEPTED);
     drop(p); assert_eq!(fixture.policy().catalog(&"a".repeat(64)).unwrap_err(),StatusCode::FORBIDDEN);

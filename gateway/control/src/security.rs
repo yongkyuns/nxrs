@@ -119,6 +119,18 @@ impl GatewayPolicy {
             .map(|viewer| (viewer.camera_ids[0].clone(), Arc::new(Mutex::new(())))).collect();
         Ok(Self { inner, config, enforcement, detections, microphone: Default::default(), recording_slots })
     }
+    /// Private operational status. Contains no credentials, detections or session IDs.
+    pub fn monitoring_health(&mut self, now: Instant) -> Value {
+        let (persistence, media, rtsp) = self.enforcement.as_ref().map_or(
+            (None, false, false), |e| (Some(!e.storage_failed), e.ready(Transport::WebRtc, now), e.ready(Transport::Rtsp, now)));
+        let devices: Vec<_> = self.config.cameras.iter().map(|camera| {
+            let snapshot = self.detections.snapshot(&camera.camera_id, now, None);
+            json!({"id": camera.camera_id,
+                "detection_fresh": snapshot.source_online && snapshot.presence != person_detection::wire::Presence::Unavailable})
+        }).collect();
+        json!({"version": 1, "persistence_healthy": persistence, "media_control_ready": media,
+            "rtsp_control_ready": rtsp, "cameras": devices})
+    }
     pub fn catalog(&self, token: &str) -> Result<Value, StatusCode> {
         let catalog = self.inner.catalog(token)?;
         if self.enforcement.as_ref().is_some_and(|e| e.storage_failed) {

@@ -17,6 +17,7 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import sys
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
@@ -32,6 +33,10 @@ def require(condition, message):
 def private_write(path, contents):
     with open(path, 'x', opener=lambda p, f: os.open(p, f, 0o600)) as stream:
         stream.write(contents)
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy"))
+import watchdog
 
 
 def digest(value):
@@ -228,6 +233,21 @@ async def exercise(gateway, mediamtx):
                 await asyncio.sleep(1.5)
                 a, b = await connect('a'), await connect('b')
                 print('PASS: two independent authorized viewers decode advancing synthetic video', flush=True)
+                settings = json.loads((root/'security.json').read_text())
+                health = await asyncio.to_thread(watchdog.internal_health, config)
+                require(health['persistence_healthy'] and health['media_control_ready'] and health['rtsp_control_ready'],
+                        'private operational health reflects live reconciliation')
+                paths = await asyncio.to_thread(watchdog.media_paths, settings)
+                spec = {'path': 'reference', 'detections': False, 'deadline': 20}
+                progress_sample, state = watchdog.camera_progress(spec, paths, None, {}, 0)
+                require(state['state'] == 'starting', 'one snapshot is not proof of progress')
+                await asyncio.sleep(0.5)
+                paths = await asyncio.to_thread(watchdog.media_paths, settings)
+                _, state = watchdog.camera_progress(spec, paths, None, progress_sample, 1)
+                require(state['state'] == 'healthy', 'actual MediaMTX publication advances')
+                require((await request('GET', base+'/internal/health'))[0] == 404,
+                        'private operational status unavailable on control listener')
+                print('PASS: real private control and MediaMTX progress observation', flush=True)
                 status, _ = await request('POST', internal+'/internal/viewers/viewer_a/revoke', body={})
                 require(status == 202, 'durably accepted revocation')
                 await until(lambda: absent(a), 'revoked session disappears from MediaMTX')
@@ -240,6 +260,9 @@ async def exercise(gateway, mediamtx):
                 require(status == 403, 'revoked account denied')
                 available['management'] = False
                 await until(lambda: status_ready(False), 'management outage observed')
+                health = await asyncio.to_thread(watchdog.internal_health, config)
+                require(not health['media_control_ready'] and health['persistence_healthy'],
+                        'watchdog distinguishes management outage from persistence failure')
                 status, _ = await request('POST', base+'/v1/cameras/cam_reference/playback-grants', tokens['c'], {})
                 require(status == 503, 'new viewing fails closed during management outage')
                 status, _ = await request('POST', internal+'/internal/viewers/viewer_b/revoke', body={})
@@ -254,6 +277,16 @@ async def exercise(gateway, mediamtx):
                 print('PASS: outage denies new admission, retains durable denial, and retries active termination', flush=True)
                 c = await connect('c')
                 await stop(control)
+                monitor_state = {}
+                monitor_config = {'cameras': [{'id': 'cam_reference', 'detections': False}]}
+                for pass_number in range(watchdog.FAILURES):
+                    monitor_state, report = await asyncio.to_thread(watchdog.evaluate,
+                        monitor_config, config, settings, monitor_state, pass_number * 5,
+                        get_units=lambda units: {unit: ('inactive' if unit == 'nxrs-control.service' else 'active')
+                                                 for unit in units},
+                        get_https=lambda _: {'status': 'ok'})
+                require(report['actions'] == [{'unit': watchdog.GROUP}],
+                        'watchdog selects recovery after actual controller loss')
                 control = start_control()
                 await until(status_ready, 'controller restart')
                 await until(lambda: absent(c), 'pre-restart orphan retired')
