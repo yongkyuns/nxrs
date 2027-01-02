@@ -11,6 +11,7 @@ const EMPTY: u8 = 0;
 const RECEIVING: u8 = 1;
 const READY: u8 = 2;
 
+/// Shared admission for one authenticated firmware upload and its staged image.
 pub struct Upload<S>(Arc<Shared<S>>);
 struct Shared<S> {
     state: AtomicU8,
@@ -78,6 +79,7 @@ impl<S> Upload<S> {
         Ok(Self(shared))
     }
 
+    /// Whether a verified staged image is waiting for the application owner.
     pub fn ready(&self) -> bool {
         self.0.state.load(Ordering::Acquire) == READY
     }
