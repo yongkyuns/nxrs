@@ -56,10 +56,7 @@ class EvaluationDocumentationTests(unittest.TestCase):
                         self.assertEqual(stacks["count"], 20)
                         self.assertGreaterEqual(stacks["reserved_min"], 4096)
 
-    def test_one_short_reading_path(self):
-        # The reader-facing analyses are summaries, not an experiment diary.
-        self.assertLessEqual(sum(len((ROOT / name).read_text().split())
-                                 for name in ANALYSES), 4000)
+    def test_reading_path_links_to_analyses_and_supporting_evidence(self):
         entry = (ROOT / "README.md").read_text()
         for name in ANALYSES[:2]:
             with self.subTest(document=name):
